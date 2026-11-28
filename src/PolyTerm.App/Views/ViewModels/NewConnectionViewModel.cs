@@ -80,6 +80,7 @@ public sealed partial class NewConnectionViewModel : ViewModelBase
     [NotifyPropertyChangedFor(nameof(ShowCredentialWarning))]
     [NotifyPropertyChangedFor(nameof(CredentialWarningText))]
     [NotifyPropertyChangedFor(nameof(ShowX11ServerWarning))]
+    [NotifyPropertyChangedFor(nameof(UsernamePlaceholder))]
     [NotifyCanExecuteChangedFor(nameof(SaveCommand))]
     private ProtocolItem? _selectedProtocol;
 
@@ -112,12 +113,33 @@ public sealed partial class NewConnectionViewModel : ViewModelBase
     [ObservableProperty] private bool _openExternally;
 
     /// <summary>Plaintext password entered by the user; only ever held in memory here and written to the OS keychain by <see cref="SaveAsync"/>, never persisted directly on the profile.</summary>
-    [ObservableProperty] [NotifyPropertyChangedFor(nameof(ShowCredentialWarning))]
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(ShowCredentialWarning))]
+    [NotifyPropertyChangedFor(nameof(UsernamePlaceholder))]
     private string _password = "";
 
     /// <summary>Label for whatever <see cref="_pickedCredential"/> currently holds (e.g. "Bitwarden: prod-server (root)"), or null if nothing's been picked via Browse yet.</summary>
-    [ObservableProperty] [NotifyPropertyChangedFor(nameof(ShowCredentialWarning))]
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(ShowCredentialWarning))]
+    [NotifyPropertyChangedFor(nameof(UsernamePlaceholder))]
     private string? _selectedCredentialLabel;
+
+    /// <summary>The bound credential's own username, if it has one and could be looked up. Set alongside <see cref="SelectedCredentialLabel"/>.</summary>
+    [ObservableProperty] [NotifyPropertyChangedFor(nameof(UsernamePlaceholder))]
+    private string? _credentialUsername;
+
+    /// <summary>
+    /// Greyed text for an empty <see cref="Username"/> field: the username the bound credential will
+    /// supply at connect time (issue #347). It isn't copied into the field, because the profile's
+    /// username wins over the credential's and would stay behind after picking a different one. Null for
+    /// protocols that don't use it, and once a typed password is about to replace the bound credential.
+    /// </summary>
+    public string? UsernamePlaceholder =>
+        string.IsNullOrWhiteSpace(CredentialUsername)
+        || !(IsSshSelected || IsRdpSelected || SelectedProtocol?.Id == "rlogin")
+        || (_pickedCredential is null && Password.Length > 0)
+            ? null
+            : $"{CredentialUsername} (from the credential)";
 
     /// <summary>
     /// What the bound vault entry resolves to (issue #283): set by a Browse pick, or once
@@ -442,8 +464,8 @@ public sealed partial class NewConnectionViewModel : ViewModelBase
     /// <summary>
     /// Opens the credential vault picker via <see cref="OpenCredentialPickerAsync"/> and, if the user
     /// selected an entry, records it as <see cref="_pickedCredential"/> — takes priority over
-    /// <see cref="Password"/> in <see cref="SaveAsync"/>, and pre-fills <see cref="Username"/> from the
-    /// entry if that field is still empty.
+    /// <see cref="Password"/> in <see cref="SaveAsync"/>. The entry's username is only shown, through
+    /// <see cref="UsernamePlaceholder"/>.
     /// </summary>
     [RelayCommand]
     private async Task BrowseCredentialAsync()
@@ -456,9 +478,7 @@ public sealed partial class NewConnectionViewModel : ViewModelBase
         _credentialCleared = false;
         SelectedCredentialKind = result.Summary.Kind;
         SelectedCredentialLabel = BuildCredentialLabel(result.ProviderDisplayName, result.Summary);
-
-        if (string.IsNullOrWhiteSpace(Username) && !string.IsNullOrEmpty(result.Summary.Username))
-            Username = result.Summary.Username;
+        CredentialUsername = result.Summary.Username;
     }
 
     /// <summary>
@@ -474,6 +494,7 @@ public sealed partial class NewConnectionViewModel : ViewModelBase
         _credentialCleared = true;
         SelectedCredentialLabel = null;
         SelectedCredentialKind = null;
+        CredentialUsername = null;
     }
 
     /// <summary>E.g. <c>Bitwarden: prod-server (root)</c>, or <c>Bitwarden: deploy key (SSH key)</c> so a bound key is distinguishable from a password (issue #283).</summary>
@@ -512,7 +533,10 @@ public sealed partial class NewConnectionViewModel : ViewModelBase
         {
             var items = await provider.BrowseAsync().ConfigureAwait(true);
             var match = items.FirstOrDefault(i => i.ItemRef == reference.ItemRef);
+            // Browsing can be slow; don't overwrite a pick or a Clear made while it ran.
+            if (_pickedCredential is not null || _credentialCleared) return;
             SelectedCredentialKind = match?.Kind;
+            CredentialUsername = match?.Username;
             SelectedCredentialLabel = match is null
                 ? $"{provider.DisplayName}: (item not found)"
                 : BuildCredentialLabel(provider.DisplayName, match);

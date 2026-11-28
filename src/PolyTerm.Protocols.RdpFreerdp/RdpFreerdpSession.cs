@@ -23,6 +23,7 @@ internal sealed class RdpFreerdpSession : IProtocolSession
     public Guid SessionId => _ctx.SessionId;
     public ConnectionProfile Profile => _ctx.Profile;
     public SessionState State => _state;
+    public string? LoginUsername { get; private set; }
 
     public event EventHandler<SessionStateChangedEventArgs>? StateChanged;
     public event EventHandler<SessionErrorEventArgs>? ErrorOccurred;
@@ -47,7 +48,10 @@ internal sealed class RdpFreerdpSession : IProtocolSession
         {
             var host = _ctx.Profile.Host ?? throw new InvalidOperationException("No host configured.");
             var port = _ctx.Profile.Port is > 0 ? _ctx.Profile.Port.Value : 3389;
-            var username = _ctx.Credential?.Username ?? "";
+            // Blank rather than the OS user when there's none: that's unlikely to be right on an RDP
+            // server, and xrdp answers a blank one with its own login screen.
+            LoginUsername = UsernameResolver.Resolve(_ctx.Profile.Settings, _ctx.Credential);
+            var username = LoginUsername ?? "";
             var password = _ctx.Credential?.Secret is { Length: > 0 } secret
                 ? System.Text.Encoding.UTF8.GetString(secret)
                 : "";

@@ -154,6 +154,9 @@ public sealed partial class SessionTabViewModel : ViewModelBase, IDisposable
     /// <summary>The profile this session was opened from — used e.g. by macro variable expansion.</summary>
     public ConnectionProfile Profile => _session.Profile;
 
+    /// <summary>The username the session signed in with, if any — used by macro variable expansion.</summary>
+    public string? LoginUsername => _session.LoginUsername;
+
     public SessionTabViewModel(IProtocolSession session)
     {
         _session        = session;

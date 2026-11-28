@@ -39,6 +39,29 @@ public sealed class MacroExpanderTests
         result.Should().Be(Environment.UserName);
     }
 
+    /// <summary>Issue #347: the session may have signed in with the credential's username, which the profile doesn't hold.</summary>
+    [Theory]
+    [InlineData(null)]
+    [InlineData("alice")]
+    public void Expand_Username_PrefersWhatTheSessionSignedInWith(string? profileUsername)
+    {
+        var profile = MakeProfile(username: profileUsername);
+
+        var result = MacroExpander.Expand("{{username}}", profile, null, loginUsername: "from-session");
+
+        result.Should().Be("from-session");
+    }
+
+    [Fact]
+    public void Expand_Username_FallsBackToEnvironmentUserName_WhenSettingIsBlank()
+    {
+        var profile = MakeProfile(username: "");
+
+        var result = MacroExpander.Expand("{{username}}", profile, null);
+
+        result.Should().Be(Environment.UserName);
+    }
+
     [Fact]
     public void Expand_HostAndPort_RenderAsEmptyString_WhenNull()
     {

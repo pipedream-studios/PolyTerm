@@ -18,6 +18,9 @@ internal abstract class TcpSessionBase : IProtocolSession
     public ConnectionProfile Profile => Ctx.Profile;
     public SessionState State => _state;
 
+    /// <summary>Only rlogin has a username; Telnet and raw leave this null.</summary>
+    public string? LoginUsername { get; protected set; }
+
     public event EventHandler<SessionStateChangedEventArgs>? StateChanged;
     public event EventHandler<SessionErrorEventArgs>? ErrorOccurred;
 

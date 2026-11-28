@@ -90,7 +90,8 @@
 
           <StackPanel IsVisible="{Binding !IsSerialSelected}">
             <TextBlock Text="Username" FontSize="12" Margin="0,12,0,0" />
-            <TextBox Text="{Binding Username}" Margin="0,2,0,12" AutomationProperties.AutomationId="ConnectionUsernameInput" />
+            <TextBox Text="{Binding Username}" PlaceholderText="{Binding UsernamePlaceholder}"
+                     Margin="0,2,0,12" AutomationProperties.AutomationId="ConnectionUsernameInput" />
 
             <TextBlock Text="Password" FontSize="12" />
             <TextBox Text="{Binding Password}" PasswordChar="•"

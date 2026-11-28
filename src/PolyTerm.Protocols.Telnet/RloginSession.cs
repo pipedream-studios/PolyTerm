@@ -24,7 +24,8 @@ internal sealed class RloginSession : TcpSessionBase
     {
         var host = Ctx.Profile.Host ?? throw new InvalidOperationException("No host configured.");
         var port = Ctx.Profile.Port is > 0 ? Ctx.Profile.Port.Value : 513;
-        var remoteUser = GetSetting(Ctx.Profile.Settings, "username") ?? Ctx.Credential?.Username ?? Environment.UserName;
+        var remoteUser = UsernameResolver.Resolve(Ctx.Profile.Settings, Ctx.Credential) ?? Environment.UserName;
+        LoginUsername = remoteUser;
         var localUser  = GetSetting(Ctx.Profile.Settings, "localUsername") ?? Environment.UserName;
 
         var socket = new Socket(SocketType.Stream, ProtocolType.Tcp);
