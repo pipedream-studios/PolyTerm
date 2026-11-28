@@ -101,7 +101,12 @@ internal sealed class RdpFreerdpFramebufferChannel : IFramebufferChannel, IDispo
             throw new InvalidOperationException(_connectError ?? "RDP connection failed.");
     }
 
-    private void OnFramebuffer(nint userData, nint buffer, int fullWidth, int fullHeight,
+    /// <summary>
+    /// Everything passed on from here is opaque (issue #361): a remote desktop has no transparency, but
+    /// FreeRDP leaves the alpha byte at 0 for some of what a server draws - all of xrdp's own login and
+    /// error screens, for one - which would show as nothing at all.
+    /// </summary>
+    internal void OnFramebuffer(nint userData, nint buffer, int fullWidth, int fullHeight,
         int regionX, int regionY, int regionWidth, int regionHeight, int stride)
     {
         if (fullWidth <= 0 || fullHeight <= 0 || regionWidth <= 0 || regionHeight <= 0) return;
@@ -113,11 +118,21 @@ internal sealed class RdpFreerdpFramebufferChannel : IFramebufferChannel, IDispo
         var region = new byte[regionRowBytes * regionHeight];
         for (var row = 0; row < regionHeight; row++)
             Marshal.Copy(IntPtr.Add(buffer, row * stride), region, row * regionRowBytes, regionRowBytes);
+        MakeOpaque(region);
+
+        var update = new FramebufferRegionUpdatedEventArgs
+        {
+            X = regionX, Y = regionY, Width = regionWidth, Height = regionHeight, Data = region,
+        };
 
         lock (_lock)
         {
-            if (_fullFrame is null || _width != fullWidth || _height != fullHeight)
+            var newDesktop = _fullFrame is null || _width != fullWidth || _height != fullHeight;
+            if (newDesktop)
+            {
                 _fullFrame = new byte[fullWidth * fullHeight * 4];
+                MakeOpaque(_fullFrame); // black wherever nothing has been drawn yet
+            }
             _width = fullWidth;
             _height = fullHeight;
 
@@ -127,14 +142,25 @@ internal sealed class RdpFreerdpFramebufferChannel : IFramebufferChannel, IDispo
             for (var row = 0; row < regionHeight; row++)
             {
                 var destOffset = (regionY + row) * fullRowBytes + regionX * 4;
-                Array.Copy(region, row * regionRowBytes, _fullFrame, destOffset, regionRowBytes);
+                Array.Copy(region, row * regionRowBytes, _fullFrame!, destOffset, regionRowBytes);
             }
+
+            // The first update of a desktop covers all of it, because the first thing a server draws
+            // may not: a view would show nothing around it.
+            if (newDesktop)
+                update = new FramebufferRegionUpdatedEventArgs
+                {
+                    X = 0, Y = 0, Width = fullWidth, Height = fullHeight, Data = (byte[])_fullFrame!.Clone(),
+                };
         }
 
-        RegionUpdated?.Invoke(this, new FramebufferRegionUpdatedEventArgs
-        {
-            X = regionX, Y = regionY, Width = regionWidth, Height = regionHeight, Data = region,
-        });
+        RegionUpdated?.Invoke(this, update);
+    }
+
+    private static void MakeOpaque(byte[] rgba)
+    {
+        for (var alpha = 3; alpha < rgba.Length; alpha += 4)
+            rgba[alpha] = byte.MaxValue;
     }
 
     private void OnState(nint userData, int state, nint message)
