@@ -626,7 +626,8 @@ public sealed partial class MainWindow : Window
             SendToActiveSessionAsync = async macro =>
             {
                 if (vm.ActiveTab?.Terminal is not { } terminal) return false;
-                var text = MacroExpander.Expand(macro.Body, vm.ActiveTab.Profile, vm.ActiveTab.Title);
+                var text = MacroExpander.Expand(macro.Body, vm.ActiveTab.Profile, vm.ActiveTab.Title,
+                    vm.ActiveTab.LoginUsername);
                 if (macro.AppendEnter) text += "\r";
                 await terminal.SendInputAsync(Encoding.UTF8.GetBytes(text));
                 return true;
@@ -634,7 +635,8 @@ public sealed partial class MainWindow : Window
             BroadcastAsync = async macro =>
             {
                 if (!vm.BroadcastEnabled) return false;
-                var text = MacroExpander.Expand(macro.Body, vm.ActiveTab?.Profile, vm.ActiveTab?.Title);
+                var text = MacroExpander.Expand(macro.Body, vm.ActiveTab?.Profile, vm.ActiveTab?.Title,
+                    vm.ActiveTab?.LoginUsername);
                 if (macro.AppendEnter) text += "\r";
                 await vm.BroadcastCommand.ExecuteAsync(text);
                 return true;

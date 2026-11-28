@@ -45,6 +45,12 @@ public interface IProtocolSession : IAsyncDisposable
     /// </summary>
     string? FileTransferUnavailableReason => null;
 
+    /// <summary>
+    /// The username this session signs in with (see <see cref="UsernameResolver"/>), set once it starts
+    /// connecting. Null before that, when it signs in with a blank one, and for protocols without a username.
+    /// </summary>
+    string? LoginUsername => null;
+
     /// <summary>Non-null when the protocol declares <see cref="ProtocolCapabilities.GraphicalDesktop"/>.</summary>
     IFramebufferChannel? Framebuffer { get; }
 

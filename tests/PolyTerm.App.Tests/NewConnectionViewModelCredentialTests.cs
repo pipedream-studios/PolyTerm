@@ -119,7 +119,88 @@ public sealed class NewConnectionViewModelCredentialTests
 
         vm.SelectedCredentialLabel.Should().Be("Bitwarden: prod-server (root)");
         vm.ShowCredentialWarning.Should().BeFalse("a credential was picked from the vault");
-        vm.Username.Should().Be("root", "the Username field was empty, so it should be pre-filled from the picked entry");
+        vm.Username.Should().BeEmpty("issue #347 - a copied username would override the credential, even after picking another one");
+        vm.UsernamePlaceholder.Should().Be("root (from the credential)");
+    }
+
+    private static CredentialPickResult PasswordPick(string itemRef, string? username) => new(
+        new CredentialSummary { ProviderId = "bitwarden", ItemRef = itemRef, DisplayName = itemRef, Username = username },
+        "Bitwarden");
+
+    [AvaloniaFact]
+    public async Task UsernamePlaceholder_FollowsWhicheverCredentialIsBound()
+    {
+        var (vm, store) = MakeViewModel();
+        vm.Name = "prod";
+        vm.Host = "prod.example.com";
+        ConnectionProfile? saved = null;
+        store.Setup(s => s.SaveAsync(It.IsAny<ConnectionProfile>(), It.IsAny<CancellationToken>()))
+            .Callback<ConnectionProfile, CancellationToken>((p, _) => saved = p)
+            .Returns<ConnectionProfile, CancellationToken>((p, _) => Task.FromResult(p));
+        vm.UsernamePlaceholder.Should().BeNull("nothing is bound");
+
+        vm.OpenCredentialPickerAsync = () => Task.FromResult<CredentialPickResult?>(PasswordPick("a", "alice"));
+        await vm.BrowseCredentialCommand.ExecuteAsync(null);
+        vm.OpenCredentialPickerAsync = () => Task.FromResult<CredentialPickResult?>(PasswordPick("b", "bob"));
+        await vm.BrowseCredentialCommand.ExecuteAsync(null);
+
+        vm.UsernamePlaceholder.Should().Be("bob (from the credential)");
+
+        await vm.SaveCommand.ExecuteAsync(null);
+        saved!.Settings.Should().NotContainKey("username", "so the credential's username is the one used");
+
+        vm.OpenCredentialPickerAsync = () => Task.FromResult<CredentialPickResult?>(PasswordPick("c", null));
+        await vm.BrowseCredentialCommand.ExecuteAsync(null);
+        vm.UsernamePlaceholder.Should().BeNull("a password-only entry has no username to offer");
+
+        vm.OpenCredentialPickerAsync = () => Task.FromResult<CredentialPickResult?>(PasswordPick("a", "alice"));
+        await vm.BrowseCredentialCommand.ExecuteAsync(null);
+        vm.ClearCredentialCommand.Execute(null);
+        vm.UsernamePlaceholder.Should().BeNull("the binding was removed");
+    }
+
+    [AvaloniaTheory]
+    [InlineData("ssh", true)]
+    [InlineData("rdp", true)]
+    [InlineData("rlogin", true)]
+    [InlineData("telnet", false)]
+    [InlineData("vnc", false)]
+    public async Task UsernamePlaceholder_OnlyAppearsForProtocolsThatSignInWithTheCredentialsUsername(string protocolId, bool expected)
+    {
+        var (vm, _) = MakeViewModel(extraProtocolIds: ["rdp", "rlogin", "telnet", "vnc"]);
+        vm.OpenCredentialPickerAsync = () => Task.FromResult<CredentialPickResult?>(PasswordPick("a", "alice"));
+        await vm.BrowseCredentialCommand.ExecuteAsync(null);
+
+        vm.SelectedProtocol = vm.Protocols.Single(p => p.Id == protocolId);
+
+        (vm.UsernamePlaceholder is not null).Should().Be(expected);
+    }
+
+    [AvaloniaFact]
+    public async Task UsernamePlaceholder_ForAnExistingCredential_HidesOnceATypedPasswordWouldReplaceIt()
+    {
+        var provider = new Mock<ICredentialProvider>();
+        provider.Setup(p => p.ProviderId).Returns("bitwarden");
+        provider.Setup(p => p.DisplayName).Returns("Bitwarden");
+        provider.Setup(p => p.BrowseAsync(It.IsAny<CancellationToken>())).ReturnsAsync(
+            (IReadOnlyList<CredentialSummary>)[PasswordPick("item-42", "root").Summary]);
+
+        var existing = new ConnectionProfile
+        {
+            Name = "prod", ProtocolId = "ssh",
+            Credential = new CredentialReference("bitwarden", "item-42"),
+        };
+
+        var (vm, _) = MakeViewModel([provider.Object], existing);
+        await Task.Delay(50); // let the constructor's fire-and-forget resolution complete
+
+        vm.UsernamePlaceholder.Should().Be("root (from the credential)");
+
+        vm.Password = "new-password";
+        vm.UsernamePlaceholder.Should().BeNull("saving writes a new keychain credential from the form's fields");
+
+        vm.Password = "";
+        vm.UsernamePlaceholder.Should().Be("root (from the credential)");
     }
 
     private static CredentialPickResult SshKeyPick() => new(
@@ -142,7 +223,8 @@ public sealed class NewConnectionViewModelCredentialTests
         vm.SelectedCredentialLabel.Should().Be("Bitwarden: deploy key (SSH key)");
         vm.SelectedCredentialKind.Should().Be(CredentialKind.SshKey);
         vm.ShowCredentialWarning.Should().BeFalse("an SSH key is a usable SSH credential");
-        vm.Username.Should().BeEmpty("a key entry has no username to pre-fill, and its fingerprint isn't one");
+        vm.Username.Should().BeEmpty();
+        vm.UsernamePlaceholder.Should().BeNull("a key entry has no username, and its fingerprint isn't one");
     }
 
     /// <summary>Issue #283: the picker hides keys for non-SSH protocols, but switching protocol after picking one must still warn.</summary>
@@ -188,7 +270,7 @@ public sealed class NewConnectionViewModelCredentialTests
     }
 
     [AvaloniaFact]
-    public async Task BrowseCredentialCommand_DoesNotOverwriteAnAlreadyTypedUsername()
+    public async Task BrowseCredentialCommand_LeavesATypedUsernameAlone()
     {
         var (vm, _) = MakeViewModel();
         vm.Username = "already-typed";

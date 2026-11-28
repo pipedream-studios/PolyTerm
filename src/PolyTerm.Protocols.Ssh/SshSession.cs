@@ -56,6 +56,9 @@ public sealed class SshSession : IProtocolSession
     /// <inheritdoc />
     public string? FileTransferUnavailableReason => _transfer is null ? _fileTransferUnavailableReason : null;
 
+    /// <inheritdoc />
+    public string? LoginUsername { get; private set; }
+
     internal const string SftpNotOfferedReason = "This host doesn't provide SFTP.";
     internal const string SftpFailedReason = "SFTP couldn't be started for this session. See the log for details.";
 
@@ -149,7 +152,8 @@ public sealed class SshSession : IProtocolSession
         var profile  = _ctx.Profile;
         var host     = profile.Host ?? throw new InvalidOperationException("No host configured.");
         var port     = profile.Port ?? 22;
-        var username = GetSetting(profile.Settings, "username") ?? Environment.UserName;
+        var username = UsernameResolver.Resolve(profile.Settings, credential) ?? Environment.UserName;
+        LoginUsername = username;
         var termType = GetSetting(profile.Settings, "terminalType") ?? "xterm-256color";
         var keepAlive = GetIntSetting(profile.Settings, "keepAliveSeconds") ?? 30;
 
@@ -167,7 +171,7 @@ public sealed class SshSession : IProtocolSession
             var hop = jumpChain[i];
             var hopHost = hop.Profile.Host ?? throw new InvalidOperationException("Jump host has no host configured.");
             var hopPort = hop.Profile.Port ?? 22;
-            var hopUsername = GetSetting(hop.Profile.Settings, "username") ?? Environment.UserName;
+            var hopUsername = UsernameResolver.Resolve(hop.Profile.Settings, hop.Credential) ?? Environment.UserName;
             var hopKeepAlive = GetIntSetting(hop.Profile.Settings, "keepAliveSeconds") ?? 30;
 
             var (connectHost, connectPort) = tunnelEndpoint ?? (hopHost, hopPort);

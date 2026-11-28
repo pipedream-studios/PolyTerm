@@ -20,7 +20,8 @@ public sealed class RloginSessionTests
             throw new InvalidOperationException("Rlogin sessions never evaluate a host key policy.");
     }
 
-    private static SessionContext MakeContext(int port, string? remoteUsername = null, string? localUsername = null)
+    private static SessionContext MakeContext(int port, string? remoteUsername = null, string? localUsername = null,
+        CredentialMaterial? credential = null)
     {
         var settings = new Dictionary<string, JsonElement>();
         if (remoteUsername is not null) settings["username"] = JsonSerializer.SerializeToElement(remoteUsername);
@@ -31,7 +32,37 @@ public sealed class RloginSessionTests
             SessionId = Guid.NewGuid(),
             Profile = new ConnectionProfile { Name = "rlogin-test", ProtocolId = "rlogin", Host = "127.0.0.1", Port = port, Settings = settings },
             HostKeyPolicy = new UnusedHostKeyPolicy(),
+            Credential = credential,
         };
+    }
+
+    /// <summary>Issue #347: the profile's username, then the credential's, then the OS user. Blank counts as missing.</summary>
+    [Theory]
+    [InlineData("from-profile", "from-credential", "from-profile")]
+    [InlineData(null, "from-credential", "from-credential")]
+    [InlineData("", "from-credential", "from-credential")]
+    [InlineData(null, "", null)]
+    public async Task ConnectAsync_PicksTheRemoteUsername_FromProfileThenCredentialThenOsUser(
+        string? profileUsername, string? credentialUsername, string? expected)
+    {
+        await using var server = new FakeRloginServer(ackByte: 0);
+        using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+        server.Start(cts.Token);
+
+        using var credential = new CredentialMaterial { Username = credentialUsername };
+        await using var session = new RloginSession(
+            MakeContext(server.Port, profileUsername, localUsername: "localuser", credential),
+            NullLogger<RloginSession>.Instance);
+        await session.ConnectAsync(cts.Token);
+
+        var deadline = DateTime.UtcNow + TimeSpan.FromSeconds(5);
+        while (server.ReceivedHandshake.Length == 0 && DateTime.UtcNow < deadline)
+            await Task.Delay(20, cts.Token);
+
+        var remoteUser = expected ?? Environment.UserName;
+        server.ReceivedHandshake.Should().Equal(
+            Encoding.ASCII.GetBytes($"\0localuser\0{remoteUser}\0xterm-256color/38400\0"));
+        session.LoginUsername.Should().Be(remoteUser);
     }
 
     [Fact]

@@ -1,5 +1,4 @@
 using System.Globalization;
-using System.Text.Json;
 using PolyTerm.Engine;
 
 namespace PolyTerm.App.Macros;
@@ -11,7 +10,9 @@ namespace PolyTerm.App.Macros;
 /// </summary>
 internal static class MacroExpander
 {
-    public static string Expand(string template, ConnectionProfile? profile, string? sessionTitle)
+    /// <param name="loginUsername">The active session's <see cref="IProtocolSession.LoginUsername"/>.</param>
+    public static string Expand(string template, ConnectionProfile? profile, string? sessionTitle,
+        string? loginUsername = null)
     {
         if (profile is null)
             return template.Replace("{{sessionTitle}}", sessionTitle ?? "");
@@ -20,14 +21,11 @@ internal static class MacroExpander
             .Replace("{{host}}", profile.Host ?? "")
             .Replace("{{port}}", profile.Port?.ToString(CultureInfo.InvariantCulture) ?? "")
             .Replace("{{name}}", profile.Name)
-            .Replace("{{username}}", GetUsername(profile))
+            // The session's own answer first: it may have taken the username from the credential, which
+            // isn't available here. Without one, the profile's, then the OS user.
+            .Replace("{{username}}", loginUsername
+                ?? UsernameResolver.Resolve(profile.Settings, credential: null)
+                ?? Environment.UserName)
             .Replace("{{sessionTitle}}", sessionTitle ?? "");
     }
-
-    // Mirrors SshSession.ConnectAsync's own username fallback, since SSH stores username in
-    // Settings rather than as a top-level ConnectionProfile property.
-    private static string GetUsername(ConnectionProfile profile) =>
-        profile.Settings.TryGetValue("username", out var v) && v.ValueKind == JsonValueKind.String
-            ? v.GetString() ?? Environment.UserName
-            : Environment.UserName;
 }
