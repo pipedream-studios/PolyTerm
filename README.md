@@ -49,7 +49,8 @@ The name: *poly* (many) + *term* (terminal/protocol endpoint) — one client, ev
   screen, bracketed paste, mouse reporting, OSC title, wide-char/CJK cell support) — not a
   WebView/xterm.js wrapper, so no bundled-Chromium dependency
 - Session recording to asciicast v2 or raw log, with pause/resume
-- Multi-session broadcast — send the same input to every open terminal session at once
+- Multi-session broadcast — send the same input to every open terminal session at once (serial
+  consoles are left out)
 
 **Connection management**
 - Hierarchical connection tree with folders and per-property inheritance (a profile can defer any

@@ -84,4 +84,55 @@ public sealed class SessionManagerTests
         await act.Should().ThrowAsync<InvalidOperationException>()
             .WithMessage("stop-before-connect");
     }
+
+    /// <summary>
+    /// Both sessions have a terminal, so only the declared capability tells them apart (a serial
+    /// console must not receive a command meant for SSH hosts, #352). Both ids are passed in, as a
+    /// caller that doesn't filter would, because the engine is what enforces this.
+    /// </summary>
+    [Fact]
+    public async Task BroadcastInputAsync_SendsOnlyToProtocolsDeclaringInputBroadcast()
+    {
+        var registry = new Mock<IProtocolRegistry>();
+        var capableTerminal = RegisterTerminalProtocol(registry, "ssh",
+            ProtocolCapabilities.Terminal | ProtocolCapabilities.InputBroadcast);
+        var excludedTerminal = RegisterTerminalProtocol(registry, "serial", ProtocolCapabilities.Terminal);
+
+        var manager = new SessionManager(
+            registry.Object,
+            Mock.Of<IProfileStore>(),
+            Array.Empty<ICredentialProvider>(),
+            Mock.Of<IHostKeyPolicy>(),
+            NullLogger<SessionManager>.Instance);
+
+        var ct = TestContext.Current.CancellationToken;
+        var capable = await manager.OpenDirectAsync(new ConnectionProfile { Name = "Host", ProtocolId = "ssh" }, ct);
+        var excluded = await manager.OpenDirectAsync(new ConnectionProfile { Name = "Console", ProtocolId = "serial" }, ct);
+        var data = "reboot\r"u8.ToArray();
+
+        await manager.BroadcastInputAsync(data, [capable.SessionId, excluded.SessionId], ct);
+
+        capableTerminal.Verify(
+            t => t.SendInputAsync(It.IsAny<ReadOnlyMemory<byte>>(), It.IsAny<CancellationToken>()), Times.Once);
+        excludedTerminal.Verify(
+            t => t.SendInputAsync(It.IsAny<ReadOnlyMemory<byte>>(), It.IsAny<CancellationToken>()), Times.Never);
+    }
+
+    /// <summary>Registers a protocol whose sessions all share the returned terminal channel.</summary>
+    private static Mock<ITerminalChannel> RegisterTerminalProtocol(
+        Mock<IProtocolRegistry> registry, string protocolId, ProtocolCapabilities capabilities)
+    {
+        var terminal = new Mock<ITerminalChannel>();
+
+        var descriptor = new Mock<IProtocolDescriptor>();
+        descriptor.Setup(d => d.Capabilities).Returns(capabilities);
+        descriptor.Setup(d => d.CreateSession(It.IsAny<SessionContext>()))
+            .Returns((SessionContext ctx) =>
+                Mock.Of<IProtocolSession>(s => s.SessionId == ctx.SessionId
+                    && s.Profile == ctx.Profile
+                    && s.Terminal == terminal.Object));
+
+        registry.Setup(r => r.Find(protocolId)).Returns(descriptor.Object);
+        return terminal;
+    }
 }

@@ -59,7 +59,8 @@ they describe what each suite covers rather than the current totals.
 - **`tests/PolyTerm.Engine.Tests`** (12 tests) — `ProfileStoreTests.cs`: save/retrieve, delete, folder
   children, update, plus 6 folder-inheritance cases (including a deliberate tripwire proving
   `Settings` inheritance doesn't actually work — see `ResolveAsync_DoesNotInheritSettings_KnownGap`).
-  `SessionManagerTests.cs`: jump-host cycle detection via the public `OpenAsync` contract.
+  `SessionManagerTests.cs`: jump-host cycle detection via the public `OpenAsync` contract, and broadcast
+  input reaching only protocols that declare `InputBroadcast`.
 - **`tests/PolyTerm.Terminal.Tests`** (13 tests) — unchanged: the VT state machine and cell grid.
 - **`tests/PolyTerm.App.Tests`** (164 tests) — macro expansion, both importers (MobaXterm/mRemoteNG,
   the latter now including real password-decryption coverage), MCP name resolution, approval-gate

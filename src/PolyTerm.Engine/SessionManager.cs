@@ -201,8 +201,10 @@ internal sealed class SessionManager : ISessionManager
     }
 
     /// <summary>
-    /// Sends the same input bytes to every listed session that has a <see cref="IProtocolSession.Terminal"/>,
-    /// concurrently. Unknown session ids and sessions without a terminal channel are silently skipped.
+    /// Sends the same input bytes, concurrently, to every listed session that has a
+    /// <see cref="IProtocolSession.Terminal"/> and whose protocol declares
+    /// <see cref="ProtocolCapabilities.InputBroadcast"/>. Unknown session ids and all other sessions are
+    /// silently skipped. Filtering here means no caller can broadcast into a protocol that opted out.
     /// </summary>
     public async Task BroadcastInputAsync(ReadOnlyMemory<byte> data, IEnumerable<Guid> sessionIds, CancellationToken ct = default)
     {
@@ -212,13 +214,17 @@ internal sealed class SessionManager : ISessionManager
             targets = sessionIds
                 .Select(id => _sessions.TryGetValue(id, out var s) ? s : null)
                 .OfType<IProtocolSession>()
-                .Where(s => s.Terminal is not null)
+                .Where(s => s.Terminal is not null && AcceptsBroadcast(s))
                 .ToArray();
         }
 
         var tasks = targets.Select(s => s.Terminal!.SendInputAsync(data, ct).AsTask());
         await Task.WhenAll(tasks).ConfigureAwait(false);
     }
+
+    private bool AcceptsBroadcast(IProtocolSession session) =>
+        _registry.Find(session.Profile.ProtocolId) is { } descriptor
+        && descriptor.Capabilities.HasFlag(ProtocolCapabilities.InputBroadcast);
 
     private void OnSessionStateChanged(object? sender, SessionStateChangedEventArgs e)
     {
