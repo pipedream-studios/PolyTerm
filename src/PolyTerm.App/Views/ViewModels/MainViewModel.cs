@@ -44,7 +44,7 @@ public sealed partial class MainViewModel : ViewModelBase
     /// <summary>Opens a picker over <see cref="DetachedSessions"/> and returns the chosen one, or null if cancelled/empty. Same View-wiring pattern as <see cref="ConfirmCloseAsync"/>.</summary>
     public Func<IReadOnlyList<DetachedSessionItem>, Task<DetachedSessionItem?>>? PickDetachedSessionAsync { get; set; }
 
-    /// <summary>When true, text submitted via <see cref="BroadcastAsync"/> is sent to every open tab's terminal instead of just the active one.</summary>
+    /// <summary>When true, the broadcast bar is shown and <see cref="BroadcastAsync"/> sends the submitted text to every open tab that accepts broadcast input.</summary>
     [ObservableProperty] private bool _broadcastEnabled;
 
     /// <summary>Gates the connection tree sidebar's visibility — View &gt; Connection Tree (issue #74). Not persisted: resets to visible on each launch, matching this being a quick show/hide toggle rather than a saved layout preference.</summary>
@@ -282,7 +282,7 @@ public sealed partial class MainViewModel : ViewModelBase
     [RelayCommand]
     private void ToggleBroadcast() => BroadcastEnabled = !BroadcastEnabled;
 
-    /// <summary>Sends <paramref name="text"/> to every open tab that has a terminal, when <see cref="BroadcastEnabled"/> is on; otherwise a no-op.</summary>
+    /// <summary>Sends <paramref name="text"/> to every open tab that has a terminal, when <see cref="BroadcastEnabled"/> is on; otherwise a no-op. <see cref="ISessionManager.BroadcastInputAsync"/> then skips protocols that don't accept broadcast input, such as serial.</summary>
     [RelayCommand]
     private async Task BroadcastAsync(string text)
     {
