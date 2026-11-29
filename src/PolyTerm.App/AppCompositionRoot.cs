@@ -63,6 +63,7 @@ internal static class AppCompositionRoot
         // so a test-launched instance never risks colliding with (or a test client connecting to) an
         // already-running real PolyTerm.exe on the same pipe name.
         services.AddSingleton<IApprovalGate, ApprovalGateService>();
+        services.AddSingleton<McpConnectionReporter>();
         services.AddSingleton(sp => ActivatorUtilities.CreateInstance<McpBridgeService>(sp, McpPipe.ResolveForApp()));
 
         // Detected USB COM ports, surfaced as quick-connect entries at the bottom of the connection
