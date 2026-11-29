@@ -60,6 +60,12 @@ public sealed partial class MainViewModel : ViewModelBase
     private string? _connectionError;
     public bool HasConnectionError => ConnectionError is not null;
 
+    // True while the banner shows an MCP failure, which a later successful connection doesn't clear: an agent's
+    // next attempt could otherwise wipe it before anyone had seen it (issue #358). Any new value resets it.
+    private bool _keepConnectionError;
+
+    partial void OnConnectionErrorChanged(string? value) => _keepConnectionError = false;
+
     [ObservableProperty] [NotifyPropertyChangedFor(nameof(HasImportResult))]
     private string? _importResult;
     public bool HasImportResult => ImportResult is not null;
@@ -185,8 +191,14 @@ public sealed partial class MainViewModel : ViewModelBase
 
     public ConnectionTreeViewModel ConnectionTree { get; }
 
-    public MainViewModel(ISessionManager sessions, ConnectionTreeViewModel tree)
+    public MainViewModel(ISessionManager sessions, ConnectionTreeViewModel tree, McpBridge.McpConnectionReporter? mcp = null)
     {
+        if (mcp is not null)
+        {
+            mcp.BeginConnecting = name => BeginConnecting($"Connecting to {name}");
+            mcp.ConnectionFailed += OnMcpConnectionFailed;
+        }
+
         _sessions      = sessions;
         ConnectionTree = tree;
 
@@ -201,6 +213,13 @@ public sealed partial class MainViewModel : ViewModelBase
 
     private void OnConnectionError(object? sender, string message) =>
         Avalonia.Threading.Dispatcher.UIThread.Post(() => ConnectionError = message);
+
+    private void OnMcpConnectionFailed(object? sender, string message) =>
+        Avalonia.Threading.Dispatcher.UIThread.Post(() =>
+        {
+            ConnectionError = message;
+            _keepConnectionError = true;
+        });
 
     /// <summary>
     /// Closes or detaches <paramref name="tab"/>'s session per its profile's "On Close" setting
@@ -335,7 +354,7 @@ public sealed partial class MainViewModel : ViewModelBase
         var tab = new SessionTabViewModel(e.Session) { OnCloseRequested = t => CloseTabAsync(t) };
         Avalonia.Threading.Dispatcher.UIThread.Post(() =>
         {
-            ConnectionError = null;
+            if (!_keepConnectionError) ConnectionError = null;
             Tabs.Add(tab);
             ActiveTab = tab;
         });

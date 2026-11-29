@@ -207,7 +207,10 @@ its own `Dictionary<Guid, SessionEntry>` populated by subscribing to `SessionOpe
 `connection_open` resolves a saved profile by name (case-insensitive exact match wins, else an
 unambiguous substring match, else a clear error listing candidates) or by exact `profile_id`, then
 calls `OpenAsync` like the GUI does — the resulting session shows up as a real tab automatically,
-since `MainViewModel` subscribes to the same `SessionOpened` event.
+since `MainViewModel` subscribes to the same `SessionOpened` event. A connect that fails never raises
+it, so the bridge also tells the window through `McpConnectionReporter` (#358): the status bar shows the
+attempt, and a failure shows in the error banner, marked `MCP:`. A later successful connection doesn't
+clear that banner.
 
 `IApprovalGate` (`PolyTerm.App/McpBridge/Approval/`) sits in front of every state-changing tool —
 not under `PolyTerm.Mcp/Approval/` as `polyterm-spec.md` §4.7 originally sketched, because that's a

@@ -44,6 +44,7 @@ internal sealed class McpBridgeService : IDisposable, IAsyncDisposable
     private readonly IApprovalGate _gate;
     private readonly ILogger<McpBridgeService> _logger;
     private readonly McpAuditLogger _audit;
+    private readonly McpConnectionReporter? _reporter;
 
     private readonly Dictionary<Guid, SessionEntry> _tracked = [];
     private readonly HashSet<Guid> _attached = [];
@@ -85,10 +86,11 @@ internal sealed class McpBridgeService : IDisposable, IAsyncDisposable
     /// so <c>PolyTerm.App.Tests</c> can run a real instance on a private pipe name without conflicting
     /// with a live app. <paramref name="auditLogPath"/> similarly defaults to the real
     /// <c>mcp-audit.log</c> in the app's config directory but can be overridden so tests don't write
-    /// to it.
+    /// to it. <paramref name="reporter"/> is how <c>connection_open</c> shows its progress and failures in the window.
     /// </summary>
-    public McpBridgeService(ISessionManager sessions, IProfileStore profiles, IApprovalGate gate, ILogger<McpBridgeService> logger, string? pipeName = null, string? auditLogPath = null)
+    public McpBridgeService(ISessionManager sessions, IProfileStore profiles, IApprovalGate gate, ILogger<McpBridgeService> logger, string? pipeName = null, string? auditLogPath = null, McpConnectionReporter? reporter = null)
     {
+        _reporter = reporter;
         _sessions = sessions;
         _profiles = profiles;
         _gate     = gate;
@@ -562,14 +564,16 @@ internal sealed class McpBridgeService : IDisposable, IAsyncDisposable
     /// <see cref="ISessionManager.OpenAsync"/>. Newly opened sessions are picked up automatically by
     /// <see cref="OnSessionOpened"/> — the same handler used for GUI-opened ones — so no separate
     /// tracking step is needed here, and the session shows up as a real tab in the running app too.
+    /// A failed connect gets no tab, so it's reported to the window through <see cref="McpConnectionReporter"/>
+    /// as well as being returned to the client. Internal (not private) so <c>PolyTerm.App.Tests</c> can call it directly.
     /// </summary>
-    private async Task<object> ConnectionOpenAsync(JsonElement @params, CancellationToken ct)
+    internal async Task<object> ConnectionOpenAsync(JsonElement @params, CancellationToken ct)
     {
         var profile = await ResolveProfileForOpenAsync(@params, ct).ConfigureAwait(false);
 
         var approval = await GateCheckAsync(McpAction.ConnectionOpen, profile, $"open a new {profile.ProtocolId} session", ct).ConfigureAwait(false);
 
-        var session = await _sessions.OpenAsync(profile.Id, ct).ConfigureAwait(false);
+        var session = await OpenAndReportAsync(profile, ct).ConfigureAwait(false);
         return new
         {
             session_id = session.SessionId.ToString(),
@@ -578,6 +582,23 @@ internal sealed class McpBridgeService : IDisposable, IAsyncDisposable
             state      = session.State.ToString(),
             approval   = approval.ToResponse(),
         };
+    }
+
+    /// <summary>Opens a session for <paramref name="profile"/>, showing it in the window as in progress, and as an error if it fails.</summary>
+    private async Task<IProtocolSession> OpenAndReportAsync(ConnectionProfile profile, CancellationToken ct)
+    {
+        using var connecting = _reporter?.Connecting(profile.Name);
+        try
+        {
+            return await _sessions.OpenAsync(profile.Id, ct).ConfigureAwait(false);
+        }
+        // Not a failure to show when it's the bridge stopping. A timeout inside the connect also surfaces as a
+        // cancellation, with our token not cancelled, and that one is reported.
+        catch (Exception ex) when (!(ex is OperationCanceledException && ct.IsCancellationRequested))
+        {
+            _reporter?.Failed(profile.Name, ex.Message);
+            throw;
+        }
     }
 
     /// <summary>Internal (not private) so <c>PolyTerm.App.Tests</c> can exercise the name-resolution logic directly without going through the named pipe.</summary>
