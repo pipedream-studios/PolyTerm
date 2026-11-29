@@ -27,6 +27,18 @@ public sealed class NativeMethodsTests
     }
 
     [Fact]
+    public void LegacyCrypto_Md4AndRc4_AreAvailable()
+    {
+        if (!NativeMethods.TryLoadLibrary())
+            Assert.Skip("The native RDP shim isn't built for this platform (see native/PolyTerm-rdp-shim).");
+
+        // On Windows they come from legacy.dll next to the shim, which OpenSSL didn't find (issue #425).
+        // A machine with its own OpenSSL install could pass this regardless; the packaging smoke test
+        // (packaging/windows/test-rdp-legacy-crypto.ps1) also checks which legacy.dll was loaded.
+        NativeMethods.prdp_legacy_crypto_available().Should().Be(1);
+    }
+
+    [Fact]
     public void SetClipboardText_MarshalsAndReachesTheShim()
     {
         if (!NativeMethods.TryLoadLibrary())

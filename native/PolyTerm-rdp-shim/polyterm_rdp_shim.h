@@ -112,6 +112,13 @@ void prdp_disconnect(prdp_handle* handle);
  */
 void prdp_free(prdp_handle* handle);
 
+/*
+ * Returns 1 if FreeRDP can use MD4 and RC4, 0 if not. On Windows they come from OpenSSL's legacy
+ * provider, legacy.dll next to the shim (issue #425). For tests and the packaging smoke test; the
+ * app doesn't need to call it.
+ */
+int32_t prdp_legacy_crypto_available(void);
+
 #ifdef __cplusplus
 }
 #endif

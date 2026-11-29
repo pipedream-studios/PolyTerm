@@ -7,6 +7,7 @@ set(CMAKE_POSITION_INDEPENDENT_CODE ON)
 add_library(polyterm_rdp_shim SHARED
     polyterm_rdp_shim.c
     polyterm_rdp_clipboard.c
+    polyterm_rdp_crypto.c
 )
 
 target_include_directories(polyterm_rdp_shim
@@ -49,6 +50,13 @@ if(WIN32 OR VCPKG_TOOLCHAIN)
     target_link_libraries(polyterm_rdp_shim
         PRIVATE freerdp-client winpr
     )
+
+    if(WIN32)
+        # polyterm_rdp_crypto.c calls OpenSSL itself, to tell it where legacy.dll is. This is the
+        # same libcrypto FreeRDP uses: vcpkg builds it for the freerdp port.
+        find_package(OpenSSL REQUIRED)
+        target_link_libraries(polyterm_rdp_shim PRIVATE OpenSSL::Crypto)
+    endif()
 else()
     find_package(PkgConfig REQUIRED)
     # freerdp3 alone only covers the core protocol library; freerdp_client_context_new and friends

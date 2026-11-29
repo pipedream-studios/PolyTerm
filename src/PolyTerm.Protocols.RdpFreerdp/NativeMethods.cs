@@ -104,6 +104,10 @@ internal static partial class NativeMethods
     [LibraryImport(LibraryName)]
     public static partial void prdp_free(nint handle);
 
+    /// <summary>1 if FreeRDP can use MD4 and RC4. For tests; the app doesn't call it.</summary>
+    [LibraryImport(LibraryName)]
+    public static partial int prdp_legacy_crypto_available();
+
     /// <summary>
     /// Probes whether the native shim can actually be loaded on this platform/RID — used by
     /// <see cref="RdpFreerdpProtocolDescriptor.IsAvailable"/> for capability gating (never throws).

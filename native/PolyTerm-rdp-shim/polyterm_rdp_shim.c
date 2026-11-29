@@ -9,6 +9,7 @@
 
 #include "polyterm_rdp_shim.h"
 #include "polyterm_rdp_clipboard.h"
+#include "polyterm_rdp_crypto.h"
 
 #include <inttypes.h>
 #include <stdio.h>
@@ -376,6 +377,8 @@ prdp_handle* prdp_connect(const char* host, int32_t port, const char* username,
 	if (WSAStartup(MAKEWORD(2, 2), &wsa_data) != 0)
 		return NULL;
 #endif
+
+	prdp_init_openssl();
 
 	RDP_CLIENT_ENTRY_POINTS entry = { 0 };
 	entry.Size = sizeof(RDP_CLIENT_ENTRY_POINTS);
