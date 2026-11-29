@@ -1,3 +1,4 @@
+using System.Diagnostics.CodeAnalysis;
 using System.Text.Json;
 using Avalonia;
 using Avalonia.Controls.ApplicationLifetimes;
@@ -17,11 +18,26 @@ namespace PolyTerm.App.McpBridge.Approval;
 /// styling per <see cref="McpAction"/> (e.g. "Delete"/red for <see cref="McpAction.SftpDelete"/>, but
 /// a plain "Run"/"Connect"/etc. for non-destructive actions) rather than SFTP's hardcoded "Delete".
 /// </summary>
+[SuppressMessage("Design", "CA1001:Types that own disposable fields should be disposable",
+    Justification = "A SemaphoreSlim only holds something to dispose once AvailableWaitHandle is read, which nothing here does.")]
 internal sealed class ApprovalGateService : IApprovalGate
 {
     private readonly ILogger<ApprovalGateService> _logger;
+    private readonly Func<McpAction, ConnectionProfile, string, Task<ApprovalDecision>> _prompt;
 
-    public ApprovalGateService(ILogger<ApprovalGateService> logger) => _logger = logger;
+    // One approval dialog at a time (issue #414). Calls run concurrently, and a pile of modal dialogs invites
+    // clicking through them without reading which one is on top.
+    private readonly SemaphoreSlim _dialogTurn = new(1, 1);
+
+    public ApprovalGateService(ILogger<ApprovalGateService> logger) : this(logger, PromptAsync) { }
+
+    /// <summary><paramref name="prompt"/> stands in for the dialog, so that <c>PolyTerm.App.Tests</c> can answer it.</summary>
+    internal ApprovalGateService(ILogger<ApprovalGateService> logger,
+        Func<McpAction, ConnectionProfile, string, Task<ApprovalDecision>> prompt)
+    {
+        _logger = logger;
+        _prompt = prompt;
+    }
 
     public async Task<ApprovalDecision> CheckAsync(McpAction action, ConnectionProfile profile, string detail, CancellationToken ct = default)
     {
@@ -29,7 +45,7 @@ internal sealed class ApprovalGateService : IApprovalGate
         {
             "Allow" => ApprovalDecision.ByPolicy("Allow"),
             "Deny"  => ApprovalDecision.ByPolicy("Deny"),
-            _       => await PromptAsync(action, profile, detail, ct).ConfigureAwait(false), // "Prompt" or anything unrecognized
+            _       => await PromptInTurnAsync(action, profile, detail, ct).ConfigureAwait(false), // "Prompt" or anything unrecognized
         };
 
         _logger.LogInformation("MCP approval: {Action} on '{Profile}' -> {Decision} (policy={Policy}, decided_by={DecidedBy}): {Detail}",
@@ -58,7 +74,18 @@ internal sealed class ApprovalGateService : IApprovalGate
         return App.Settings.McpApprovalPolicy;
     }
 
-    private static async Task<ApprovalDecision> PromptAsync(McpAction action, ConnectionProfile profile, string detail, CancellationToken ct)
+    /// <summary>
+    /// Shows the dialog once no other approval dialog is open. <paramref name="ct"/> gives up that wait; it
+    /// doesn't close a dialog that's already open.
+    /// </summary>
+    private async Task<ApprovalDecision> PromptInTurnAsync(McpAction action, ConnectionProfile profile, string detail, CancellationToken ct)
+    {
+        await _dialogTurn.WaitAsync(ct).ConfigureAwait(false);
+        try { return await _prompt(action, profile, detail).ConfigureAwait(false); }
+        finally { _dialogTurn.Release(); }
+    }
+
+    private static async Task<ApprovalDecision> PromptAsync(McpAction action, ConnectionProfile profile, string detail)
     {
         var title   = "MCP approval required";
         var message = $"An AI agent wants to {Describe(action)} on \"{profile.Name}\":\n\n{detail}";

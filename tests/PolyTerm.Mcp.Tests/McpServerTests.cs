@@ -1,4 +1,6 @@
+using System.Text;
 using System.Text.Json;
+using System.Threading.Channels;
 using AwesomeAssertions;
 using Xunit;
 
@@ -232,6 +234,123 @@ public sealed class McpServerTests
         using var doc = await RunAndParseAsync(server, new { id = 1, method = "tools/call", @params = new { name = "connection_open" } });
 
         doc.RootElement.GetProperty("error").GetProperty("message").GetString().Should().Be("Denied by MCP approval policy.");
+    }
+
+    [Fact]
+    public async Task ToolsList_MarksOnlyTheToolsThatChangeNothingAsReadOnly()
+    {
+        var server = new McpServer(new FakePolyTermClient());
+
+        using var doc = await RunAndParseAsync(server, new { id = 1, method = "tools/list" });
+
+        var readOnly = doc.RootElement.GetProperty("result").GetProperty("tools")
+            .EnumerateArray()
+            .Where(t => t.TryGetProperty("annotations", out var a) && a.GetProperty("readOnlyHint").GetBoolean())
+            .Select(t => t.GetProperty("name").GetString());
+
+        readOnly.Should().BeEquivalentTo(
+            ["session_list", "connection_list", "terminal_read", "sftp_list", "sftp_read", "framebuffer_screenshot"]);
+    }
+
+    /// <summary>stdin that delivers lines when the test sends them, and ends when the test says so.</summary>
+    private sealed class LiveInput : TextReader
+    {
+        private readonly Channel<string> _lines = Channel.CreateUnbounded<string>();
+
+        public void Send(object request) => _lines.Writer.TryWrite(JsonSerializer.Serialize(request));
+
+        public void End() => _lines.Writer.TryComplete();
+
+        public override async ValueTask<string?> ReadLineAsync(CancellationToken cancellationToken) =>
+            await _lines.Reader.WaitToReadAsync(cancellationToken) && _lines.Reader.TryRead(out var line) ? line : null;
+    }
+
+    /// <summary>stdout that hands each response line to the test as it's written.</summary>
+    private sealed class LiveOutput : TextWriter
+    {
+        private readonly Channel<string> _lines = Channel.CreateUnbounded<string>();
+
+        public override Encoding Encoding => Encoding.UTF8;
+
+        public override Task WriteLineAsync(ReadOnlyMemory<char> buffer, CancellationToken cancellationToken = default)
+        {
+            _lines.Writer.TryWrite(buffer.ToString());
+            return Task.CompletedTask;
+        }
+
+        public override Task FlushAsync(CancellationToken cancellationToken) => Task.CompletedTask;
+
+        public async Task<int> NextIdAsync()
+        {
+            using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+            using var doc = JsonDocument.Parse(await _lines.Reader.ReadAsync(cts.Token));
+            return doc.RootElement.GetProperty("id").GetInt32();
+        }
+    }
+
+    private static object ToolCall(int id, string name) => new { id, method = "tools/call", @params = new { name } };
+
+    private static JsonElement EmptyResult() => JsonDocument.Parse("{}").RootElement.Clone();
+
+    [Fact]
+    public async Task WhileAToolCallRuns_LaterRequestsAreAnswered()
+    {
+        var slow = new TaskCompletionSource<JsonElement>();
+        var client = new FakePolyTermClient
+        {
+            OnCallAsync = method => method == "connection_open" ? slow.Task : Task.FromResult(EmptyResult()),
+        };
+        var stdin = new LiveInput();
+        var stdout = new LiveOutput();
+        var running = new McpServer(client).RunAsync(stdin, stdout, TestContext.Current.CancellationToken);
+
+        stdin.Send(ToolCall(1, "connection_open"));
+        stdin.Send(ToolCall(2, "session_list"));
+        stdin.Send(new { id = 3, method = "ping" });
+
+        (await stdout.NextIdAsync()).Should().Be(2);
+        (await stdout.NextIdAsync()).Should().Be(3);
+
+        slow.SetResult(EmptyResult());
+        (await stdout.NextIdAsync()).Should().Be(1);
+
+        stdin.End();
+        await running.WaitAsync(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken);
+    }
+
+    [Fact]
+    public async Task ToolCalls_ReachTheClient_InTheOrderTheyWereRead()
+    {
+        // None finishes until all have been made, so each one has to be started before the one ahead completes.
+        var release = new TaskCompletionSource<JsonElement>();
+        var client = new FakePolyTermClient { OnCallAsync = _ => release.Task };
+        var names = Enumerable.Range(1, 50).Select(i => $"tool_{i}").ToArray();
+        var input = string.Concat(names.Select((name, i) => JsonSerializer.Serialize(ToolCall(i + 1, name)) + "\n"));
+
+        var running = new McpServer(client).RunAsync(new StringReader(input), new StringWriter(), TestContext.Current.CancellationToken);
+        release.SetResult(EmptyResult());
+        await running.WaitAsync(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken);
+
+        client.Calls.Select(c => c.Method).Should().Equal(names);
+    }
+
+    [Fact]
+    public async Task WhenInputEnds_RunningCallsAreStillAnswered()
+    {
+        var slow = new TaskCompletionSource<JsonElement>();
+        var client = new FakePolyTermClient { OnCallAsync = _ => slow.Task };
+        var stdin = new LiveInput();
+        var stdout = new LiveOutput();
+        var running = new McpServer(client).RunAsync(stdin, stdout, TestContext.Current.CancellationToken);
+
+        stdin.Send(ToolCall(1, "terminal_execute"));
+        stdin.End();
+        await Task.Delay(100, TestContext.Current.CancellationToken);
+        running.IsCompleted.Should().BeFalse();
+
+        slow.SetResult(EmptyResult());
+        (await stdout.NextIdAsync()).Should().Be(1);
+        await running.WaitAsync(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken);
     }
 
     [Fact]

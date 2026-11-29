@@ -42,6 +42,158 @@ public sealed class PolyTermClientTests
         }
     }
 
+    /// <summary>A bridge end the test drives by hand: reads requests and answers them in whatever order it likes.</summary>
+    private sealed class ManualServer : IAsyncDisposable
+    {
+        private readonly NamedPipeServerStream _pipe;
+        private readonly StreamReader _reader;
+        private readonly StreamWriter _writer;
+        private readonly Task _connected;
+
+        public ManualServer(string pipeName, CancellationToken ct)
+        {
+            _pipe = new NamedPipeServerStream(pipeName, PipeDirection.InOut, 1,
+                PipeTransmissionMode.Byte, PipeOptions.Asynchronous);
+            var utf8 = new UTF8Encoding(false);
+            _reader = new StreamReader(_pipe, utf8, leaveOpen: true);
+            _writer = new StreamWriter(_pipe, utf8, leaveOpen: true);
+            _connected = _pipe.WaitForConnectionAsync(ct);
+        }
+
+        public async Task<(int Id, string Method, JsonElement Params)> ReadAsync(CancellationToken ct)
+        {
+            await _connected;
+            var line = await _reader.ReadLineAsync(ct) ?? throw new EndOfStreamException();
+            using var doc = JsonDocument.Parse(line);
+            var root = doc.RootElement;
+            return (root.GetProperty("id").GetInt32(), root.GetProperty("method").GetString()!, root.GetProperty("params").Clone());
+        }
+
+        public async Task AnswerAsync(int id, object result, CancellationToken ct)
+        {
+            await _writer.WriteLineAsync(JsonSerializer.Serialize(new { id, result }).AsMemory(), ct);
+            await _writer.FlushAsync(ct);
+        }
+
+        public ValueTask DisposeAsync() => _pipe.DisposeAsync();
+    }
+
+    [Fact]
+    public async Task CallAsync_ConcurrentCalls_EachGetTheirOwnResponse_InAnyOrder()
+    {
+        var pipeName = NewPipeName();
+        using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+        await using var server = new ManualServer(pipeName, cts.Token);
+        using var client = new PolyTermClient(pipeName, connectTimeoutMs: 2_000);
+
+        var first  = client.CallAsync("first", ct: cts.Token);
+        var second = client.CallAsync("second", ct: cts.Token);
+        var a = await server.ReadAsync(cts.Token);
+        var b = await server.ReadAsync(cts.Token);
+
+        await server.AnswerAsync(b.Id, new { method = b.Method }, cts.Token);
+        (await second).GetProperty("method").GetString().Should().Be("second");
+        first.IsCompleted.Should().BeFalse();
+
+        await server.AnswerAsync(a.Id, new { method = a.Method }, cts.Token);
+        (await first).GetProperty("method").GetString().Should().Be("first");
+    }
+
+    [Fact]
+    public async Task CallAsync_SendsRequests_InTheOrderTheCallsWereMade()
+    {
+        var pipeName = NewPipeName();
+        using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+        await using var server = new ManualServer(pipeName, cts.Token);
+        using var client = new PolyTermClient(pipeName, connectTimeoutMs: 2_000);
+        var names = Enumerable.Range(1, 50).Select(i => $"call_{i}").ToArray();
+
+        // Made back to back, before the first has even connected.
+        var calls = names.Select(name => client.CallAsync(name, ct: cts.Token)).ToArray();
+
+        var received = new List<(int Id, string Method, JsonElement Params)>();
+        foreach (var _ in names)
+            received.Add(await server.ReadAsync(cts.Token));
+        received.Select(r => r.Method).Should().Equal(names);
+
+        foreach (var request in received)
+            await server.AnswerAsync(request.Id, new { }, cts.Token);
+        await Task.WhenAll(calls);
+    }
+
+    [Fact]
+    public async Task CallAsync_WhenPolyTermGoesAway_EveryWaitingCallFails_NamingIt()
+    {
+        var pipeName = NewPipeName();
+        using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+        var server = new ManualServer(pipeName, cts.Token);
+        using var client = new PolyTermClient(pipeName, connectTimeoutMs: 2_000);
+
+        var first  = client.CallAsync("terminal_execute", ct: cts.Token);
+        var second = client.CallAsync("sftp_read", ct: cts.Token);
+        await server.ReadAsync(cts.Token);
+        await server.ReadAsync(cts.Token);
+        await server.DisposeAsync();
+
+        (await FluentActions.Awaiting(() => first).Should().ThrowAsync<InvalidOperationException>())
+            .WithMessage("Lost connection to PolyTerm during 'terminal_execute'*");
+        (await FluentActions.Awaiting(() => second).Should().ThrowAsync<InvalidOperationException>())
+            .WithMessage("Lost connection to PolyTerm during 'sftp_read'*");
+    }
+
+    [Fact]
+    public async Task CallAsync_Cancelled_StopsWaiting_AndLeavesTheConnectionUsable()
+    {
+        var pipeName = NewPipeName();
+        using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+        await using var server = new ManualServer(pipeName, cts.Token);
+        using var client = new PolyTermClient(pipeName, connectTimeoutMs: 2_000);
+
+        using var giveUp = new CancellationTokenSource();
+        var abandoned = client.CallAsync("slow", ct: giveUp.Token);
+        var slow = await server.ReadAsync(cts.Token);
+        await giveUp.CancelAsync();
+        await FluentActions.Awaiting(() => abandoned).Should().ThrowAsync<OperationCanceledException>();
+
+        var next = client.CallAsync("next", ct: cts.Token);
+        var request = await server.ReadAsync(cts.Token);
+        await server.AnswerAsync(slow.Id, new { method = "slow" }, cts.Token); // late, and ignored
+        await server.AnswerAsync(request.Id, new { method = request.Method }, cts.Token);
+
+        (await next).GetProperty("method").GetString().Should().Be("next");
+    }
+
+    /// <summary>
+    /// More than the pipe can buffer going both ways at once. The client has to keep reading while it writes
+    /// (the deadlock seen in issue #321), and write each request whole.
+    /// </summary>
+    [Fact]
+    public async Task CallAsync_LargeRequestsAndResponsesAtOnce_DoNotDeadlock()
+    {
+        var pipeName = NewPipeName();
+        using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        await using var server = new ManualServer(pipeName, cts.Token);
+        using var client = new PolyTermClient(pipeName, connectTimeoutMs: 2_000);
+        const int count = 40;
+        var large = new string('x', 200_000);
+
+        var calls = Enumerable.Range(0, count)
+            .Select(i => client.CallAsync($"call_{i}", new { content = large }, cts.Token))
+            .ToArray();
+
+        // The server answers each request before reading the next, as the bridge did before issue #414.
+        for (var i = 0; i < count; i++)
+        {
+            var request = await server.ReadAsync(cts.Token);
+            request.Params.GetProperty("content").GetString().Should().HaveLength(large.Length);
+            await server.AnswerAsync(request.Id, new { method = request.Method, text = large }, cts.Token);
+        }
+
+        var results = await Task.WhenAll(calls);
+        results.Select(r => r.GetProperty("method").GetString())
+            .Should().Equal(Enumerable.Range(0, count).Select(i => $"call_{i}"));
+    }
+
     [Fact]
     public async Task CallAsync_WhenPolyTermNotRunning_ThrowsClearError()
     {

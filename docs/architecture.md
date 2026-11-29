@@ -198,7 +198,7 @@ MCP client (e.g. Claude Code)
         |   sftp_write/delete/rename) -----------------------------------------------------> IApprovalGate.CheckAsync first
         v
   ApprovalGateService: per-connection Settings["mcpPolicy"], else AppSettings.McpApprovalPolicy,
-  else Prompt (blocks on a real ConfirmDialog on the UI thread)
+  else Prompt (blocks on a real ConfirmDialog on the UI thread, one dialog at a time)
 ```
 
 `McpBridgeService` never called `ISessionManager.OpenAsync` at all until `connection_open` was
@@ -211,6 +211,30 @@ since `MainViewModel` subscribes to the same `SessionOpened` event. A connect th
 it, so the bridge also tells the window through `McpConnectionReporter` (#358): the status bar shows the
 attempt, and a failure shows in the error banner, marked `MCP:`. A later successful connection doesn't
 clear that banner.
+
+### Concurrent calls (#414)
+
+A slow call (a connect, a long `terminal_execute`, an unanswered approval prompt) mustn't hold up
+unrelated ones, so nothing on the path handles one request at a time:
+
+- `McpServer` reads the next stdio line while tool calls run. `PolyTermClient` writes requests one at a
+  time, in the order the calls were made, and a read loop matches each response to its call by ID. Both
+  ends write whole lines under a lock.
+- `McpBridgeService` runs each request on its own task. `McpSessionQueue` makes calls on the same
+  session run one at a time, in the order they were read, across all pipe clients. Calls on other
+  sessions, or naming none, don't wait.
+- Two reads skip that queue, so a long command can be watched: `terminal_read` and
+  `framebuffer_screenshot`. `attach_*` calls skip it too (a person is typing), and each finishes before
+  the next request on its connection is read.
+- When a client disconnects, its calls still waiting for a session or an approval dialog are dropped.
+  Ones already running finish. Cancelling a single call isn't supported yet (#423).
+- The rate limit stays one per pipe connection, so concurrent calls don't raise a client's limit.
+
+The client matters too. Claude Code 2.1.332 only sends the calls in one message together when their
+tools are marked `readOnlyHint` (tested 2026-11-29), so the tools that change nothing are marked:
+`session_list`, `connection_list`, `terminal_read`, `sftp_list`, `sftp_read` and
+`framebuffer_screenshot`. A slow `connection_open` still holds back the rest of **its own message** in
+that client. Calls from subagents, or from other clients, aren't held back.
 
 `IApprovalGate` (`PolyTerm.App/McpBridge/Approval/`) sits in front of every state-changing tool —
 not under `PolyTerm.Mcp/Approval/` as `polyterm-spec.md` §4.7 originally sketched, because that's a

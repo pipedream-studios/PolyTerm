@@ -29,7 +29,7 @@ namespace PolyTerm.App.Tests;
 /// This test talks to a real <see cref="McpBridgeService"/> instance over a real named pipe (a
 /// private, per-test pipe name so it can't conflict with a live app) — not mocks for the pipe itself
 /// — since the bug was specifically about real OS-level pipe I/O behavior that a mock would never
-/// have caught in the first place. Every request routed through the real <c>HandleRequestAsync</c>
+/// have caught in the first place. Every request routed through the real <c>HandleConnectionAsync</c>
 /// reads <c>App.Settings.McpMaxCallsPerMinute</c> for rate limiting, so this class is in the
 /// <c>AppSettings</c> xUnit collection too (see <see cref="AppSettingsTestCollection"/>).
 /// </summary>
