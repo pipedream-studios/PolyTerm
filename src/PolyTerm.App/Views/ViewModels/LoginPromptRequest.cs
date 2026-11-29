@@ -5,4 +5,7 @@ namespace PolyTerm.App.ViewModels;
 /// <param name="Message">Why a login is being asked for.</param>
 /// <param name="Username">The username that was tried, to pre-fill. Null if there wasn't one.</param>
 /// <param name="Domain">The domain that was tried, likewise.</param>
-public sealed record LoginPromptRequest(string ConnectionName, string Message, string? Username, string? Domain);
+/// <param name="CanSave">Whether the dialog offers to save the login to the connection (issue #413).</param>
+/// <param name="Save">Whether that offer starts ticked: true once the user has ticked it for an earlier attempt of the same connect.</param>
+public sealed record LoginPromptRequest(
+    string ConnectionName, string Message, string? Username, string? Domain, bool CanSave = false, bool Save = false);

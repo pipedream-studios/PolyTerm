@@ -30,7 +30,7 @@ public sealed class ConnectionTreeLoginPromptTests
         public ConnectionTreeViewModel Tree { get; }
         public ConnectionNodeViewModel Node { get; }
         public List<LoginPromptRequest> Prompts { get; } = [];
-        public Queue<TypedLogin?> Answers { get; } = new();
+        public Queue<LoginPromptResult?> Answers { get; } = new();
         public List<string> Errors { get; } = [];
         public int Connecting { get; private set; }
 
@@ -81,6 +81,8 @@ public sealed class ConnectionTreeLoginPromptTests
     private static TypedLogin Login(string username = "alice") =>
         new() { Username = username, Password = "not-a-real-password" };
 
+    private static LoginPromptResult Answer(TypedLogin login) => new(login, Save: false);
+
     private static CredentialFailureException Failure(CredentialFailure failure, string? username = null, string? domain = null) =>
         new(failure) { Username = username, Domain = domain };
 
@@ -92,7 +94,7 @@ public sealed class ConnectionTreeLoginPromptTests
         var h = new Harness();
         h.FirstConnectThrows(Failure(failure, "bob", "CORP"));
         var login = Login();
-        h.Answers.Enqueue(login);
+        h.Answers.Enqueue(Answer(login));
         h.ConnectWith(login);
 
         await h.ConnectAsync();
@@ -111,8 +113,8 @@ public sealed class ConnectionTreeLoginPromptTests
         h.FirstConnectThrows(Failure(CredentialFailure.Missing));
         var wrong = Login("carol");
         var right = Login();
-        h.Answers.Enqueue(wrong);
-        h.Answers.Enqueue(right);
+        h.Answers.Enqueue(Answer(wrong));
+        h.Answers.Enqueue(Answer(right));
         h.ConnectWith(wrong, Failure(CredentialFailure.Rejected, "carol"));
         h.ConnectWith(right);
 
@@ -144,7 +146,7 @@ public sealed class ConnectionTreeLoginPromptTests
         var h = new Harness();
         h.FirstConnectThrows(Failure(CredentialFailure.Missing));
         var wrong = Login();
-        h.Answers.Enqueue(wrong);
+        h.Answers.Enqueue(Answer(wrong));
         h.Answers.Enqueue(null);
         h.ConnectWith(wrong, Failure(CredentialFailure.Rejected));
 
@@ -189,7 +191,7 @@ public sealed class ConnectionTreeLoginPromptTests
         var h = new Harness();
         h.FirstConnectThrows(Failure(CredentialFailure.Rejected));
         var login = Login();
-        h.Answers.Enqueue(login);
+        h.Answers.Enqueue(Answer(login));
         h.ConnectWith(login, new TimeoutException("Didn't finish"));
 
         await h.ConnectAsync();
@@ -217,10 +219,10 @@ public sealed class ConnectionTreeLoginPromptTests
     {
         var h = new Harness();
         h.FirstConnectThrows(Failure(CredentialFailure.Missing));
-        var dialogs = new List<TaskCompletionSource<TypedLogin?>>();
+        var dialogs = new List<TaskCompletionSource<LoginPromptResult?>>();
         h.Tree.AskForLogin = _ =>
         {
-            var dialog = new TaskCompletionSource<TypedLogin?>(TaskCreationOptions.RunContinuationsAsynchronously);
+            var dialog = new TaskCompletionSource<LoginPromptResult?>(TaskCreationOptions.RunContinuationsAsynchronously);
             lock (dialogs) dialogs.Add(dialog);
             return dialog.Task;
         };

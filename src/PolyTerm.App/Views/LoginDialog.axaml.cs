@@ -7,7 +7,8 @@ namespace PolyTerm.App.Views;
 
 /// <summary>
 /// Asks for a username, password and domain after a connect was missing a login or had it rejected
-/// (issue #412). Closes with a <see cref="TypedLogin"/>, or null if cancelled or closed any other way.
+/// (issue #412), optionally offering to save them (issue #413). Closes with a <see cref="LoginPromptResult"/>,
+/// or null if cancelled or closed any other way.
 /// </summary>
 public sealed partial class LoginDialog : Window
 {
@@ -24,6 +25,8 @@ public sealed partial class LoginDialog : Window
         MessageText.Text = request.Message;
         UsernameBox.Text = request.Username ?? "";
         DomainBox.Text   = request.Domain ?? "";
+        SaveBox.IsVisible = request.CanSave;
+        SaveBox.IsChecked = request.CanSave && request.Save;
         UpdateConnectButton();
     }
 
@@ -41,12 +44,13 @@ public sealed partial class LoginDialog : Window
     {
         if (string.IsNullOrWhiteSpace(UsernameBox.Text)) return;
         var domain = DomainBox.Text?.Trim();
-        Close(new TypedLogin
+        var login = new TypedLogin
         {
             Username = UsernameBox.Text.Trim(),
             Password = PasswordBox.Text ?? "",
             Domain   = string.IsNullOrEmpty(domain) ? null : domain,
-        });
+        };
+        Close(new LoginPromptResult(login, Save: SaveBox.IsVisible && SaveBox.IsChecked == true));
     }
 
     private void Cancel_Click(object? sender, RoutedEventArgs e) => Close(null);
