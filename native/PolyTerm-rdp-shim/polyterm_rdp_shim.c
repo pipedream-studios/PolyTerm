@@ -116,6 +116,82 @@ static DWORD prdp_verify_certificate(freerdp* instance, const char* host, UINT16
 	return 2;
 }
 
+/* freerdp_client_context_new installs FreeRDP's command-line client callbacks, several of which
+   prompt on stdin/stdout. Nobody can answer inside an app, so the connect would hang (issue #409).
+   prdp_client_new replaces each of those with one of the functions below, which never read from
+   anywhere. VerifyCertificateEx above is another; LogonErrorInfo and RetryDialog only log, so
+   FreeRDP's own stay. */
+
+/* TLS and standard RDP security call this on every connect, filled-in credentials included, and
+   FALSE cancels the connect. As FreeRDP's own callback does there, carry on with whatever there is,
+   empty strings too: that's how xrdp gets to show its login screen. Every other reason means
+   credentials are needed and there's nowhere to get them (NLA with a blank username, say). */
+static BOOL prdp_authenticate(freerdp* instance, char** username, char** password, char** domain,
+                              rdp_auth_reason reason)
+{
+	(void)instance;
+	(void)domain;
+	if (reason == AUTH_TLS || reason == AUTH_RDP)
+		return *username != NULL && *password != NULL;
+	return FALSE;
+}
+
+static BOOL prdp_choose_smartcard(freerdp* instance, SmartcardCertInfo** cert_list, DWORD count,
+                                  DWORD* choice, BOOL gateway)
+{
+	(void)instance;
+	(void)cert_list;
+	(void)count;
+	(void)choice;
+	(void)gateway;
+	return FALSE;
+}
+
+/* Not expected to run while FreeRDP_IgnoreCertificate is on. 0 rejects the certificate. */
+static DWORD prdp_verify_changed_certificate(freerdp* instance, const char* host, UINT16 port,
+                                             const char* common_name, const char* subject,
+                                             const char* issuer, const char* fingerprint,
+                                             const char* old_subject, const char* old_issuer,
+                                             const char* old_fingerprint, DWORD flags)
+{
+	(void)instance;
+	(void)host;
+	(void)port;
+	(void)common_name;
+	(void)subject;
+	(void)issuer;
+	(void)fingerprint;
+	(void)old_subject;
+	(void)old_issuer;
+	(void)old_fingerprint;
+	(void)flags;
+	return 0;
+}
+
+/* An RD Gateway's message. One that needs consent can't be agreed to for the user. */
+static BOOL prdp_present_gateway_message(freerdp* instance, UINT32 type, BOOL isDisplayMandatory,
+                                         BOOL isConsentMandatory, size_t length,
+                                         const WCHAR* message)
+{
+	(void)instance;
+	(void)type;
+	(void)isDisplayMandatory;
+	(void)length;
+	(void)message;
+	return !isConsentMandatory;
+}
+
+/* Entra ID sign-in, which would ask for a URL to be pasted back in. */
+static BOOL prdp_get_access_token(freerdp* instance, AccessTokenType tokenType, char** token,
+                                  size_t count, ...)
+{
+	(void)instance;
+	(void)tokenType;
+	(void)token;
+	(void)count;
+	return FALSE;
+}
+
 /* FreeRDP loads the cliprdr channel when FreeRDP_RedirectClipboard is on (prdp_connect sets it
    from share_clipboard); these hand it to our handlers once it's up, and take it away again before
    it's torn down. */
@@ -176,6 +252,11 @@ static BOOL prdp_client_new(freerdp* instance, rdpContext* context)
 	instance->PostConnect = prdp_post_connect;
 	instance->PostDisconnect = prdp_post_disconnect;
 	instance->VerifyCertificateEx = prdp_verify_certificate;
+	instance->VerifyChangedCertificateEx = prdp_verify_changed_certificate;
+	instance->AuthenticateEx = prdp_authenticate;
+	instance->ChooseSmartcard = prdp_choose_smartcard;
+	instance->PresentGatewayMessage = prdp_present_gateway_message;
+	instance->GetAccessToken = prdp_get_access_token;
 	return TRUE;
 }
 
