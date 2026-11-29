@@ -1,4 +1,5 @@
 using System.Collections.ObjectModel;
+using System.Diagnostics.CodeAnalysis;
 using System.Text.Json;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
@@ -15,6 +16,8 @@ namespace PolyTerm.App.ViewModels;
 /// never-persisted nodes for detected USB COM ports at the bottom of the tree (issue #33) — see
 /// <see cref="BuildDetectedPortNodes"/>.
 /// </summary>
+[SuppressMessage("Design", "CA1001:Types that own disposable fields should be disposable",
+    Justification = "A SemaphoreSlim only holds something to dispose once AvailableWaitHandle is read, which nothing here does.")]
 public sealed partial class ConnectionTreeViewModel : ViewModelBase
 {
     /// <summary>Above this many detected ports, group them under one folder node instead of listing them flat.</summary>
@@ -42,6 +45,16 @@ public sealed partial class ConnectionTreeViewModel : ViewModelBase
 
     /// <summary>Reports a node's connection as in progress (set by <see cref="MainViewModel"/> to drive the status bar); the result is disposed when the attempt finishes.</summary>
     public Func<string, IDisposable>? BeginConnecting { get; set; }
+
+    /// <summary>
+    /// Asks the user for a login after a connect they started from the tree was missing one or had it rejected
+    /// (issue #412); null from it means they cancelled. Set by <see cref="Views.MainWindow"/>. Only the tree asks:
+    /// MCP and the CLI open sessions through <see cref="ISessionManager"/> themselves, so they can't.
+    /// </summary>
+    public Func<LoginPromptRequest, Task<TypedLogin?>>? AskForLogin { get; set; }
+
+    // So that connections failing together don't stack their dialogs on top of each other.
+    private readonly SemaphoreSlim _loginPrompt = new(1, 1);
 
     /// <summary>Raises <see cref="ErrorOccurred"/>; called by child <see cref="ConnectionNodeViewModel"/> commands that can't raise it directly.</summary>
     internal void NotifyError(string message) =>
@@ -185,11 +198,48 @@ public sealed partial class ConnectionTreeViewModel : ViewModelBase
     /// Opens a session for <paramref name="node"/>. Ad-hoc nodes (detected USB COM ports — issue #33)
     /// were never saved to the profile store, so they connect via <see cref="ISessionManager.OpenDirectAsync"/>
     /// with the node's own in-memory <see cref="ConnectionProfile"/> instead of resolving by id.
+    /// <para/>
+    /// A login that's missing or rejected is asked for through <see cref="AskForLogin"/> and tried again. Every
+    /// attempt takes an answer from the user, so nothing here can lock an account by retrying on its own.
+    /// Cancelling throws the last attempt's error.
     /// </summary>
     internal async Task ConnectNodeAsync(ConnectionNodeViewModel node)
     {
-        using var _ = BeginConnecting?.Invoke(node.Name);
-        await (node.IsAdHoc ? _sessions.OpenDirectAsync(node.Profile) : _sessions.OpenAsync(node.Profile.Id)).ConfigureAwait(false);
+        Func<Task> connect = () => node.IsAdHoc ? _sessions.OpenDirectAsync(node.Profile) : _sessions.OpenAsync(node.Profile.Id);
+        while (true)
+        {
+            try
+            {
+                // Disposed on the way out of this block, so nothing shows as connecting while the dialog is up.
+                using var _ = BeginConnecting?.Invoke(node.Name);
+                await connect().ConfigureAwait(false);
+                return;
+            }
+            // An ad-hoc node has no saved profile to reconnect by id. The other account failures aren't asked
+            // about: typing the same account's password again can't fix them.
+            catch (CredentialFailureException ex) when (!node.IsAdHoc && AskForLogin is { } ask
+                && ex.Failure is CredentialFailure.Missing or CredentialFailure.Rejected)
+            {
+                var request = new LoginPromptRequest(node.Name, ex.Message, ex.Username, ex.Domain);
+                if (await AskOneAtATimeAsync(ask, request).ConfigureAwait(false) is not { } login)
+                    throw;
+                connect = () => _sessions.OpenWithLoginAsync(node.Profile.Id, login);
+            }
+        }
+    }
+
+    private async Task<TypedLogin?> AskOneAtATimeAsync(
+        Func<LoginPromptRequest, Task<TypedLogin?>> ask, LoginPromptRequest request)
+    {
+        await _loginPrompt.WaitAsync().ConfigureAwait(false);
+        try
+        {
+            return await ask(request).ConfigureAwait(false);
+        }
+        finally
+        {
+            _loginPrompt.Release();
+        }
     }
 
     /// <summary>Deletes the node's profile from the store and reloads the tree. A no-op for ad-hoc nodes (issue #33) — they were never saved, so there's nothing to delete.</summary>

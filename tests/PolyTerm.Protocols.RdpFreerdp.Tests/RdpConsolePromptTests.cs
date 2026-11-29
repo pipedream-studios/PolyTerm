@@ -53,7 +53,9 @@ public sealed class RdpConsolePromptTests
 
         var (_, error) = await ConnectAsync(SecurityProtocol.Nla, "someone", "not-a-real-password", refuseWith: status);
 
-        error.Should().BeOfType<CredentialFailureException>().Which.Failure.Should().Be(expected);
+        var failure = error.Should().BeOfType<CredentialFailureException>().Subject;
+        failure.Failure.Should().Be(expected);
+        failure.Username.Should().Be("someone", "it's what the login dialog pre-fills");
     }
 
     /// <summary>

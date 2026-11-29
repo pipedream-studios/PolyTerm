@@ -15,7 +15,10 @@ internal static class RdpConnectError
     /// The shim had no credentials to give when FreeRDP asked. FreeRDP reports that as "connection
     /// cancelled", the same as an ordinary abort, so the code alone can't tell.
     /// </param>
-    public static Exception ToException(string? message, uint errorCode, bool credentialsMissing)
+    /// <param name="username">The username the connect tried, to go with a credential failure.</param>
+    /// <param name="domain">The domain it tried, likewise.</param>
+    public static Exception ToException(string? message, uint errorCode, bool credentialsMissing,
+        string? username = null, string? domain = null)
     {
         var freerdpError = new InvalidOperationException(message ?? "RDP connection failed.");
         CredentialFailure? failure = credentialsMissing ? CredentialFailure.Missing : errorCode switch
@@ -33,6 +36,10 @@ internal static class RdpConnectError
             // FreeRDP only guesses that from a TLS error that gave no reason.
             _ => null,
         };
-        return failure is { } known ? new CredentialFailureException(known, freerdpError) : freerdpError;
+        return failure is { } known
+            ? new CredentialFailureException(known, freerdpError) { Username = NullIfBlank(username), Domain = NullIfBlank(domain) }
+            : freerdpError;
     }
+
+    private static string? NullIfBlank(string? value) => string.IsNullOrWhiteSpace(value) ? null : value;
 }

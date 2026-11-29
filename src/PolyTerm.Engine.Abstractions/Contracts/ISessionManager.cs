@@ -20,6 +20,13 @@ public interface ISessionManager
     Task<IProtocolSession> OpenAsync(Guid profileId, CancellationToken ct = default);
 
     /// <summary>
+    /// Like <see cref="OpenAsync"/>, but signs in with <paramref name="login"/>: its username, password and domain
+    /// replace the connection's own, and the saved credential isn't looked up. Nothing is saved, and the session
+    /// gets no credentials to reconnect with.
+    /// </summary>
+    Task<IProtocolSession> OpenWithLoginAsync(Guid profileId, TypedLogin login, CancellationToken ct = default);
+
+    /// <summary>
     /// Opens a session from a transient (unsaved) profile. Used for local shell tabs
     /// and future quick-connect flows where no vault entry exists.
     /// </summary>
