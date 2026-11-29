@@ -99,10 +99,17 @@ void prdp_send_key(prdp_handle* handle, int32_t down, uint32_t rdp_scancode);
  */
 void prdp_send_unicode_key(prdp_handle* handle, int32_t down, uint16_t unicode_code_point);
 
-/* Requests disconnect; on_state(0, NULL) fires once the background thread has actually stopped. */
+/*
+ * Requests disconnect; on_state(0, NULL) fires once the background thread has actually stopped. One
+ * sent just as a connect starts can be lost - prdp_free is what makes sure the thread stops.
+ */
 void prdp_disconnect(prdp_handle* handle);
 
-/* Releases all resources. Call only after on_state has reported disconnection. */
+/*
+ * Stops the connection if it's still going, waits for the background thread, then releases all
+ * resources. Callbacks can run until this returns. Never call it from one: it waits for the thread
+ * they run on. A name lookup in progress can't be interrupted, so it can take as long as that does.
+ */
 void prdp_free(prdp_handle* handle);
 
 #ifdef __cplusplus

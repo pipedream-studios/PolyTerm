@@ -1,13 +1,11 @@
 using System.IO.Pipes;
 using System.Net;
-using System.Net.Security;
 using System.Net.Sockets;
 using System.Runtime.InteropServices;
-using System.Security.Cryptography;
-using System.Security.Cryptography.X509Certificates;
 using AwesomeAssertions;
 using PolyTerm.Engine;
 using Xunit;
+using static PolyTerm.Protocols.RdpFreerdp.Tests.RdpStandInServer;
 
 namespace PolyTerm.Protocols.RdpFreerdp.Tests;
 
@@ -22,13 +20,6 @@ public sealed class RdpConsolePromptTests
     private static readonly TimeSpan Timeout = TimeSpan.FromSeconds(20);
     private const int SentBytes = 9;
     private const byte NlaMessageStart = 0x30;
-
-    private enum SecurityProtocol
-    {
-        Rdp = 0,
-        Tls = 1,
-        Nla = 2,
-    }
 
     [Fact]
     public async Task Nla_WithABlankUsername_FailsWithoutPromptingOnStdin()
@@ -149,12 +140,6 @@ public sealed class RdpConsolePromptTests
         sent.Skip(7).Should().Equal([0x7F, 0x65], "an MCS Connect Initial follows");
     }
 
-    private static void SkipIfNoShim()
-    {
-        if (!NativeMethods.TryLoadLibrary())
-            Assert.Skip("The native RDP shim isn't built for this platform (see native/PolyTerm-rdp-shim).");
-    }
-
     /// <summary>
     /// Connects to a stand-in server that picks <paramref name="protocol"/>. Returns the start of what the
     /// client sent after that (after the TLS handshake for NLA) - up to <see cref="SentBytes"/> bytes,
@@ -189,26 +174,13 @@ public sealed class RdpConsolePromptTests
         listener.Stop();
         await using var stream = client.GetStream();
 
-        // The client's X.224 Connection Request, in a TPKT header that carries the packet's length.
-        var header = new byte[4];
-        await stream.ReadExactlyAsync(header, ct);
-        await stream.ReadExactlyAsync(new byte[((header[2] << 8) | header[3]) - header.Length], ct);
-
-        // X.224 Connection Confirm carrying an RDP Negotiation Response that picks the protocol.
-        byte[] confirm =
-        [
-            0x03, 0x00, 0x00, 0x13,
-            0x0E, 0xD0, 0x00, 0x00, 0x12, 0x34, 0x00,
-            0x02, 0x00, 0x08, 0x00, (byte)protocol, 0x00, 0x00, 0x00,
-        ];
-        await stream.WriteAsync(confirm, ct);
+        await ReadConnectionRequestAsync(stream, ct);
+        await ConfirmAsync(stream, protocol, ct);
 
         if (protocol != SecurityProtocol.Nla)
             return await ReadStartAsync(stream, ct);
 
-        using var certificate = CreateCertificate();
-        await using var tls = new SslStream(stream);
-        await tls.AuthenticateAsServerAsync(new SslServerAuthenticationOptions { ServerCertificate = certificate }, ct);
+        await using var tls = await StartTlsAsync(stream, ct);
         var sent = await ReadStartAsync(tls, ct);
         if (refuseWith is { } status)
         {
@@ -252,15 +224,6 @@ public sealed class RdpConsolePromptTests
         {
             return []; // the client reset the connection
         }
-    }
-
-    private static X509Certificate2 CreateCertificate()
-    {
-        using var key = RSA.Create(2048);
-        var request = new CertificateRequest("CN=localhost", key, HashAlgorithmName.SHA256, RSASignaturePadding.Pkcs1);
-        using var certificate = request.CreateSelfSigned(DateTimeOffset.UtcNow.AddDays(-1), DateTimeOffset.UtcNow.AddDays(1));
-        // Round-tripped through PFX because Windows can't serve TLS with a key that only exists in memory.
-        return X509CertificateLoader.LoadPkcs12(certificate.Export(X509ContentType.Pfx), password: null);
     }
 
     /// <summary>

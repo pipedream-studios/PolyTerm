@@ -27,6 +27,14 @@ internal sealed class RdpFreerdpFramebufferChannel : IFramebufferChannel, IDispo
     private const ushort PtrFlagsWheel = 0x0200;
     private const ushort PtrFlagsWheelNegative = 0x0100;
 
+    /// <summary>
+    /// FreeRDP limits the TCP connect (15 seconds) and activation (9 seconds), but not the steps between:
+    /// a server that stops answering there would be waited on for good (issue #411). The same as SSH's.
+    /// </summary>
+    private static readonly TimeSpan DefaultConnectTimeout = TimeSpan.FromSeconds(30);
+
+    private readonly TimeSpan _connectTimeout;
+    private readonly TaskCompletionSource _released = new(TaskCreationOptions.RunContinuationsAsynchronously);
     private readonly object _lock = new();
     private readonly NativeMethods.FramebufferCallback _onFramebuffer;
     private readonly NativeMethods.StateCallback _onState;
@@ -66,9 +74,16 @@ internal sealed class RdpFreerdpFramebufferChannel : IFramebufferChannel, IDispo
     /// </summary>
     public event EventHandler<ClipboardPayload>? ClipboardReceived;
 
-    public RdpFreerdpFramebufferChannel(ILogger? logger = null)
+    /// <summary>
+    /// Completes once the native connection has been freed, which ends the shim's thread. Stays
+    /// incomplete if there never was one.
+    /// </summary>
+    internal Task Released => _released.Task;
+
+    public RdpFreerdpFramebufferChannel(ILogger? logger = null, TimeSpan? connectTimeout = null)
     {
         _logger = logger ?? NullLogger.Instance;
+        _connectTimeout = connectTimeout ?? DefaultConnectTimeout;
         // Kept as fields so these delegates - and the native thunks the CLR creates for them - stay
         // alive for the channel's whole lifetime; letting them get GC'd while the shim might still
         // call back would corrupt the process.
@@ -77,8 +92,13 @@ internal sealed class RdpFreerdpFramebufferChannel : IFramebufferChannel, IDispo
         _onClipboard = OnClipboard;
     }
 
-    /// <summary>Connects via the native shim and waits for the first state callback (success or failure) before returning.</summary>
+    /// <summary>
+    /// Connects via the native shim and waits for the first state callback (success or failure) before
+    /// returning. A connect that fails, times out or is cancelled frees the native connection itself,
+    /// without waiting for that: see <see cref="Released"/>.
+    /// </summary>
     /// <exception cref="CredentialFailureException">The login or the account is why the connect failed.</exception>
+    /// <exception cref="TimeoutException">The server didn't answer in time.</exception>
     /// <exception cref="InvalidOperationException">The connect failed for any other reason.</exception>
     public async Task ConnectAsync(string host, int port, string username, string password, string? domain,
                                    int width, int height, IReadOnlyList<RdpDriveShare> driveShares,
@@ -97,10 +117,21 @@ internal sealed class RdpFreerdpFramebufferChannel : IFramebufferChannel, IDispo
             throw new InvalidOperationException("The native RDP shim rejected the connection arguments.");
         _handle = handle;
 
-        await using var reg = ct.Register(() => _connectTcs.TrySetCanceled(ct));
-        var connected = await _connectTcs.Task.ConfigureAwait(false);
-        if (!connected)
-            throw _connectError!;
+        try
+        {
+            if (!await _connectTcs.Task.WaitAsync(_connectTimeout, ct).ConfigureAwait(false))
+                throw _connectError!;
+        }
+        catch (Exception ex)
+        {
+            // Not awaited, and not on this thread: freeing waits for the shim's thread, which may be in a
+            // name lookup that can't be interrupted, and the connect is over either way.
+            _ = Task.Run(Dispose, CancellationToken.None);
+            if (ex is TimeoutException)
+                throw new TimeoutException(
+                    $"The RDP connect to {host}:{port} didn't finish within {_connectTimeout.TotalSeconds:0} seconds.", ex);
+            throw;
+        }
     }
 
     /// <summary>
@@ -343,6 +374,9 @@ internal sealed class RdpFreerdpFramebufferChannel : IFramebufferChannel, IDispo
         {
             NativeMethods.prdp_disconnect(handle);
             NativeMethods.prdp_free(handle);
+            // The shim can call back until prdp_free returns, so the delegates have to last that long.
+            GC.KeepAlive(this);
+            _released.TrySetResult();
         }
     }
 }
