@@ -22,6 +22,20 @@ public interface ICredentialProvider
     Task<IReadOnlyList<CredentialSummary>> BrowseAsync(CancellationToken ct = default);
 }
 
+/// <summary>
+/// Implemented by an <see cref="ICredentialProvider"/> that can describe a saved reference from the reference
+/// alone. For a store that can't be listed, so looking the item up through
+/// <see cref="ICredentialProvider.BrowseAsync"/> would never find it (issue #405).
+/// </summary>
+public interface ICredentialDescriber
+{
+    /// <summary>
+    /// What <paramref name="reference"/> says about its item. The store isn't read, so this can't tell whether
+    /// the item is still there.
+    /// </summary>
+    CredentialSummary Describe(CredentialReference reference);
+}
+
 /// <summary>Implemented by an <see cref="ICredentialProvider"/> whose <see cref="ICredentialProvider.BrowseAsync"/> can succeed while leaving items out.</summary>
 public interface ICredentialBrowseNotice
 {

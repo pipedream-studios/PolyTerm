@@ -1,9 +1,11 @@
 using Avalonia.Headless.XUnit;
 using AwesomeAssertions;
+using Microsoft.Extensions.Logging.Abstractions;
 using Moq;
 using PolyTerm.App.Serial;
 using PolyTerm.App.ViewModels;
 using PolyTerm.Engine;
+using PolyTerm.Engine.Credentials;
 using Xunit;
 
 namespace PolyTerm.App.Tests;
@@ -359,6 +361,34 @@ public sealed class NewConnectionViewModelCredentialTests
 
         vm.SelectedCredentialLabel.Should().Be("Bitwarden: prod-server (root)",
             "issue #82 - reopening Edit Connection should show which vault entry the saved credential is bound to, not leave the label blank");
+        vm.ShowCredentialWarning.Should().BeFalse();
+    }
+
+    /// <summary>
+    /// Issue #405: the keychain can't be listed, so its label and username come from the reference. The real
+    /// provider is safe here: describing a reference doesn't touch the keychain.
+    /// </summary>
+    [AvaloniaTheory]
+    [InlineData("PolyTerm/abc|alice", "OS Keychain: saved password (alice)", "alice (from the credential)")]
+    [InlineData(@"PolyTerm/abc|CORP\al|ice", @"OS Keychain: saved password (CORP\al|ice)", @"CORP\al|ice (from the credential)")]
+    [InlineData("PolyTerm/abc|", "OS Keychain: saved password", null)]
+    [InlineData("PolyTerm/abc", "OS Keychain: saved password", null)]
+    public async Task OpeningExistingProfile_WithAKeychainCredential_TakesTheLabelAndUsernameFromTheReference(
+        string itemRef, string label, string? placeholder)
+    {
+        var provider = new OsKeychainProvider(NullLogger<OsKeychainProvider>.Instance);
+        var existing = new ConnectionProfile
+        {
+            Name = "prod", ProtocolId = "ssh",
+            Credential = new CredentialReference(OsKeychainProvider.Id, itemRef),
+        };
+
+        var (vm, _) = MakeViewModel([provider], existing);
+        await Task.Delay(50);
+
+        vm.SelectedCredentialLabel.Should().Be(label);
+        vm.UsernamePlaceholder.Should().Be(placeholder);
+        vm.SelectedCredentialKind.Should().Be(CredentialKind.Password);
         vm.ShowCredentialWarning.Should().BeFalse();
     }
 
