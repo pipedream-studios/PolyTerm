@@ -24,9 +24,12 @@ internal static partial class NativeMethods
     public delegate void FramebufferCallback(nint userData, nint buffer, int fullWidth, int fullHeight,
         int regionX, int regionY, int regionWidth, int regionHeight, int stride);
 
-    /// <summary>Matches the shim's <c>prdp_state_cb</c> — state 1 = connected, 0 = disconnected (message non-null on error).</summary>
+    /// <summary>
+    /// Matches the shim's <c>prdp_state_cb</c> — state 1 = connected, 0 = disconnected. The rest describe a
+    /// failed connect and are zero otherwise; see <see cref="RdpConnectError"/>.
+    /// </summary>
     [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
-    public delegate void StateCallback(nint userData, int state, nint message);
+    public delegate void StateCallback(nint userData, int state, nint message, uint errorCode, int credentialsMissing);
 
     /// <summary>
     /// Matches the shim's <c>prdp_clipboard_cb</c> — text was copied on the remote. <paramref name="data"/>

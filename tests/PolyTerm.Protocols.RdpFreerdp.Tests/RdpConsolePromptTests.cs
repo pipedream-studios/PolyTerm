@@ -6,6 +6,7 @@ using System.Runtime.InteropServices;
 using System.Security.Cryptography;
 using System.Security.Cryptography.X509Certificates;
 using AwesomeAssertions;
+using PolyTerm.Engine;
 using Xunit;
 
 namespace PolyTerm.Protocols.RdpFreerdp.Tests;
@@ -41,7 +42,74 @@ public sealed class RdpConsolePromptTests
 
         // It may still send a goodbye packet on the way out.
         sent.Take(1).Should().NotEqual([NlaMessageStart], "with no credentials to offer, the client gives up instead of starting NLA");
-        error.Message.Should().Contain("0x0002000B", "that's FreeRDP's \"connection cancelled\"");
+        var failure = error.Should().BeOfType<CredentialFailureException>().Subject;
+        failure.Failure.Should().Be(CredentialFailure.Missing);
+        failure.InnerException!.Message.Should().Contain("0x0002000B", "that's FreeRDP's \"connection cancelled\"");
+    }
+
+    /// <summary>The NTSTATUS values a server puts in its NLA reply to refuse a login.</summary>
+    [Theory]
+    [InlineData(0xC000006Du, CredentialFailure.Rejected)]           // STATUS_LOGON_FAILURE
+    [InlineData(0xC000006Au, CredentialFailure.Rejected)]           // STATUS_WRONG_PASSWORD
+    [InlineData(0xC0000071u, CredentialFailure.PasswordExpired)]    // STATUS_PASSWORD_EXPIRED
+    [InlineData(0xC0000224u, CredentialFailure.PasswordMustChange)] // STATUS_PASSWORD_MUST_CHANGE
+    [InlineData(0xC0000072u, CredentialFailure.AccountDisabled)]    // STATUS_ACCOUNT_DISABLED
+    [InlineData(0xC0000234u, CredentialFailure.AccountLockedOut)]   // STATUS_ACCOUNT_LOCKED_OUT
+    [InlineData(0xC0000193u, CredentialFailure.AccountExpired)]     // STATUS_ACCOUNT_EXPIRED
+    public async Task Nla_WhenTheServerRefusesTheLogin_SaysWhy(uint status, CredentialFailure expected)
+    {
+        SkipIfNoShim();
+
+        var (_, error) = await ConnectAsync(SecurityProtocol.Nla, "someone", "not-a-real-password", refuseWith: status);
+
+        error.Should().BeOfType<CredentialFailureException>().Which.Failure.Should().Be(expected);
+    }
+
+    /// <summary>
+    /// An abort ends in the same FreeRDP code as having no credentials, so the shim has to tell them apart.
+    /// </summary>
+    [Fact]
+    public async Task AbortedConnect_IsNotReportedAsMissingCredentials()
+    {
+        SkipIfNoShim();
+        var ct = TestContext.Current.CancellationToken;
+        using var listener = new TcpListener(IPAddress.Loopback, 0);
+        listener.Start();
+
+        var failed = new TaskCompletionSource<(uint ErrorCode, int CredentialsMissing)>(
+            TaskCreationOptions.RunContinuationsAsynchronously);
+        NativeMethods.FramebufferCallback onFramebuffer = (_, _, _, _, _, _, _, _, _) => { };
+        NativeMethods.ClipboardCallback onClipboard = (_, _, _) => { };
+        NativeMethods.StateCallback onState = (_, _, message, errorCode, credentialsMissing) =>
+        {
+            if (message != 0) failed.TrySetResult((errorCode, credentialsMissing));
+        };
+
+        // The channel's own cancellation stops waiting for the shim, so this goes to the shim itself.
+        var handle = NativeMethods.Connect("127.0.0.1", ((IPEndPoint)listener.LocalEndpoint).Port, "someone",
+            "not-a-real-password", "", 1024, 768, [], [], 0, false, onFramebuffer, onState, onClipboard, 0);
+        handle.Should().NotBe(0);
+        try
+        {
+            // Accepted and then left unanswered, so the connect is still waiting when it's aborted.
+            using var client = await listener.AcceptTcpClientAsync(ct).AsTask().WaitAsync(Timeout, ct);
+            await client.GetStream().ReadExactlyAsync(new byte[4], ct).AsTask().WaitAsync(Timeout, ct);
+            listener.Stop();
+            NativeMethods.prdp_disconnect(handle);
+
+            var (errorCode, credentialsMissing) = await failed.Task.WaitAsync(Timeout, ct);
+
+            errorCode.Should().Be(0x0002000Bu, "that's FreeRDP's \"connection cancelled\"");
+            credentialsMissing.Should().Be(0);
+        }
+        finally
+        {
+            NativeMethods.prdp_disconnect(handle);
+            NativeMethods.prdp_free(handle);
+            GC.KeepAlive(onFramebuffer);
+            GC.KeepAlive(onState);
+            GC.KeepAlive(onClipboard);
+        }
     }
 
     [Fact]
@@ -91,26 +159,29 @@ public sealed class RdpConsolePromptTests
     /// Connects to a stand-in server that picks <paramref name="protocol"/>. Returns the start of what the
     /// client sent after that (after the TLS handshake for NLA) - up to <see cref="SentBytes"/> bytes,
     /// none if it sent nothing more - and the error the connect ended with: it always fails, as the server
-    /// goes no further.
+    /// goes no further. <paramref name="refuseWith"/> (NLA only) is an NTSTATUS to turn the login down
+    /// with; without it the server just hangs up.
     /// </summary>
-    private static async Task<(byte[] Sent, InvalidOperationException Error)> ConnectAsync(
-        SecurityProtocol protocol, string username, string password)
+    private static async Task<(byte[] Sent, Exception Error)> ConnectAsync(
+        SecurityProtocol protocol, string username, string password, uint? refuseWith = null)
     {
         var ct = TestContext.Current.CancellationToken;
         using var listener = new TcpListener(IPAddress.Loopback, 0);
         listener.Start();
-        var server = ServeAsync(listener, protocol, ct);
+        var server = ServeAsync(listener, protocol, refuseWith, ct);
 
         using var channel = new RdpFreerdpFramebufferChannel();
         var connect = channel.ConnectAsync("127.0.0.1", ((IPEndPoint)listener.LocalEndpoint).Port, username,
             password, domain: null, 1024, 768, [], shareClipboard: false, ct);
 
         var sent = await server.WaitAsync(Timeout, ct);
-        var error = await Assert.ThrowsAsync<InvalidOperationException>(() => connect.WaitAsync(Timeout, ct));
+        var error = await Assert.ThrowsAnyAsync<Exception>(() => connect.WaitAsync(Timeout, ct));
+        error.Should().NotBeOfType<TimeoutException>();
         return (sent, error);
     }
 
-    private static async Task<byte[]> ServeAsync(TcpListener listener, SecurityProtocol protocol, CancellationToken ct)
+    private static async Task<byte[]> ServeAsync(TcpListener listener, SecurityProtocol protocol, uint? refuseWith,
+        CancellationToken ct)
     {
         using var client = await listener.AcceptTcpClientAsync(ct);
         // FreeRDP tries again once if the connection drops this early. Refuse that: left listening, the
@@ -138,7 +209,34 @@ public sealed class RdpConsolePromptTests
         using var certificate = CreateCertificate();
         await using var tls = new SslStream(stream);
         await tls.AuthenticateAsServerAsync(new SslServerAuthenticationOptions { ServerCertificate = certificate }, ct);
-        return await ReadStartAsync(tls, ct);
+        var sent = await ReadStartAsync(tls, ct);
+        if (refuseWith is { } status)
+        {
+            // CredSSP's TSRequest carrying only the version (6) and an errorCode.
+            byte[] refusal =
+            [
+                0x30, 0x0D,
+                0xA0, 0x03, 0x02, 0x01, 0x06,
+                0xA4, 0x06, 0x02, 0x04, (byte)(status >> 24), (byte)(status >> 16), (byte)(status >> 8), (byte)status,
+            ];
+            await tls.WriteAsync(refusal, ct);
+            // Hanging up straight away could reach the client before it has read the refusal.
+            await ReadToEndAsync(tls, ct);
+        }
+
+        return sent;
+    }
+
+    private static async Task ReadToEndAsync(Stream stream, CancellationToken ct)
+    {
+        try
+        {
+            await stream.CopyToAsync(Stream.Null, ct).WaitAsync(Timeout, ct);
+        }
+        catch (IOException)
+        {
+            // The client reset the connection.
+        }
     }
 
     private static async Task<byte[]> ReadStartAsync(Stream stream, CancellationToken ct)

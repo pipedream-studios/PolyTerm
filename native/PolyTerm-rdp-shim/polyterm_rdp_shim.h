@@ -32,8 +32,15 @@ typedef void (*prdp_framebuffer_cb)(void* user_data, const uint8_t* buffer, int3
                                     int32_t full_height, int32_t region_x, int32_t region_y,
                                     int32_t region_width, int32_t region_height, int32_t stride);
 
-/* state: 1 = connected, 0 = disconnected (clean or after an error - message is non-null on error). */
-typedef void (*prdp_state_cb)(void* user_data, int32_t state, const char* message);
+/*
+ * state: 1 = connected, 0 = disconnected (clean or after an error). The rest describe a failed connect,
+ * and are NULL/0 otherwise: message says what went wrong, error_code is freerdp_get_last_error's, and
+ * credentials_missing is 1 if FreeRDP asked for credentials and there were none to give (issue #410).
+ * error_code can't say that itself: it's then "connection cancelled", the same as after
+ * prdp_disconnect.
+ */
+typedef void (*prdp_state_cb)(void* user_data, int32_t state, const char* message,
+                              uint32_t error_code, int32_t credentials_missing);
 
 /*
  * Fired when text is copied on the remote side. data is the remote clipboard's CF_UNICODETEXT,
