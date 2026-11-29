@@ -386,7 +386,7 @@ prdp_handle* prdp_connect(const char* host, int32_t port, const char* username,
 
 	rdpContext* context = freerdp_client_context_new(&entry);
 	if (context == NULL)
-		return NULL;
+		goto fail;
 
 	prdpContext* ctx = (prdpContext*)context;
 	ctx->on_framebuffer = on_framebuffer;
@@ -423,30 +423,29 @@ prdp_handle* prdp_connect(const char* host, int32_t port, const char* username,
 	if (ok && drive_count > 0)
 		ok = prdp_add_drives(settings, drive_names, drive_paths, drive_count);
 
-	if (!ok)
-	{
-		freerdp_client_context_free(context);
-		return NULL;
-	}
-
-	prdp_handle* handle = (prdp_handle*)malloc(sizeof(prdp_handle));
+	prdp_handle* handle = ok ? (prdp_handle*)malloc(sizeof(prdp_handle)) : NULL;
 	if (handle == NULL)
-	{
-		freerdp_client_context_free(context);
-		return NULL;
-	}
+		goto fail;
 	handle->context = context;
 
 	ctx->thread = CreateThread(NULL, 0, prdp_thread_proc, context, 0, NULL);
 	if (ctx->thread == NULL)
 	{
 		free(handle);
-		freerdp_client_context_free(context);
-		return NULL;
+		goto fail;
 	}
 	ctx->thread_started = 1;
 
 	return handle;
+
+fail:
+	if (context != NULL)
+		freerdp_client_context_free(context);
+#ifdef _WIN32
+	/* There's no handle for prdp_free to match the WSAStartup above with. */
+	WSACleanup();
+#endif
+	return NULL;
 }
 
 void prdp_send_mouse(prdp_handle* handle, uint16_t flags, int32_t x, int32_t y)
@@ -494,7 +493,14 @@ void prdp_free(prdp_handle* handle)
 		prdpContext* ctx = (prdpContext*)handle->context;
 		if (ctx->thread_started)
 		{
-			WaitForSingleObject(ctx->thread, INFINITE);
+			/* One abort isn't enough: freerdp_connect, and the retry it makes (freerdp_reconnect),
+			   each reset it as they start, so one that comes just before is lost - and a server that
+			   has gone silent would then be waited on for good (issue #411). Repeat it until the
+			   thread has gone. */
+			do
+			{
+				freerdp_abort_connect_context(handle->context);
+			} while (WaitForSingleObject(ctx->thread, 100) == WAIT_TIMEOUT);
 			CloseHandle(ctx->thread);
 		}
 		freerdp_client_context_free(handle->context);
