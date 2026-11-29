@@ -517,6 +517,9 @@ public sealed partial class NewConnectionViewModel : ViewModelBase
     /// exactly the bug being fixed. Setting <see cref="SelectedCredentialLabel"/> also makes the
     /// existing "Clear" button appear (its IsVisible binding already keys off that same property in
     /// NewConnectionWindow.axaml) — no XAML changes needed for that half of the issue.
+    /// <para/>
+    /// A provider that's an <see cref="ICredentialDescriber"/> (the OS keychain, which can't be browsed) is asked
+    /// about the reference instead (issue #405).
     /// </summary>
     private async Task ResolveExistingCredentialLabelAsync()
     {
@@ -531,8 +534,9 @@ public sealed partial class NewConnectionViewModel : ViewModelBase
 
         try
         {
-            var items = await provider.BrowseAsync().ConfigureAwait(true);
-            var match = items.FirstOrDefault(i => i.ItemRef == reference.ItemRef);
+            var match = provider is ICredentialDescriber describer
+                ? describer.Describe(reference)
+                : (await provider.BrowseAsync().ConfigureAwait(true)).FirstOrDefault(i => i.ItemRef == reference.ItemRef);
             // Browsing can be slow; don't overwrite a pick or a Clear made while it ran.
             if (_pickedCredential is not null || _credentialCleared) return;
             SelectedCredentialKind = match?.Kind;

@@ -10,7 +10,7 @@ namespace PolyTerm.Engine.Credentials;
 /// Credential provider backed by the OS secret store:
 /// DPAPI / Credential Manager on Windows, Keychain on macOS, libsecret on Linux (KWallet is untested).
 /// </summary>
-public sealed class OsKeychainProvider : ICredentialProvider, ICredentialWriter
+public sealed class OsKeychainProvider : ICredentialProvider, ICredentialDescriber, ICredentialWriter
 {
     /// <summary>Provider identifier used in <see cref="CredentialReference.ProviderId"/> values (<c>"os-keychain"</c>).</summary>
     public const string Id = "os-keychain";
@@ -38,6 +38,29 @@ public sealed class OsKeychainProvider : ICredentialProvider, ICredentialWriter
     {
         _logger.LogDebug("OS keychain browse is not enumerable; returning empty list.");
         return Task.FromResult<IReadOnlyList<CredentialSummary>>([]);
+    }
+
+    /// <summary>
+    /// Describes a saved password from its reference, which holds the username it was saved with. The secret
+    /// isn't read, so nothing prompts for keychain access.
+    /// </summary>
+    public CredentialSummary Describe(CredentialReference reference)
+    {
+        var username = ParseItemRef(reference.ItemRef).Username;
+        return new CredentialSummary
+        {
+            ProviderId  = Id,
+            ItemRef     = reference.ItemRef,
+            DisplayName = "saved password",
+            Username    = string.IsNullOrWhiteSpace(username) ? null : username,
+        };
+    }
+
+    // The format WriteAsync produces: "target|username".
+    private static (string Target, string? Username) ParseItemRef(string itemRef)
+    {
+        var parts = itemRef.Split('|', 2);
+        return (parts[0], parts.Length > 1 ? parts[1] : null);
     }
 
     /// <summary>
@@ -108,10 +131,7 @@ public sealed class OsKeychainProvider : ICredentialProvider, ICredentialWriter
 
     private static Task<CredentialMaterial> ResolveWindowsAsync(CredentialReference reference, CancellationToken ct)
     {
-        // ItemRef format: "target|username"
-        var parts = reference.ItemRef.Split('|', 2);
-        var target = parts[0];
-        var username = parts.Length > 1 ? parts[1] : null;
+        var (target, username) = ParseItemRef(reference.ItemRef);
 
         var secret = WindowsCredentialManager.Read(target);
         return Task.FromResult(new CredentialMaterial
@@ -123,10 +143,8 @@ public sealed class OsKeychainProvider : ICredentialProvider, ICredentialWriter
 
     private static async Task<CredentialMaterial> ResolveMacOsAsync(CredentialReference reference, CancellationToken ct)
     {
-        // ItemRef format: "target|username" — target is the keychain item's service, as WriteAsync stores it.
-        var parts = reference.ItemRef.Split('|', 2);
-        var target = parts[0];
-        var username = parts.Length > 1 ? parts[1] : null;
+        // The target is the keychain item's service, as WriteAsync stores it.
+        var (target, username) = ParseItemRef(reference.ItemRef);
 
         // Off the caller's thread: macOS may show an access prompt and block until it's answered.
         var secret = await Task.Run(() => MacKeychain.Read(target), ct).ConfigureAwait(false);
@@ -139,10 +157,7 @@ public sealed class OsKeychainProvider : ICredentialProvider, ICredentialWriter
 
     private static async Task<CredentialMaterial> ResolveLinuxAsync(CredentialReference reference, CancellationToken ct)
     {
-        // ItemRef format: "target|username" — same shape WriteAsync produces on every platform.
-        var parts = reference.ItemRef.Split('|', 2);
-        var target = parts[0];
-        var username = parts.Length > 1 ? parts[1] : null;
+        var (target, username) = ParseItemRef(reference.ItemRef);
 
         var secret = await LinuxSecretService.ReadAsync(target, username ?? "", ct).ConfigureAwait(false);
         return new CredentialMaterial
