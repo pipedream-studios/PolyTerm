@@ -118,6 +118,107 @@ public sealed class SessionManagerTests
             t => t.SendInputAsync(It.IsAny<ReadOnlyMemory<byte>>(), It.IsAny<CancellationToken>()), Times.Never);
     }
 
+    /// <summary>
+    /// The profile's own username setting wins over a credential's username, so a typed login has to replace
+    /// the settings as well as the credential (issue #412).
+    /// </summary>
+    [Theory]
+    [InlineData("CORP", "CORP")]
+    [InlineData(null, null)]
+    public async Task OpenWithLoginAsync_ReplacesTheSavedLogin_WithoutLookingItUp(string? typedDomain, string? expectedDomain)
+    {
+        var profile = ProfileWithSavedLogin();
+        var provider = new Mock<ICredentialProvider>();
+        provider.Setup(p => p.ProviderId).Returns("vault");
+
+        SessionContext? context = null;
+        string? username = null, secret = null, domain = null;
+        var manager = ManagerFor(profile, provider.Object, onConnect: ctx =>
+        {
+            context = ctx;
+            username = UsernameResolver.Resolve(ctx.Profile.Settings, ctx.Credential);
+            secret = System.Text.Encoding.UTF8.GetString(ctx.Credential!.Secret!);
+            domain = ctx.Profile.Settings.TryGetValue("domain", out var value) ? value.GetString() : null;
+        });
+
+        await manager.OpenWithLoginAsync(profile.Id,
+            new TypedLogin { Username = "alice", Password = "not-a-real-password", Domain = typedDomain },
+            TestContext.Current.CancellationToken);
+
+        username.Should().Be("alice");
+        secret.Should().Be("not-a-real-password");
+        domain.Should().Be(expectedDomain);
+        provider.Verify(p => p.ResolveAsync(It.IsAny<CredentialReference>(), It.IsAny<CancellationToken>()), Times.Never);
+        context!.Credential!.Secret.Should().OnlyContain(b => b == 0, "the copy is cleared once the connect is over");
+        context.RefreshCredentialsAsync.Should().BeNull("a typed password isn't kept for reconnecting");
+        context.Profile.Settings["tabColor"].GetString().Should().Be("#FF0000", "the other settings still apply");
+        context.Profile.Id.Should().Be(profile.Id);
+
+        profile.Settings["username"].GetString().Should().Be("saved-user", "nothing typed is written to the profile");
+        profile.Settings["domain"].GetString().Should().Be("SAVED");
+    }
+
+    [Fact]
+    public async Task OpenWithLoginAsync_ThatFails_StillClearsThePassword()
+    {
+        var profile = ProfileWithSavedLogin();
+        byte[]? secret = null;
+        var manager = ManagerFor(profile, Mock.Of<ICredentialProvider>(), onConnect: ctx =>
+        {
+            secret = ctx.Credential!.Secret;
+            throw new CredentialFailureException(CredentialFailure.Rejected);
+        });
+
+        var act = () => manager.OpenWithLoginAsync(profile.Id,
+            new TypedLogin { Username = "alice", Password = "not-a-real-password" });
+
+        await act.Should().ThrowAsync<CredentialFailureException>();
+        secret.Should().NotBeEmpty().And.OnlyContain(b => b == 0);
+        manager.ActiveSessions.Should().BeEmpty();
+    }
+
+    private static ConnectionProfile ProfileWithSavedLogin() => new()
+    {
+        Name = "win",
+        ProtocolId = "rdp",
+        Credential = new CredentialReference("vault", "item"),
+        Settings =
+        {
+            ["username"] = System.Text.Json.JsonSerializer.SerializeToElement("saved-user"),
+            ["domain"] = System.Text.Json.JsonSerializer.SerializeToElement("SAVED"),
+            ["tabColor"] = System.Text.Json.JsonSerializer.SerializeToElement("#FF0000"),
+        },
+    };
+
+    /// <summary>A manager holding just <paramref name="profile"/>, whose sessions run <paramref name="onConnect"/> as they connect.</summary>
+    private static SessionManager ManagerFor(
+        ConnectionProfile profile, ICredentialProvider provider, Action<SessionContext> onConnect)
+    {
+        var store = new Mock<IProfileStore>();
+        store.Setup(s => s.ResolveAsync(profile.Id, It.IsAny<CancellationToken>())).ReturnsAsync(profile);
+
+        var descriptor = new Mock<IProtocolDescriptor>();
+        descriptor.Setup(d => d.CreateSession(It.IsAny<SessionContext>()))
+            .Returns((SessionContext ctx) =>
+            {
+                var session = new Mock<IProtocolSession>();
+                session.SetupGet(s => s.SessionId).Returns(ctx.SessionId);
+                session.Setup(s => s.ConnectAsync(It.IsAny<CancellationToken>()))
+                    .Returns(() =>
+                    {
+                        onConnect(ctx);
+                        return Task.CompletedTask;
+                    });
+                return session.Object;
+            });
+
+        var registry = new Mock<IProtocolRegistry>();
+        registry.Setup(r => r.Find(profile.ProtocolId)).Returns(descriptor.Object);
+
+        return new SessionManager(registry.Object, store.Object, [provider], Mock.Of<IHostKeyPolicy>(),
+            NullLogger<SessionManager>.Instance);
+    }
+
     /// <summary>Registers a protocol whose sessions all share the returned terminal channel.</summary>
     private static Mock<ITerminalChannel> RegisterTerminalProtocol(
         Mock<IProtocolRegistry> registry, string protocolId, ProtocolCapabilities capabilities)

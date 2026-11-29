@@ -1,3 +1,5 @@
+using System.Text;
+using System.Text.Json;
 using Microsoft.Extensions.Logging;
 
 namespace PolyTerm.Engine;
@@ -58,7 +60,54 @@ internal sealed class SessionManager : ISessionManager
     {
         var profile = await _profiles.ResolveAsync(profileId, ct).ConfigureAwait(false);
         _logger.LogInformation("Opening session for profile {ProfileId} ({Protocol})", profileId, profile.ProtocolId);
-        return await OpenCoreAsync(profile, ct).ConfigureAwait(false);
+        return await OpenCoreAsync(profile, login: null, ct).ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// Opens a session for a saved profile, signing in with <paramref name="login"/> instead of the profile's
+    /// username, domain and credential (issue #412). The stored profile isn't changed.
+    /// </summary>
+    /// <exception cref="KeyNotFoundException">No profile with <paramref name="profileId"/> exists.</exception>
+    /// <exception cref="InvalidOperationException">The profile's protocol ID is not registered, or its jump-host chain contains a cycle.</exception>
+    public async Task<IProtocolSession> OpenWithLoginAsync(Guid profileId, TypedLogin login, CancellationToken ct = default)
+    {
+        var profile = await _profiles.ResolveAsync(profileId, ct).ConfigureAwait(false);
+        _logger.LogInformation("Opening session for profile {ProfileId} ({Protocol}) with a typed login", profileId, profile.ProtocolId);
+        return await OpenCoreAsync(WithLogin(profile, login), login, ct).ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// A copy of <paramref name="profile"/> whose username and domain settings are <paramref name="login"/>'s.
+    /// They have to be replaced, not just the credential: a profile's username setting wins over its
+    /// credential's username (<see cref="UsernameResolver"/>), and protocols read the domain from the settings.
+    /// </summary>
+    private static ConnectionProfile WithLogin(ConnectionProfile profile, TypedLogin login)
+    {
+        var settings = new Dictionary<string, JsonElement>(profile.Settings);
+        SetOrRemove("username", login.Username);
+        SetOrRemove("domain", login.Domain);
+
+        return new ConnectionProfile
+        {
+            Id         = profile.Id,
+            ParentId   = profile.ParentId,
+            IsFolder   = profile.IsFolder,
+            Name       = profile.Name,
+            ProtocolId = profile.ProtocolId,
+            Host       = profile.Host,
+            Port       = profile.Port,
+            Credential = profile.Credential,
+            Settings   = settings,
+            Inherit    = profile.Inherit,
+            CreatedAt  = profile.CreatedAt,
+            UpdatedAt  = profile.UpdatedAt,
+        };
+
+        void SetOrRemove(string key, string? value)
+        {
+            if (string.IsNullOrWhiteSpace(value)) settings.Remove(key);
+            else settings[key] = JsonSerializer.SerializeToElement(value);
+        }
     }
 
     /// <summary>
@@ -68,7 +117,7 @@ internal sealed class SessionManager : ISessionManager
     public Task<IProtocolSession> OpenDirectAsync(ConnectionProfile profile, CancellationToken ct = default)
     {
         _logger.LogInformation("Opening direct session ({Protocol})", profile.ProtocolId);
-        return OpenCoreAsync(profile, ct);
+        return OpenCoreAsync(profile, login: null, ct);
     }
 
     /// <summary>
@@ -87,13 +136,19 @@ internal sealed class SessionManager : ISessionManager
     /// <see cref="SessionContext.RefreshCredentialsAsync"/> closure captures <paramref name="profile"/>
     /// and the resolved jump-chain profiles (not their credentials) and re-resolves fresh, single-use
     /// credential material on each reconnect attempt; the delegate's caller owns disposing what it returns.
+    /// <para/>
+    /// With a <paramref name="login"/>, its credential material takes the place of <paramref name="profile"/>'s
+    /// (jump hops still resolve their own), and there's no refresh delegate: that would mean keeping the typed
+    /// password.
     /// </remarks>
-    private async Task<IProtocolSession> OpenCoreAsync(ConnectionProfile profile, CancellationToken ct)
+    private async Task<IProtocolSession> OpenCoreAsync(ConnectionProfile profile, TypedLogin? login, CancellationToken ct)
     {
         var descriptor = _registry.Find(profile.ProtocolId)
             ?? throw new InvalidOperationException($"Unknown protocol '{profile.ProtocolId}'.");
 
-        var credential = await ResolveCredentialAsync(profile, ct).ConfigureAwait(false);
+        var credential = login is null
+            ? await ResolveCredentialAsync(profile, ct).ConfigureAwait(false)
+            : new CredentialMaterial { Username = login.Username, Secret = Encoding.UTF8.GetBytes(login.Password) };
         var chainProfiles = await ResolveJumpChainAsync(profile, ct).ConfigureAwait(false);
         var jumpChain = new List<JumpHopContext>();
         try
@@ -112,7 +167,7 @@ internal sealed class SessionManager : ISessionManager
                 JumpChain     = jumpChain,
                 HostKeyPolicy = _hostKeyPolicy,
                 ApplicationStopping = ct,
-                RefreshCredentialsAsync = async rct =>
+                RefreshCredentialsAsync = login is not null ? null : async rct =>
                 {
                     var freshCredential = await ResolveCredentialAsync(profile, rct).ConfigureAwait(false);
                     var freshChain = new List<JumpHopContext>();

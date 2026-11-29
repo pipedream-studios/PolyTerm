@@ -58,6 +58,8 @@ internal sealed class RdpFreerdpFramebufferChannel : IFramebufferChannel, IDispo
     private byte[]? _fullFrame;
     private TaskCompletionSource<bool>? _connectTcs;
     private Exception? _connectError;
+    private string? _username;
+    private string? _domain;
 
     public FramebufferFormat Format => FramebufferFormat.Rgba32;
     public int Width { get { lock (_lock) return _width; } }
@@ -107,6 +109,8 @@ internal sealed class RdpFreerdpFramebufferChannel : IFramebufferChannel, IDispo
         _width = width;
         _height = height;
         _shareClipboard = shareClipboard;
+        _username = username;
+        _domain = domain;
         _connectTcs = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
 
         var driveNames = driveShares.Select(d => d.Name).ToArray();
@@ -207,7 +211,7 @@ internal sealed class RdpFreerdpFramebufferChannel : IFramebufferChannel, IDispo
         var text = message != 0 ? Marshal.PtrToStringAnsi(message) : null;
         if (_connectTcs is { Task.IsCompleted: false })
         {
-            _connectError = RdpConnectError.ToException(text, errorCode, credentialsMissing != 0);
+            _connectError = RdpConnectError.ToException(text, errorCode, credentialsMissing != 0, _username, _domain);
             _connectTcs.TrySetResult(false);
         }
         // else: a clean/async disconnect after an already-successful connect - nothing further to do

@@ -86,6 +86,29 @@ public sealed class McpBridgeServiceConnectionFailureTests
         h.Vm.HasConnectingStatus.Should().BeFalse();
     }
 
+    [AvaloniaTheory]
+    [InlineData(CredentialFailure.Missing)]
+    [InlineData(CredentialFailure.Rejected)]
+    public async Task MissingOrRejectedLogin_ReachesTheClient_WithoutAskingForOne(CredentialFailure failure)
+    {
+        var h = Create();
+        var asked = 0;
+        h.Vm.ConnectionTree.AskForLogin = _ =>
+        {
+            asked++;
+            return Task.FromResult<TypedLogin?>(new TypedLogin { Username = "alice", Password = "not-a-real-password" });
+        };
+        h.OpenThrows(new CredentialFailureException(failure));
+
+        var act = () => h.OpenAsync();
+
+        (await act.Should().ThrowAsync<CredentialFailureException>()).Which.Failure.Should().Be(failure);
+        Dispatcher.UIThread.RunJobs();
+        asked.Should().Be(0, "no one is necessarily there to answer a dialog an agent caused (issue #412)");
+        h.Sessions.Verify(s => s.OpenWithLoginAsync(It.IsAny<Guid>(), It.IsAny<TypedLogin>(), It.IsAny<CancellationToken>()), Times.Never);
+        h.Vm.ConnectionError.Should().Be($"MCP: couldn't connect to 'web': {new CredentialFailureException(failure).Message}");
+    }
+
     [AvaloniaFact]
     public async Task ConnectInProgress_ShowsInTheStatusBar_UntilItFinishes()
     {

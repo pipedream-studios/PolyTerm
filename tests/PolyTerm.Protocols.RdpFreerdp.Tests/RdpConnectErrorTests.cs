@@ -74,4 +74,18 @@ public sealed class RdpConnectErrorTests
 
         error.Message.Should().Be("RDP connection failed.");
     }
+
+    /// <summary>The login dialog pre-fills these (issue #412). The shim is given empty strings for none.</summary>
+    [Theory]
+    [InlineData("bob", "CORP", "bob", "CORP")]
+    [InlineData("", "", null, null)]
+    [InlineData("bob", null, "bob", null)]
+    public void CredentialFailures_CarryWhatWasTried(string username, string? domain, string? expectedUsername, string? expectedDomain)
+    {
+        var error = RdpConnectError.ToException(ShimMessage, 0x00020014, credentialsMissing: false, username, domain);
+
+        var failure = error.Should().BeOfType<CredentialFailureException>().Subject;
+        failure.Username.Should().Be(expectedUsername);
+        failure.Domain.Should().Be(expectedDomain);
+    }
 }

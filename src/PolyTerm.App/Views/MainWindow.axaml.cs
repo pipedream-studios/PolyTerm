@@ -126,6 +126,9 @@ public sealed partial class MainWindow : Window
         {
             vm.ConnectionTree.EditRequested   += OnEditRequested;
             vm.ConnectionTree.RenameRequested += OnRenameRequested;
+            // A connect can fail off the UI thread; InvokeAsync brings the dialog back onto it.
+            vm.ConnectionTree.AskForLogin = request => Avalonia.Threading.Dispatcher.UIThread.InvokeAsync(
+                () => new LoginDialog(request).ShowDialog<TypedLogin?>(this));
 
             _sidebarColumn.SetVisible(vm.ConnectionTreeVisible);
             vm.PropertyChanged += (_, args) =>

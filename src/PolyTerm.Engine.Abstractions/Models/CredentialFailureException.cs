@@ -22,6 +22,12 @@ public sealed class CredentialFailureException : Exception
 {
     public CredentialFailure Failure { get; }
 
+    /// <summary>The username the connect tried, wherever it came from. Null if it had none.</summary>
+    public string? Username { get; init; }
+
+    /// <summary>The domain the connect tried. Null if it had none.</summary>
+    public string? Domain { get; init; }
+
     /// <param name="failure">Why the connect failed; it also decides the message.</param>
     /// <param name="innerException">The protocol library's own error, kept for the log.</param>
     public CredentialFailureException(CredentialFailure failure, Exception? innerException = null)
