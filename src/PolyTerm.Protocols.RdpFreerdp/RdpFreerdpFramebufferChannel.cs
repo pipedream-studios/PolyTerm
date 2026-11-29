@@ -49,7 +49,7 @@ internal sealed class RdpFreerdpFramebufferChannel : IFramebufferChannel, IDispo
     /// </summary>
     private byte[]? _fullFrame;
     private TaskCompletionSource<bool>? _connectTcs;
-    private string? _connectError;
+    private Exception? _connectError;
 
     public FramebufferFormat Format => FramebufferFormat.Rgba32;
     public int Width { get { lock (_lock) return _width; } }
@@ -78,6 +78,8 @@ internal sealed class RdpFreerdpFramebufferChannel : IFramebufferChannel, IDispo
     }
 
     /// <summary>Connects via the native shim and waits for the first state callback (success or failure) before returning.</summary>
+    /// <exception cref="CredentialFailureException">The login or the account is why the connect failed.</exception>
+    /// <exception cref="InvalidOperationException">The connect failed for any other reason.</exception>
     public async Task ConnectAsync(string host, int port, string username, string password, string? domain,
                                    int width, int height, IReadOnlyList<RdpDriveShare> driveShares,
                                    bool shareClipboard, CancellationToken ct)
@@ -98,7 +100,7 @@ internal sealed class RdpFreerdpFramebufferChannel : IFramebufferChannel, IDispo
         await using var reg = ct.Register(() => _connectTcs.TrySetCanceled(ct));
         var connected = await _connectTcs.Task.ConfigureAwait(false);
         if (!connected)
-            throw new InvalidOperationException(_connectError ?? "RDP connection failed.");
+            throw _connectError!;
     }
 
     /// <summary>
@@ -163,7 +165,7 @@ internal sealed class RdpFreerdpFramebufferChannel : IFramebufferChannel, IDispo
             rgba[alpha] = byte.MaxValue;
     }
 
-    private void OnState(nint userData, int state, nint message)
+    private void OnState(nint userData, int state, nint message, uint errorCode, int credentialsMissing)
     {
         if (state == 1)
         {
@@ -174,7 +176,7 @@ internal sealed class RdpFreerdpFramebufferChannel : IFramebufferChannel, IDispo
         var text = message != 0 ? Marshal.PtrToStringAnsi(message) : null;
         if (_connectTcs is { Task.IsCompleted: false })
         {
-            _connectError = text;
+            _connectError = RdpConnectError.ToException(text, errorCode, credentialsMissing != 0);
             _connectTcs.TrySetResult(false);
         }
         // else: a clean/async disconnect after an already-successful connect - nothing further to do

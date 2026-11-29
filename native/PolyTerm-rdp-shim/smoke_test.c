@@ -31,9 +31,11 @@ static void on_framebuffer(void* user_data, const uint8_t* buffer, int32_t width
 	}
 }
 
-static void on_state(void* user_data, int32_t state, const char* message)
+static void on_state(void* user_data, int32_t state, const char* message, uint32_t error_code,
+                     int32_t credentials_missing)
 {
 	(void)user_data;
+	(void)error_code; /* already in message */
 	if (state == 1)
 	{
 		printf("state: CONNECTED\n");
@@ -41,7 +43,8 @@ static void on_state(void* user_data, int32_t state, const char* message)
 	}
 	else
 	{
-		printf("state: DISCONNECTED (%s)\n", message ? message : "clean");
+		printf("state: DISCONNECTED (%s)%s\n", message ? message : "clean",
+		       credentials_missing ? " credentials missing" : "");
 		atomic_store(&disconnected, 1);
 	}
 	fflush(stdout);

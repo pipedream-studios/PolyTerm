@@ -39,6 +39,9 @@ typedef struct
 	HANDLE thread;
 	int thread_started;
 
+	/* Set by prdp_authenticate on the connect thread, which is also the only one to read it. */
+	int32_t credentials_missing;
+
 	prdp_clipboard clipboard;
 } prdpContext;
 
@@ -125,14 +128,15 @@ static DWORD prdp_verify_certificate(freerdp* instance, const char* host, UINT16
 /* TLS and standard RDP security call this on every connect, filled-in credentials included, and
    FALSE cancels the connect. As FreeRDP's own callback does there, carry on with whatever there is,
    empty strings too: that's how xrdp gets to show its login screen. Every other reason means
-   credentials are needed and there's nowhere to get them (NLA with a blank username, say). */
+   credentials are needed and there's nowhere to get them (NLA with a blank username, say).
+   Returning FALSE records that, for on_state to pass on. */
 static BOOL prdp_authenticate(freerdp* instance, char** username, char** password, char** domain,
                               rdp_auth_reason reason)
 {
-	(void)instance;
 	(void)domain;
-	if (reason == AUTH_TLS || reason == AUTH_RDP)
-		return *username != NULL && *password != NULL;
+	if ((reason == AUTH_TLS || reason == AUTH_RDP) && *username != NULL && *password != NULL)
+		return TRUE;
+	((prdpContext*)instance->context)->credentials_missing = 1;
 	return FALSE;
 }
 
@@ -247,6 +251,7 @@ static BOOL prdp_client_new(freerdp* instance, rdpContext* context)
 	ctx->on_state = NULL;
 	ctx->user_data = NULL;
 	ctx->thread_started = 0;
+	ctx->credentials_missing = 0;
 	prdp_clipboard_init(&ctx->clipboard);
 	instance->PreConnect = prdp_pre_connect;
 	instance->PostConnect = prdp_post_connect;
@@ -307,7 +312,7 @@ static DWORD prdp_thread_proc(LPVOID arg)
 	{
 		if (connected)
 		{
-			ctx->on_state(ctx->user_data, 1, NULL);
+			ctx->on_state(ctx->user_data, 1, NULL, 0, 0);
 		}
 		else
 		{
@@ -320,7 +325,7 @@ static DWORD prdp_thread_proc(LPVOID arg)
 			char message[256];
 			snprintf(message, sizeof(message), "freerdp_connect failed: %s (0x%08" PRIX32 ")",
 			         freerdp_get_last_error_string(error_code), error_code);
-			ctx->on_state(ctx->user_data, 0, message);
+			ctx->on_state(ctx->user_data, 0, message, error_code, ctx->credentials_missing);
 		}
 	}
 
@@ -340,7 +345,7 @@ static DWORD prdp_thread_proc(LPVOID arg)
 	}
 
 	if (ctx->on_state != NULL)
-		ctx->on_state(ctx->user_data, 0, NULL);
+		ctx->on_state(ctx->user_data, 0, NULL, 0, 0);
 
 	return 0;
 }
