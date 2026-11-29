@@ -233,17 +233,7 @@
     </Border>
 
     <!-- Broadcast bar (shown when active) -->
-    <Border DockPanel.Dock="Bottom" IsVisible="{Binding BroadcastEnabled}"
-            Background="#220000FF" Padding="6,3">
-      <StackPanel Orientation="Horizontal" Spacing="8">
-        <TextBlock Text="Broadcast" VerticalAlignment="Center" Foreground="Orange"/>
-        <TextBox PlaceholderText="Type to broadcast to all terminals except serial…" Width="400"
-                 x:Name="BroadcastInput" />
-        <Button Content="Send" Command="{Binding BroadcastCommand}"
-                CommandParameter="{Binding #BroadcastInput.Text}" />
-        <Button Content="Disable" Command="{Binding ToggleBroadcastCommand}" />
-      </StackPanel>
-    </Border>
+    <views:BroadcastBar DockPanel.Dock="Bottom" IsVisible="{Binding BroadcastEnabled}" />
 
     <!-- Import result banner -->
     <Border DockPanel.Dock="Bottom" IsVisible="{Binding HasImportResult}"

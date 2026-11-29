@@ -47,6 +47,12 @@ public sealed partial class MainViewModel : ViewModelBase
     /// <summary>When true, the broadcast bar is shown and <see cref="BroadcastAsync"/> sends the submitted text to every open tab that accepts broadcast input.</summary>
     [ObservableProperty] private bool _broadcastEnabled;
 
+    /// <summary>The broadcast bar's command box.</summary>
+    [ObservableProperty] private string? _broadcastText;
+
+    /// <summary>Whether <see cref="SendBroadcastTextAsync"/> follows the text with Enter ("\r"), so each session runs it. Not persisted: on again at each launch.</summary>
+    [ObservableProperty] private bool _broadcastAppendEnter = true;
+
     /// <summary>Gates the connection tree sidebar's visibility — View &gt; Connection Tree (issue #74). Not persisted: resets to visible on each launch, matching this being a quick show/hide toggle rather than a saved layout preference.</summary>
     [ObservableProperty] private bool _connectionTreeVisible = true;
 
@@ -292,6 +298,24 @@ public sealed partial class MainViewModel : ViewModelBase
             .Select(t => t.SessionId);
         var data = System.Text.Encoding.UTF8.GetBytes(text);
         await _sessions.BroadcastInputAsync(data, targets).ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// The broadcast bar's Send: broadcasts <see cref="BroadcastText"/>, with Enter if
+    /// <see cref="BroadcastAppendEnter"/>, then clears the box. An empty box sends nothing, so a second Enter
+    /// can't answer a prompt in every session by accident. The Enter is added here rather than in
+    /// <see cref="BroadcastAsync"/> because macros come through that too and add their own.
+    /// </summary>
+    [RelayCommand]
+    private async Task SendBroadcastTextAsync()
+    {
+        var text = BroadcastText;
+        if (!BroadcastEnabled || string.IsNullOrEmpty(text)) return;
+
+        await BroadcastAsync(BroadcastAppendEnter ? text + "\r" : text).ConfigureAwait(true);
+
+        // Only reached if the send worked. Leave anything typed while it was in flight.
+        if (BroadcastText == text) BroadcastText = "";
     }
 
     /// <summary>Wraps the newly opened session in a tab, adds it to <see cref="Tabs"/>, and makes it the <see cref="ActiveTab"/>.</summary>
