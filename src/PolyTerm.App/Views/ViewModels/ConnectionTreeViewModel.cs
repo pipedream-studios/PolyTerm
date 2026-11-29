@@ -5,6 +5,7 @@ using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using PolyTerm.App.Serial;
 using PolyTerm.Engine;
+using PolyTerm.Engine.Credentials;
 using PolyTerm.Protocols.Serial;
 
 namespace PolyTerm.App.ViewModels;
@@ -27,6 +28,7 @@ public sealed partial class ConnectionTreeViewModel : ViewModelBase
     private readonly ISessionManager _sessions;
     private readonly IProtocolRegistry _registry;
     private readonly IComPortWatcher _portWatcher;
+    private readonly ICredentialWriter? _credentialWriter;
 
     [ObservableProperty]
     private ObservableCollection<ConnectionNodeViewModel> _rootNodes = [];
@@ -51,7 +53,7 @@ public sealed partial class ConnectionTreeViewModel : ViewModelBase
     /// (issue #412); null from it means they cancelled. Set by <see cref="Views.MainWindow"/>. Only the tree asks:
     /// MCP and the CLI open sessions through <see cref="ISessionManager"/> themselves, so they can't.
     /// </summary>
-    public Func<LoginPromptRequest, Task<TypedLogin?>>? AskForLogin { get; set; }
+    public Func<LoginPromptRequest, Task<LoginPromptResult?>>? AskForLogin { get; set; }
 
     // So that connections failing together don't stack their dialogs on top of each other.
     private readonly SemaphoreSlim _loginPrompt = new(1, 1);
@@ -60,12 +62,15 @@ public sealed partial class ConnectionTreeViewModel : ViewModelBase
     internal void NotifyError(string message) =>
         ErrorOccurred?.Invoke(this, message);
 
-    public ConnectionTreeViewModel(IProfileStore store, ISessionManager sessions, IProtocolRegistry registry, IComPortWatcher portWatcher)
+    /// <param name="credentialWriter">Saves a login typed into the login dialog (issue #413). Without one, the dialog doesn't offer to.</param>
+    public ConnectionTreeViewModel(IProfileStore store, ISessionManager sessions, IProtocolRegistry registry, IComPortWatcher portWatcher,
+                                   ICredentialWriter? credentialWriter = null)
     {
         _store       = store;
         _sessions    = sessions;
         _registry    = registry;
         _portWatcher = portWatcher;
+        _credentialWriter = credentialWriter;
 
         // Raised on a background thread (ComPortWatcherService's poll timer) - LoadCommand.ExecuteAsync
         // is safe to fire-and-forget from there since LoadAsync's own RootNodes assignment already
@@ -202,10 +207,13 @@ public sealed partial class ConnectionTreeViewModel : ViewModelBase
     /// A login that's missing or rejected is asked for through <see cref="AskForLogin"/> and tried again. Every
     /// attempt takes an answer from the user, so nothing here can lock an account by retrying on its own.
     /// Cancelling throws the last attempt's error.
+    /// <para/>
+    /// If the user asked for the login to be saved, it is once an attempt with it has connected (issue #413).
     /// </summary>
     internal async Task ConnectNodeAsync(ConnectionNodeViewModel node)
     {
         Func<Task> connect = () => node.IsAdHoc ? _sessions.OpenDirectAsync(node.Profile) : _sessions.OpenAsync(node.Profile.Id);
+        LoginPromptResult? answer = null;
         while (true)
         {
             try
@@ -213,23 +221,77 @@ public sealed partial class ConnectionTreeViewModel : ViewModelBase
                 // Disposed on the way out of this block, so nothing shows as connecting while the dialog is up.
                 using var _ = BeginConnecting?.Invoke(node.Name);
                 await connect().ConfigureAwait(false);
-                return;
+                break;
             }
             // An ad-hoc node has no saved profile to reconnect by id. The other account failures aren't asked
             // about: typing the same account's password again can't fix them.
             catch (CredentialFailureException ex) when (!node.IsAdHoc && AskForLogin is { } ask
                 && ex.Failure is CredentialFailure.Missing or CredentialFailure.Rejected)
             {
-                var request = new LoginPromptRequest(node.Name, ex.Message, ex.Username, ex.Domain);
-                if (await AskOneAtATimeAsync(ask, request).ConfigureAwait(false) is not { } login)
+                var request = new LoginPromptRequest(node.Name, ex.Message, ex.Username, ex.Domain,
+                    CanSave: await CanSaveLoginAsync(node.Profile.Id).ConfigureAwait(false),
+                    Save: answer?.Save == true);
+                answer = await AskOneAtATimeAsync(ask, request).ConfigureAwait(false);
+                if (answer is null)
                     throw;
+                var login = answer.Login;
                 connect = () => _sessions.OpenWithLoginAsync(node.Profile.Id, login);
             }
         }
+
+        if (answer is { Save: true })
+            await SaveLoginAsync(node.Profile.Id, node.Name, answer.Login).ConfigureAwait(false);
     }
 
-    private async Task<TypedLogin?> AskOneAtATimeAsync(
-        Func<LoginPromptRequest, Task<TypedLogin?>> ask, LoginPromptRequest request)
+    /// <summary>
+    /// Whether a login can be saved to the connection: it has no credential, or one in the OS keychain, which is
+    /// the only place PolyTerm can write. One from another provider (KeePass, Bitwarden) is left in charge, so
+    /// the login has to be fixed there or in Edit Connection. A credential inherited from a folder counts.
+    /// </summary>
+    private async Task<bool> CanSaveLoginAsync(Guid profileId)
+    {
+        if (_credentialWriter is null) return false;
+        var profile = await _store.ResolveAsync(profileId).ConfigureAwait(false);
+        return profile.Credential is null or { ProviderId: OsKeychainProvider.Id };
+    }
+
+    /// <summary>
+    /// Saves a login that has just connected: the password to the connection's own keychain entry, and the
+    /// username and domain to its settings, because the username setting wins over the credential's and the
+    /// domain is only a setting. A failure is reported rather than thrown, since the connection itself is open.
+    /// </summary>
+    private async Task SaveLoginAsync(Guid profileId, string connectionName, TypedLogin login)
+    {
+        try
+        {
+            // The connection can be edited while it's connecting.
+            if (!await CanSaveLoginAsync(profileId).ConfigureAwait(false))
+                throw new InvalidOperationException("The connection now uses a vault entry.");
+
+            var credential = await _credentialWriter!.WriteAsync($"PolyTerm/{profileId}", login.Username, login.Password)
+                .ConfigureAwait(false);
+
+            // Read after the write, which can wait on an OS prompt, so that edits made meanwhile are kept. Not
+            // resolved: values inherited from a folder mustn't be copied into the connection.
+            var profile = await _store.GetByIdAsync(profileId).ConfigureAwait(false)
+                ?? throw new InvalidOperationException("The connection has been deleted.");
+            profile.Credential = credential;
+            profile.Settings["username"] = JsonSerializer.SerializeToElement(login.Username);
+            if (login.Domain is null) profile.Settings.Remove("domain");
+            else profile.Settings["domain"] = JsonSerializer.SerializeToElement(login.Domain);
+            await _store.SaveAsync(profile).ConfigureAwait(false);
+
+            // The nodes hold the profiles Edit Connection opens, so they have to be read again.
+            await LoadAsync().ConfigureAwait(false);
+        }
+        catch (Exception ex)
+        {
+            NotifyError($"Connected to {connectionName}, but couldn't save the login: {ex.Message}");
+        }
+    }
+
+    private async Task<LoginPromptResult?> AskOneAtATimeAsync(
+        Func<LoginPromptRequest, Task<LoginPromptResult?>> ask, LoginPromptRequest request)
     {
         await _loginPrompt.WaitAsync().ConfigureAwait(false);
         try

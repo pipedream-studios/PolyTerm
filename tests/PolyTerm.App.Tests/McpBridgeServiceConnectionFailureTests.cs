@@ -96,7 +96,8 @@ public sealed class McpBridgeServiceConnectionFailureTests
         h.Vm.ConnectionTree.AskForLogin = _ =>
         {
             asked++;
-            return Task.FromResult<TypedLogin?>(new TypedLogin { Username = "alice", Password = "not-a-real-password" });
+            return Task.FromResult<LoginPromptResult?>(
+                new LoginPromptResult(new TypedLogin { Username = "alice", Password = "not-a-real-password" }, Save: true));
         };
         h.OpenThrows(new CredentialFailureException(failure));
 

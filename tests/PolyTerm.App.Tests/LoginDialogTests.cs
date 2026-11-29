@@ -8,6 +8,7 @@ using AwesomeAssertions;
 using PolyTerm.App.ViewModels;
 using PolyTerm.App.Views;
 using PolyTerm.Engine;
+using Xunit;
 
 namespace PolyTerm.App.Tests;
 
@@ -18,12 +19,13 @@ public sealed class LoginDialogTests
 
     private static T Find<T>(LoginDialog dialog, string name) where T : Control => dialog.FindControl<T>(name)!;
 
-    private static (Window Owner, LoginDialog Dialog, Task<TypedLogin?> Result) Show(string? username, string? domain)
+    private static (Window Owner, LoginDialog Dialog, Task<LoginPromptResult?> Result) Show(
+        string? username, string? domain, bool canSave = false, bool save = false)
     {
         var owner = new Window();
         owner.Show();
-        var dialog = new LoginDialog(new LoginPromptRequest("win", Rejected, username, domain));
-        var result = dialog.ShowDialog<TypedLogin?>(owner);
+        var dialog = new LoginDialog(new LoginPromptRequest("win", Rejected, username, domain, canSave, save));
+        var result = dialog.ShowDialog<LoginPromptResult?>(owner);
         Dispatcher.UIThread.RunJobs();
         return (owner, dialog, result);
     }
@@ -82,10 +84,40 @@ public sealed class LoginDialogTests
 
         Click(dialog, "ConnectButton");
 
-        var login = await result;
-        login!.Username.Should().Be("alice");
+        var login = (await result)!.Login;
+        login.Username.Should().Be("alice");
         login.Password.Should().Be(" not a real password ");
         login.Domain.Should().BeNull();
+        owner.Close();
+    }
+
+    [AvaloniaTheory]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    [InlineData(false, false)]
+    [InlineData(false, true)]
+    public async Task SaveIsOfferedOnlyWhenItCanBe_StartingAsAsked(bool canSave, bool save)
+    {
+        var (owner, dialog, result) = Show("bob", null, canSave, save);
+        var box = Find<CheckBox>(dialog, "SaveBox");
+
+        box.IsVisible.Should().Be(canSave);
+        box.IsChecked.Should().Be(canSave && save);
+        Click(dialog, "ConnectButton");
+
+        (await result)!.Save.Should().Be(canSave && save);
+        owner.Close();
+    }
+
+    [AvaloniaFact]
+    public async Task TickingSave_ReturnsIt()
+    {
+        var (owner, dialog, result) = Show("bob", null, canSave: true);
+
+        Find<CheckBox>(dialog, "SaveBox").IsChecked = true;
+        Click(dialog, "ConnectButton");
+
+        (await result)!.Save.Should().BeTrue();
         owner.Close();
     }
 
@@ -96,7 +128,7 @@ public sealed class LoginDialogTests
 
         dialog.KeyPressQwerty(PhysicalKey.Enter, RawInputModifiers.None);
 
-        (await result)!.Domain.Should().Be("CORP");
+        (await result)!.Login.Domain.Should().Be("CORP");
         owner.Close();
     }
 
