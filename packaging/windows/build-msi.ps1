@@ -146,6 +146,9 @@ if ($SmokeTest) {
     Write-Host "Extracted PolyTerm.exe is running (PID $($runProc.Id)) - looks healthy. Stopping it."
     Stop-Process -Id $runProc.Id -Force
 
+    Write-Host "== Smoke-testing the extracted RDP shim's MD4 and RC4 =="
+    & "$PSScriptRoot/test-rdp-legacy-crypto.ps1" -AppDir $extractedExe.DirectoryName
+
     Write-Host ""
     Write-Host "NOTE: this proves the MSI's payload is correct and launchable. It does NOT prove a" -ForegroundColor Yellow
     Write-Host "real end-user install/uninstall cycle (Start Menu/Desktop shortcuts, Add/Remove" -ForegroundColor Yellow

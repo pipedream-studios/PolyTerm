@@ -109,6 +109,9 @@ if ($SmokeTest) {
         if ($cliVersion -notmatch [regex]::Escape($version)) {
             throw "polyterm.exe --version ('$cliVersion') doesn't contain the expected version ('$version')."
         }
+
+        Write-Host "== Smoke-testing the packaged RDP shim's MD4 and RC4 =="
+        & "$PSScriptRoot/test-rdp-legacy-crypto.ps1" -AppDir $stageDir
     } else {
         $exe = Join-Path $stageDir "PolyTerm.exe"
         $cliExe = Join-Path $cliDir "polyterm.exe"

@@ -6,6 +6,7 @@
     {
       "name": "freerdp",
       "features": ["client"]
-    }
+    },
+    "openssl"
   ]
 }
