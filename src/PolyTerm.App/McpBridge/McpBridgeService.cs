@@ -49,6 +49,11 @@ internal sealed class McpBridgeService : IDisposable, IAsyncDisposable
     private readonly Dictionary<Guid, SessionEntry> _tracked = [];
     private readonly HashSet<Guid> _attached = [];
     private readonly object _lock = new();
+    private readonly McpSessionQueue _sessionQueue = new();
+
+    // Set for each call to the token for its client disconnecting, so that GateCheckAsync can stop waiting for
+    // an approval dialog nobody has been shown yet, without every tool method having to pass it along.
+    private readonly AsyncLocal<CancellationToken> _clientGone = new();
     private CancellationTokenSource? _cts;
     private Task _loops = Task.CompletedTask;
     private bool _disposed;
@@ -366,7 +371,14 @@ internal sealed class McpBridgeService : IDisposable, IAsyncDisposable
         }
     }
 
-    /// <summary>Reads newline-delimited JSON-RPC requests from the pipe and writes a response line for each, until the client disconnects or cancellation is requested.</summary>
+    /// <summary>
+    /// Reads newline-delimited JSON-RPC requests from the pipe and writes a response line for each, until the
+    /// client disconnects or cancellation is requested. It keeps reading while calls run, so responses go out as
+    /// calls finish, matched to requests by their ID (issue #414). Calls on one session still run one at a time,
+    /// in the order they were read (<see cref="McpSessionQueue"/>). <c>attach_*</c> calls are the exception to
+    /// both: a person is typing, so they never wait behind an agent's calls, and each one finishes before the next
+    /// request on its connection is read.
+    /// </summary>
     private async Task HandleConnectionAsync(PipeStream pipe, CancellationToken ct)
     {
         // UTF8Encoding(false) — no BOM. Encoding.UTF8 (the shared singleton) has a 3-byte preamble
@@ -380,51 +392,130 @@ internal sealed class McpBridgeService : IDisposable, IAsyncDisposable
         // one connected to a different pipe instance at the same time.
         var rateLimiter = new McpRateLimiter();
 
-        while (!ct.IsCancellationRequested)
+        // Responses come from several tasks, and one line has to be written whole before the next starts.
+        using var writeLock  = new SemaphoreSlim(1, 1);
+        using var clientGone = new CancellationTokenSource();
+        var running = new List<Task>();
+
+        try
         {
-            string? line;
-            try { line = await reader.ReadLineAsync(ct).ConfigureAwait(false); }
-            catch (OperationCanceledException) { break; }
+            while (!ct.IsCancellationRequested)
+            {
+                string? line;
+                try { line = await reader.ReadLineAsync(ct).ConfigureAwait(false); }
+                catch (OperationCanceledException) { break; }
 
-            if (line is null) break; // client disconnected
+                if (line is null) break; // client disconnected
 
-            string response;
-            try   { response = await HandleRequestAsync(line, rateLimiter, ct).ConfigureAwait(false); }
-            catch (Exception ex) { response = BuildError(0, ex.Message); }
+                PendingCall call;
+                try   { call = ReadCall(line); }
+                catch (Exception ex)
+                {
+                    await SendResponseAsync(writer, writeLock, BuildError(0, ex.Message), ct).ConfigureAwait(false);
+                    continue;
+                }
 
-            try { await writer.WriteLineAsync(response.AsMemory(), ct).ConfigureAwait(false); }
-            catch (OperationCanceledException) { break; }
+                if (!rateLimiter.TryAcquire(App.Settings.McpMaxCallsPerMinute))
+                {
+                    var limitError = $"Rate limit exceeded ({App.Settings.McpMaxCallsPerMinute} calls/minute). Slow down and retry.";
+                    _audit.Log(call.Method, call.SessionId, call.Profile, call.Detail, success: false, error: limitError);
+                    await SendResponseAsync(writer, writeLock, BuildError(call.Id, limitError), ct).ConfigureAwait(false);
+                    continue;
+                }
+
+                if (call.Method.StartsWith("attach_", StringComparison.Ordinal))
+                {
+                    var response = await RunCallAsync(call, turn: null, clientGone.Token, ct).ConfigureAwait(false);
+                    await SendResponseAsync(writer, writeLock, response, ct).ConfigureAwait(false);
+                    continue;
+                }
+
+                // The call takes its place here, not in the task below, so that places follow the order calls arrive in.
+                var turn = NeedsSessionTurn(call.Method) && Guid.TryParse(call.SessionId, out var queueId)
+                    ? _sessionQueue.Enter(queueId)
+                    : null;
+
+                running.RemoveAll(t => t.IsCompleted);
+                running.Add(Task.Run(async () =>
+                {
+                    var response = await RunCallAsync(call, turn, clientGone.Token, ct).ConfigureAwait(false);
+                    await SendResponseAsync(writer, writeLock, response, ct).ConfigureAwait(false);
+                }, CancellationToken.None)); // not ct: a task that never started would never leave its session's queue
+            }
+        }
+        finally
+        {
+            // Calls still waiting their turn are dropped. Ones already running finish, and the connection keeps
+            // its pipe slot until they have.
+            await clientGone.CancelAsync().ConfigureAwait(false);
+            await Task.WhenAll(running).ConfigureAwait(false);
         }
 
         _logger.LogInformation("MCP bridge: client disconnected");
     }
 
-    /// <summary>
-    /// Dispatches a single JSON-RPC request by method name, rate-limits it (spec §4.7 rule 4),
-    /// serializes the result (or an error response on failure or over-limit), and records a redacted
-    /// audit entry either way (spec §4.7 rule 5).
-    /// </summary>
-    private async Task<string> HandleRequestAsync(string requestJson, McpRateLimiter rateLimiter, CancellationToken ct)
+    /// <summary>One request read from the pipe, with what the audit log needs, captured as it arrived.</summary>
+    private sealed record PendingCall(int Id, string Method, JsonElement Params, string? SessionId, string? Profile, string Detail);
+
+    private PendingCall ReadCall(string requestJson)
     {
         using var doc = JsonDocument.Parse(requestJson);
         var root   = doc.RootElement;
         var id     = root.GetProperty("id").GetInt32();
         var method = root.GetProperty("method").GetString()!;
-        root.TryGetProperty("params", out var @params);
+        var @params = root.TryGetProperty("params", out var p) ? p.Clone() : default;
 
         var sessionId = TryGetSessionId(@params);
-        var profile   = TryGetProfileName(sessionId);
-        var detail    = RedactParamsForAudit(@params);
+        return new PendingCall(id, method, @params, sessionId, TryGetProfileName(sessionId), RedactParamsForAudit(@params));
+    }
 
-        if (!rateLimiter.TryAcquire(App.Settings.McpMaxCallsPerMinute))
+    /// <summary>
+    /// Whether a call naming a session has to wait for that session's earlier calls. The two reads don't, so that
+    /// a long <c>terminal_execute</c> can be watched while it runs. The rest of the list doesn't act on a session.
+    /// </summary>
+    internal static bool NeedsSessionTurn(string method) =>
+        method is not ("session_list" or "connection_list" or "connection_open" or "terminal_read" or "framebuffer_screenshot");
+
+    private async Task SendResponseAsync(StreamWriter writer, SemaphoreSlim writeLock, string response, CancellationToken ct)
+    {
+        try
         {
-            var limitError = $"Rate limit exceeded ({App.Settings.McpMaxCallsPerMinute} calls/minute). Slow down and retry.";
-            _audit.Log(method, sessionId, profile, detail, success: false, error: limitError);
-            return BuildError(id, limitError);
+            await writeLock.WaitAsync(ct).ConfigureAwait(false);
+            try { await writer.WriteLineAsync(response.AsMemory(), ct).ConfigureAwait(false); }
+            finally { writeLock.Release(); }
         }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested) { /* the bridge is stopping */ }
+        catch (Exception ex) when (ex is IOException or ObjectDisposedException)
+        {
+            // The client left before its answer was ready. The read loop sees that too, and ends the connection.
+            _logger.LogDebug("MCP bridge: couldn't send a response: {Cause}", ex.Message);
+        }
+    }
+
+    /// <summary>
+    /// Waits for the call's turn on its session if it has one, dispatches it by method name, serializes the
+    /// result (or an error response on failure), and records a redacted audit entry either way (spec §4.7 rule 5).
+    /// Never throws. Rate limiting (rule 4) is done as each request is read, before this.
+    /// </summary>
+    private async Task<string> RunCallAsync(PendingCall call, McpSessionQueue.Ticket? turn, CancellationToken clientGone, CancellationToken ct)
+    {
+        var (id, method, @params, sessionId, profile, detail) = call;
+        _clientGone.Value = clientGone;
 
         try
         {
+            if (turn is { HadToWait: true })
+            {
+                using (var waiting = CancellationTokenSource.CreateLinkedTokenSource(ct, clientGone))
+                    await turn.WaitAsync(waiting.Token).ConfigureAwait(false);
+
+                // Its turn may come up because the call ahead was cancelled, before the same cancellation has
+                // reached this one. So ask the tokens themselves: don't start a call once the bridge is stopping
+                // or its client has left.
+                ct.ThrowIfCancellationRequested();
+                clientGone.ThrowIfCancellationRequested();
+            }
+
             var result = method switch
             {
                 "session_list"       => SessionList(),
@@ -465,6 +556,10 @@ internal sealed class McpBridgeService : IDisposable, IAsyncDisposable
         {
             _audit.Log(method, sessionId, profile, detail, success: false, error: ex.Message);
             return BuildError(id, ex.Message);
+        }
+        finally
+        {
+            turn?.Dispose();
         }
     }
 
@@ -1364,7 +1459,9 @@ internal sealed class McpBridgeService : IDisposable, IAsyncDisposable
     /// </summary>
     private async Task<ApprovalDecision> GateCheckAsync(McpAction action, ConnectionProfile profile, string detail, CancellationToken ct)
     {
-        var decision = await _gate.CheckAsync(action, profile, detail, ct).ConfigureAwait(false);
+        // The gate only watches its token while the call waits for another approval dialog to close.
+        using var waiting = CancellationTokenSource.CreateLinkedTokenSource(ct, _clientGone.Value);
+        var decision = await _gate.CheckAsync(action, profile, detail, waiting.Token).ConfigureAwait(false);
         if (!decision.Allowed)
             throw new UnauthorizedAccessException($"Denied by MCP approval policy for '{profile.Name}': {decision.DenialReason}.");
         return decision;

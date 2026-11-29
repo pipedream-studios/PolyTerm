@@ -4,7 +4,8 @@ namespace PolyTerm.App.McpBridge;
 /// Per-connection sliding-window call-rate limiter for the MCP bridge (spec §4.7 design rule 4:
 /// "a local policy knob, not a monetization lever" — generous by default, no artificial daily cap).
 /// One instance is created per pipe connection (see <c>McpBridgeService.HandleConnectionAsync</c>),
-/// so a busy MCP client can't starve another one connected at the same time.
+/// so a busy MCP client can't starve another one connected at the same time. A client's concurrent calls
+/// share its one connection, so running them together doesn't raise its limit.
 /// </summary>
 internal sealed class McpRateLimiter
 {

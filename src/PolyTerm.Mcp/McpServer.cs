@@ -14,9 +14,17 @@ internal sealed class McpServer(IPolyTermClient client)
     /// to <paramref name="stdout"/> until the stream ends or <paramref name="ct"/> is cancelled.
     /// Malformed requests get a JSON-RPC parse-error response rather than tearing down the loop;
     /// notifications (messages with no <c>id</c>) are processed but produce no response.
+    /// <para/>
+    /// It keeps reading while tool calls run, so a slow one doesn't hold up the rest (issue #414). Responses go
+    /// out as calls finish, not necessarily in request order; JSON-RPC matches them by <c>id</c>. When the input
+    /// ends, it waits for the calls still running.
     /// </summary>
     public async Task RunAsync(TextReader stdin, TextWriter stdout, CancellationToken ct)
     {
+        // Responses come from several tasks, and one line has to be written whole before the next starts.
+        using var writeLock = new SemaphoreSlim(1, 1);
+        var running = new List<Task>();
+
         while (!ct.IsCancellationRequested)
         {
             string? line;
@@ -26,15 +34,34 @@ internal sealed class McpServer(IPolyTermClient client)
             if (line is null) break;
             if (string.IsNullOrWhiteSpace(line)) continue;
 
-            string? response;
-            try   { response = await HandleMessageAsync(line, ct).ConfigureAwait(false); }
-            catch (Exception ex) { response = TryBuildParseError(line, ex.Message); }
-
-            if (response is null) continue; // notification — no response
-
-            await stdout.WriteLineAsync(response.AsMemory(), ct).ConfigureAwait(false);
-            await stdout.FlushAsync(ct).ConfigureAwait(false);
+            // Started on this thread, not with Task.Run: a tool call gets as far as taking its place in the send
+            // order before the next line is read, so calls reach PolyTerm in the order the client made them.
+            running.RemoveAll(t => t.IsCompletedSuccessfully);
+            running.Add(RespondAsync(line, stdout, writeLock, ct));
         }
+
+        await Task.WhenAll(running).ConfigureAwait(false);
+    }
+
+    private async Task RespondAsync(string line, TextWriter stdout, SemaphoreSlim writeLock, CancellationToken ct)
+    {
+        string? response;
+        try   { response = await HandleMessageAsync(line, ct).ConfigureAwait(false); }
+        catch (Exception ex) { response = TryBuildParseError(line, ex.Message); }
+
+        if (response is null) return; // notification — no response
+
+        try
+        {
+            await writeLock.WaitAsync(ct).ConfigureAwait(false);
+            try
+            {
+                await stdout.WriteLineAsync(response.AsMemory(), ct).ConfigureAwait(false);
+                await stdout.FlushAsync(ct).ConfigureAwait(false);
+            }
+            finally { writeLock.Release(); }
+        }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested) { /* shutting down */ }
     }
 
     private async Task<string?> HandleMessageAsync(string line, CancellationToken ct)
@@ -85,12 +112,12 @@ internal sealed class McpServer(IPolyTermClient client)
         {
             Tool("session_list",
                  "List all open terminal sessions in PolyTerm.",
-                 Schema()),
+                 Schema(), readOnly: true),
 
             Tool("connection_list",
                  "List all saved connections in PolyTerm's vault (not just currently-open sessions). " +
                  "Use this to discover what's available before calling connection_open.",
-                 Schema()),
+                 Schema(), readOnly: true),
 
             Tool("connection_open",
                  "Open a new session from a saved connection, by name or by exact profile_id " +
@@ -117,7 +144,7 @@ internal sealed class McpServer(IPolyTermClient client)
                  Schema(
                      Prop("session_id", "string", "Session ID from session_list"),
                      Prop("lines",      "integer","Lines to return (default 50)")),
-                 required: ["session_id"]),
+                 required: ["session_id"], readOnly: true),
 
             Tool("terminal_execute",
                  "Send a command to a terminal session, wait for it to finish, and return its output " +
@@ -150,7 +177,7 @@ internal sealed class McpServer(IPolyTermClient client)
                  Schema(
                      Prop("session_id", "string", "Session ID — must have has_sftp=true"),
                      Prop("path",       "string", "Remote directory path (default /)")),
-                 required: ["session_id"]),
+                 required: ["session_id"], readOnly: true),
 
             Tool("sftp_read",
                  "Download and return the text content of a remote file (max 200 KB). " +
@@ -158,7 +185,7 @@ internal sealed class McpServer(IPolyTermClient client)
                  Schema(
                      Prop("session_id", "string", "Session ID — must have has_sftp=true"),
                      Prop("path",       "string", "Absolute remote file path")),
-                 required: ["session_id", "path"]),
+                 required: ["session_id", "path"], readOnly: true),
 
             Tool("sftp_write",
                  "Write (create or overwrite) a remote file with the given text content. " +
@@ -190,7 +217,7 @@ internal sealed class McpServer(IPolyTermClient client)
                  "Capture a screenshot of an RDP or VNC session's desktop as a PNG image.",
                  Schema(
                      Prop("session_id", "string", "Session ID from session_list — must be RDP or VNC")),
-                 required: ["session_id"]),
+                 required: ["session_id"], readOnly: true),
 
             Tool("framebuffer_click",
                  "Click at a coordinate on an RDP or VNC session's desktop (coordinates are in the " +
@@ -306,9 +333,12 @@ internal sealed class McpServer(IPolyTermClient client)
     /// Builds a tool definition, emitting the schema's <c>required</c> list. A tool that takes
     /// "session_id" also advertises "id" as an alias (some MCP proxy layers strip a literal
     /// "session_id" argument), so neither is listed as strictly required — the bridge accepts either
-    /// and errors clearly if both are missing.
+    /// and errors clearly if both are missing. <paramref name="readOnly"/> adds the <c>readOnlyHint</c>
+    /// annotation, which matters beyond description: Claude Code only sends calls from one message together if
+    /// their tools are marked with it (tested with 2.1.332, issue #414). Only for a tool that changes nothing.
     /// </summary>
-    private static object Tool(string name, string description, Dictionary<string, object> inputSchema, string[]? required = null)
+    private static Dictionary<string, object> Tool(string name, string description, Dictionary<string, object> inputSchema,
+        string[]? required = null, bool readOnly = false)
     {
         var props = (Dictionary<string, object>)inputSchema["properties"];
         if (props.ContainsKey("session_id") && !props.ContainsKey("id"))
@@ -317,7 +347,12 @@ internal sealed class McpServer(IPolyTermClient client)
         var req = (required ?? []).Where(r => r != "session_id").ToArray();
         if (req.Length > 0) inputSchema["required"] = req;
 
-        return new { name, description, inputSchema };
+        var tool = new Dictionary<string, object>
+        {
+            ["name"] = name, ["description"] = description, ["inputSchema"] = inputSchema,
+        };
+        if (readOnly) tool["annotations"] = new { readOnlyHint = true };
+        return tool;
     }
 
     private static Dictionary<string, object> Schema(params object[] props)

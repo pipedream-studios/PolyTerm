@@ -13,12 +13,16 @@ internal sealed class FakePolyTermClient : IPolyTermClient
     /// <summary>If set, thrown from every <see cref="CallAsync"/> instead of returning a result.</summary>
     public Exception? ThrowOnCall { get; set; }
 
+    /// <summary>If set, used instead of <see cref="OnCall"/>, for a call that doesn't finish straight away.</summary>
+    public Func<string, Task<JsonElement>>? OnCallAsync { get; set; }
+
     public Task<JsonElement> CallAsync(string method, object? args = null, CancellationToken ct = default)
     {
         var dict = args as Dictionary<string, JsonElement>;
         Calls.Add((method, dict));
 
         if (ThrowOnCall is not null) throw ThrowOnCall;
+        if (OnCallAsync is not null) return OnCallAsync(method);
 
         var result = OnCall?.Invoke(method, dict) ?? JsonDocument.Parse("{}").RootElement.Clone();
         return Task.FromResult(result);

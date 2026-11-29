@@ -86,6 +86,98 @@ public sealed class ApprovalGateServiceTests
         decision.DecidedBy.Should().Be("policy");
     }
 
+    /// <summary>A gate whose "dialogs" stay open until the test answers them (issue #414).</summary>
+    private sealed class FakeDialogs
+    {
+        private readonly object _lock = new();
+        private readonly List<(string Detail, TaskCompletionSource<ApprovalDecision> Answer)> _shown = [];
+
+        public ApprovalGateService Gate { get; }
+
+        public FakeDialogs() => Gate = new ApprovalGateService(NullLogger<ApprovalGateService>.Instance, (_, _, detail) =>
+        {
+            var answer = new TaskCompletionSource<ApprovalDecision>(TaskCreationOptions.RunContinuationsAsynchronously);
+            lock (_lock) { _shown.Add((detail, answer)); }
+            return answer.Task;
+        });
+
+        public string[] Shown
+        {
+            get { lock (_lock) { return [.. _shown.Select(s => s.Detail)]; } }
+        }
+
+        public void Answer(int index, bool approve)
+        {
+            lock (_lock) { _shown[index].Answer.SetResult(ApprovalDecision.ByUser(approve)); }
+        }
+
+        public Task<ApprovalDecision> Ask(string detail, CancellationToken? ct = null, string policy = "Prompt") =>
+            Gate.CheckAsync(McpAction.TerminalExecute, ProfileWithPolicy(policy), detail, ct ?? TestContext.Current.CancellationToken);
+
+        public async Task WaitForShownAsync(int count)
+        {
+            var deadline = DateTime.UtcNow.AddSeconds(5);
+            while (Shown.Length < count && DateTime.UtcNow < deadline)
+                await Task.Delay(10, TestContext.Current.CancellationToken);
+            Shown.Should().HaveCount(count);
+        }
+    }
+
+    [Fact]
+    public async Task CheckAsync_ShowsOneDialogAtATime()
+    {
+        var dialogs = new FakeDialogs();
+
+        var first  = dialogs.Ask("first");
+        var second = dialogs.Ask("second");
+        await Task.Delay(200, TestContext.Current.CancellationToken);
+
+        dialogs.Shown.Should().Equal("first");
+
+        dialogs.Answer(0, approve: true);
+        (await first).Allowed.Should().BeTrue();
+        await dialogs.WaitForShownAsync(2);
+
+        dialogs.Answer(1, approve: false);
+        (await second).Allowed.Should().BeFalse();
+    }
+
+    [Theory]
+    [InlineData("Allow", true)]
+    [InlineData("Deny", false)]
+    public async Task CheckAsync_UnderAnAllowOrDenyPolicy_DoesNotWaitForAnOpenDialog(string policy, bool allowed)
+    {
+        var dialogs = new FakeDialogs();
+        var open = dialogs.Ask("open");
+
+        var decision = await dialogs.Ask("by policy", policy: policy).WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
+
+        decision.Allowed.Should().Be(allowed);
+        dialogs.Answer(0, approve: true);
+        await open;
+    }
+
+    [Fact]
+    public async Task CheckAsync_CancelledWhileWaitingItsTurn_NeverShowsADialog_AndDoesNotBlockLaterOnes()
+    {
+        var dialogs = new FakeDialogs();
+        var first = dialogs.Ask("first");
+
+        using var cts = new CancellationTokenSource();
+        var cancelled = dialogs.Ask("cancelled", cts.Token);
+        await cts.CancelAsync();
+        await FluentActions.Awaiting(() => cancelled).Should().ThrowAsync<OperationCanceledException>();
+
+        dialogs.Answer(0, approve: true);
+        await first;
+        var third = dialogs.Ask("third");
+        await dialogs.WaitForShownAsync(2);
+
+        dialogs.Shown.Should().Equal("first", "third");
+        dialogs.Answer(1, approve: true);
+        await third;
+    }
+
     [Fact]
     public void ApprovalDecision_ReportsWhoDecided_AndWhyItWasDenied()
     {
