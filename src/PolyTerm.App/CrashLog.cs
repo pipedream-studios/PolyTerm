@@ -25,6 +25,8 @@ internal static class CrashLog
     {
         AppDomain.CurrentDomain.UnhandledException += (_, e) =>
         {
+            // First, so the lines leading up to the crash are on disk (issue #366).
+            FileLog.CloseCurrentAfterCrash(e.ExceptionObject as Exception);
             var path = WriteCrashReport(e.ExceptionObject as Exception, ResolveLogDirectory(), DateTimeOffset.Now);
             if (path is not null)
                 TryWriteStderr($"PolyTerm crashed - details written to {path}");

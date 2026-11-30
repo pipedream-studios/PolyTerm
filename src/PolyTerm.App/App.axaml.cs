@@ -4,6 +4,7 @@ using Avalonia.Controls.ApplicationLifetimes;
 using Avalonia.Markup.Xaml;
 using Avalonia.Styling;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
 using PolyTerm.App.McpBridge;
 using PolyTerm.App.Serial;
 using PolyTerm.App.ViewModels;
@@ -80,6 +81,9 @@ public sealed partial class App : Application
             // pipe's socket file behind (issue #226). Exit runs
             // synchronously before Main returns; Dispose() waits (bounded) for the loops to finish.
             desktop.Exit += (_, _) => Services.GetRequiredService<McpBridgeService>().Dispose();
+            // In the log, tells a normal quit apart from a crash or a kill (issue #366).
+            desktop.Exit += (_, e) => Services.GetRequiredService<ILogger<App>>()
+                .LogInformation("PolyTerm is exiting with code {ExitCode}.", e.ApplicationExitCode);
         }
 
         base.OnFrameworkInitializationCompleted();

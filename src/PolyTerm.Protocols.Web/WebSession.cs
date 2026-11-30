@@ -46,29 +46,46 @@ public sealed class WebSession : IProtocolSession
     public Task ConnectAsync(CancellationToken ct = default)
     {
         SetState(SessionState.Connecting);
+        string? url = null;
         try
         {
-            var url = BuildUrl();
+            url = BuildUrl();
             if (GetBoolSetting(_ctx.Profile.Settings, "openExternally"))
             {
-                _logger.LogInformation("Opening {Url} in the default browser.", url);
+                _logger.LogInformation("Opening {Url} in the default browser.", RedactForLog(url));
                 Process.Start(new ProcessStartInfo(url) { UseShellExecute = true });
             }
             else
             {
-                _logger.LogInformation("Embedding {Url} in a WebView tab.", url);
+                _logger.LogInformation("Embedding {Url} in a WebView tab.", RedactForLog(url));
                 _channel = new WebChannel(new Uri(url));
             }
             SetState(SessionState.Connected);
         }
         catch (Exception ex)
         {
-            _logger.LogError(ex, "Failed to open {Host}.", _ctx.Profile.Host);
+            // Not the exception object: Process.Start's message quotes the URL it was given.
+            var safeUrl = url is null ? null : RedactForLog(url);
+            _logger.LogError("Failed to open {Url}: {ErrorType}: {Error}", safeUrl, ex.GetType().Name,
+                url is null ? ex.Message : ex.Message.Replace(url, safeUrl, StringComparison.Ordinal));
             SetState(SessionState.Faulted);
             ErrorOccurred?.Invoke(this, new SessionErrorEventArgs { Exception = ex, IsFatal = true });
             throw;
         }
         return Task.CompletedTask;
+    }
+
+    /// <summary>
+    /// The URL without the parts that can carry a password or token: the user name and password, the
+    /// query and the fragment. The log is saved to disk (issue #366).
+    /// </summary>
+    private static string RedactForLog(string url)
+    {
+        if (!Uri.TryCreate(url, UriKind.Absolute, out var uri))
+            return "(a URL that couldn't be parsed)";
+
+        var redacted = uri.GetComponents(UriComponents.SchemeAndServer | UriComponents.Path, UriFormat.UriEscaped);
+        return uri.Query.Length > 0 || uri.Fragment.Length > 0 ? redacted + " (query or fragment left out)" : redacted;
     }
 
     private static bool GetBoolSetting(Dictionary<string, JsonElement> settings, string key) =>
