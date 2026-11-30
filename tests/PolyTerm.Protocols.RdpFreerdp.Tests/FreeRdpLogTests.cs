@@ -50,7 +50,7 @@ public sealed class FreeRdpLogTests(FreeRdpLogCapture capture)
         var channel = new RdpFreerdpFramebufferChannel();
         await Assert.ThrowsAnyAsync<Exception>(() => channel
             .ConnectAsync("127.0.0.1", port, "someone", "not-a-real-password", domain: null, 1024, 768, [],
-                shareClipboard: false, ct)
+                shareClipboard: false, TrustAny, ct)
             .WaitAsync(Timeout, ct));
         await channel.Released.WaitAsync(Timeout, ct);
 

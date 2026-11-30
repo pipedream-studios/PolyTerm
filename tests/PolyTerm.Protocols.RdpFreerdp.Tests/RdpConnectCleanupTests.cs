@@ -104,6 +104,7 @@ public sealed class RdpConnectCleanupTests
         NativeMethods.FramebufferCallback onFramebuffer = (_, _, _, _, _, _, _, _, _) => { };
         NativeMethods.StateCallback onState = (_, _, _, _, _) => { };
         NativeMethods.ClipboardCallback onClipboard = (_, _, _) => { };
+        NativeMethods.CertificateCallback onCertificate = (_, _, _, _, _) => 0;
 
         for (var delayMicroseconds = 0; delayMicroseconds <= 2500; delayMicroseconds += 25)
         {
@@ -111,7 +112,7 @@ public sealed class RdpConnectCleanupTests
             var freed = Task.Factory.StartNew(() =>
             {
                 var handle = NativeMethods.Connect("127.0.0.1", port, "someone", "not-a-real-password", "", 1024, 768,
-                    [], [], 0, false, onFramebuffer, onState, onClipboard, 0);
+                    [], [], 0, false, onFramebuffer, onState, onClipboard, onCertificate, 0);
                 // Spun, as a sleep can't be this short.
                 var watch = Stopwatch.StartNew();
                 while (watch.Elapsed.TotalMicroseconds < delay) { }
@@ -126,11 +127,12 @@ public sealed class RdpConnectCleanupTests
         GC.KeepAlive(onFramebuffer);
         GC.KeepAlive(onState);
         GC.KeepAlive(onClipboard);
+        GC.KeepAlive(onCertificate);
     }
 
     private static Task ConnectAsync(RdpFreerdpFramebufferChannel channel, int port, CancellationToken ct) =>
         channel.ConnectAsync("127.0.0.1", port, "someone", "not-a-real-password", domain: null, 1024, 768, [],
-            shareClipboard: false, ct);
+            shareClipboard: false, TrustAny, ct);
 
     /// <summary>Accepts every connection and, from the stage asked for, keeps it open without answering.</summary>
     private sealed class SilentServer : IAsyncDisposable

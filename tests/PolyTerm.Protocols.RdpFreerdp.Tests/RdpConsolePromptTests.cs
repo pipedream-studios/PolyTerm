@@ -78,9 +78,12 @@ public sealed class RdpConsolePromptTests
             if (message != 0) failed.TrySetResult((errorCode, credentialsMissing));
         };
 
+        NativeMethods.CertificateCallback onCertificate = (_, _, _, _, _) => 1;
+
         // The channel's own cancellation stops waiting for the shim, so this goes to the shim itself.
         var handle = NativeMethods.Connect("127.0.0.1", ((IPEndPoint)listener.LocalEndpoint).Port, "someone",
-            "not-a-real-password", "", 1024, 768, [], [], 0, false, onFramebuffer, onState, onClipboard, 0);
+            "not-a-real-password", "", 1024, 768, [], [], 0, false, onFramebuffer, onState, onClipboard,
+            onCertificate, 0);
         handle.Should().NotBe(0);
         try
         {
@@ -102,6 +105,7 @@ public sealed class RdpConsolePromptTests
             GC.KeepAlive(onFramebuffer);
             GC.KeepAlive(onState);
             GC.KeepAlive(onClipboard);
+            GC.KeepAlive(onCertificate);
         }
     }
 
@@ -128,20 +132,6 @@ public sealed class RdpConsolePromptTests
         sent.Take(2).Should().Equal([0x16, 0x03], "a TLS handshake follows");
     }
 
-    [Theory]
-    [InlineData("", "")]
-    [InlineData("someone", "not-a-real-password")]
-    public async Task StandardRdpSecurity_CarriesOnWithWhateverCredentialsThereAre(string username, string password)
-    {
-        SkipIfNoShim();
-
-        var (sent, _) = await ConnectAsync(SecurityProtocol.Rdp, username, password);
-
-        // Past the TPKT length and X.224 data header. The first byte alone won't do: the goodbye packet a
-        // client sends as it gives up starts the same way.
-        sent.Skip(7).Should().Equal([0x7F, 0x65], "an MCS Connect Initial follows");
-    }
-
     /// <summary>
     /// Connects to a stand-in server that picks <paramref name="protocol"/>. Returns the start of what the
     /// client sent after that (after the TLS handshake for NLA) - up to <see cref="SentBytes"/> bytes,
@@ -159,7 +149,7 @@ public sealed class RdpConsolePromptTests
 
         using var channel = new RdpFreerdpFramebufferChannel();
         var connect = channel.ConnectAsync("127.0.0.1", ((IPEndPoint)listener.LocalEndpoint).Port, username,
-            password, domain: null, 1024, 768, [], shareClipboard: false, ct);
+            password, domain: null, 1024, 768, [], shareClipboard: false, TrustAny, ct);
 
         var sent = await server.WaitAsync(Timeout, ct);
         var error = await Assert.ThrowsAnyAsync<Exception>(() => connect.WaitAsync(Timeout, ct));

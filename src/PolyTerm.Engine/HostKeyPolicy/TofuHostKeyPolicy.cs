@@ -24,10 +24,20 @@ internal sealed class TofuHostKeyPolicy : IHostKeyPolicy
     /// <summary>
     /// Trusts (and records) hosts seen for the first time, silently re-trusts hosts whose key
     /// hasn't changed, and returns <see cref="HostKeyDecision.Prompt"/> — never an automatic
-    /// trust — when a previously-seen host's key fingerprint has changed.
+    /// trust — when a previously-seen host's key fingerprint has changed. The exception is a key the
+    /// OS's trust store vouches for (<see cref="HostKeyInfo.IsSystemTrusted"/>), which is trusted and
+    /// recorded whatever came before, as when a CA's certificate is renewed.
     /// </summary>
     public async Task<HostKeyDecision> EvaluateAsync(HostKeyInfo key, CancellationToken ct = default)
     {
+        if (key.IsSystemTrusted)
+        {
+            // Recorded all the same: otherwise a later key that nothing vouches for would count as the
+            // first one seen, and be trusted without a word.
+            await _store.TrustAsync(key, ct).ConfigureAwait(false);
+            return HostKeyDecision.Trust;
+        }
+
         var known = await _store.FindAsync(key.Host, key.Port, key.Algorithm, ct).ConfigureAwait(false);
 
         if (known is null)
@@ -46,7 +56,7 @@ internal sealed class TofuHostKeyPolicy : IHostKeyPolicy
         }
 
         // Key has changed — never auto-accept. The front end owns the user-visible dialog; with none
-        // registered (CLI/MCP) we return Prompt, which the SSH session treats as a rejection.
+        // registered (the CLI) we return Prompt, which a session treats as a rejection.
         _logger.LogWarning(
             "Host key CHANGED for {Host}:{Port}! Old={Old}, New={New}",
             key.Host, key.Port, known.FingerprintSha256, key.FingerprintSha256);

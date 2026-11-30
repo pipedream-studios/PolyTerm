@@ -67,6 +67,16 @@ public sealed class RdpConnectErrorTests
         error.Should().BeOfType<InvalidOperationException>().Which.Message.Should().Be(ShimMessage);
     }
 
+    /// <summary>One cause is that PolyTerm turns legacy standard RDP security off (issue #350).</summary>
+    [Fact]
+    public void NegotiationFailure_SaysLegacySecurityIsNotUsed()
+    {
+        var error = RdpConnectError.ToException(ShimMessage, 0x0002000C, credentialsMissing: false);
+
+        error.Should().BeOfType<InvalidOperationException>().Which.Message.Should()
+            .StartWith(ShimMessage).And.Contain("legacy standard RDP security");
+    }
+
     [Fact]
     public void NoMessageFromTheShim_StillSaysTheConnectionFailed()
     {

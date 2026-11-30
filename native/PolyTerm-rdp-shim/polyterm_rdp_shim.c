@@ -31,6 +31,7 @@ typedef struct
 
 	prdp_framebuffer_cb on_framebuffer;
 	prdp_state_cb on_state;
+	prdp_certificate_cb on_certificate;
 	void* user_data;
 
 	/* WinPR's own CreateThread/WaitForSingleObject, not pthread directly - WinPR already provides
@@ -103,6 +104,21 @@ static BOOL prdp_end_paint(rdpContext* context)
 	return TRUE;
 }
 
+/* With FreeRDP_ExternalCertificateManagement on, this is the only check a certificate gets, and
+   FreeRDP's own (its certificate store, and the OS's) never run (issue #350). A positive return
+   accepts it and 0 ends the connect; a negative one would too, logging the whole certificate. */
+static int prdp_verify_x509_certificate(freerdp* instance, const BYTE* data, size_t length,
+                                        const char* hostname, UINT16 port, DWORD flags)
+{
+	(void)flags;
+	prdpContext* ctx = (prdpContext*)instance->context;
+	if (ctx->on_certificate == NULL || data == NULL || length > INT32_MAX)
+		return 0;
+	return ctx->on_certificate(ctx->user_data, hostname, port, data, (int32_t)length) == 1 ? 1 : 0;
+}
+
+/* Neither of these two runs while FreeRDP_ExternalCertificateManagement is on. 0 rejects the
+   certificate. */
 static DWORD prdp_verify_certificate(freerdp* instance, const char* host, UINT16 port,
                                       const char* common_name, const char* subject,
                                       const char* issuer, const char* fingerprint, DWORD flags)
@@ -115,9 +131,7 @@ static DWORD prdp_verify_certificate(freerdp* instance, const char* host, UINT16
 	(void)issuer;
 	(void)fingerprint;
 	(void)flags;
-	/* v1: accept for this session only - no persisted host-key trust store yet (unlike the SSH
-	   module's TofuHostKeyPolicy). Revisit once this graduates past a first proof-of-concept. */
-	return 2;
+	return 0;
 }
 
 /* freerdp_client_context_new installs FreeRDP's command-line client callbacks, several of which
@@ -152,7 +166,6 @@ static BOOL prdp_choose_smartcard(freerdp* instance, SmartcardCertInfo** cert_li
 	return FALSE;
 }
 
-/* Not expected to run while FreeRDP_IgnoreCertificate is on. 0 rejects the certificate. */
 static DWORD prdp_verify_changed_certificate(freerdp* instance, const char* host, UINT16 port,
                                              const char* common_name, const char* subject,
                                              const char* issuer, const char* fingerprint,
@@ -250,6 +263,7 @@ static BOOL prdp_client_new(freerdp* instance, rdpContext* context)
 	prdpContext* ctx = (prdpContext*)context;
 	ctx->on_framebuffer = NULL;
 	ctx->on_state = NULL;
+	ctx->on_certificate = NULL;
 	ctx->user_data = NULL;
 	ctx->thread_started = 0;
 	ctx->credentials_missing = 0;
@@ -259,6 +273,12 @@ static BOOL prdp_client_new(freerdp* instance, rdpContext* context)
 	instance->PostDisconnect = prdp_post_disconnect;
 	instance->VerifyCertificateEx = prdp_verify_certificate;
 	instance->VerifyChangedCertificateEx = prdp_verify_changed_certificate;
+	/* Not deprecated, whatever the compiler says: in FreeRDP's header (3.26.0), the mark meant for the
+	   field before it, VerifyChangedCertificate, lands on this one. */
+	WINPR_PRAGMA_DIAG_PUSH
+	WINPR_PRAGMA_DIAG_IGNORED_DEPRECATED_DECL
+	instance->VerifyX509Certificate = prdp_verify_x509_certificate;
+	WINPR_PRAGMA_DIAG_POP
 	instance->AuthenticateEx = prdp_authenticate;
 	instance->ChooseSmartcard = prdp_choose_smartcard;
 	instance->PresentGatewayMessage = prdp_present_gateway_message;
@@ -356,7 +376,8 @@ prdp_handle* prdp_connect(const char* host, int32_t port, const char* username,
                           const char* const* drive_names, const char* const* drive_paths,
                           int32_t drive_count, int32_t share_clipboard,
                           prdp_framebuffer_cb on_framebuffer, prdp_state_cb on_state,
-                          prdp_clipboard_cb on_clipboard, void* user_data)
+                          prdp_clipboard_cb on_clipboard, prdp_certificate_cb on_certificate,
+                          void* user_data)
 {
 	if (drive_count < 0 || (drive_count > 0 && (drive_names == NULL || drive_paths == NULL)))
 		return NULL;
@@ -394,6 +415,7 @@ prdp_handle* prdp_connect(const char* host, int32_t port, const char* username,
 	prdpContext* ctx = (prdpContext*)context;
 	ctx->on_framebuffer = on_framebuffer;
 	ctx->on_state = on_state;
+	ctx->on_certificate = on_certificate;
 	ctx->user_data = user_data;
 	ctx->clipboard.on_text = on_clipboard;
 	ctx->clipboard.user_data = user_data;
@@ -406,7 +428,12 @@ prdp_handle* prdp_connect(const char* host, int32_t port, const char* username,
 	          freerdp_settings_set_uint32(settings, FreeRDP_DesktopWidth, (UINT32)width) &&
 	          freerdp_settings_set_uint32(settings, FreeRDP_DesktopHeight, (UINT32)height) &&
 	          freerdp_settings_set_bool(settings, FreeRDP_AutoReconnectionEnabled, FALSE) &&
-	          freerdp_settings_set_bool(settings, FreeRDP_IgnoreCertificate, TRUE) &&
+	          /* Every TLS certificate goes to prdp_verify_x509_certificate (issue #350). Without this,
+	             FreeRDP accepts some on its own, such as one in its own certificate store. */
+	          freerdp_settings_set_bool(settings, FreeRDP_ExternalCertificateManagement, TRUE) &&
+	          /* Standard RDP security has no TLS, so no certificate ever reaches that function: left
+	             on, a server (or whatever is posing as it) could pick it and skip the check. */
+	          freerdp_settings_set_bool(settings, FreeRDP_RdpSecurity, FALSE) &&
 	          freerdp_settings_set_bool(settings, FreeRDP_RedirectClipboard, share_clipboard != 0) &&
 	          /* NLA (CredSSP) is required by this server (confirmed: disabling it server-side
 	             rejects with HYBRID_REQUIRED_BY_SERVER), so it stays on. But WinPR's SSPI Negotiate

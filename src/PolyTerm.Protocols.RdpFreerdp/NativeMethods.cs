@@ -40,6 +40,15 @@ internal static partial class NativeMethods
     public delegate void ClipboardCallback(nint userData, nint data, int length);
 
     /// <summary>
+    /// Matches the shim's <c>prdp_certificate_cb</c> — whether to trust the certificate a server presented:
+    /// 1 trusts it, anything else ends the connect. Nothing about it has been checked.
+    /// <paramref name="pem"/> is <paramref name="length"/> bytes, the certificate and then its chain, valid
+    /// like <paramref name="host"/> only for the duration of the call. The connect waits for the answer.
+    /// </summary>
+    [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
+    public delegate int CertificateCallback(nint userData, nint host, int port, nint pem, int length);
+
+    /// <summary>
     /// Matches the shim's <c>prdp_log_cb</c> — one message from FreeRDP's or WinPR's log, on whichever
     /// thread logged it. The strings are UTF-8 and valid only for the duration of the call. Every other
     /// thread that logs waits for it, so it must not block.
@@ -67,11 +76,12 @@ internal static partial class NativeMethods
         [MarshalAs(UnmanagedType.LPUTF8Str)] string password,
         [MarshalAs(UnmanagedType.LPUTF8Str)] string domain, int width, int height,
         nint[] driveNames, nint[] drivePaths, int driveCount, int shareClipboard,
-        FramebufferCallback onFramebuffer, StateCallback onState, ClipboardCallback onClipboard, nint userData);
+        FramebufferCallback onFramebuffer, StateCallback onState, ClipboardCallback onClipboard,
+        CertificateCallback onCertificate, nint userData);
 #pragma warning restore CA2101
 
     /// <summary>
-    /// Calls <see cref="prdp_connect(string, int, string, string, string, int, int, nint[], nint[], int, int, FramebufferCallback, StateCallback, ClipboardCallback, nint)"/>
+    /// Calls <see cref="prdp_connect(string, int, string, string, string, int, int, nint[], nint[], int, int, FramebufferCallback, StateCallback, ClipboardCallback, CertificateCallback, nint)"/>
     /// with the drive shares as the shim's <c>const char* const*</c> UTF-8 arrays. Marshalled by hand:
     /// the runtime marshaller rejects <c>string[]</c> with <c>ArraySubType = LPUTF8Str</c> at call time
     /// ("String[] must be paired with an ArraySubType of LPStr, LPWStr, or LPTStr"), and LPStr would
@@ -80,7 +90,8 @@ internal static partial class NativeMethods
     /// </summary>
     public static nint Connect(string host, int port, string username, string password, string domain,
         int width, int height, IReadOnlyList<string> driveNames, IReadOnlyList<string> drivePaths, int driveCount,
-        bool shareClipboard, FramebufferCallback onFramebuffer, StateCallback onState, ClipboardCallback onClipboard, nint userData)
+        bool shareClipboard, FramebufferCallback onFramebuffer, StateCallback onState, ClipboardCallback onClipboard,
+        CertificateCallback onCertificate, nint userData)
     {
         var names = new nint[driveNames.Count];
         var paths = new nint[drivePaths.Count];
@@ -89,7 +100,7 @@ internal static partial class NativeMethods
             for (var i = 0; i < names.Length; i++) names[i] = Marshal.StringToCoTaskMemUTF8(driveNames[i]);
             for (var i = 0; i < paths.Length; i++) paths[i] = Marshal.StringToCoTaskMemUTF8(drivePaths[i]);
             return prdp_connect(host, port, username, password, domain, width, height, names, paths, driveCount,
-                shareClipboard ? 1 : 0, onFramebuffer, onState, onClipboard, userData);
+                shareClipboard ? 1 : 0, onFramebuffer, onState, onClipboard, onCertificate, userData);
         }
         finally
         {

@@ -146,12 +146,19 @@ clients let you create one).
 
 ## Host keys
 
-A second, independent SQLite-backed store — `HostKeyStore` (`PolyTerm.Engine/Storage/HostKeyStore.cs`),
+SSH host keys and RDP server certificates. A second, independent SQLite-backed store — `HostKeyStore` (`PolyTerm.Engine/Storage/HostKeyStore.cs`),
 same `Pooling=False` per-call-connection approach as `ProfileStore`, keyed by `(host, port, algorithm)`.
 Backs `TofuHostKeyPolicy` (`IHostKeyPolicy`): unknown hosts are trusted and recorded automatically
 (trust-on-first-use), a host whose recorded fingerprint still matches is silently re-trusted (and
-its `last_seen` timestamp bumped), and a **changed** fingerprint returns `HostKeyDecision.Prompt` —
-which `SshSession.WireHostKeyVerification` currently treats identically to `Reject`
-(`e.CanTrust = decision == HostKeyDecision.Trust`). **Known gap:** there is no actual interactive
-prompt UI wired up yet — a changed host key blocks the connection outright rather than asking the
-user to confirm a legitimate key rotation.
+its `last_seen` timestamp bumped), and a **changed** fingerprint is never trusted automatically.
+Where a front end registers an `IHostKeyChangePrompt` (the GUI, MCP connects included), the user
+chooses to disconnect, trust once or trust permanently. With none (the CLI), the policy returns
+`HostKeyDecision.Prompt`, which sessions treat as `Reject`; `polyterm hostkeys forget <host>
+--port <port>` clears the record.
+
+RDP certificates are stored under the algorithm `x509-certificate`, fingerprinted whole. The RDP
+shim leaves every certificate check to the app (`FreeRDP_ExternalCertificateManagement`), and turns
+off legacy standard RDP security, which has no certificate to check. A certificate that names the
+host and chains to a root the OS trusts (`HostKeyInfo.IsSystemTrusted`) is trusted and recorded
+even if it differs from the recorded one, so renewing a CA's certificate doesn't prompt.
+Revocation isn't checked. The connect timeout is paused while the policy decides.

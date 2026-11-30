@@ -63,6 +63,18 @@ typedef void (*prdp_log_cb)(int32_t level, const char* tag, const char* function
                             const char* message);
 
 /*
+ * Asks whether to trust a server's TLS certificate (issue #350). It's called for every certificate,
+ * whatever FreeRDP or the OS would make of it: nothing has been checked, the name included. host and
+ * port are the server being connected to. pem is length bytes of PEM text, the server's own
+ * certificate first and then the chain it sent, which usually repeats that one - all of it untrusted
+ * input from the server. Return 1 to trust it; anything else ends the connect. host and pem are only
+ * valid for the duration of this callback. It runs on the connect's own thread, which waits for it, so
+ * it can take as long as asking a person does (but see prdp_free, which waits for that thread too).
+ */
+typedef int32_t (*prdp_certificate_cb)(void* user_data, const char* host, int32_t port,
+                                       const uint8_t* pem, int32_t length);
+
+/*
  * Sends FreeRDP's and WinPR's log to on_log instead of stdout, for the whole process. level is the
  * lowest WLOG_* value to log (6 is off); messages below it are never formatted. A negative level
  * leaves FreeRDP's own setting, WLOG_LEVEL included. WLOG_FILTER applies either way. WLOG_APPENDER
@@ -86,13 +98,18 @@ int32_t prdp_set_log_callback(prdp_log_cb on_log, int32_t level);
  * share_clipboard (issue #390): 0 leaves the clipboard channel unloaded, so nothing is shared in
  * either direction - on_clipboard never fires, prdp_set_clipboard_text sends nothing, and the remote
  * clipboard is left alone.
+ *
+ * on_certificate decides whether the server is trusted; NULL trusts none. Only connections whose
+ * certificate it can be asked about are made: legacy standard RDP security, which does without TLS and
+ * so never gets that far, is turned off (issue #350).
  */
 prdp_handle* prdp_connect(const char* host, int32_t port, const char* username,
                           const char* password, const char* domain, int32_t width, int32_t height,
                           const char* const* drive_names, const char* const* drive_paths,
                           int32_t drive_count, int32_t share_clipboard,
                           prdp_framebuffer_cb on_framebuffer, prdp_state_cb on_state,
-                          prdp_clipboard_cb on_clipboard, void* user_data);
+                          prdp_clipboard_cb on_clipboard, prdp_certificate_cb on_certificate,
+                          void* user_data);
 
 /*
  * Sets the text the remote side gets when it pastes, replacing whatever its clipboard held. data is

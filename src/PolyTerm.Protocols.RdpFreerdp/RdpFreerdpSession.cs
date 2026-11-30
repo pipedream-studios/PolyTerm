@@ -68,7 +68,7 @@ internal sealed class RdpFreerdpSession : IProtocolSession
             FreeRdpLog.Install(_loggerFactory);
             var channel = new RdpFreerdpFramebufferChannel(_logger);
             await channel.ConnectAsync(host, port, username, password, domain, DefaultWidth, DefaultHeight,
-                    driveShares, RdpClipboard.IsShared(_ctx.Profile.Settings), ct)
+                    driveShares, RdpClipboard.IsShared(_ctx.Profile.Settings), _ctx.HostKeyPolicy, ct)
                 .ConfigureAwait(false);
 
             _channel = channel;
