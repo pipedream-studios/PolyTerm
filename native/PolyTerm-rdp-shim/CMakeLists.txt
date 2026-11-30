@@ -8,6 +8,7 @@ add_library(polyterm_rdp_shim SHARED
     polyterm_rdp_shim.c
     polyterm_rdp_clipboard.c
     polyterm_rdp_crypto.c
+    polyterm_rdp_log.c
 )
 
 target_include_directories(polyterm_rdp_shim

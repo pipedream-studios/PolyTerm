@@ -39,6 +39,18 @@ internal static partial class NativeMethods
     [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
     public delegate void ClipboardCallback(nint userData, nint data, int length);
 
+    /// <summary>
+    /// Matches the shim's <c>prdp_log_cb</c> — one message from FreeRDP's or WinPR's log, on whichever
+    /// thread logged it. The strings are UTF-8 and valid only for the duration of the call. Every other
+    /// thread that logs waits for it, so it must not block.
+    /// </summary>
+    [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
+    public delegate void LogCallback(int level, nint tag, nint function, int line, nint message);
+
+    /// <summary>See <see cref="FreeRdpLog.Install"/>, the only caller.</summary>
+    [DllImport(LibraryName, CallingConvention = CallingConvention.Cdecl)]
+    public static extern int prdp_set_log_callback(LogCallback onLog, int level);
+
     // Classic [DllImport], not [LibraryImport], specifically for this one: LibraryImport's
     // source-generated marshaller doesn't reliably handle delegate-typed parameters the same
     // well-established way DllImport's runtime marshaller does - not worth the risk on the one

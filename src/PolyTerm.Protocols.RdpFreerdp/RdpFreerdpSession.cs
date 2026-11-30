@@ -16,6 +16,7 @@ internal sealed class RdpFreerdpSession : IProtocolSession
     private const int DefaultHeight = 768;
 
     private readonly SessionContext _ctx;
+    private readonly ILoggerFactory _loggerFactory;
     private readonly ILogger<RdpFreerdpSession> _logger;
     private RdpFreerdpFramebufferChannel? _channel;
     private SessionState _state = SessionState.Created;
@@ -38,6 +39,7 @@ internal sealed class RdpFreerdpSession : IProtocolSession
     public RdpFreerdpSession(SessionContext ctx, ILoggerFactory loggerFactory)
     {
         _ctx = ctx;
+        _loggerFactory = loggerFactory;
         _logger = loggerFactory.CreateLogger<RdpFreerdpSession>();
     }
 
@@ -62,6 +64,8 @@ internal sealed class RdpFreerdpSession : IProtocolSession
                 _logger.LogInformation("RDP: redirecting {Count} local folder(s): {Shares}.", driveShares.Count,
                     string.Join(", ", driveShares.Select(d => $"{d.Name}={d.Path}")));
 
+            // Before anything in FreeRDP runs, so nothing it logs goes straight to stdout (issue #355).
+            FreeRdpLog.Install(_loggerFactory);
             var channel = new RdpFreerdpFramebufferChannel(_logger);
             await channel.ConnectAsync(host, port, username, password, domain, DefaultWidth, DefaultHeight,
                     driveShares, RdpClipboard.IsShared(_ctx.Profile.Settings), ct)

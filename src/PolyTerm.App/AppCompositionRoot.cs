@@ -35,7 +35,8 @@ internal static class AppCompositionRoot
         var logDirectory = CrashLog.ResolveLogDirectory();
         var fileLog = FileLog.TryCreate(logDirectory, Environment.ProcessId);
         FileLog.SetCurrent(fileLog);
-        services.AddLogging(b => AppLogging.Configure(b, logLevel, vncKeystrokesOptedIn, fileLog));
+        var wlogLevel = Environment.GetEnvironmentVariable(FreeRdpLogLevels.LevelVariable);
+        services.AddLogging(b => AppLogging.Configure(b, logLevel, vncKeystrokesOptedIn, fileLog, wlogLevel));
 
         // DatabasePath is routed through AppPaths.ConfigDirectory so the POLYTERM_DATA_DIR test-isolation
         // override (see AppPaths.ConfigDirectory's own doc comment) also redirects the connection-profile

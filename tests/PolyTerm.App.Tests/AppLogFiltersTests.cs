@@ -101,18 +101,37 @@ public sealed class AppLogFiltersTests
     public void IsOptedIn_OnlyAcceptsOneOrTrue(string? value, bool expected) =>
         AppLogFilters.IsOptedIn(value).Should().Be(expected);
 
+    // WLOG_LEVEL is FreeRDP's own variable (issue #355): it has to work whatever the app's level is.
+    [Theory]
+    [InlineData(LogLevel.Information, null, LogLevel.Debug, false)]
+    [InlineData(LogLevel.Information, null, LogLevel.Information, true)]
+    [InlineData(LogLevel.Debug, null, LogLevel.Debug, true)]
+    [InlineData(LogLevel.Information, "DEBUG", LogLevel.Debug, true)]
+    [InlineData(LogLevel.Trace, "WARN", LogLevel.Information, false)]
+    [InlineData(LogLevel.Trace, "WARN", LogLevel.Warning, true)]
+    [InlineData(LogLevel.Information, "not-a-level", LogLevel.Debug, false)]
+    public void FreeRdp_FollowsTheAppsLevel_UnlessWlogLevelIsSet(
+        LogLevel appLevel, string? wlogLevel, LogLevel entry, bool expected)
+    {
+        using var logging = new Logging(appLevel, includeVncKeystrokes: false, wlogLevel);
+
+        logging.Enabled("FreeRDP.com.freerdp.core", entry).Should().Be(expected);
+        logging.Enabled("Some.Category", entry).Should().Be(entry >= appLevel, "other categories keep the app's level");
+    }
+
     /// <summary>A real logger factory configured the way the app's composition root configures it.</summary>
     private sealed class Logging : IDisposable
     {
         private readonly ServiceProvider _provider;
         private readonly ILoggerFactory _factory;
 
-        public Logging(LogLevel level, bool includeVncKeystrokes)
+        public Logging(LogLevel level, bool includeVncKeystrokes, string? wlogLevel = null)
         {
             var services = new ServiceCollection();
             // A factory with no provider reports every level as disabled. AddDebug won't do either:
             // its logger is only enabled while a debugger is attached.
-            services.AddLogging(b => AppLogFilters.Apply(b.AddProvider(new AcceptAllProvider()), level, includeVncKeystrokes));
+            services.AddLogging(b =>
+                AppLogFilters.Apply(b.AddProvider(new AcceptAllProvider()), level, includeVncKeystrokes, wlogLevel));
             _provider = services.BuildServiceProvider();
             _factory = _provider.GetRequiredService<ILoggerFactory>();
         }

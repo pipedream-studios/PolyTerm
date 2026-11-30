@@ -1,4 +1,5 @@
 using Microsoft.Extensions.Logging;
+using PolyTerm.Protocols.RdpFreerdp;
 
 namespace PolyTerm.App;
 
@@ -23,10 +24,16 @@ internal static class AppLogFilters
     private const string VncMessageSenderCategory =
         "MarcusW.VncClient.Protocol.Implementation.Services.Communication.RfbMessageSender";
 
-    /// <summary>Sets the minimum level and the VNC library filters for it.</summary>
-    public static ILoggingBuilder Apply(ILoggingBuilder builder, LogLevel level, bool includeVncKeystrokes)
+    /// <summary>Sets the minimum level, FreeRDP's own if <c>WLOG_LEVEL</c> asks for one, and the VNC library filters.</summary>
+    public static ILoggingBuilder Apply(ILoggingBuilder builder, LogLevel level, bool includeVncKeystrokes,
+        string? wlogLevel = null)
     {
         builder.SetMinimumLevel(level);
+
+        // FreeRDP's log otherwise follows the app's level. WLOG_LEVEL sets what FreeRDP produces
+        // (issue #355), so the app's level mustn't then cut it down.
+        if (FreeRdpLogLevels.FromVariable(wlogLevel) is { } freeRdpLevel)
+            builder.AddFilter(FreeRdpLogLevels.Category, freeRdpLevel);
 
         // A category filter replaces the minimum level rather than adding to it, so at Information
         // and above adding one would make the library louder than the level that was asked for.

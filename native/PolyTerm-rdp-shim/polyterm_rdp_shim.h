@@ -52,6 +52,26 @@ typedef void (*prdp_state_cb)(void* user_data, int32_t state, const char* messag
 typedef void (*prdp_clipboard_cb)(void* user_data, const uint8_t* data, int32_t length);
 
 /*
+ * One message from FreeRDP's or WinPR's log (issue #355). level is a WLOG_* value from
+ * winpr/wlog.h: 0 TRACE, 1 DEBUG, 2 INFO, 3 WARN, 4 ERROR, 5 FATAL. tag is the logger's name, such as
+ * "com.freerdp.core", function and line say where it was logged from, and message is the formatted
+ * text, UTF-8 as far as FreeRDP makes it so. The strings are only valid for the duration of this
+ * callback. It runs on whichever thread is logging, with FreeRDP's lock on the log held, so every
+ * other thread that logs waits for it: it mustn't block, or call back into the shim.
+ */
+typedef void (*prdp_log_cb)(int32_t level, const char* tag, const char* function, int32_t line,
+                            const char* message);
+
+/*
+ * Sends FreeRDP's and WinPR's log to on_log instead of stdout, for the whole process. level is the
+ * lowest WLOG_* value to log (6 is off); messages below it are never formatted. A negative level
+ * leaves FreeRDP's own setting, WLOG_LEVEL included. WLOG_FILTER applies either way. WLOG_APPENDER
+ * does not: this replaces whatever it chose. Call once, before the first prdp_connect - replacing the
+ * log's output while another thread is logging isn't safe. Returns 1 on success, 0 if not.
+ */
+int32_t prdp_set_log_callback(prdp_log_cb on_log, int32_t level);
+
+/*
  * Connects asynchronously: spawns a background thread that runs FreeRDP's own connect + message
  * loop for the lifetime of the session. Returns NULL immediately on a same-thread setup failure
  * (bad arguments, out of memory); a later connection failure (auth, network, protocol) is reported
