@@ -88,20 +88,26 @@ public sealed class FreeRdpLogForwarderTests
     }
 
     [Fact]
-    public async Task ReportsAFloodThatStopped_WithoutAnythingElseBeingLogged()
+    public async Task ReportsAFloodThatStopped_AfterWhatCameBeforeIt()
     {
         var factory = new RecordingLoggerFactory();
+        // The logger is held up, so the window ends with the burst still waiting to be logged.
+        factory.Gate.Reset();
         var now = TimeSpan.Zero;
         using var forwarder = new FreeRdpLogForwarder(factory, () => now);
         for (var i = 0; i < 50; i++)
             forwarder.Receive(new(FreeRdpLogLevels.Error, "a.tag", "f", 1, "text"));
 
         now = FreeRdpLogLimiter.Window + TimeSpan.FromSeconds(2);
+        factory.Gate.Set();
 
         var waited = Stopwatch.StartNew();
         while (factory.Entries.Count <= FreeRdpLogLimiter.Burst && waited.Elapsed < Timeout)
             await Task.Delay(50, TestContext.Current.CancellationToken);
-        factory.Entries.Last().Message.Should().StartWith("f: 40 more from the same line");
+        var messages = factory.Entries.Select(e => e.Message).ToArray();
+        messages.Should().HaveCount(FreeRdpLogLimiter.Burst + 1);
+        messages[..^1].Should().AllBe("f: text");
+        messages[^1].Should().StartWith("f: 40 more from the same line");
     }
 
     [Fact]

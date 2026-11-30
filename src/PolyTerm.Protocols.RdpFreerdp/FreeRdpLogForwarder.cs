@@ -39,7 +39,9 @@ internal sealed class FreeRdpLogForwarder : IDisposable
         var started = Stopwatch.GetTimestamp();
         _clock = clock ?? (() => Stopwatch.GetElapsedTime(started));
         _queue = new BlockingCollection<Item>(capacity);
-        _writer = new Thread(Write) { IsBackground = true, Name = "FreeRDP log" };
+        // Read here, so the first sweep is timed from now however long the thread takes to get going.
+        var created = _clock();
+        _writer = new Thread(() => Write(created)) { IsBackground = true, Name = "FreeRDP log" };
         _writer.Start();
     }
 
@@ -66,12 +68,7 @@ internal sealed class FreeRdpLogForwarder : IDisposable
     internal bool Flush(TimeSpan timeout)
     {
         using var done = new ManualResetEventSlim();
-        lock (_limiterLock)
-        {
-            foreach (var summary in _limiter.EndWindows(_clock(), all: true))
-                Enqueue(new Item(summary.Last, summary.Held, summary.Over, null));
-        }
-
+        EndWindows(_clock(), all: true);
         return _queue.TryAdd(new Item(default, 0, default, done), timeout) && done.Wait(timeout);
     }
 
@@ -82,6 +79,17 @@ internal sealed class FreeRdpLogForwarder : IDisposable
         _queue.CompleteAdding();
         // The queue isn't disposed: Receive may still be called, and the writer may be stuck in a logger.
         _writer.Join(TimeSpan.FromSeconds(2));
+    }
+
+    // Summaries are queued like any other message, never logged directly: that would put them ahead of
+    // the messages they follow.
+    private void EndWindows(TimeSpan now, bool all = false)
+    {
+        lock (_limiterLock)
+        {
+            foreach (var summary in _limiter.EndWindows(now, all))
+                Enqueue(new Item(summary.Last, summary.Held, summary.Over, null));
+        }
     }
 
     private void Enqueue(in Item item)
@@ -97,9 +105,8 @@ internal sealed class FreeRdpLogForwarder : IDisposable
         }
     }
 
-    private void Write()
+    private void Write(TimeSpan lastSweep)
     {
-        var lastSweep = _clock();
         while (!_queue.IsCompleted)
         {
             // An exception here would end the process: a logger factory that has been disposed, say.
@@ -116,11 +123,7 @@ internal sealed class FreeRdpLogForwarder : IDisposable
                 if (_clock() - lastSweep < SweepInterval) continue;
                 lastSweep = _clock();
 
-                IReadOnlyList<FreeRdpLogLimiter.Summary> summaries;
-                lock (_limiterLock)
-                    summaries = _limiter.EndWindows(lastSweep);
-                foreach (var summary in summaries)
-                    Log(summary.Last, summary.Held, summary.Over);
+                EndWindows(lastSweep);
 
                 if (Interlocked.Exchange(ref _dropped, 0) is var dropped and > 0)
                 {
