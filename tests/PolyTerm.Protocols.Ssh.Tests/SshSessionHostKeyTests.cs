@@ -1,0 +1,149 @@
+using System.Net;
+using System.Net.Sockets;
+using System.Text.Json;
+using AwesomeAssertions;
+using Microsoft.Extensions.Logging.Abstractions;
+using PolyTerm.Engine;
+using PolyTerm.Protocols.Ssh.X11;
+using Xunit;
+
+namespace PolyTerm.Protocols.Ssh.Tests;
+
+/// <summary>
+/// What <see cref="SshSession"/> does about host keys, against real Windows OpenSSH servers
+/// (<see cref="FakeSshServer"/>).
+/// </summary>
+public sealed class SshSessionHostKeyTests
+{
+    /// <summary>Trusts everything, and keeps what it was asked about.</summary>
+    private sealed class RecordingHostKeyPolicy(params string[] trustedAlgorithms) : IHostKeyPolicy
+    {
+        public System.Collections.Concurrent.ConcurrentQueue<HostKeyInfo> Evaluated { get; } = new();
+
+        public Task<HostKeyDecision> EvaluateAsync(HostKeyInfo key, CancellationToken ct = default)
+        {
+            Evaluated.Enqueue(key);
+            return Task.FromResult(HostKeyDecision.Trust);
+        }
+
+        public Task<IReadOnlyList<string>> GetTrustedAlgorithmsAsync(string host, int port, CancellationToken ct = default) =>
+            Task.FromResult<IReadOnlyList<string>>(trustedAlgorithms);
+    }
+
+    private static async Task<SshSession> ConnectAsync(
+        FakeSshServer server, int port, IHostKeyPolicy policy, CancellationToken ct)
+    {
+        var session = new SshSession(new SessionContext
+        {
+            SessionId = Guid.NewGuid(),
+            Profile = new ConnectionProfile
+            {
+                Name = "fake-ssh", ProtocolId = "ssh", Host = "127.0.0.1", Port = port,
+                Settings = new Dictionary<string, JsonElement>
+                {
+                    ["privateKeyPath"] = JsonSerializer.SerializeToElement(server.ClientPrivateKeyPath),
+                },
+            },
+            HostKeyPolicy = policy,
+        }, NullLogger<SshSession>.Instance, NullBundledX11ServerProvider.Instance);
+        await session.ConnectAsync(ct).ConfigureAwait(false);
+        return session;
+    }
+
+    /// <summary>
+    /// With no key on record the server's Ed25519 key is presented, as SSH.NET lists that type first. With its
+    /// RSA key on record, under the name an earlier version used, the RSA key has to be.
+    /// </summary>
+    [Theory]
+    [InlineData(null, "ssh-ed25519", "ed25519")]
+    [InlineData("rsa-sha2-256", "ssh-rsa", "rsa")]
+    public async Task AServerWithSeveralHostKeys_IsAskedForTheTrustedType_AndItsSha256IsWhatsJudged(
+        string? trusted, string presentedType, string keygenType)
+    {
+        await using var server = await FakeSshServer.StartWithHostKeysAsync(["ed25519", "rsa"], TestContext.Current.CancellationToken);
+        var policy = new RecordingHostKeyPolicy(trusted is null ? [] : [trusted]);
+        using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(15));
+
+        await using var session = await ConnectAsync(server, server.Port, policy, cts.Token);
+
+        session.FileTransfer.Should().NotBeNull("SFTP reaches the same server, so it gets the same key");
+        var key = policy.Evaluated.Should().ContainSingle("SFTP mustn't ask about the key again").Which;
+        key.Algorithm.Should().Be(presentedType);
+        key.FingerprintSha256.Should().Be(server.HostKeySha256(keygenType));
+    }
+
+    /// <summary>
+    /// Issue #433: the SFTP connection accepted any key. The impostor takes the same client key, so SFTP would
+    /// work against it if its host key weren't checked.
+    /// </summary>
+    [Fact]
+    public async Task SftpReachingAServerWithAnotherHostKey_IsRefused_AndTheShellStays()
+    {
+        await using var server = await FakeSshServer.StartAsync(TestContext.Current.CancellationToken);
+        await using var impostor = await FakeSshServer.StartImpostorAsync(server, TestContext.Current.CancellationToken);
+        using var forwarder = new SplitForwarder(first: server.Port, later: impostor.Port);
+        var policy = new RecordingHostKeyPolicy();
+        using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(15));
+
+        await using var session = await ConnectAsync(server, forwarder.Port, policy, cts.Token);
+
+        forwarder.Connections.Should().Be(2, "the shell connects, then SFTP");
+        session.State.Should().Be(SessionState.Connected);
+        session.FileTransfer.Should().BeNull();
+        session.FileTransferUnavailableReason.Should().Be(SshSession.SftpHostKeyMismatchReason);
+        policy.Evaluated.Should().ContainSingle();
+    }
+
+    /// <summary>Sends the first connection it gets to one port and every later one to another.</summary>
+    private sealed class SplitForwarder : IDisposable
+    {
+        private readonly TcpListener _listener = new(IPAddress.Loopback, 0);
+        private readonly System.Collections.Concurrent.ConcurrentBag<TcpClient> _sockets = [];
+        private int _connections;
+
+        public SplitForwarder(int first, int later)
+        {
+            _listener.Start();
+            _ = AcceptAsync(first, later);
+        }
+
+        public int Port => ((IPEndPoint)_listener.LocalEndpoint).Port;
+        public int Connections => Volatile.Read(ref _connections);
+
+        private async Task AcceptAsync(int first, int later)
+        {
+            try
+            {
+                while (true)
+                {
+                    var client = await _listener.AcceptTcpClientAsync().ConfigureAwait(false);
+                    var server = new TcpClient();
+                    _sockets.Add(client);
+                    _sockets.Add(server);
+                    var target = Interlocked.Increment(ref _connections) == 1 ? first : later;
+                    await server.ConnectAsync(IPAddress.Loopback, target).ConfigureAwait(false);
+                    _ = PumpAsync(client, server);
+                    _ = PumpAsync(server, client);
+                }
+            }
+            catch (Exception ex) when (ex is SocketException or ObjectDisposedException)
+            {
+                // Disposed.
+            }
+        }
+
+        private static async Task PumpAsync(TcpClient from, TcpClient to)
+        {
+            try { await from.GetStream().CopyToAsync(to.GetStream()).ConfigureAwait(false); }
+            catch (Exception ex) when (ex is IOException or SocketException or ObjectDisposedException or InvalidOperationException) { }
+            finally { to.Close(); }
+        }
+
+        public void Dispose()
+        {
+            _listener.Stop();
+            foreach (var socket in _sockets)
+                socket.Dispose();
+        }
+    }
+}

@@ -24,7 +24,8 @@ internal static class HostKeysCommand
             Console.WriteLine($"{"Host",-40} {"Port",-6} {"Algorithm",-18} Fingerprint");
             Console.WriteLine(new string('-', 110));
             foreach (var k in keys)
-                Console.WriteLine($"{k.Host,-40} {k.Port,-6} {k.Algorithm,-18} {k.FingerprintSha256}");
+                Console.WriteLine($"{k.Host,-40} {k.Port,-6} {k.Algorithm,-18} " +
+                    HostKeyFingerprint.Format(k.Algorithm, k.Fingerprint));
             return 0;
         });
 

@@ -40,18 +40,19 @@ internal sealed class HostKeyStore : IHostKeyStore
         _logger.LogDebug("Host key store schema ready.");
     }
 
-    /// <summary>Looks up the trusted key record for a host/port/algorithm, or null if none is recorded.</summary>
-    public async Task<HostKeyRecord?> FindAsync(string host, int port, string algorithm, CancellationToken ct = default)
+    /// <summary>Every trusted record for a host/port, across all algorithms.</summary>
+    public async Task<IReadOnlyList<HostKeyRecord>> FindForHostAsync(string host, int port, CancellationToken ct = default)
     {
         await using var conn = OpenConnection();
         await using var cmd = conn.CreateCommand();
-        cmd.CommandText = "SELECT * FROM host_keys WHERE host=$h AND port=$p AND algorithm=$a";
+        cmd.CommandText = "SELECT * FROM host_keys WHERE host=$h AND port=$p ORDER BY algorithm";
         cmd.Parameters.AddWithValue("$h", host);
         cmd.Parameters.AddWithValue("$p", port);
-        cmd.Parameters.AddWithValue("$a", algorithm);
         await using var r = await cmd.ExecuteReaderAsync(ct).ConfigureAwait(false);
-        if (!await r.ReadAsync(ct).ConfigureAwait(false)) return null;
-        return MapRow(r);
+        var results = new List<HostKeyRecord>();
+        while (await r.ReadAsync(ct).ConfigureAwait(false))
+            results.Add(MapRow(r));
+        return results;
     }
 
     /// <summary>
@@ -61,7 +62,42 @@ internal sealed class HostKeyStore : IHostKeyStore
     public async Task TrustAsync(HostKeyInfo key, CancellationToken ct = default)
     {
         await using var conn = OpenConnection();
+        await UpsertAsync(conn, transaction: null, key, ct).ConfigureAwait(false);
+        LogTrusted(key);
+    }
+
+    /// <summary>
+    /// Removes the host/port's records of <paramref name="key"/>'s kind (SSH keys, or the TLS certificate) and
+    /// records <paramref name="key"/>, in one transaction.
+    /// </summary>
+    public async Task ReplaceAsync(HostKeyInfo key, CancellationToken ct = default)
+    {
+        await using var conn = OpenConnection();
+        await using var transaction = conn.BeginTransaction();
+        await using (var delete = conn.CreateCommand())
+        {
+            delete.Transaction = transaction;
+            delete.CommandText = "DELETE FROM host_keys WHERE host=$h AND port=$p AND (algorithm=$x) = $certificate";
+            delete.Parameters.AddWithValue("$h", key.Host);
+            delete.Parameters.AddWithValue("$p", key.Port);
+            delete.Parameters.AddWithValue("$x", HostKeyInfo.TlsCertificateAlgorithm);
+            delete.Parameters.AddWithValue("$certificate", key.Algorithm == HostKeyInfo.TlsCertificateAlgorithm);
+            await delete.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
+        }
+        await UpsertAsync(conn, transaction, key, ct).ConfigureAwait(false);
+        await transaction.CommitAsync(ct).ConfigureAwait(false);
+        LogTrusted(key);
+    }
+
+    private void LogTrusted(HostKeyInfo key) =>
+        _logger.LogInformation("Trusted host key {Alg}/{Fp} for {Host}:{Port}", key.Algorithm,
+            HostKeyFingerprint.Format(key.Algorithm, key.FingerprintSha256), key.Host, key.Port);
+
+    private static async Task UpsertAsync(SqliteConnection conn, SqliteTransaction? transaction, HostKeyInfo key,
+        CancellationToken ct)
+    {
         await using var cmd = conn.CreateCommand();
+        cmd.Transaction = transaction;
         var now = DateTimeOffset.UtcNow.ToString("O");
         cmd.CommandText = """
             INSERT INTO host_keys (host, port, algorithm, fingerprint, first_seen, last_seen)
@@ -77,7 +113,6 @@ internal sealed class HostKeyStore : IHostKeyStore
         cmd.Parameters.AddWithValue("$fs", now);
         cmd.Parameters.AddWithValue("$ls", now);
         await cmd.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
-        _logger.LogInformation("Trusted host key {Alg}/{Fp} for {Host}:{Port}", key.Algorithm, key.FingerprintSha256, key.Host, key.Port);
     }
 
     /// <summary>Returns every trusted host key record, ordered by host then port.</summary>
@@ -109,7 +144,7 @@ internal sealed class HostKeyStore : IHostKeyStore
         Host               = r.GetString(0),
         Port               = r.GetInt32(1),
         Algorithm          = r.GetString(2),
-        FingerprintSha256  = r.GetString(3),
+        Fingerprint        = r.GetString(3),
         FirstSeenAt        = DateTimeOffset.Parse(r.GetString(4), System.Globalization.CultureInfo.InvariantCulture),
         LastSeenAt         = DateTimeOffset.Parse(r.GetString(5), System.Globalization.CultureInfo.InvariantCulture),
     };

@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using System.Net;
 using System.Net.Sockets;
+using System.Security.Cryptography;
 using Xunit;
 
 namespace PolyTerm.Protocols.Ssh.Tests;
@@ -48,7 +49,31 @@ internal sealed class FakeSshServer : IAsyncDisposable
     /// config has no <c>Subsystem sftp</c> line, like network gear (Brocade, Cisco, Juniper) that offers
     /// a shell but no SFTP.
     /// </summary>
-    public static async Task<FakeSshServer> StartAsync(bool withSftp, CancellationToken ct = default)
+    public static Task<FakeSshServer> StartAsync(bool withSftp, CancellationToken ct = default) =>
+        StartAsync(withSftp, ["ed25519"], sameClientAs: null, ct);
+
+    /// <summary>A server with its own host key that accepts the same client key as <paramref name="other"/>.</summary>
+    public static Task<FakeSshServer> StartImpostorAsync(FakeSshServer other, CancellationToken ct = default) =>
+        StartAsync(withSftp: true, ["ed25519"], other, ct);
+
+    /// <summary>A server with one host key of each of <paramref name="hostKeyTypes"/>, as <c>ssh-keygen -t</c> names them.</summary>
+    public static Task<FakeSshServer> StartWithHostKeysAsync(string[] hostKeyTypes, CancellationToken ct = default) =>
+        StartAsync(withSftp: true, hostKeyTypes, sameClientAs: null, ct);
+
+    /// <summary>
+    /// The SHA-256 fingerprint of the host key of <paramref name="keyType"/>, as <c>ssh-keygen -lf</c> prints
+    /// it without the <c>SHA256:</c>. Worked out from the public key file, not by PolyTerm or SSH.NET.
+    /// </summary>
+    public string HostKeySha256(string keyType)
+    {
+        var publicKey = File.ReadAllText(HostKeyPath(_workDir, keyType) + ".pub").Split(' ')[1];
+        return Convert.ToBase64String(SHA256.HashData(Convert.FromBase64String(publicKey))).TrimEnd('=');
+    }
+
+    private static string HostKeyPath(string workDir, string keyType) => Path.Combine(workDir, $"host_key_{keyType}");
+
+    private static async Task<FakeSshServer> StartAsync(
+        bool withSftp, string[] hostKeyTypes, FakeSshServer? sameClientAs, CancellationToken ct)
     {
         // Off Windows there's no Windows OpenSSH to run, so a test that needs this server reports
         // Skipped with the reason instead of Failed (#327). CI's macOS and Linux legs don't run this
@@ -66,17 +91,27 @@ internal sealed class FakeSshServer : IAsyncDisposable
         var workDir = Path.Combine(Path.GetTempPath(), $"polyterm-sshd-test-{Guid.NewGuid()}");
         Directory.CreateDirectory(workDir);
 
-        var hostKeyPath = Path.Combine(workDir, "host_key");
         var clientKeyPath = Path.Combine(workDir, "client_key");
-        await RunKeygenAsync(hostKeyPath, ct).ConfigureAwait(false);
-        await RunKeygenAsync(clientKeyPath, ct).ConfigureAwait(false);
+        foreach (var keyType in hostKeyTypes)
+            await RunKeygenAsync(HostKeyPath(workDir, keyType), keyType, ct).ConfigureAwait(false);
+        if (sameClientAs is null)
+        {
+            await RunKeygenAsync(clientKeyPath, ct).ConfigureAwait(false);
+        }
+        else
+        {
+            File.Copy(sameClientAs.ClientPrivateKeyPath, clientKeyPath);
+            File.Copy(sameClientAs.ClientPrivateKeyPath + ".pub", clientKeyPath + ".pub");
+        }
 
+        var hostKeyLines = string.Join('\n',
+            hostKeyTypes.Select(t => $"HostKey {ToForwardSlashes(HostKeyPath(workDir, t))}"));
         var port = GetFreePort();
         var configPath = Path.Combine(workDir, "sshd_config");
         await File.WriteAllTextAsync(configPath, $"""
             Port {port}
             ListenAddress 127.0.0.1
-            HostKey {ToForwardSlashes(hostKeyPath)}
+            {hostKeyLines}
             AuthorizedKeysFile {ToForwardSlashes(clientKeyPath)}.pub
             PasswordAuthentication no
             PubkeyAuthentication yes
@@ -129,7 +164,9 @@ internal sealed class FakeSshServer : IAsyncDisposable
         await WaitForPortOpenAsync(Port, TimeSpan.FromSeconds(5), ct).ConfigureAwait(false);
     }
 
-    internal static async Task RunKeygenAsync(string keyPath, CancellationToken ct)
+    internal static Task RunKeygenAsync(string keyPath, CancellationToken ct) => RunKeygenAsync(keyPath, "ed25519", ct);
+
+    private static async Task RunKeygenAsync(string keyPath, string keyType, CancellationToken ct)
     {
         // Both streams are redirected so ssh-keygen never inherits the test host's stdout (issue
         // #300): under xUnit v3 that stdout carries test results to the VSTest adapter, and a child
@@ -137,7 +174,7 @@ internal sealed class FakeSshServer : IAsyncDisposable
         // output unlikely, but stdout is still drained (and discarded) so it can never fill and block
         // the child, and stderr is kept for the failure message.
         using var proc = Process.Start(new ProcessStartInfo(SshKeygenPath,
-            $"-t ed25519 -f \"{keyPath}\" -N \"\" -q")
+            $"-t {keyType} -f \"{keyPath}\" -N \"\" -q")
         {
             UseShellExecute = false,
             CreateNoWindow = true,

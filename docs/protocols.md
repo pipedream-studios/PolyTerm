@@ -111,7 +111,7 @@ null for any capability your descriptor doesn't declare.
 | `Profile` | The resolved `ConnectionProfile` (host/port/settings, with folder inheritance already applied) |
 | `Credential` | Resolved secret material for the initial connect — **do not cache past `ConnectAsync`**; `SessionManager` disposes it (zeroes the buffers) right after, whether you succeeded or threw |
 | `JumpChain` | SSH-specific today, but generic in shape: an ordered list of resolved bastion hops, each with its own `Profile`+`Credential` |
-| `HostKeyPolicy` | Call `EvaluateAsync` before trusting a host key, if your protocol has host keys |
+| `HostKeyPolicy` | Call `EvaluateAsync` before trusting a host key, if your protocol has host keys, on **every** connection you open. If it negotiates which key the server presents, ask for the types from `GetTrustedAlgorithmsAsync` first |
 | `RefreshCredentialsAsync` | Only meaningful if you declare `ProtocolCapabilities.Reconnect` — call this to get fresh, single-use credential material for each reconnect attempt (see below) |
 
 ## Registration
