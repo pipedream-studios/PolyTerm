@@ -13,6 +13,12 @@ public interface IHostKeyPolicy
 /// <summary>A host key as presented by the server during connection, plus what the host-key store already knows about it.</summary>
 public sealed class HostKeyInfo
 {
+    /// <summary>
+    /// <see cref="Algorithm"/> for a TLS server certificate (RDP). The fingerprint is then of the whole
+    /// certificate, so it changes when the certificate is replaced, even if the new one has the same key.
+    /// </summary>
+    public const string TlsCertificateAlgorithm = "x509-certificate";
+
     public required string Host { get; init; }
     public required int Port { get; init; }
 
@@ -29,6 +35,13 @@ public sealed class HostKeyInfo
     /// <summary>True if a record exists but its fingerprint differs from this presentation — a possible MITM signal.</summary>
     public bool HasChanged { get; init; }
     public DateTimeOffset? FirstSeenAt { get; init; }
+
+    /// <summary>
+    /// True if the OS's own trust store vouches for this key for <see cref="Host"/>, as with a certificate
+    /// from a public or company CA that names it. The protocol module checks that; a policy can then trust
+    /// the key even where it differs from the recorded one.
+    /// </summary>
+    public bool IsSystemTrusted { get; init; }
 }
 
 /// <summary>Outcome of <see cref="IHostKeyPolicy.EvaluateAsync"/>.</summary>

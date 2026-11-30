@@ -1,13 +1,14 @@
 using System.Net.Security;
 using System.Security.Cryptography;
 using System.Security.Cryptography.X509Certificates;
+using PolyTerm.Engine;
 using Xunit;
 
 namespace PolyTerm.Protocols.RdpFreerdp.Tests;
 
 /// <summary>
 /// The opening of an RDP server's side of a connect, for tests that run the real shim against a socket on
-/// loopback: choosing the security protocol, plus TLS for NLA.
+/// loopback: choosing the security protocol, plus TLS.
 /// </summary>
 internal static class RdpStandInServer
 {
@@ -48,12 +49,27 @@ internal static class RdpStandInServer
     public static async Task<SslStream> StartTlsAsync(Stream stream, CancellationToken ct)
     {
         using var certificate = CreateCertificate();
+        return await StartTlsAsync(stream, certificate, ct);
+    }
+
+    /// <summary>The same, presenting <paramref name="certificate"/>.</summary>
+    public static async Task<SslStream> StartTlsAsync(Stream stream, X509Certificate2 certificate, CancellationToken ct)
+    {
         var tls = new SslStream(stream);
         await tls.AuthenticateAsServerAsync(new SslServerAuthenticationOptions { ServerCertificate = certificate }, ct);
         return tls;
     }
 
-    private static X509Certificate2 CreateCertificate()
+    /// <summary>A policy that trusts any certificate, for tests that are about something else.</summary>
+    public static IHostKeyPolicy TrustAny { get; } = new FixedPolicy();
+
+    private sealed class FixedPolicy : IHostKeyPolicy
+    {
+        public Task<HostKeyDecision> EvaluateAsync(HostKeyInfo key, CancellationToken ct = default) =>
+            Task.FromResult(HostKeyDecision.Trust);
+    }
+
+    public static X509Certificate2 CreateCertificate()
     {
         using var key = RSA.Create(2048);
         var request = new CertificateRequest("CN=localhost", key, HashAlgorithmName.SHA256, RSASignaturePadding.Pkcs1);

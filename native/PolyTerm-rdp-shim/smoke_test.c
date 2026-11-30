@@ -50,6 +50,18 @@ static void on_state(void* user_data, int32_t state, const char* message, uint32
 	fflush(stdout);
 }
 
+/* Trusts whatever the server presents: it's a test client, and prints that it did. */
+static int32_t on_certificate(void* user_data, const char* host, int32_t port, const uint8_t* pem,
+                              int32_t length)
+{
+	(void)user_data;
+	(void)pem;
+	printf("certificate from %s:%d: %d bytes, trusted without checking\n", host, (int)port,
+	       (int)length);
+	fflush(stdout);
+	return 1;
+}
+
 int main(int argc, char** argv)
 {
 	if (argc < 4)
@@ -63,7 +75,8 @@ int main(int argc, char** argv)
 	int32_t drive_count = argc > 6 ? 1 : 0;
 
 	prdp_handle* h = prdp_connect(argv[1], 3389, argv[2], argv[3], domain, 1024, 768, drive_names,
-	                              drive_paths, drive_count, 1, on_framebuffer, on_state, NULL, NULL);
+	                              drive_paths, drive_count, 1, on_framebuffer, on_state, NULL,
+	                              on_certificate, NULL);
 	if (h == NULL)
 	{
 		fprintf(stderr, "prdp_connect returned NULL\n");

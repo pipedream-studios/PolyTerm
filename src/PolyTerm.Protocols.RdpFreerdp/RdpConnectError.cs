@@ -20,7 +20,12 @@ internal static class RdpConnectError
     public static Exception ToException(string? message, uint errorCode, bool credentialsMissing,
         string? username = null, string? domain = null)
     {
-        var freerdpError = new InvalidOperationException(message ?? "RDP connection failed.");
+        var text = message ?? "RDP connection failed.";
+        // SECURITY_NEGO_CONNECT_FAILED. One cause is PolyTerm's own doing, so FreeRDP's text isn't enough.
+        if (errorCode == 0x0002000C)
+            text += " PolyTerm doesn't use legacy standard RDP security, which has no certificate it can check: " +
+                    "a server that offers nothing else has to have TLS turned on.";
+        var freerdpError = new InvalidOperationException(text);
         CredentialFailure? failure = credentialsMissing ? CredentialFailure.Missing : errorCode switch
         {
             // LOGON_FAILURE, WRONG_PASSWORD. A Windows host answers a wrong password with the first

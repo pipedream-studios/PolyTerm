@@ -6,7 +6,11 @@ namespace PolyTerm.Engine;
 /// </summary>
 public interface IHostKeyChangePrompt
 {
-    /// <summary>Shows <paramref name="info"/> to the user and returns their decision. Must fail closed (<see cref="HostKeyChangeChoice.Disconnect"/>) if no UI is available.</summary>
+    /// <summary>
+    /// Shows <paramref name="info"/> to the user and returns their decision. Must fail closed
+    /// (<see cref="HostKeyChangeChoice.Disconnect"/>) if no UI is available, and when <paramref name="ct"/>
+    /// is cancelled, which means the connect has been given up and nobody is waiting for an answer.
+    /// </summary>
     Task<HostKeyChangeChoice> AskAsync(HostKeyChangeInfo info, CancellationToken ct = default);
 }
 

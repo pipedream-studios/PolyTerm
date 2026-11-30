@@ -21,10 +21,10 @@ public sealed class TofuHostKeyPolicyTests : IDisposable
             try { File.Delete(f); } catch (IOException) { }
     }
 
-    private static HostKeyInfo Key(string fingerprint) => new()
+    private static HostKeyInfo Key(string fingerprint, bool systemTrusted = false) => new()
     {
         Host = "example.test", Port = 22, Algorithm = "ssh-ed25519",
-        FingerprintSha256 = fingerprint, KeyBytes = [1, 2, 3],
+        FingerprintSha256 = fingerprint, KeyBytes = [1, 2, 3], IsSystemTrusted = systemTrusted,
     };
 
     private TofuHostKeyPolicy PolicyWith(HostKeyChangeChoice? choice, out Mock<IHostKeyChangePrompt>? prompt)
@@ -91,6 +91,31 @@ public sealed class TofuHostKeyPolicyTests : IDisposable
 
         decision.Should().Be(HostKeyDecision.Trust);
         (await _store.FindAsync("example.test", 22, "ssh-ed25519", TestContext.Current.CancellationToken))!.FingerprintSha256.Should().Be("NEW");
+    }
+
+    [Fact]
+    public async Task SystemTrustedKey_ThatDiffersFromTheRecordedOne_IsTrustedWithoutAskingAndReplacesIt()
+    {
+        await SeedAsync();
+        var policy = PolicyWith(HostKeyChangeChoice.Disconnect, out var prompt);
+
+        var decision = await policy.EvaluateAsync(Key("RENEWED", systemTrusted: true), TestContext.Current.CancellationToken);
+
+        decision.Should().Be(HostKeyDecision.Trust);
+        prompt!.Verify(p => p.AskAsync(It.IsAny<HostKeyChangeInfo>(), It.IsAny<CancellationToken>()), Times.Never);
+        (await _store.FindAsync("example.test", 22, "ssh-ed25519", TestContext.Current.CancellationToken))!.FingerprintSha256.Should().Be("RENEWED");
+    }
+
+    /// <summary>It has to be recorded, or a key nothing vouches for would later count as the first one seen.</summary>
+    [Fact]
+    public async Task SystemTrustedKey_SeenFirst_MakesALaterUntrustedOneAChangedKey()
+    {
+        var policy = PolicyWith(null, out _);
+        await policy.EvaluateAsync(Key("FROM-A-CA", systemTrusted: true), TestContext.Current.CancellationToken);
+
+        var decision = await policy.EvaluateAsync(Key("SELF-SIGNED"), TestContext.Current.CancellationToken);
+
+        decision.Should().Be(HostKeyDecision.Prompt);
     }
 
     [Fact]

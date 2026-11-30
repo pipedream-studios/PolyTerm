@@ -8,21 +8,18 @@
         WindowStartupLocation="CenterOwner">
   <StackPanel Margin="16" Spacing="12">
     <TextBlock x:Name="HeadlineLabel" TextWrapping="Wrap" FontSize="14" FontWeight="SemiBold" />
-    <TextBlock TextWrapping="Wrap" FontSize="12"
-               Text="The server is presenting a different key than the one on record. This is expected if the server was reinstalled or its keys were regenerated, but it can also mean someone is intercepting the connection." />
+    <TextBlock x:Name="ExplanationLabel" TextWrapping="Wrap" FontSize="12" />
     <StackPanel Spacing="2">
       <TextBlock x:Name="KnownHeaderLabel" FontSize="12" FontWeight="SemiBold" />
-      <TextBox x:Name="KnownFingerprintBox" IsReadOnly="True" FontFamily="Consolas,Menlo,monospace" />
+      <TextBox x:Name="KnownFingerprintBox" IsReadOnly="True" TextWrapping="Wrap" FontFamily="Consolas,Menlo,monospace" />
     </StackPanel>
     <StackPanel Spacing="2">
-      <TextBlock Text="New key (presented now)" FontSize="12" FontWeight="SemiBold" />
-      <TextBox x:Name="NewFingerprintBox" IsReadOnly="True" FontFamily="Consolas,Menlo,monospace" />
+      <TextBlock x:Name="NewHeaderLabel" FontSize="12" FontWeight="SemiBold" />
+      <TextBox x:Name="NewFingerprintBox" IsReadOnly="True" TextWrapping="Wrap" FontFamily="Consolas,Menlo,monospace" />
     </StackPanel>
     <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Spacing="8">
-      <Button Content="Trust once" Click="TrustOnce_Click"
-              ToolTip.Tip="Connect now; keep the recorded key unchanged" />
-      <Button Content="Trust permanently" Click="TrustPermanently_Click"
-              ToolTip.Tip="Replace the recorded key with the new one and connect" />
+      <Button x:Name="TrustOnceButton" Content="Trust once" Click="TrustOnce_Click" />
+      <Button x:Name="TrustPermanentlyButton" Content="Trust permanently" Click="TrustPermanently_Click" />
       <Button x:Name="DisconnectButton" Content="Disconnect" IsDefault="True" IsCancel="True" Click="Disconnect_Click" />
     </StackPanel>
   </StackPanel>

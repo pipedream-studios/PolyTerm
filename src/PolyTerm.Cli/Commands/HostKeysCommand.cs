@@ -5,14 +5,15 @@ using PolyTerm.Engine;
 namespace PolyTerm.Cli.Commands;
 
 /// <summary>
-/// Manages trusted SSH host keys from the CLI: list and forget (e.g. after a legitimate key rotation).
+/// Manages trusted SSH host keys and RDP certificates from the CLI: list and forget (e.g. after a legitimate
+/// key rotation).
 /// </summary>
 internal static class HostKeysCommand
 {
     /// <summary>Builds the <c>hostkeys</c> command tree (list/forget) wired to the engine's <see cref="IHostKeyStore"/>.</summary>
     public static Command Build(IServiceProvider services)
     {
-        var root = new Command("hostkeys", "Manage trusted SSH host keys");
+        var root = new Command("hostkeys", "Manage trusted SSH host keys and RDP certificates");
 
         // hostkeys list
         var listCmd = new Command("list", "List all trusted host keys");
@@ -29,7 +30,8 @@ internal static class HostKeysCommand
 
         // hostkeys forget
         var hostArg = new Argument<string>("host") { Description = "Host name or IP" };
-        var portOpt = new Option<int>("--port") { Description = "Port number", DefaultValueFactory = _ => 22 };
+        var portOpt = new Option<int>("--port")
+            { Description = "Port number (SSH is usually 22, RDP 3389)", DefaultValueFactory = _ => 22 };
         var forgetCmd = new Command("forget", "Forget the trusted keys for a host (all algorithms)") { hostArg, portOpt };
         forgetCmd.SetAction(async (parseResult, cancellationToken) =>
         {

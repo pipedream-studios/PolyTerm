@@ -39,7 +39,19 @@ internal sealed class RdpFreerdpFramebufferChannel : IFramebufferChannel, IDispo
     private readonly NativeMethods.FramebufferCallback _onFramebuffer;
     private readonly NativeMethods.StateCallback _onState;
     private readonly NativeMethods.ClipboardCallback _onClipboard;
+    private readonly NativeMethods.CertificateCallback _onCertificate;
     private readonly RdpClipboard _clipboard = new();
+    /// <summary>
+    /// The connect timeout. It doesn't run while the certificate is being decided on, which can mean
+    /// waiting for the user. Never disposed: the shim's thread may still be using it, and cancelling it
+    /// is all that's left to do by then. The same goes for <see cref="_givenUp"/>.
+    /// </summary>
+    private readonly CancellationTokenSource _deadline = new();
+    /// <summary>Cancelled once nobody is waiting for the connect any more, to withdraw a certificate question.</summary>
+    private readonly CancellationTokenSource _givenUp = new();
+    private IHostKeyPolicy? _hostKeyPolicy;
+    /// <summary>Why the certificate wasn't trusted, which FreeRDP only reports as a failed TLS connect.</summary>
+    private Func<Exception, Exception>? _certificateError;
     /// <summary>
     /// Stops <see cref="Dispose"/> freeing the handle while <see cref="SendClipboardAsync"/> is using it.
     /// Never held while freeing: that waits for the shim's threads, one of which may be in a callback.
@@ -92,49 +104,105 @@ internal sealed class RdpFreerdpFramebufferChannel : IFramebufferChannel, IDispo
         _onFramebuffer = OnFramebuffer;
         _onState = OnState;
         _onClipboard = OnClipboard;
+        _onCertificate = OnCertificate;
     }
 
     /// <summary>
     /// Connects via the native shim and waits for the first state callback (success or failure) before
     /// returning. A connect that fails, times out or is cancelled frees the native connection itself,
     /// without waiting for that: see <see cref="Released"/>.
+    /// <paramref name="hostKeyPolicy"/> decides whether the server's certificate is trusted (issue #350),
+    /// and the timeout waits while it does.
     /// </summary>
     /// <exception cref="CredentialFailureException">The login or the account is why the connect failed.</exception>
+    /// <exception cref="HostKeyRejectedException">The server's certificate wasn't trusted.</exception>
     /// <exception cref="TimeoutException">The server didn't answer in time.</exception>
     /// <exception cref="InvalidOperationException">The connect failed for any other reason.</exception>
     public async Task ConnectAsync(string host, int port, string username, string password, string? domain,
                                    int width, int height, IReadOnlyList<RdpDriveShare> driveShares,
-                                   bool shareClipboard, CancellationToken ct)
+                                   bool shareClipboard, IHostKeyPolicy hostKeyPolicy, CancellationToken ct)
     {
         _width = width;
         _height = height;
         _shareClipboard = shareClipboard;
         _username = username;
         _domain = domain;
+        _hostKeyPolicy = hostKeyPolicy;
         _connectTcs = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
 
         var driveNames = driveShares.Select(d => d.Name).ToArray();
         var drivePaths = driveShares.Select(d => d.Path).ToArray();
+        // Started first: the certificate can arrive, and stop the clock, before Connect even returns.
+        _deadline.CancelAfter(_connectTimeout);
         var handle = NativeMethods.Connect(host, port, username, password, domain ?? "", width, height,
-            driveNames, drivePaths, driveShares.Count, shareClipboard, _onFramebuffer, _onState, _onClipboard, 0);
+            driveNames, drivePaths, driveShares.Count, shareClipboard, _onFramebuffer, _onState, _onClipboard,
+            _onCertificate, 0);
         if (handle == 0)
             throw new InvalidOperationException("The native RDP shim rejected the connection arguments.");
         _handle = handle;
 
+        using var stopWaiting = CancellationTokenSource.CreateLinkedTokenSource(ct, _deadline.Token);
         try
         {
-            if (!await _connectTcs.Task.WaitAsync(_connectTimeout, ct).ConfigureAwait(false))
+            if (!await _connectTcs.Task.WaitAsync(stopWaiting.Token).ConfigureAwait(false))
                 throw _connectError!;
+            _deadline.CancelAfter(Timeout.InfiniteTimeSpan);
         }
         catch (Exception ex)
         {
+            await _givenUp.CancelAsync().ConfigureAwait(false);
             // Not awaited, and not on this thread: freeing waits for the shim's thread, which may be in a
             // name lookup that can't be interrupted, and the connect is over either way.
             _ = Task.Run(Dispose, CancellationToken.None);
-            if (ex is TimeoutException)
+            if (ex is OperationCanceledException && !ct.IsCancellationRequested)
                 throw new TimeoutException(
                     $"The RDP connect to {host}:{port} didn't finish within {_connectTimeout.TotalSeconds:0} seconds.", ex);
             throw;
+        }
+    }
+
+    /// <summary>
+    /// Runs on the shim's connect thread, which waits for the answer. <see cref="IHostKeyPolicy"/> is
+    /// asynchronous as it may ask the user, so this blocks on it, as SSH's host key callback does.
+    /// </summary>
+    private int OnCertificate(nint userData, nint host, int port, nint pem, int length)
+    {
+        // An exception can't cross back into native code: it would take the whole process down.
+        try
+        {
+            _deadline.CancelAfter(Timeout.InfiniteTimeSpan);
+            try
+            {
+                var serverHost = Marshal.PtrToStringUTF8(host) ?? "";
+                var bytes = new byte[length];
+                Marshal.Copy(pem, bytes, 0, length);
+
+                var key = RdpServerCertificate.Read(bytes, serverHost, port);
+                var decision = _hostKeyPolicy!.EvaluateAsync(key, _givenUp.Token).GetAwaiter().GetResult();
+                if (decision == HostKeyDecision.Trust)
+                    return 1;
+
+                _logger.LogWarning("RDP certificate rejected for {Host}:{Port} — it changed or the policy rejected it.",
+                    serverHost, port);
+                _certificateError = cause => new HostKeyRejectedException(
+                    $"The certificate from {serverHost}:{port} wasn't trusted: it differs from the recorded one. " +
+                    "If the change is expected, accept the new certificate when PolyTerm asks, or run " +
+                    $"'polyterm hostkeys forget {serverHost} --port {port}'.", cause);
+                return 0;
+            }
+            finally
+            {
+                // The steps still to come get the whole timeout.
+                _deadline.CancelAfter(_connectTimeout);
+            }
+        }
+        catch (Exception ex)
+        {
+            if (!_givenUp.IsCancellationRequested)
+                _logger.LogError(ex, "RDP: checking the server's certificate failed.");
+            _certificateError = _ => new InvalidOperationException(
+                $"The server's certificate couldn't be checked: {ex.Message}", ex);
+            return 0;
         }
     }
 
@@ -211,7 +279,8 @@ internal sealed class RdpFreerdpFramebufferChannel : IFramebufferChannel, IDispo
         var text = message != 0 ? Marshal.PtrToStringAnsi(message) : null;
         if (_connectTcs is { Task.IsCompleted: false })
         {
-            _connectError = RdpConnectError.ToException(text, errorCode, credentialsMissing != 0, _username, _domain);
+            var error = RdpConnectError.ToException(text, errorCode, credentialsMissing != 0, _username, _domain);
+            _connectError = _certificateError?.Invoke(error) ?? error;
             _connectTcs.TrySetResult(false);
         }
         // else: a clean/async disconnect after an already-successful connect - nothing further to do
@@ -367,6 +436,9 @@ internal sealed class RdpFreerdpFramebufferChannel : IFramebufferChannel, IDispo
 
     public void Dispose()
     {
+        // First: freeing waits for the shim's thread, which may be waiting for the certificate's answer.
+        _givenUp.Cancel();
+
         nint handle;
         lock (_clipboardSendLock)
         {

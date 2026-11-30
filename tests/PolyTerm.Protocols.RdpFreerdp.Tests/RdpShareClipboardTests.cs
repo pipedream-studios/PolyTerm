@@ -11,17 +11,11 @@ namespace PolyTerm.Protocols.RdpFreerdp.Tests;
 
 /// <summary>
 /// That a profile's "Share clipboard" setting (issue #390) reaches FreeRDP, seen from the server's end:
-/// a stand-in server on loopback picks plain RDP security, so the client's list of channels arrives
-/// unencrypted, then hangs up. No RDP host needed.
+/// a stand-in server on loopback picks TLS, reads the client's list of channels, then hangs up. No RDP
+/// host needed.
 /// </summary>
 public sealed class RdpShareClipboardTests
 {
-    private sealed class AlwaysTrustHostKeyPolicy : IHostKeyPolicy
-    {
-        public Task<HostKeyDecision> EvaluateAsync(HostKeyInfo key, CancellationToken ct = default) =>
-            Task.FromResult(HostKeyDecision.Trust);
-    }
-
     [Theory]
     [InlineData("{}", true)]
     [InlineData("""{ "shareClipboard": false }""", false)]
@@ -54,7 +48,7 @@ public sealed class RdpShareClipboardTests
                 Settings = settings,
             },
             Credential = credential,
-            HostKeyPolicy = new AlwaysTrustHostKeyPolicy(),
+            HostKeyPolicy = RdpStandInServer.TrustAny,
         });
 
         var connect = () => session.ConnectAsync(timeout.Token);
@@ -85,7 +79,7 @@ public sealed class RdpShareClipboardTests
 
         using var channel = new RdpFreerdpFramebufferChannel();
         var connect = () => channel.ConnectAsync(IPAddress.Loopback.ToString(), port, "user", "not-a-real-password",
-            null, 1024, 768, [], shareClipboard, TestContext.Current.CancellationToken);
+            null, 1024, 768, [], shareClipboard, RdpStandInServer.TrustAny, TestContext.Current.CancellationToken);
         await connect.Should().ThrowAsync<InvalidOperationException>();
 
         channel.SharesClipboard.Should().Be(shareClipboard);
@@ -94,9 +88,6 @@ public sealed class RdpShareClipboardTests
     /// <summary>Plays the server up to the client's MCS Connect Initial, which names the static channels it wants.</summary>
     private static async Task<byte[]> ReadChannelListAsync(TcpListener listener, CancellationToken ct)
     {
-        // X.224 Connection Confirm with an RDP Negotiation Response selecting PROTOCOL_RDP (MS-RDPBCGR 2.2.1.2).
-        byte[] confirm = [3, 0, 0, 19, 14, 0xD0, 0, 0, 0x12, 0x34, 0, 2, 0, 8, 0, 0, 0, 0, 0];
-
         // FreeRDP may reconnect to retry with another security protocol, so keep serving until one gets that far.
         while (true)
         {
@@ -104,9 +95,10 @@ public sealed class RdpShareClipboardTests
             var stream = client.GetStream();
             try
             {
-                await ReadPacketAsync(stream, ct); // Connection Request
-                await stream.WriteAsync(confirm, ct);
-                var connectInitial = await ReadPacketAsync(stream, ct);
+                await RdpStandInServer.ReadConnectionRequestAsync(stream, ct);
+                await RdpStandInServer.ConfirmAsync(stream, RdpStandInServer.SecurityProtocol.Tls, ct);
+                await using var tls = await RdpStandInServer.StartTlsAsync(stream, ct);
+                var connectInitial = await ReadPacketAsync(tls, ct);
                 // Before hanging up, so that FreeRDP's retry is refused rather than left waiting.
                 listener.Stop();
                 return connectInitial;
@@ -119,7 +111,7 @@ public sealed class RdpShareClipboardTests
     }
 
     /// <summary>One TPKT packet: a 4-byte header whose last two bytes are the total length.</summary>
-    private static async Task<byte[]> ReadPacketAsync(NetworkStream stream, CancellationToken ct)
+    private static async Task<byte[]> ReadPacketAsync(Stream stream, CancellationToken ct)
     {
         var header = new byte[4];
         await stream.ReadExactlyAsync(header, ct);
