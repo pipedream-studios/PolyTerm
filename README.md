@@ -189,6 +189,20 @@ To debug the messages sent to the server, set `POLYTERM_LOG_VNC_KEYSTROKES=1` as
 `POLYTERM_LOG_LEVEL=Trace`. **That log contains everything you type into a VNC session, including
 passwords**, so check it before sharing it.
 
+FreeRDP, which RDP sessions use, logs into the same place, under `FreeRDP.` followed by its own name
+for the part that's logging, such as `FreeRDP.com.freerdp.core`.
+
+- It follows `POLYTERM_LOG_LEVEL`, as it was when the first RDP session was opened.
+- Repeats are collapsed. In each 10 seconds, one line of FreeRDP's code gets 10 messages through (100
+  at `Debug` and `Trace`), and the rest are counted and reported with the last of them. While it
+  carries on, that report is all it gets.
+- PolyTerm drops FreeRDP's `Debug` and `Trace` messages containing `AutoReconnectCookie`, because
+  FreeRDP prints a secret for reconnecting to the session in them.
+- FreeRDP's own variables still work. `WLOG_LEVEL` (`TRACE`, `DEBUG`, `INFO`, `WARN`, `ERROR`,
+  `FATAL` or `OFF`) sets its level whatever PolyTerm's is, and `WLOG_FILTER` sets it for single parts,
+  within what PolyTerm logs. With `WLOG_APPENDER` set, FreeRDP's log goes where that says instead,
+  with nothing collapsed or dropped.
+
 ## Building from source
 
 Requirements:
