@@ -149,12 +149,26 @@ clients let you create one).
 SSH host keys and RDP server certificates. A second, independent SQLite-backed store — `HostKeyStore` (`PolyTerm.Engine/Storage/HostKeyStore.cs`),
 same `Pooling=False` per-call-connection approach as `ProfileStore`, keyed by `(host, port, algorithm)`.
 Backs `TofuHostKeyPolicy` (`IHostKeyPolicy`): unknown hosts are trusted and recorded automatically
-(trust-on-first-use), a host whose recorded fingerprint still matches is silently re-trusted (and
-its `last_seen` timestamp bumped), and a **changed** fingerprint is never trusted automatically.
+(trust-on-first-use), a key that matches any record for the host and port is silently re-trusted (and
+its `last_seen` timestamp bumped), and a **changed** key is never trusted automatically. Changed
+means the host has keys on record and presents none of them, whatever its algorithm.
 Where a front end registers an `IHostKeyChangePrompt` (the GUI, MCP connects included), the user
-chooses to disconnect, trust once or trust permanently. With none (the CLI), the policy returns
+chooses to disconnect, trust once or trust permanently, which replaces all of the host and port's
+records of that kind (SSH keys or certificate). With none (the CLI), the policy returns
 `HostKeyDecision.Prompt`, which sessions treat as `Reject`; `polyterm hostkeys forget <host>
---port <port>` clears the record.
+--port <port>` clears the records.
+
+Fingerprints are SHA-256 (`HostKeyFingerprint.Format` shows them as `ssh-keygen -lf` and
+`openssl x509 -fingerprint -sha256` do). SSH keys are recorded by key type, so RSA is `ssh-rsa`
+whichever signature algorithm was negotiated. Records from versions up to 1.0.4 may carry a
+signature or certificate algorithm name, and an SSH one holds an **MD5** fingerprint: 24 base64
+characters. It's replaced with the SHA-256, without a prompt, the first time its key is presented.
+
+Before connecting, SSH asks the policy which algorithms are on record
+(`GetTrustedAlgorithmsAsync`) and offers those key types first, as OpenSSH does, so a server with
+several host keys keeps presenting a trusted one. Every connection has to check the key, since
+SSH.NET accepts any key where `HostKeyReceived` isn't handled. The SFTP connection accepts only
+the key the shell's connection accepted, without asking the policy again.
 
 RDP certificates are stored under the algorithm `x509-certificate`, fingerprinted whole. The RDP
 shim leaves every certificate check to the app (`FreeRDP_ExternalCertificateManagement`), and turns

@@ -17,31 +17,36 @@ public sealed partial class HostKeyChangeDialog : Window
     {
         var certificate = info.Algorithm == HostKeyInfo.TlsCertificateAlgorithm;
         var noun = certificate ? "certificate" : "key";
+        var knownType = HostKeyInfo.SshKeyType(info.KnownAlgorithm);
+        var typeDiffers = knownType != info.Algorithm;
         Title = certificate ? "Certificate changed" : "Host key changed";
         HeadlineLabel.Text = certificate
             ? $"The certificate for {info.Host}:{info.Port} has changed."
-            : $"The host key for {info.Host}:{info.Port} has changed ({info.Algorithm}).";
-        ExplanationLabel.Text = $"The server is presenting a different {noun} than the one on record. " +
+            : typeDiffers
+                ? $"The host key for {info.Host}:{info.Port} has changed, and so has its type."
+                : $"The host key for {info.Host}:{info.Port} has changed ({info.Algorithm}).";
+        ExplanationLabel.Text =
+            (typeDiffers
+                ? "The server is presenting a different type of key from any on record. "
+                : $"The server is presenting a different {noun} than the one on record. ") +
             (certificate
                 ? "This is expected if the certificate was renewed (Windows replaces its own from time to time) " +
                   "or the server was reinstalled"
                 : "This is expected if the server was reinstalled or its keys were regenerated") +
             ", but it can also mean someone is intercepting the connection.";
-        KnownHeaderLabel.Text    = $"Known {noun} (first seen {info.KnownFirstSeenAt.LocalDateTime:g})";
-        NewHeaderLabel.Text      = $"New {noun} (presented now)";
-        KnownFingerprintBox.Text = Fingerprint(info.KnownFingerprintSha256, certificate);
-        NewFingerprintBox.Text   = Fingerprint(info.NewFingerprintSha256, certificate);
-        ToolTip.SetTip(TrustOnceButton, $"Connect now; keep the recorded {noun} unchanged");
-        ToolTip.SetTip(TrustPermanentlyButton, $"Replace the recorded {noun} with the new one and connect");
+        var savedAsMd5 = !certificate && HostKeyFingerprint.IsLegacyMd5(info.KnownFingerprint)
+            ? "; saved as MD5 by an earlier version"
+            : "";
+        KnownHeaderLabel.Text    = $"Known {(typeDiffers ? $"{knownType} " : "")}{noun} " +
+            $"(first seen {info.KnownFirstSeenAt.LocalDateTime:g}{savedAsMd5})";
+        NewHeaderLabel.Text      = $"New {(typeDiffers ? $"{info.Algorithm} " : "")}{noun} (presented now)";
+        KnownFingerprintBox.Text = HostKeyFingerprint.Format(info.KnownAlgorithm, info.KnownFingerprint);
+        NewFingerprintBox.Text   = HostKeyFingerprint.Format(info.Algorithm, info.NewFingerprintSha256);
+        ToolTip.SetTip(TrustOnceButton, "Connect now; keep what's on record unchanged");
+        ToolTip.SetTip(TrustPermanentlyButton, certificate
+            ? "Replace the recorded certificate with the new one and connect"
+            : "Replace every key recorded for this host and port with the new one, and connect");
     }
-
-    /// <summary>
-    /// A certificate's fingerprint is shown in the hex that <c>openssl x509 -fingerprint -sha256</c> prints,
-    /// to compare with the server's. A key's stays in base64.
-    /// </summary>
-    private static string Fingerprint(string base64, bool certificate) => certificate
-        ? $"SHA256:{BitConverter.ToString(Convert.FromBase64String(base64)).Replace('-', ':')}"
-        : $"SHA256:{base64}";
 
     private void TrustOnce_Click(object? sender, RoutedEventArgs e)        => Close(HostKeyChangeChoice.TrustOnce);
     private void TrustPermanently_Click(object? sender, RoutedEventArgs e) => Close(HostKeyChangeChoice.TrustPermanently);

@@ -61,6 +61,9 @@ public sealed class SshSession : IProtocolSession
 
     internal const string SftpNotOfferedReason = "This host doesn't provide SFTP.";
     internal const string SftpFailedReason = "SFTP couldn't be started for this session. See the log for details.";
+    internal const string SftpHostKeyMismatchReason =
+        "SFTP was blocked: its connection presented a different host key from the shell's. " +
+        "Someone may be intercepting it.";
 
     /// <summary>
     /// True when SSH.NET reports that the server refused to start the <c>sftp</c> subsystem, meaning
@@ -178,6 +181,8 @@ public sealed class SshSession : IProtocolSession
             var hopAuth = BuildAuthMethods(hopUsername, hop.Credential, hop.Profile.Settings).ToList();
             var hopConnInfo = new ConnectionInfo(connectHost, connectPort, hopUsername, [.. hopAuth]);
 
+            await PreferTrustedHostKeysAsync(hopConnInfo, hopHost, hopPort, ct).ConfigureAwait(false);
+
             var hopClient = new SshClient(hopConnInfo);
             hopClient.KeepAliveInterval = TimeSpan.FromSeconds(hopKeepAlive);
             WireHostKeyVerification(hopClient, hopHost, hopPort, ct);
@@ -205,13 +210,17 @@ public sealed class SshSession : IProtocolSession
         string? loginBanner = null;
         connInfo.AuthenticationBanner += (_, e) => loginBanner = e.BannerMessage;
 
+        // The SFTP connection below shares connInfo, so it asks for the same key.
+        await PreferTrustedHostKeysAsync(connInfo, host, port, ct).ConfigureAwait(false);
+
         _client = new SshClient(connInfo);
         _client.KeepAliveInterval = TimeSpan.FromSeconds(keepAlive);
         _client.ErrorOccurred += OnClientError;
 
         // Host key verification is always checked against the real target host:port,
         // even when the actual TCP connection goes to a loopback jump-chain endpoint.
-        WireHostKeyVerification(_client, host, port, ct);
+        byte[]? acceptedHostKey = null;
+        WireHostKeyVerification(_client, host, port, ct, accepted => acceptedHostKey = accepted);
 
         await ConnectClientAsync(_client, ct).ConfigureAwait(false);
 
@@ -250,9 +259,13 @@ public sealed class SshSession : IProtocolSession
 
         // SFTP is best-effort: failure does not abort the session, but cancellation does
         _fileTransferUnavailableReason = null;
+        var sftpHostKeyRefused = false;
         try
         {
             _sftp = new SftpClient(connInfo);
+            RequireHostKey(_sftp,
+                acceptedHostKey ?? throw new InvalidOperationException("The shell connection accepted no host key."),
+                () => sftpHostKeyRefused = true);
             await Task.Run(() => _sftp.Connect(), ct).ConfigureAwait(false);
             _transfer = new SshFileTransferChannel(_sftp);
         }
@@ -261,6 +274,15 @@ public sealed class SshSession : IProtocolSession
             _sftp?.Dispose();
             _sftp = null;
             throw;
+        }
+        catch (Exception ex) when (sftpHostKeyRefused)
+        {
+            _logger.LogWarning(ex,
+                "The SFTP connection to {Host}:{Port} presented a different host key from the shell connection; " +
+                "refused it before signing in.", host, port);
+            _fileTransferUnavailableReason = SftpHostKeyMismatchReason;
+            _sftp?.Dispose();
+            _sftp = null;
         }
         catch (Exception ex) when (IsSftpSubsystemUnavailable(ex))
         {
@@ -563,30 +585,47 @@ public sealed class SshSession : IProtocolSession
             StateChanged?.Invoke(this, new SessionStateChangedEventArgs { Previous = prev, Current = next });
     }
 
+    /// <summary>Has <paramref name="info"/> ask first for the key types already trusted for the real host:port.</summary>
+    private async Task PreferTrustedHostKeysAsync(ConnectionInfo info, string realHost, int realPort, CancellationToken ct)
+    {
+        var trusted = await _ctx.HostKeyPolicy.GetTrustedAlgorithmsAsync(realHost, realPort, ct).ConfigureAwait(false);
+        SshHostKeys.PreferTrusted(info.HostKeyAlgorithms, trusted);
+    }
+
+    /// <summary>
+    /// Lets <paramref name="client"/>, a further connection to a server already verified, accept only the key
+    /// that was accepted then (issue #433). SSH.NET accepts any key on a client where nothing handles this.
+    /// The policy isn't asked again: after "Trust once" it would put the same question to the user twice.
+    /// </summary>
+    private static void RequireHostKey(BaseClient client, byte[] hostKey, Action refused)
+    {
+        client.HostKeyReceived += (_, e) =>
+        {
+            e.CanTrust = e.HostKey.AsSpan().SequenceEqual(hostKey);
+            if (!e.CanTrust) refused();
+        };
+    }
+
     /// <summary>
     /// Wires <paramref name="client"/>'s host-key callback to <see cref="SessionContext.HostKeyPolicy"/>, evaluated
     /// against <paramref name="realHost"/>/<paramref name="realPort"/> — the actual hop or target address — rather
     /// than the TCP endpoint the client connects to, which for jump-chained hops is a local loopback forward.
     /// Using the real address ensures trust-on-first-use fingerprints are recorded against the right identity.
     /// </summary>
-    private void WireHostKeyVerification(SshClient client, string realHost, int realPort, CancellationToken ct)
+    private void WireHostKeyVerification(SshClient client, string realHost, int realPort, CancellationToken ct,
+        Action<byte[]>? accepted = null)
     {
         // Event fires synchronously during Connect(); GetAwaiter().GetResult() is intentional —
         // the callback must be synchronous. realHost/realPort are always the actual hop/target
         // address, never a jump-chain loopback endpoint, so TOFU keys correctly.
         client.HostKeyReceived += (_, e) =>
         {
-            var keyInfo = new HostKeyInfo
-            {
-                Host              = realHost,
-                Port              = realPort,
-                Algorithm         = e.HostKeyName,
-                FingerprintSha256 = Convert.ToBase64String(e.FingerPrint),
-                KeyBytes          = e.HostKey,
-            };
+            var keyInfo = SshHostKeys.Describe(e, realHost, realPort);
             var decision = _ctx.HostKeyPolicy.EvaluateAsync(keyInfo, ct).GetAwaiter().GetResult();
             e.CanTrust = decision == HostKeyDecision.Trust;
-            if (!e.CanTrust)
+            if (e.CanTrust)
+                accepted?.Invoke(e.HostKey);
+            else
             {
                 _logger.LogWarning("Host key rejected for {Host}:{Port} — key changed or policy rejected.", realHost, realPort);
                 _rejectedHostKeys[client] = $"{realHost}:{realPort}";

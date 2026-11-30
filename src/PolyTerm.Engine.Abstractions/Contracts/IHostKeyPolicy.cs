@@ -8,6 +8,14 @@ public interface IHostKeyPolicy
     /// to abort the connection if the host key should not be trusted.
     /// </summary>
     Task<HostKeyDecision> EvaluateAsync(HostKeyInfo key, CancellationToken ct = default);
+
+    /// <summary>
+    /// The algorithm names of the keys already trusted for a host:port. A protocol that negotiates which
+    /// of its keys the server presents should ask for these types first, so a server with several keeps
+    /// presenting a trusted one. They're as recorded; see <see cref="HostKeyInfo.SshKeyType"/>.
+    /// </summary>
+    Task<IReadOnlyList<string>> GetTrustedAlgorithmsAsync(string host, int port, CancellationToken ct = default) =>
+        Task.FromResult<IReadOnlyList<string>>([]);
 }
 
 /// <summary>A host key as presented by the server during connection, plus what the host-key store already knows about it.</summary>
@@ -22,10 +30,27 @@ public sealed class HostKeyInfo
     public required string Host { get; init; }
     public required int Port { get; init; }
 
-    /// <summary>Key algorithm name as reported by the protocol library, e.g. "ssh-ed25519".</summary>
+    /// <summary>For SSH the key's type (<see cref="SshKeyType"/>), e.g. "ssh-ed25519".</summary>
     public required string Algorithm { get; init; }
 
-    /// <summary>Base64-encoded SHA-256 fingerprint of the key.</summary>
+    /// <summary>
+    /// The type of key behind an SSH host key algorithm name. A name can also say how the key signs
+    /// (<c>rsa-sha2-256</c> and <c>rsa-sha2-512</c> are both an <c>ssh-rsa</c> key) or that it came with a
+    /// certificate, and neither makes it a different key.
+    /// </summary>
+    public static string SshKeyType(string algorithm)
+    {
+        const string certificateSuffix = "-cert-v01@openssh.com";
+        if (algorithm.EndsWith(certificateSuffix, StringComparison.Ordinal))
+            algorithm = algorithm[..^certificateSuffix.Length];
+
+        return algorithm is "rsa-sha2-256" or "rsa-sha2-512" ? "ssh-rsa" : algorithm;
+    }
+
+    /// <summary>
+    /// Base64-encoded SHA-256 fingerprint of the key. An SSH one has no padding, as <c>ssh</c> prints it;
+    /// <see cref="HostKeyFingerprint.Format"/> shows either kind.
+    /// </summary>
     public required string FingerprintSha256 { get; init; }
     public required byte[] KeyBytes { get; init; }
 
