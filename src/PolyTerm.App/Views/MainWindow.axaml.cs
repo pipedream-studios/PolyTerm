@@ -7,6 +7,7 @@ using Avalonia.Interactivity;
 using Avalonia.Platform.Storage;
 using Avalonia.Threading;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
 using PolyTerm.App.CommandPalette;
 using PolyTerm.App.Import;
 using PolyTerm.App.Macros;
@@ -650,6 +651,31 @@ public sealed partial class MainWindow : Window
     }
 
     private void About_Click(object? sender, RoutedEventArgs e) => new AboutWindow().ShowDialog(this);
+
+    private async void OpenLogFolder_Click(object? sender, RoutedEventArgs e)
+    {
+        var directory = CrashLog.ResolveLogDirectory();
+        try
+        {
+            if (directory is not null)
+            {
+                // It may not exist yet, for example when the log level is None.
+                var folder = Directory.CreateDirectory(directory);
+                if (await Launcher.LaunchDirectoryInfoAsync(folder))
+                    return;
+            }
+        }
+        catch (Exception ex)
+        {
+            App.Services.GetService<ILogger<MainWindow>>()?.LogWarning(ex, "Couldn't open the log folder {Directory}.", directory);
+        }
+
+        if (DataContext is MainViewModel vm)
+        {
+            // The error banner stays up and has a copy button, so the path can be pasted into a file manager.
+            vm.ConnectionError = directory is null ? "Couldn't find the log folder." : $"Couldn't open the log folder: {directory}";
+        }
+    }
 
     /// <summary>Gives each session tab header its right-click menu (Rename, Tab Colour, Copy Error, Close).</summary>
     private void TabHeader_Loaded(object? sender, RoutedEventArgs e)

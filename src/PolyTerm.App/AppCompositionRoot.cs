@@ -1,3 +1,5 @@
+using System.Reflection;
+using System.Runtime.InteropServices;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using PolyTerm.App.McpBridge;
@@ -29,7 +31,11 @@ internal static class AppCompositionRoot
         var logLevel = AppLogLevel.Resolve(logLevelOverride, AppLogLevel.BuildDefault, out var logLevelInvalid);
         // The VNC library's Debug output floods the log and includes keystrokes, so it's filtered (issue #343).
         var vncKeystrokesOptedIn = AppLogFilters.IsOptedIn(Environment.GetEnvironmentVariable(AppLogFilters.VncKeystrokesVariable));
-        services.AddLogging(b => AppLogFilters.Apply(b.AddDebug().AddConsole(), logLevel, vncKeystrokesOptedIn));
+        // Also saved to a file, so an app started from Finder or the Start menu has a log (issue #366).
+        var logDirectory = CrashLog.ResolveLogDirectory();
+        var fileLog = FileLog.TryCreate(logDirectory, Environment.ProcessId);
+        FileLog.SetCurrent(fileLog);
+        services.AddLogging(b => AppLogging.Configure(b, logLevel, vncKeystrokesOptedIn, fileLog));
 
         // DatabasePath is routed through AppPaths.ConfigDirectory so the POLYTERM_DATA_DIR test-isolation
         // override (see AppPaths.ConfigDirectory's own doc comment) also redirects the connection-profile
@@ -76,6 +82,11 @@ internal static class AppCompositionRoot
         services.AddTransient<ConnectionTreeViewModel>();
 
         var provider = services.BuildServiceProvider();
+        // Says which build and process wrote this log file.
+        provider.GetRequiredService<ILoggerFactory>().CreateLogger(typeof(AppCompositionRoot))
+            .LogInformation("PolyTerm {Version} starting on {OperatingSystem} ({Architecture}), PID {ProcessId}, log level {Level}.",
+                typeof(AppCompositionRoot).Assembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion,
+                RuntimeInformation.OSDescription, RuntimeInformation.ProcessArchitecture, Environment.ProcessId, logLevel);
         if (logLevelInvalid)
         {
             provider.GetRequiredService<ILoggerFactory>().CreateLogger(typeof(AppCompositionRoot))
@@ -88,7 +99,7 @@ internal static class AppCompositionRoot
             var logger = provider.GetRequiredService<ILoggerFactory>().CreateLogger(typeof(AppCompositionRoot));
             if (AppLogFilters.IncludesVncKeystrokes(logLevel, vncKeystrokesOptedIn))
             {
-                logger.LogWarning("{Variable} is set: everything typed into a VNC session, including passwords, is written to this log. Don't share it without checking it.",
+                logger.LogWarning("{Variable} is set: everything typed into a VNC session, including passwords, is written to this log and saved in the log file. Don't share either without checking it.",
                     AppLogFilters.VncKeystrokesVariable);
             }
             else

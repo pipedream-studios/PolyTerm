@@ -127,6 +127,9 @@
         <MenuItem x:Name="BitwardenQuickLoginMenuItem" Header="_Bitwarden Login…" Click="BitwardenQuickLogin_Click" IsVisible="False" />
       </MenuItem>
       <MenuItem Header="_Help">
+        <MenuItem x:Name="OpenLogFolderMenuItem" Header="Open _Log Folder" Click="OpenLogFolder_Click"
+                  ToolTip.Tip="Show PolyTerm's log files and crash reports." />
+        <Separator />
         <MenuItem x:Name="AboutMenuItem" Header="_About PolyTerm" Click="About_Click" />
       </MenuItem>
     </Menu>

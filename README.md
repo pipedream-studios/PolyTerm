@@ -157,9 +157,25 @@ again in later sessions. Don't leave its password blank: GNOME then stores the k
 
 ## Troubleshooting logs
 
-Run PolyTerm from a terminal with `POLYTERM_LOG_LEVEL` set to `Trace`, `Debug`, `Information`,
-`Warning`, `Error`, `Critical` or `None` to change what it logs. Release builds default to
-`Information`.
+PolyTerm saves its log to a file, however it was started. **Help > Open Log Folder** opens the folder,
+which also holds crash reports:
+
+| Platform | Folder |
+|---|---|
+| Windows | `%APPDATA%\PolyTerm\logs` |
+| macOS | `~/Library/Logs/PolyTerm` |
+| Linux | `~/.config/PolyTerm/logs` |
+
+Each running copy of PolyTerm writes its own `polyterm-p<process ID>-<date>.log`, and starts a new
+file each day and at 10 MB. Files are deleted 7 days after they were last written, and the oldest are
+deleted sooner to keep the logs to about 50 MB in total. Clean-up runs when a new file is started.
+
+A log can name the hosts you connect to and your user names, and `Debug` and `Trace` logs hold much
+more, so check a log before sharing it.
+
+Set the `POLYTERM_LOG_LEVEL` environment variable to `Trace`, `Debug`, `Information`, `Warning`,
+`Error`, `Critical` or `None` to change what is logged, both in the file and in the terminal. Release
+builds default to `Information`.
 
 At `Debug` and `Trace`, PolyTerm holds back some of the VNC library's output, which includes several
 lines for every screen update and one for every key press:
