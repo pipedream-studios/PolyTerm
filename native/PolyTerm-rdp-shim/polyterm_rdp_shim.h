@@ -25,8 +25,10 @@ typedef struct prdp_handle prdp_handle;
  * full_width/full_height are the overall frame's dimensions, for sizing a persistent destination
  * buffer once - the region itself is normally much smaller, and even the first frame needn't cover
  * the whole desktop. The alpha byte doesn't mean anything: it's 0 for some of what a server draws
- * (all of xrdp's login screen, for one). Only valid for the duration of this callback, on FreeRDP's
- * own internal thread - copy it if you need it afterward; do not free it.
+ * (all of xrdp's login screen, for one). Only valid for the duration of this callback, on one of
+ * FreeRDP's own threads - copy it if you need it afterward; do not free it. Which thread depends on
+ * how the server draws: the graphics pipeline's isn't the one other drawing arrives on. FreeRDP holds
+ * its update lock around each frame, so two calls don't overlap.
  */
 typedef void (*prdp_framebuffer_cb)(void* user_data, const uint8_t* buffer, int32_t full_width,
                                     int32_t full_height, int32_t region_x, int32_t region_y,

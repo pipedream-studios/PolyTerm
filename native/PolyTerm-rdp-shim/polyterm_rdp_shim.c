@@ -17,11 +17,14 @@
 #include <string.h>
 
 #include <freerdp/freerdp.h>
+#include <freerdp/channels/rdpgfx.h>
 #include <freerdp/client.h>
 #include <freerdp/client/cmdline.h>
+#include <freerdp/client/rdpgfx.h>
 #include <freerdp/error.h>
 #include <freerdp/event.h>
 #include <freerdp/gdi/gdi.h>
+#include <freerdp/gdi/gfx.h>
 #include <freerdp/input.h>
 #include <freerdp/settings.h>
 
@@ -211,19 +214,37 @@ static BOOL prdp_get_access_token(freerdp* instance, AccessTokenType tokenType, 
 }
 
 /* FreeRDP loads the cliprdr channel when FreeRDP_RedirectClipboard is on (prdp_connect sets it
-   from share_clipboard); these hand it to our handlers once it's up, and take it away again before
-   it's torn down. */
+   from share_clipboard), and the rdpgfx one when FreeRDP_SupportGraphicsPipeline is. These hand each
+   to its handler once it's up, and take it away again before it's torn down - for rdpgfx, FreeRDP's
+   GDI layer, which draws it into the same buffer and ends each frame through prdp_end_paint. A server
+   that doesn't use the graphics pipeline never opens that one. */
 static void prdp_on_channel_connected(void* context, const ChannelConnectedEventArgs* e)
 {
 	if (strcmp(e->name, CLIPRDR_SVC_CHANNEL_NAME) == 0)
 		prdp_clipboard_attach(&((prdpContext*)context)->clipboard,
 		                      (CliprdrClientContext*)e->pInterface);
+	else if (strcmp(e->name, RDPGFX_DVC_CHANNEL_NAME) == 0)
+		(void)gdi_graphics_pipeline_init(((rdpContext*)context)->gdi,
+		                                 (RdpgfxClientContext*)e->pInterface);
 }
 
 static void prdp_on_channel_disconnected(void* context, const ChannelDisconnectedEventArgs* e)
 {
 	if (strcmp(e->name, CLIPRDR_SVC_CHANNEL_NAME) == 0)
 		prdp_clipboard_detach(&((prdpContext*)context)->clipboard);
+	else if (strcmp(e->name, RDPGFX_DVC_CHANNEL_NAME) == 0)
+		gdi_graphics_pipeline_uninit(((rdpContext*)context)->gdi,
+		                             (RdpgfxClientContext*)e->pInterface);
+}
+
+/* The server changed the desktop's size, with FreeRDP_DesktopWidth/Height already updated to match.
+   The graphics pipeline calls this whenever the server resets its graphics, and FreeRDP asserts that
+   it's set. The next frame passes the new size on. */
+static BOOL prdp_desktop_resize(rdpContext* context)
+{
+	return gdi_resize(context->gdi,
+	                  freerdp_settings_get_uint32(context->settings, FreeRDP_DesktopWidth),
+	                  freerdp_settings_get_uint32(context->settings, FreeRDP_DesktopHeight));
 }
 
 static BOOL prdp_pre_connect(freerdp* instance)
@@ -246,6 +267,7 @@ static BOOL prdp_post_connect(freerdp* instance)
 
 	instance->context->update->BeginPaint = prdp_begin_paint;
 	instance->context->update->EndPaint = prdp_end_paint;
+	instance->context->update->DesktopResize = prdp_desktop_resize;
 	return TRUE;
 }
 
@@ -435,6 +457,12 @@ prdp_handle* prdp_connect(const char* host, int32_t port, const char* username,
 	             on, a server (or whatever is posing as it) could pick it and skip the check. */
 	          freerdp_settings_set_bool(settings, FreeRDP_RdpSecurity, FALSE) &&
 	          freerdp_settings_set_bool(settings, FreeRDP_RedirectClipboard, share_clipboard != 0) &&
+	          /* The graphics pipeline (issue #348), off in FreeRDP unless a client asks for it, as
+	             xfreerdp does. Without it Windows 11 sends window movement very slowly, and some
+	             servers, such as GNOME Remote Desktop, close the connection. The frame markers go
+	             with it, as they do in FreeRDP's own client. */
+	          freerdp_settings_set_bool(settings, FreeRDP_SupportGraphicsPipeline, TRUE) &&
+	          freerdp_settings_set_bool(settings, FreeRDP_FrameMarkerCommandEnabled, TRUE) &&
 	          /* NLA (CredSSP) is required by this server (confirmed: disabling it server-side
 	             rejects with HYBRID_REQUIRED_BY_SERVER), so it stays on. But WinPR's SSPI Negotiate
 	             layer tries Kerberos before NTLM and, on this Ubuntu-packaged FreeRDP build, a
