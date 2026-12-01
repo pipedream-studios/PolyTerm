@@ -5,6 +5,7 @@ using Avalonia.Markup.Xaml;
 using Avalonia.Styling;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
+using PolyTerm.App.Icons;
 using PolyTerm.App.McpBridge;
 using PolyTerm.App.Serial;
 using PolyTerm.App.ViewModels;
@@ -38,6 +39,9 @@ public sealed partial class App : Application
         if (ApplicationLifetime is IClassicDesktopStyleApplicationLifetime desktop)
         {
             Services = AppCompositionRoot.BuildServiceProvider();
+            // Before any window, so the icon sets load with a logger behind them (issue #450).
+            IconLibrary.Initialise(Services.GetRequiredService<ILoggerFactory>().CreateLogger(typeof(IconLibrary)),
+                Environment.GetEnvironmentVariable(IconLibrary.SetVariable));
 
             // Bitwarden login persistence: fire-and-forget, never blocks startup - TryAutoUnlockAsync
             // itself never throws (missing keychain entry, revoked refresh token, unsupported platform

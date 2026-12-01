@@ -1,26 +1,46 @@
 <UserControl xmlns="https://github.com/avaloniaui"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:actions="using:PolyTerm.App.Actions"
+             xmlns:icons="using:PolyTerm.App.Icons"
              xmlns:views="using:PolyTerm.App.Views"
              x:Class="PolyTerm.App.Views.MainToolbar">
 
   <UserControl.Styles>
+    <!-- Every button has a 1 point border, see-through unless it is on, so turning one on doesn't move
+         anything. With the padding it takes the room "10,6" and no border would. -->
     <Style Selector="Button.ribbon">
       <Setter Property="Background" Value="Transparent" />
-      <Setter Property="BorderThickness" Value="0" />
-      <Setter Property="Padding" Value="10,6" />
+      <Setter Property="BorderBrush" Value="Transparent" />
+      <Setter Property="BorderThickness" Value="1" />
+      <Setter Property="Padding" Value="9,5" />
       <Setter Property="MinWidth" Value="64" />
       <Setter Property="CornerRadius" Value="4" />
     </Style>
     <Style Selector="Button.ribbon:pointerover">
       <Setter Property="Background" Value="{DynamicResource PolyTerm.Toolbar.HoverBackground}" />
     </Style>
-    <!-- An action that is on, such as Broadcast while broadcasting. -->
-    <Style Selector="Button.ribbon.checked">
-      <Setter Property="Background" Value="{DynamicResource PolyTerm.Toolbar.HoverBackground}" />
+    <!-- On, disabled and ordinary buttons have to be told apart at a glance (issue #461). Fluent colours
+         the presenter inside the button while it is disabled or under the pointer, so these set that.
+         An action that is on, such as Broadcast while broadcasting, is filled and outlined, with the
+         pointer over it too. -->
+    <Style Selector="Button.ribbon.checked /template/ ContentPresenter#PART_ContentPresenter">
+      <Setter Property="Background" Value="{DynamicResource PolyTerm.Toolbar.Checked.Background}" />
+      <Setter Property="BorderBrush" Value="{DynamicResource PolyTerm.Toolbar.Checked.Border}" />
     </Style>
-    <Style Selector="Button.ribbon TextBlock.ribbonIcon">
-      <Setter Property="FontSize" Value="20" />
+    <!-- Disabled: no box (Fluent's would look like a selected button), and a faded icon. An emoji ignores
+         the greyed foreground, so the fading is what shows on it; a drawn icon takes the normal
+         foreground first, so that every kind of icon fades by the same amount. -->
+    <Style Selector="Button.ribbon:disabled /template/ ContentPresenter#PART_ContentPresenter">
+      <Setter Property="Background" Value="Transparent" />
+      <Setter Property="BorderBrush" Value="Transparent" />
+    </Style>
+    <Style Selector="Button.ribbon:disabled icons|IconPresenter.ribbonIcon">
+      <Setter Property="Foreground" Value="{DynamicResource SystemControlForegroundBaseHighBrush}" />
+      <Setter Property="Opacity" Value="0.35" />
+    </Style>
+    <!-- 22 gives an emoji glyph the 20 point font the toolbar has always used. -->
+    <Style Selector="Button.ribbon icons|IconPresenter.ribbonIcon">
+      <Setter Property="Size" Value="22" />
       <Setter Property="HorizontalAlignment" Value="Center" />
     </Style>
     <Style Selector="Button.ribbon TextBlock.ribbonLabel">
@@ -41,8 +61,8 @@
               ToolTip.ShowOnDisabled="{Binding ShowToolTipWhenDisabled}"
               AutomationProperties.AutomationId="{Binding AutomationId}">
         <StackPanel>
-          <TextBlock Classes="ribbonIcon" Text="{Binding Glyph}"
-                     views:ThemeResource.ForegroundKey="{Binding ColorKey}" />
+          <icons:IconPresenter Classes="ribbonIcon" IconId="{Binding IconId}" FallbackText="{Binding Glyph}"
+                               views:ThemeResource.ForegroundKey="{Binding ColorKey}" />
           <TextBlock Classes="ribbonLabel" Text="{Binding Label}" />
         </StackPanel>
       </Button>

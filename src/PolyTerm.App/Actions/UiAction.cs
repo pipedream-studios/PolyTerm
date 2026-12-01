@@ -28,7 +28,7 @@ public sealed partial class UiAction : ViewModelBase
 
     [ObservableProperty] private string _toolTip;
 
-    /// <summary>The emoji shown as the action's icon until icon sets (issue #450) provide one for <see cref="IconId"/>.</summary>
+    /// <summary>The fallback glyph, shown if no icon set has <see cref="IconId"/>.</summary>
     [ObservableProperty] private string _glyph;
 
     /// <summary>The icon to show: the action's own <see cref="Id"/>, unless its state calls for another action's.</summary>
