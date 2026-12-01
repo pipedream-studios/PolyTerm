@@ -91,11 +91,8 @@
         <MenuItem Header="_Connection Tree" Click="ToggleConnectionTree_Click" />
         <MenuItem Header="_SFTP Sidebar" Click="ToggleSftp_Click" />
         <Separator />
-        <MenuItem Header="_Theme">
-          <MenuItem Header="_Dark"           Click="ThemeDark_Click" />
-          <MenuItem Header="_Light"          Click="ThemeLight_Click" />
-          <MenuItem Header="_System Default" Click="ThemeSystem_Click" />
-        </MenuItem>
+        <!-- Filled in code from the themes there are (ThemeMenu, issue #452). -->
+        <MenuItem x:Name="ThemeMenuItem" Header="_Theme" />
         <MenuItem Header="Terminal _Appearance…" Click="TerminalAppearance_Click" />
         <MenuItem x:Name="CopyOnSelectMenuItem" Header="C_opy on Select" ToggleType="CheckBox" Click="CopyOnSelect_Click"
                   ToolTip.Tip="Copy terminal text to the clipboard as soon as you finish selecting it with the mouse." />

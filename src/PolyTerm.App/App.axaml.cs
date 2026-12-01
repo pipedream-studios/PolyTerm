@@ -2,12 +2,14 @@ using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Controls.ApplicationLifetimes;
 using Avalonia.Markup.Xaml;
-using Avalonia.Styling;
+using Avalonia.Platform;
+using Avalonia.Threading;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using PolyTerm.App.Icons;
 using PolyTerm.App.McpBridge;
 using PolyTerm.App.Serial;
+using PolyTerm.App.Themes;
 using PolyTerm.App.ViewModels;
 using PolyTerm.App.Views;
 using PolyTerm.Engine.Credentials;
@@ -28,20 +30,19 @@ public sealed partial class App : Application
     public override void Initialize() => AvaloniaXamlLoader.Load(this);
 
     /// <summary>
-    /// Applies the saved theme, builds the service provider, starts the MCP named-pipe bridge,
+    /// Builds the service provider, applies the saved theme, starts the MCP named-pipe bridge,
     /// and shows the main window (desktop lifetime only).
     /// </summary>
     public override void OnFrameworkInitializationCompleted()
     {
-        ApplyTheme(Settings.ThemeVariant);
         ApplyTerminalFontResource();
 
         if (ApplicationLifetime is IClassicDesktopStyleApplicationLifetime desktop)
         {
             Services = AppCompositionRoot.BuildServiceProvider();
-            // Before any window, so the icon sets load with a logger behind them (issue #450).
-            IconLibrary.Initialise(Services.GetRequiredService<ILoggerFactory>().CreateLogger(typeof(IconLibrary)),
-                Environment.GetEnvironmentVariable(IconLibrary.SetVariable));
+            // Before any window: it has to open in the saved theme, and the icon sets and themes load with a
+            // logger behind them (issues #450, #452).
+            StartThemes(Services.GetRequiredService<ILoggerFactory>());
 
             // Bitwarden login persistence: fire-and-forget, never blocks startup - TryAutoUnlockAsync
             // itself never throws (missing keychain entry, revoked refresh token, unsupported platform
@@ -174,15 +175,39 @@ public sealed partial class App : Application
         Current.Resources[TerminalFontResourceKey] = PolyTerm.App.Surfaces.Terminal.TerminalFonts.Resolve(Settings.TerminalFontFamily);
     }
 
-    /// <summary>Sets the app's requested theme variant. Accepts "Light", "Dark", or anything else for system default.</summary>
-    public static void ApplyTheme(string variant)
+    /// <summary>The themes, and which one is in use (issue #452). Set at startup, before any window.</summary>
+    internal static ThemeManager Themes { get; private set; } = null!;
+
+    private void StartThemes(ILoggerFactory loggers)
     {
-        if (Current is null) return;
-        Current.RequestedThemeVariant = variant switch
-        {
-            "Light" => ThemeVariant.Light,
-            "Dark"  => ThemeVariant.Dark,
-            _       => ThemeVariant.Default,
-        };
+        IconLibrary.Initialise(loggers.CreateLogger(typeof(IconLibrary)));
+        var themes = BuiltInThemes.Load(ThemeBase.FromApplication(this), loggers.CreateLogger(typeof(BuiltInThemes)));
+        Themes = new ThemeManager(this, themes,
+            () => PlatformSettings?.GetColorValues().ThemeVariant == PlatformThemeVariant.Dark);
+        Themes.Apply(Settings.ThemeId, Settings.ThemeVariant);
+        // Avalonia follows the system by itself only for its own Dark and Light, not for a theme's variants.
+        if (PlatformSettings is { } platform)
+            platform.ColorValuesChanged += (_, _) => Dispatcher.UIThread.Post(Themes.SystemColoursChanged);
+    }
+
+    /// <summary>Switches to a theme from <see cref="Themes"/> while the app runs, and saves the choice.</summary>
+    internal static void ChooseTheme(string themeId)
+    {
+        Settings.ThemeId = themeId;
+        Themes.Apply(themeId, Settings.ThemeVariant);
+        Settings.Save();
+    }
+
+    /// <summary>
+    /// Saves the Dark, Light or System Default choice and applies it. A theme with only one variant has no
+    /// such choice, so this does nothing while one is in use.
+    /// </summary>
+    internal static void ChooseAppearance(string appearance)
+    {
+        if (!Themes.Current.HasBothVariants) return;
+        Settings.ThemeVariant = appearance;
+        // The theme in use rather than the saved ID, which may name a theme this version doesn't have.
+        Themes.Apply(Themes.Current.Id, appearance);
+        Settings.Save();
     }
 }

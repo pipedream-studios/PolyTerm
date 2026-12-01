@@ -17,7 +17,7 @@ public sealed class ActionRegistry
     private readonly MainViewModel _viewModel;
     private readonly Dictionary<string, UiAction> _byId;
     private readonly UiAction _sftp, _recordStart, _recordPause, _recordResume, _recordStop, _recordToggle,
-        _broadcast, _ctrlAltDelete;
+        _broadcast, _ctrlAltDelete, _themeDark, _themeLight, _themeSystem;
     private SessionTabViewModel? _tab;
 
     /// <summary>All actions, in the order the command palette lists them.</summary>
@@ -61,6 +61,19 @@ public sealed class ActionRegistry
         {
             PaletteTitle = "Send Ctrl+Alt+Delete", Category = "Session", PaletteOnlyWhenEnabled = true,
         };
+        // These pick between a theme's two variants, so a theme with one has no use for them.
+        _themeDark = new("action.theme.dark", "Dark", "Theme: Dark", "🌙", handlers.ThemeDark)
+        {
+            PaletteTitle = "Theme: Dark", Category = "Theme", PaletteOnlyWhenEnabled = true,
+        };
+        _themeLight = new("action.theme.light", "Light", "Theme: Light", "🔆", handlers.ThemeLight)
+        {
+            PaletteTitle = "Theme: Light", Category = "Theme", PaletteOnlyWhenEnabled = true,
+        };
+        _themeSystem = new("action.theme.system", "System", "Theme: System", "🌗", handlers.ThemeSystem)
+        {
+            PaletteTitle = "Theme: System", Category = "Theme", PaletteOnlyWhenEnabled = true,
+        };
 
         Actions =
         [
@@ -99,18 +112,9 @@ public sealed class ActionRegistry
             {
                 PaletteTitle = "Import MobaXterm…", Category = "Import",
             },
-            new("action.theme.dark", "Dark", "Theme: Dark", "🌙", handlers.ThemeDark)
-            {
-                PaletteTitle = "Theme: Dark", Category = "Theme",
-            },
-            new("action.theme.light", "Light", "Theme: Light", "🔆", handlers.ThemeLight)
-            {
-                PaletteTitle = "Theme: Light", Category = "Theme",
-            },
-            new("action.theme.system", "System", "Theme: System", "🌗", handlers.ThemeSystem)
-            {
-                PaletteTitle = "Theme: System", Category = "Theme",
-            },
+            _themeDark,
+            _themeLight,
+            _themeSystem,
             new("action.mcp.policyPrompt", "MCP Prompt", "MCP Approval Policy: Prompt", "❓", handlers.McpPolicyPrompt)
             {
                 PaletteTitle = "MCP Approval Policy: Prompt", Category = "MCP",
@@ -157,6 +161,13 @@ public sealed class ActionRegistry
     public IEnumerable<PaletteCommand> PaletteCommands() => Actions
         .Where(a => a.PaletteTitle is not null && (a.IsEnabled || !a.PaletteOnlyWhenEnabled))
         .Select(a => new PaletteCommand(a.PaletteTitle!, a.Category, a.Shortcut, a.Execute));
+
+    /// <summary>
+    /// Sets whether the Dark, Light and System actions apply: they don't while the theme in use has only one
+    /// variant (issue #452). They apply until this says otherwise.
+    /// </summary>
+    public void SetAppearanceChoice(bool available) =>
+        _themeDark.IsEnabled = _themeLight.IsEnabled = _themeSystem.IsEnabled = available;
 
     /// <summary>Stops following the view model. The actions keep their last state.</summary>
     public void Detach()

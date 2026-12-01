@@ -17,9 +17,6 @@ internal static class IconLibrary
     /// </summary>
     public const string DefaultSetId = "classic";
 
-    /// <summary>Environment variable that picks a built-in set by ID, for trying one out. It has no setting or menu.</summary>
-    public const string SetVariable = "POLYTERM_ICON_SET";
-
     private static readonly Uri s_builtInFolder = new("avares://PolyTerm/Assets/IconSets/");
     private static ILogger s_logger = NullLogger.Instance;
     private static IReadOnlyDictionary<string, IconSet>? s_builtIn;
@@ -34,17 +31,8 @@ internal static class IconLibrary
     /// <summary>The set icons are drawn from now, or null in the unlikely case that not even the default one loaded.</summary>
     public static IconSet? Current => s_chosen ?? BuiltIn.GetValueOrDefault(DefaultSetId);
 
-    /// <summary>Sets where problems are logged, and applies <see cref="SetVariable"/>'s value if it has one.</summary>
-    public static void Initialise(ILogger logger, string? requestedSetId)
-    {
-        s_logger = logger;
-        if (string.IsNullOrWhiteSpace(requestedSetId)) return;
-        if (BuiltIn.TryGetValue(requestedSetId, out var set))
-            Use(set);
-        else
-            logger.LogWarning("{Variable} names the icon set {Id}, which there is none of. Using {Default}.",
-                SetVariable, requestedSetId, DefaultSetId);
-    }
+    /// <summary>Sets where problems with the built-in sets are logged. Call before they are first used.</summary>
+    public static void Initialise(ILogger logger) => s_logger = logger;
 
     /// <summary>Draws icons from <paramref name="set"/> from now on, or from the default set if it is null.</summary>
     public static void Use(IconSet? set)

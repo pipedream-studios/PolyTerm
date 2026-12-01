@@ -1,0 +1,10 @@
+{
+  "formatVersion": 1,
+  "id": "polyterm",
+  "name": "PolyTerm",
+  "icons": "classic",
+  "variants": {
+    "dark": {},
+    "light": {}
+  }
+}

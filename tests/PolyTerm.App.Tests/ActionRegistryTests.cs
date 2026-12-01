@@ -283,6 +283,23 @@ public sealed class ActionRegistryTests : IDisposable
     }
 
     [Fact]
+    public void DarkLightAndSystem_LeaveThePalette_WhileTheThemeHasOneVariant()
+    {
+        string[] titles = ["Theme: Dark", "Theme: Light", "Theme: System"];
+
+        _registry.SetAppearanceChoice(false);
+        _registry.PaletteCommands().Select(c => c.Title).Should().NotContain(titles);
+        Action("action.theme.dark").IsEnabled.Should().BeFalse();
+
+        // Opening a tab mustn't bring them back.
+        OpenTab();
+        _registry.PaletteCommands().Select(c => c.Title).Should().NotContain(titles);
+
+        _registry.SetAppearanceChoice(true);
+        _registry.PaletteCommands().Select(c => c.Title).Should().Contain(titles);
+    }
+
+    [Fact]
     public void Palette_RunsDisabledActionsToo_LeavingTheHandlerToDecide()
     {
         // Record is disabled with no tab, but the palette has always listed it; the handler does nothing then.

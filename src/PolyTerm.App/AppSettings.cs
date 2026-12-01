@@ -6,9 +6,17 @@ namespace PolyTerm.App;
 /// <summary>User-level app settings, persisted as JSON in a per-OS app-data directory.</summary>
 internal sealed class AppSettings
 {
-    /// <summary>Requested theme variant: "Light", "Dark", or "Default" (system).</summary>
+    /// <summary>The ID of the theme in use (View → Theme). An ID no theme has falls back to the default one.</summary>
+    [JsonPropertyName("theme")]
+    public string ThemeId { get; set; } = Themes.BuiltInThemes.DefaultId;
+
+    /// <summary>
+    /// Which variant of the theme to show: "Light", "Dark", or "Default" (follow the system), which a new
+    /// install gets. Kept, but without effect, while the theme has only one variant. A file that has been
+    /// saved before has this written in it, so it keeps what it had.
+    /// </summary>
     [JsonPropertyName("themeVariant")]
-    public string ThemeVariant { get; set; } = "Dark";
+    public string ThemeVariant { get; set; } = "Default";
 
     /// <summary>
     /// Default MCP approval policy for state-changing tools (connection_open, terminal_execute,

@@ -1,0 +1,54 @@
+{
+  "formatVersion": 1,
+  "id": "solarized-light",
+  "name": "Solarized Light",
+  "icons": "lucide",
+  "variants": {
+    "light": {
+      "suggestedTerminalScheme": "Solarized Light",
+      "colors": {
+        "Fluent.Accent": "#1D6FA9",
+        "Fluent.WindowBackground": "#FDF6E3",
+        "Fluent.PanelBackground": "#FDF6E3",
+        "Fluent.ChromeBackground": "#EEE8D5",
+        "Fluent.Divider": "#93A1A1",
+        "Fluent.TextMuted": "#4B6169",
+
+        "PolyTerm.Status.Danger.Background": "#26DC322F",
+        "PolyTerm.Status.Danger.Border": "#88DC322F",
+        "PolyTerm.Status.Danger.Text": "#A81F1C",
+        "PolyTerm.Status.Warning.Background": "#26B58900",
+        "PolyTerm.Status.Warning.Border": "#88B58900",
+        "PolyTerm.Status.Warning.Text": "#6E5300",
+        "PolyTerm.Status.Success.Background": "#26859900",
+        "PolyTerm.Status.Success.Text": "#4D5900",
+        "PolyTerm.Status.Success.Indicator": "#859900",
+        "PolyTerm.Status.Info.Background": "#26268BD2",
+
+        "PolyTerm.Recording.Active": "#DC322F",
+        "PolyTerm.Recording.Paused": "#8F6C00",
+
+        "PolyTerm.Broadcast.Background": "#26CB4B16",
+        "PolyTerm.Broadcast.Label": "#963710",
+
+        "PolyTerm.Toolbar.HoverBackground": "#2293A1A1",
+        "PolyTerm.Toolbar.Checked.Background": "#40268BD2",
+        "PolyTerm.Toolbar.Checked.Border": "#1D6FA9",
+
+        "PolyTerm.Button.Destructive.Background": "#B52A27",
+        "PolyTerm.Button.Destructive.Foreground": "#FFFFFF",
+
+        "PolyTerm.Text.Disabled": "#93A1A1",
+
+        "PolyTerm.TabColor.Red": "#B52A27",
+        "PolyTerm.TabColor.Orange": "#A63D12",
+        "PolyTerm.TabColor.Yellow": "#755800",
+        "PolyTerm.TabColor.Green": "#546100",
+        "PolyTerm.TabColor.Teal": "#16706A",
+        "PolyTerm.TabColor.Blue": "#1A649A",
+        "PolyTerm.TabColor.Purple": "#53579E",
+        "PolyTerm.TabColor.Pink": "#AD2B6A"
+      }
+    }
+  }
+}

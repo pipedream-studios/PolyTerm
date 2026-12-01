@@ -6,7 +6,6 @@ using Avalonia.Media;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
 using AwesomeAssertions;
-using Microsoft.Extensions.Logging.Abstractions;
 using PolyTerm.App.Actions;
 using PolyTerm.App.Icons;
 using PolyTerm.Engine;
@@ -111,16 +110,6 @@ public sealed class IconLibraryTests : IDisposable
         IconLibrary.Resolve("sftp.file").Should().BeSameAs(IconLibrary.BuiltIn["classic"].Icons["sftp.file"]);
         IconLibrary.Resolve("action.nobody.knows").Should().BeNull();
         IconLibrary.Resolve(null).Should().BeNull();
-    }
-
-    [AvaloniaFact]
-    public void Initialise_AppliesTheRequestedSet_AndIgnoresAnUnknownOne()
-    {
-        IconLibrary.Initialise(NullLogger.Instance, "nonsense");
-        IconLibrary.Current!.Id.Should().Be("classic");
-
-        IconLibrary.Initialise(NullLogger.Instance, "lucide");
-        IconLibrary.Current!.Id.Should().Be("lucide");
     }
 
     [AvaloniaFact]

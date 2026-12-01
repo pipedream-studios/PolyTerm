@@ -21,6 +21,8 @@
     <AvaloniaResource Include="Assets\app.ico" />
     <!-- The built-in icon sets (issue #450, docs/icon-sets.md). -->
     <AvaloniaResource Include="Assets\IconSets\*.json" />
+    <!-- The built-in themes, one folder each (issue #452, docs/themes.md). -->
+    <AvaloniaResource Include="Assets\Themes\**\*.json" />
   </ItemGroup>
 
   <ItemGroup>

@@ -13,6 +13,7 @@ using PolyTerm.App.CommandPalette;
 using PolyTerm.App.Import;
 using PolyTerm.App.Macros;
 using PolyTerm.App.Surfaces.Terminal;
+using PolyTerm.App.Themes;
 using PolyTerm.App.ViewModels;
 using PolyTerm.Engine;
 using PolyTerm.Engine.Credentials;
@@ -29,10 +30,14 @@ public sealed partial class MainWindow : Window
     private readonly CollapsibleColumn _sidebarColumn;
     private bool _awaitingFrameSize;
     private ActionRegistry? _actions;
+    private readonly ThemeMenu _themeMenu;
 
     public MainWindow()
     {
         InitializeComponent();
+        // Before the macOS menu bar mirrors the menu, below. The window lives as long as the app does.
+        _themeMenu = new ThemeMenu(ThemeMenuItem, App.Themes, App.ChooseTheme, App.ChooseAppearance);
+        App.Themes.Changed += (_, _) => ShowThemeState();
 
         // Default width/min come from the XAML column definition, so they're declared in one place.
         var sidebar = MainContentGrid.ColumnDefinitions[0];
@@ -129,6 +134,7 @@ public sealed partial class MainWindow : Window
         {
             _actions?.Detach();
             _actions = new ActionRegistry(vm, ActionHandlersFor(vm));
+            ShowThemeState();
             Toolbar.Show(ToolbarLayout.Build(_actions, ToolbarLayout.DefaultMain));
 
             vm.ConnectionTree.EditRequested   += OnEditRequested;
@@ -215,9 +221,9 @@ public sealed partial class MainWindow : Window
             NewFolder            = () => TreeNewFolder_Click(this, e),
             ImportMRemoteNg      = () => ImportMRemoteNg_Click(this, e),
             ImportMobaXterm      = () => ImportMobaXterm_Click(this, e),
-            ThemeDark            = () => ThemeDark_Click(this, e),
-            ThemeLight           = () => ThemeLight_Click(this, e),
-            ThemeSystem          = () => ThemeSystem_Click(this, e),
+            ThemeDark            = () => App.ChooseAppearance(ThemeManager.Dark),
+            ThemeLight           = () => App.ChooseAppearance(ThemeManager.Light),
+            ThemeSystem          = () => App.ChooseAppearance(ThemeManager.FollowSystem),
             McpPolicyPrompt      = () => McpPolicyPrompt_Click(this, e),
             McpPolicyAllow       = () => McpPolicyAllow_Click(this, e),
             McpPolicyDeny        = () => McpPolicyDeny_Click(this, e),
@@ -233,12 +239,12 @@ public sealed partial class MainWindow : Window
     }
 
     /// <summary>
-    /// Every entry in the command palette: the registry's actions, then the saved connections. A new
-    /// action reaches the palette by having a <see cref="UiAction.PaletteTitle"/>.
+    /// Every entry in the command palette: the registry's actions, the themes, then the saved connections. A
+    /// new action reaches the palette by having a <see cref="UiAction.PaletteTitle"/>.
     /// </summary>
     private List<PaletteCommand> BuildPaletteCommands()
     {
-        List<PaletteCommand> commands = [.. _actions?.PaletteCommands() ?? []];
+        List<PaletteCommand> commands = [.. _actions?.PaletteCommands() ?? [], .. _themeMenu.PaletteCommands()];
 
         if (DataContext is MainViewModel vm)
         {
@@ -742,16 +748,11 @@ public sealed partial class MainWindow : Window
         await new BitwardenLoginDialog(controller, status).ShowDialog<bool>(this).ConfigureAwait(true);
     }
 
-    private void ThemeDark_Click(object? sender, RoutedEventArgs e)   => SetAndSaveTheme("Dark");
-    private void ThemeLight_Click(object? sender, RoutedEventArgs e)  => SetAndSaveTheme("Light");
-    private void ThemeSystem_Click(object? sender, RoutedEventArgs e) => SetAndSaveTheme("Default");
-
-    /// <summary>Applies the theme variant to the running app and persists it to <see cref="App.Settings"/>.</summary>
-    private static void SetAndSaveTheme(string variant)
+    /// <summary>Brings View → Theme and the Dark, Light and System actions up to date with the theme in use.</summary>
+    private void ShowThemeState()
     {
-        App.ApplyTheme(variant);
-        App.Settings.ThemeVariant = variant;
-        App.Settings.Save();
+        _themeMenu.Refresh();
+        _actions?.SetAppearanceChoice(App.Themes.Current.HasBothVariants);
     }
 
     private void McpPolicyPrompt_Click(object? sender, RoutedEventArgs e) => SetAndSaveMcpPolicy("Prompt");

@@ -1,0 +1,346 @@
+using Avalonia;
+using Avalonia.Controls;
+using Avalonia.Controls.Shapes;
+using Avalonia.Headless.XUnit;
+using Avalonia.Media;
+using Avalonia.Styling;
+using Avalonia.Threading;
+using Avalonia.VisualTree;
+using AwesomeAssertions;
+using PolyTerm.App.Actions;
+using PolyTerm.App.Icons;
+using PolyTerm.App.Themes;
+using PolyTerm.App.Views;
+using Xunit;
+
+namespace PolyTerm.App.Tests;
+
+/// <summary>
+/// <see cref="ThemeManager"/> and <see cref="ThemeMenu"/> (issue #452): switching while the app runs, what
+/// rendered controls then look like, and themes' icon colours.
+/// </summary>
+public sealed class ThemeManagerTests : IDisposable
+{
+    private bool _systemIsDark = true;
+
+    public void Dispose() => IconLibrary.Use(null);
+
+    private static Color Hex(uint rgb) => new(255, (byte)(rgb >> 16), (byte)(rgb >> 8), (byte)rgb);
+
+    private static Color ColorOf(IBrush? brush) => ((ISolidColorBrush)brush!).Color;
+
+    /// <summary>The built-in themes, and any extra ones given as theme file text.</summary>
+    private ThemeManager Manager(params string[] extraThemes)
+    {
+        var app = ThemeTestHost.FluentApp();
+        var themes = BuiltInThemes.Load(ThemeBase.FromApplication(app), new ListLogger()).ToList();
+        themes.AddRange(extraThemes.Select(json => ThemeTestHost.Load(json, new ListLogger())!));
+        return new ThemeManager(app, themes, () => _systemIsDark);
+    }
+
+    /// <summary>Dark and Light variants that differ, with one icon coloured differently in each.</summary>
+    private static string TwoColourTheme => ThemeTestHost.Theme(
+        dark: """
+            "colors": { "Fluent.ChromeBackground": "#202040", "Fluent.Accent": "#FF8800" },
+            "iconColors": { "tree.folder": "#FFCC00", "action.recording.start": "#00FF88", "action.connection.new": "#FFCC00" }
+            """,
+        light: """
+            "colors": { "Fluent.ChromeBackground": "#E0E0FF" },
+            "iconColors": { "tree.folder": "#664400" }
+            """,
+        id: "duo", icons: "lucide");
+
+    /// <summary>A window with controls that take their colours the ways the app's views do.</summary>
+    private sealed class Probe
+    {
+        public Window Window { get; }
+        public Border Chrome { get; } = new();
+        public Border Recording { get; } = new();
+        public CheckBox CheckBox { get; } = new() { IsChecked = true, Content = "x" };
+        public IconPresenter Icon { get; }
+
+        public Probe(string iconId = "tree.folder")
+        {
+            Icon = new IconPresenter { IconId = iconId };
+            Chrome.Bind(Border.BackgroundProperty, Chrome.GetResourceObservable("SystemControlBackgroundChromeMediumBrush"));
+            Recording.Bind(Border.BackgroundProperty, Recording.GetResourceObservable("PolyTerm.Recording.Active"));
+            Window = new Window { Content = new StackPanel { Children = { Chrome, Recording, CheckBox, Icon } } };
+            Window.Show();
+            Dispatcher.UIThread.RunJobs();
+        }
+
+        public Color Accent => ColorOf(CheckBox.GetVisualDescendants().OfType<Border>()
+            .Single(b => b.Name == "NormalRectangle").Background);
+
+        public Color IconStroke => ColorOf(Icon.GetVisualDescendants().OfType<Shape>().First().Stroke);
+
+        public Color Text => ColorOf(Icon.Foreground);
+    }
+
+    private static void Apply(ThemeManager manager, string id, string appearance)
+    {
+        manager.Apply(id, appearance);
+        Dispatcher.UIThread.RunJobs();
+    }
+
+    [AvaloniaFact]
+    public void TheDefaultTheme_UsesAvaloniasOwnVariants()
+    {
+        var manager = Manager();
+        var app = Application.Current!;
+
+        Apply(manager, "polyterm", "Default");
+        app.RequestedThemeVariant.Should().Be(ThemeVariant.Default, "Avalonia then follows the system itself");
+        Apply(manager, "polyterm", "Light");
+        app.RequestedThemeVariant.Should().Be(ThemeVariant.Light);
+        Apply(manager, "polyterm-outline", "Dark");
+        app.RequestedThemeVariant.Should().Be(ThemeVariant.Dark);
+        IconLibrary.Current!.Id.Should().Be("lucide");
+    }
+
+    [AvaloniaFact]
+    public void SwitchingThroughEveryBuiltInTheme_RecoloursWhatIsOnScreen_AndBack()
+    {
+        var manager = Manager();
+        var probe = new Probe();
+        Apply(manager, "polyterm", "Dark");
+        var (chrome, recording, accent) = (ColorOf(probe.Chrome.Background), ColorOf(probe.Recording.Background), probe.Accent);
+
+        Apply(manager, "nord", "Dark");
+        ColorOf(probe.Chrome.Background).Should().Be(Hex(0x3B4252));
+        ColorOf(probe.Recording.Background).Should().Be(Hex(0xD9848C));
+        probe.Accent.Should().Be(Hex(0x5E81AC), "Fluent's own controls take the theme's accent");
+
+        Apply(manager, "solarized-light", "Dark");
+        ColorOf(probe.Chrome.Background).Should().Be(Hex(0xEEE8D5));
+        ColorOf(probe.Recording.Background).Should().Be(Hex(0xDC322F));
+        probe.Accent.Should().Be(Hex(0x1D6FA9));
+        probe.Window.ActualThemeVariant.InheritVariant.Should().Be(ThemeVariant.Light, "so Fluent draws its Light controls");
+
+        Apply(manager, "polyterm-outline", "Dark");
+        Apply(manager, "polyterm", "Dark");
+        ColorOf(probe.Chrome.Background).Should().Be(chrome);
+        ColorOf(probe.Recording.Background).Should().Be(recording);
+        probe.Accent.Should().Be(accent, "the accent goes back too");
+        probe.Window.Close();
+    }
+
+    [AvaloniaFact]
+    public void AThemeWithBothVariants_ObeysTheChoice_AndFollowsTheSystem()
+    {
+        var manager = Manager(TwoColourTheme);
+        var probe = new Probe();
+
+        Apply(manager, "duo", "Light");
+        ColorOf(probe.Chrome.Background).Should().Be(Hex(0xE0E0FF));
+        Apply(manager, "duo", "Dark");
+        ColorOf(probe.Chrome.Background).Should().Be(Hex(0x202040));
+
+        _systemIsDark = false;
+        manager.SystemColoursChanged();
+        Dispatcher.UIThread.RunJobs();
+        ColorOf(probe.Chrome.Background).Should().Be(Hex(0x202040), "Dark was chosen, so the system doesn't matter");
+
+        Apply(manager, "duo", "Default");
+        ColorOf(probe.Chrome.Background).Should().Be(Hex(0xE0E0FF));
+        _systemIsDark = true;
+        manager.SystemColoursChanged();
+        Dispatcher.UIThread.RunJobs();
+        ColorOf(probe.Chrome.Background).Should().Be(Hex(0x202040));
+        probe.Window.Close();
+    }
+
+    [AvaloniaFact]
+    public void AThemeWithOneVariant_ShowsIt_WhateverIsChosen()
+    {
+        var manager = Manager();
+        _systemIsDark = false;
+
+        foreach (var appearance in new[] { "Light", "Default", "Dark" })
+        {
+            Apply(manager, "nord", appearance);
+            Application.Current!.RequestedThemeVariant!.InheritVariant.Should().Be(ThemeVariant.Dark, appearance);
+            manager.Appearance.Should().Be(appearance, "the choice is kept for other themes");
+        }
+    }
+
+    [AvaloniaTheory]
+    [InlineData("no-such-theme")]
+    [InlineData("")]
+    [InlineData(null)]
+    public void AnUnknownTheme_FallsBackToTheDefault(string? id)
+    {
+        var manager = Manager();
+
+        manager.Apply(id, "nonsense");
+
+        manager.Current.Id.Should().Be("polyterm");
+        manager.Appearance.Should().Be("Default", "an unknown choice follows the system");
+    }
+
+    [AvaloniaFact]
+    public void WithNoThemesAtAll_ThereIsStillADefault()
+    {
+        var manager = new ThemeManager(ThemeTestHost.FluentApp(), [], () => true);
+
+        manager.Apply("nord", "Dark");
+
+        manager.Current.Id.Should().Be("polyterm");
+        Application.Current!.RequestedThemeVariant.Should().Be(ThemeVariant.Dark);
+    }
+
+    [AvaloniaFact]
+    public void IconColours_ShowOnDrawnIcons_AndChangeWithThemeAndVariant()
+    {
+        var manager = Manager(TwoColourTheme);
+        var probe = new Probe();
+
+        Apply(manager, "duo", "Dark");
+        probe.IconStroke.Should().Be(Hex(0xFFCC00));
+        Apply(manager, "duo", "Light");
+        probe.IconStroke.Should().Be(Hex(0x664400));
+        Apply(manager, "polyterm-outline", "Light");
+        probe.IconStroke.Should().Be(probe.Text, "an icon with no colour of its own takes the text colour");
+        Apply(manager, "duo", "Dark");
+        probe.IconStroke.Should().Be(Hex(0xFFCC00));
+        probe.Window.Close();
+    }
+
+    [AvaloniaFact]
+    public void IconColour_FollowsTheIconId()
+    {
+        var manager = Manager(TwoColourTheme);
+        var probe = new Probe("tree.adhoc");
+        Apply(manager, "duo", "Dark");
+        probe.IconStroke.Should().Be(probe.Text);
+
+        probe.Icon.IconId = "tree.folder";
+        Dispatcher.UIThread.RunJobs();
+        probe.IconStroke.Should().Be(Hex(0xFFCC00));
+
+        probe.Icon.IconId = "tree.adhoc";
+        Dispatcher.UIThread.RunJobs();
+        probe.IconStroke.Should().Be(probe.Text);
+        probe.Window.Close();
+    }
+
+    [AvaloniaFact]
+    public void IconColour_AlsoColoursAGlyph_AndClearsAgain()
+    {
+        var manager = Manager(ThemeTestHost.Theme(dark: """ "iconColors": { "sftp.up": "#FFCC00" } """, id: "glyphs"));
+        var probe = new Probe("sftp.up");
+        TextBlock Glyph() => (TextBlock)probe.Icon.Child!;
+
+        Apply(manager, "glyphs", "Dark");
+        ColorOf(Glyph().Foreground).Should().Be(Hex(0xFFCC00));
+
+        Apply(manager, "polyterm", "Dark");
+        Glyph().IsSet(TextBlock.ForegroundProperty).Should().BeFalse("it goes back to the inherited colour");
+        probe.Window.Close();
+    }
+
+    [AvaloniaFact]
+    public void ADisabledIconWithItsOwnColour_IsFaded_AndOthersAreLeftToTheirButton()
+    {
+        var manager = Manager(TwoColourTheme);
+        var coloured = new IconPresenter { IconId = "tree.folder" };
+        var plain = new IconPresenter { IconId = "tree.adhoc" };
+        var button = new Button { Content = new StackPanel { Children = { coloured, plain } } };
+        var window = new Window { Content = button };
+        window.Show();
+        Apply(manager, "duo", "Dark");
+        coloured.Child!.Opacity.Should().Be(1);
+
+        button.IsEnabled = false;
+        Dispatcher.UIThread.RunJobs();
+        coloured.Child!.Opacity.Should().BeLessThan(0.5, "its own colour ignores the button's greyed text");
+        plain.Child!.Opacity.Should().Be(1, "Fluent's greyed text already shows on this one");
+
+        button.IsEnabled = true;
+        Dispatcher.UIThread.RunJobs();
+        coloured.Child!.Opacity.Should().Be(1);
+        window.Close();
+    }
+
+    [AvaloniaFact]
+    public void OnTheToolbar_ThemeColourBeatsTheRecordingToken_AndDisabledFadesOnce()
+    {
+        var manager = Manager(TwoColourTheme);
+        var viewModel = ActionTestHost.MakeViewModel();
+        var registry = new ActionRegistry(viewModel, new ActionTestHost().Handlers);
+        var toolbar = new MainToolbar();
+        toolbar.Show(ToolbarLayout.Build(registry, ["action.connection.new", "action.recording.start", "action.recording.toggle"]));
+        Apply(manager, "duo", "Dark");
+        var window = new Window { Width = 800, Height = 200, Content = toolbar };
+        window.Show();
+        Dispatcher.UIThread.RunJobs();
+        var icons = window.GetVisualDescendants().OfType<IconPresenter>().ToList();
+        Color Stroke(IconPresenter icon) => ColorOf(icon.GetVisualDescendants().OfType<Shape>().First().Stroke);
+
+        // With no tab, both recording buttons are disabled.
+        foreach (var record in icons.Skip(1))
+        {
+            Stroke(record).Should().Be(Hex(0x00FF88), "the theme's entry wins over PolyTerm.Recording.Active");
+            record.IsEffectivelyEnabled.Should().BeFalse();
+            record.Opacity.Should().Be(0.35);
+            record.Child!.Opacity.Should().Be(1, "fading twice would make it all but invisible");
+        }
+
+        Apply(manager, "polyterm-outline", "Dark");
+        Stroke(icons[1]).Should().Be(Hex(0xFF4444), "without an entry, Record has the token's colour");
+        window.Close();
+    }
+
+    [AvaloniaFact]
+    public void TheMenu_ListsThemesThenTheChoices_AndTicksWhatIsInUse()
+    {
+        var manager = Manager();
+        manager.Apply("polyterm", "Default");
+        var root = new MenuItem { Header = "_Theme" };
+        ThemeMenu? menu = null;
+        menu = new ThemeMenu(root, manager, id => manager.Apply(id, manager.Appearance),
+            appearance => manager.Apply(manager.Current.Id, appearance));
+        manager.Changed += (_, _) => menu.Refresh();
+        var native = NativeMenuMirror.Build(new Menu { Items = { new MenuItem { Header = "_View", Items = { root } } } });
+        var nativeItems = ((NativeMenuItem)((NativeMenuItem)native.Items[0]).Menu!.Items[0]).Menu!.Items.OfType<NativeMenuItem>().Where(i => i is not NativeMenuItemSeparator).ToList();
+        IEnumerable<string> Ticked() => nativeItems.Where(i => i.IsChecked).Select(i => i.Header!);
+        IEnumerable<string> Enabled() => nativeItems.Where(i => i.IsEnabled).Select(i => i.Header!);
+        // As a click in the macOS menu bar arrives: forwarded, without ticking anything itself.
+        void ClickNative(string header) =>
+            ((INativeMenuItemExporterEventsImplBridge)nativeItems.Single(i => i.Header == header)).RaiseClicked();
+
+        nativeItems.Select(i => i.Header).Should().Equal(
+            "PolyTerm", "PolyTerm Outline", "Nord", "Solarized Light", "Dark", "Light", "System Default");
+        Ticked().Should().Equal("PolyTerm", "System Default");
+        Enabled().Should().HaveCount(7);
+
+        ClickNative("Nord");
+        manager.Current.Id.Should().Be("nord");
+        Ticked().Should().Equal("Nord", "System Default");
+        Enabled().Should().Equal(["PolyTerm", "PolyTerm Outline", "Nord", "Solarized Light"],
+            "a theme with one variant has no Dark or Light choice");
+
+        ClickNative("PolyTerm Outline");
+        ClickNative("Light");
+        manager.Appearance.Should().Be("Light");
+        Ticked().Should().Equal("PolyTerm Outline", "Light");
+        Enabled().Should().HaveCount(7);
+
+        ClickNative("Light");
+        Ticked().Should().Equal(["PolyTerm Outline", "Light"], "choosing what is already chosen leaves it ticked");
+    }
+
+    [AvaloniaFact]
+    public void ThePalette_HasAnEntryForEachTheme()
+    {
+        var chosen = new List<string>();
+        var menu = new ThemeMenu(new MenuItem(), Manager(), chosen.Add, _ => { });
+
+        var commands = menu.PaletteCommands().ToList();
+        commands.Select(c => c.Title).Should().Equal(
+            "Theme: PolyTerm", "Theme: PolyTerm Outline", "Theme: Nord", "Theme: Solarized Light");
+        commands[2].Execute();
+
+        chosen.Should().Equal("nord");
+    }
+}
