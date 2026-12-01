@@ -293,7 +293,7 @@ public sealed partial class MainViewModel : ViewModelBase
         DetachedSessions.Remove(picked);
         if (session is null) return; // it disconnected on its own between listing and picking - OnSessionClosed already cleaned it up
 
-        var tab = new SessionTabViewModel(session) { OnCloseRequested = t => CloseTabAsync(t) };
+        var tab = MakeTab(session);
         Tabs.Add(tab);
         ActiveTab = tab;
     }
@@ -337,6 +337,12 @@ public sealed partial class MainViewModel : ViewModelBase
         if (BroadcastText == text) BroadcastText = "";
     }
 
+    private SessionTabViewModel MakeTab(IProtocolSession session) => new(session)
+    {
+        OnCloseRequested = t => CloseTabAsync(t),
+        ProtocolIcon     = ConnectionTree.GetProtocolIcon(session.Profile.ProtocolId),
+    };
+
     /// <summary>Wraps the newly opened session in a tab, adds it to <see cref="Tabs"/>, and makes it the <see cref="ActiveTab"/>.</summary>
     private void OnSessionOpened(object? sender, SessionEventArgs e)
     {
@@ -351,7 +357,7 @@ public sealed partial class MainViewModel : ViewModelBase
             return;
         }
 
-        var tab = new SessionTabViewModel(e.Session) { OnCloseRequested = t => CloseTabAsync(t) };
+        var tab = MakeTab(e.Session);
         Avalonia.Threading.Dispatcher.UIThread.Post(() =>
         {
             if (!_keepConnectionError) ConnectionError = null;

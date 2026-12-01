@@ -203,8 +203,7 @@ public sealed class ActionRegistry
 
     private void UpdateState()
     {
-        // With no tab open, SFTP stays enabled and does nothing, as the toolbar always has.
-        _sftp.IsEnabled = _tab?.CanOpenSftp ?? true;
+        _sftp.IsEnabled = _tab?.CanOpenSftp == true;
         _sftp.ToolTip   = _tab?.SftpToolTip ?? SftpDefaultToolTip;
 
         _recordStart.IsEnabled  = _tab is not null;

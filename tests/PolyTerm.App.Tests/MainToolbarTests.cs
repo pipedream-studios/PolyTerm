@@ -59,7 +59,7 @@ public sealed class MainToolbarTests : IDisposable
 
         rig.VisibleLabels.Should().Equal("New", "Quick", "Shell", "SFTP", "Record", "Broadcast", "Macros", "Exit");
         rig.Buttons.Where(b => b.IsEffectivelyVisible && !b.IsEffectivelyEnabled).Select(Label)
-            .Should().Equal("Record");
+            .Should().Equal("SFTP", "Record");
     }
 
     [AvaloniaFact]

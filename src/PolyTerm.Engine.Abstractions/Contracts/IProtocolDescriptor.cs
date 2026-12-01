@@ -14,8 +14,14 @@ public interface IProtocolDescriptor
     /// <summary>Human-readable name shown in the UI, e.g. "SSH".</summary>
     string DisplayName { get; }
 
-    /// <summary>Single-glyph icon shown next to this protocol's nodes in the connection tree, e.g. "🔐" for SSH.</summary>
+    /// <summary>Single-glyph icon for this protocol, e.g. "🔐" for SSH: what the App shows if no icon set has <see cref="IconId"/>.</summary>
     string Icon { get; }
+
+    /// <summary>
+    /// This protocol's stable ID in an icon set (docs/icon-sets.md), which is what the App draws. Rarely
+    /// worth overriding.
+    /// </summary>
+    string IconId => $"protocol.{Id}";
 
     /// <summary>Default port to prefill in the connection editor. 0 when not applicable (serial, local shell).</summary>
     int DefaultPort { get; }

@@ -1,6 +1,7 @@
 <Window xmlns="https://github.com/avaloniaui"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:vm="using:PolyTerm.App.ViewModels"
+        xmlns:icons="using:PolyTerm.App.Icons"
         xmlns:views="using:PolyTerm.App.Views"
         x:Class="PolyTerm.App.Views.MainWindow"
         x:DataType="vm:MainViewModel"
@@ -222,7 +223,7 @@
                                 IsVisible="{ReflectionBinding CanModify}" />
                     </ContextMenu>
                   </StackPanel.ContextMenu>
-                  <TextBlock Text="{Binding Icon}" />
+                  <icons:IconPresenter IconId="{Binding IconId}" FallbackText="{Binding Icon}" />
                   <TextBlock Text="{Binding Name}" />
                 </StackPanel>
               </TreeDataTemplate>
@@ -259,6 +260,9 @@
                        ToolTip.Tip="Recording paused"
                        AutomationProperties.AutomationId="RecordingPausedBadge"
                        AutomationProperties.AccessibilityView="Content" />
+              <!-- Hidden by sets without tab icons, which includes the default one (issue #451). -->
+              <icons:IconPresenter IsTabIcon="True" VerticalAlignment="Center"
+                                   IconId="{Binding ProtocolIcon.IconId}" FallbackText="{Binding ProtocolIcon.Glyph}" />
               <!-- A chosen tab colour (right-click the tab, or the connection's default) tints the title;
                    uncoloured tabs keep the theme's normal text colour. -->
               <!-- Capped so one long automatic title (e.g. Windows' "Administrator: C:\WINDOWS\...\conhost.exe")

@@ -3,6 +3,7 @@
   "id": "classic",
   "name": "Classic",
   "style": { "mode": "glyph" },
+  "tabIcons": false,
   "icons": {
     "action.connection.new":        { "glyph": "➕" },
     "action.connection.quick":      { "glyph": "⚡" },
@@ -47,6 +48,8 @@
     "sftp.folder":                  { "glyph": "📁" },
     "sftp.file":                    { "glyph": "📄" },
     "sftp.up":                      { "glyph": "↑" },
-    "sftp.refresh":                 { "glyph": "⟳" }
+    "sftp.refresh":                 { "glyph": "⟳" },
+    "sftp.download":                { "glyph": "↓" },
+    "sftp.upload":                  { "glyph": "↑" }
   }
 }

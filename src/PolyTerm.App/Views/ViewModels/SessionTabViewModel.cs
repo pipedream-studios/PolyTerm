@@ -161,6 +161,7 @@ public sealed partial class SessionTabViewModel : ViewModelBase, IDisposable
     {
         _session        = session;
         _connectionTitle = session.Profile.Name;
+        ProtocolIcon    = ProtocolIcon.For(session.Profile.ProtocolId);
         _isConnected     = session.State == SessionState.Connected;
         _tabColor        = session.Profile.Settings.TryGetValue("tabColor", out var tabColor)
                            && tabColor.ValueKind == System.Text.Json.JsonValueKind.String
@@ -194,6 +195,12 @@ public sealed partial class SessionTabViewModel : ViewModelBase, IDisposable
     private void OnSupportsLiveResizeChanged(object? sender, EventArgs e) =>
         Avalonia.Threading.Dispatcher.UIThread.Post(() =>
             LiveResizeUnsupported = NativeHost?.SupportsLiveResize == false);
+
+    /// <summary>
+    /// The protocol's icon for the tab header, which only some icon sets show (issue #451). Set by
+    /// <c>MainViewModel</c> from the protocol's descriptor; a tab made without one goes by the protocol ID.
+    /// </summary>
+    public ProtocolIcon ProtocolIcon { get; init; }
 
     /// <summary>
     /// Set by <c>MainViewModel</c> when this tab is created (issue #77 Phase 1) so the "✕" button

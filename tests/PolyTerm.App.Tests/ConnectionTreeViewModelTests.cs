@@ -88,6 +88,7 @@ public sealed class ConnectionTreeViewModelTests
 
         tree.RootNodes.Should().HaveCount(2);
         tree.RootNodes.Should().OnlyContain(n => n.IsAdHoc && !n.IsFolder);
+        tree.RootNodes.Should().OnlyContain(n => n.IconId == "tree.adhoc" && n.Icon == "🔌");
         tree.RootNodes.Select(n => n.Profile.Host).Should().BeEquivalentTo("COM3", "COM5");
     }
 
@@ -158,6 +159,7 @@ public sealed class ConnectionTreeViewModelTests
     {
         var descriptor = new Mock<IProtocolDescriptor>();
         descriptor.Setup(d => d.Icon).Returns("🔐");
+        descriptor.Setup(d => d.IconId).Returns("protocol.ssh");
         var registry = new Mock<IProtocolRegistry>();
         registry.Setup(r => r.Find("ssh")).Returns(descriptor.Object);
 
@@ -165,7 +167,9 @@ public sealed class ConnectionTreeViewModelTests
             [new ConnectionProfile { Name = "prod-web", ProtocolId = "ssh" }], registry.Object);
         await LoadAndSettleAsync(tree);
 
-        tree.RootNodes.Should().ContainSingle().Which.Icon.Should().Be("🔐");
+        var node = tree.RootNodes.Should().ContainSingle().Subject;
+        node.Icon.Should().Be("🔐");
+        node.IconId.Should().Be("protocol.ssh");
     }
 
     [AvaloniaFact]
@@ -178,7 +182,9 @@ public sealed class ConnectionTreeViewModelTests
             [new ConnectionProfile { Name = "mystery", ProtocolId = "not-a-real-protocol" }], registry.Object);
         await LoadAndSettleAsync(tree);
 
-        tree.RootNodes.Should().ContainSingle().Which.Icon.Should().Be("🖥");
+        var node = tree.RootNodes.Should().ContainSingle().Subject;
+        node.Icon.Should().Be("🖥");
+        node.IconId.Should().Be("protocol.not-a-real-protocol");
     }
 
     [AvaloniaFact]
@@ -199,6 +205,7 @@ public sealed class ConnectionTreeViewModelTests
 
         var folder = tree.RootNodes.Should().ContainSingle().Subject;
         folder.Icon.Should().Be("🗂");
+        folder.IconId.Should().Be("tree.folder");
         folder.Children.Should().ContainSingle().Which.Icon.Should().Be("🔐");
     }
 }

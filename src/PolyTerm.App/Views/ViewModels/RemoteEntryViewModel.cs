@@ -15,6 +15,8 @@ public sealed class RemoteEntryViewModel
     public string Name         => _info.Name;
     public string FullPath     => _info.FullPath;
     public bool   IsDirectory  => _info.IsDirectory;
+    public string IconId       => _info.IsDirectory ? "sftp.folder" : "sftp.file";
+    /// <summary>The glyph to show if no icon set has <see cref="IconId"/>.</summary>
     public string Icon         => _info.IsDirectory ? "📁" : "📄";
     public string SizeText     => _info.IsDirectory ? "" : FormatBytes(_info.Size);
     public string LastModifiedText => _info.LastModified.LocalDateTime.ToString("yyyy-MM-dd HH:mm", System.Globalization.CultureInfo.InvariantCulture);

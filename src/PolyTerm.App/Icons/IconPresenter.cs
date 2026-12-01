@@ -31,6 +31,10 @@ public sealed class IconPresenter : Decorator
     public static readonly StyledProperty<double> SizeProperty =
         AvaloniaProperty.Register<IconPresenter, double>(nameof(Size), 16);
 
+    /// <summary>Defines <see cref="IsTabIcon"/>.</summary>
+    public static readonly StyledProperty<bool> IsTabIconProperty =
+        AvaloniaProperty.Register<IconPresenter, bool>(nameof(IsTabIcon));
+
     /// <summary>Defines <see cref="Foreground"/>.</summary>
     public static readonly StyledProperty<IBrush?> ForegroundProperty =
         TextElement.ForegroundProperty.AddOwner<IconPresenter>();
@@ -45,6 +49,12 @@ public sealed class IconPresenter : Decorator
 
     /// <summary>The icon's width and height. A glyph's font size is scaled from it.</summary>
     public double Size { get => GetValue(SizeProperty); set => SetValue(SizeProperty, value); }
+
+    /// <summary>
+    /// For a session tab's header: the icon shows only while the set in use has icons on tabs
+    /// (<see cref="IconSet.TabIcons"/>). It then controls <see cref="Visual.IsVisible"/>, so don't set that too.
+    /// </summary>
+    public bool IsTabIcon { get => GetValue(IsTabIconProperty); set => SetValue(IsTabIconProperty, value); }
 
     /// <summary>The icon's colour, inherited from the control it sits in unless set here.</summary>
     public IBrush? Foreground { get => GetValue(ForegroundProperty); set => SetValue(ForegroundProperty, value); }
@@ -73,7 +83,8 @@ public sealed class IconPresenter : Decorator
         base.OnPropertyChanged(change);
         // Off screen there's nothing to keep current; attaching rebuilds.
         if (!_following) return;
-        if (change.Property == IconIdProperty || change.Property == FallbackTextProperty || change.Property == SizeProperty)
+        if (change.Property == IconIdProperty || change.Property == FallbackTextProperty || change.Property == SizeProperty
+            || change.Property == IsTabIconProperty)
             Rebuild();
         else if (change.Property == ForegroundProperty)
             Recolour();
@@ -83,6 +94,9 @@ public sealed class IconPresenter : Decorator
 
     private void Rebuild()
     {
+        // A set that doesn't have a protocol gets the default set's icon, so whether tabs show one at all
+        // goes by the set in use, not by the one the icon comes from.
+        if (IsTabIcon) IsVisible = IconLibrary.Current?.TabIcons == true;
         var icon = IconLibrary.Resolve(IconId);
         if (icon is null || icon.Glyph is not null)
         {

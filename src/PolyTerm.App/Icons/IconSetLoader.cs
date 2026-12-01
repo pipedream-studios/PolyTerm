@@ -66,6 +66,7 @@ internal static class IconSetLoader
         var name = Text(root, "name", MaxNameLength) ?? id;
         var viewBox = Positive(root, "viewBox", MaxViewBox) ?? 24;
         var style = Style(root, IconStyle.Default);
+        var tabIcons = Flag(root, "tabIcons") ?? true;
 
         if (!root.TryGetProperty("icons", out var iconsElement) || iconsElement.ValueKind != JsonValueKind.Object)
             throw Reject("it has no \"icons\" object");
@@ -85,7 +86,7 @@ internal static class IconSetLoader
                 throw Reject($"icon \"{property.Name}\": {ex.Message}");
             }
         }
-        return new IconSet(id, name, icons);
+        return new IconSet(id, name, icons, tabIcons);
     }
 
     private static IconDefinition Icon(JsonElement icon, IconStyle setStyle, double viewBox)
@@ -148,6 +149,15 @@ internal static class IconSetLoader
         return !string.IsNullOrWhiteSpace(text) && text.Length <= maxLength
             ? text
             : throw Reject($"\"{name}\" must be a string of 1 to {maxLength} characters");
+    }
+
+    /// <summary>The true or false property, or null if there is none. Rejects any other value.</summary>
+    private static bool? Flag(JsonElement owner, string name)
+    {
+        if (!owner.TryGetProperty(name, out var value)) return null;
+        return value.ValueKind is JsonValueKind.True or JsonValueKind.False
+            ? value.GetBoolean()
+            : throw Reject($"\"{name}\" must be true or false");
     }
 
     /// <summary>The number property, or null if there is none. Rejects anything outside (0, <paramref name="max"/>].</summary>

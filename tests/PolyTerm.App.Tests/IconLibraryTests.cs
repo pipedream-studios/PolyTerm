@@ -25,7 +25,7 @@ namespace PolyTerm.App.Tests;
 public sealed class IconLibraryTests : IDisposable
 {
     private static readonly string[] s_nonActionIds =
-        ["tree.folder", "tree.adhoc", "sftp.folder", "sftp.file", "sftp.up", "sftp.refresh"];
+        ["tree.folder", "tree.adhoc", "sftp.folder", "sftp.file", "sftp.up", "sftp.refresh", "sftp.download", "sftp.upload"];
 
     public void Dispose() => IconLibrary.Use(null);
 
@@ -43,7 +43,7 @@ public sealed class IconLibraryTests : IDisposable
             typeof(SshProtocolDescriptor), typeof(TelnetProtocolDescriptor), typeof(VncProtocolDescriptor),
             typeof(HttpProtocolDescriptor),
         ];
-        // Id and Icon are constants, so no constructor needs to run.
+        // Id, Icon and IconId need nothing from a constructor, so none runs.
         return oneFromEachAssembly.SelectMany(t => t.Assembly.GetTypes())
             .Where(t => t is { IsClass: true, IsAbstract: false } && t.IsAssignableTo(typeof(IProtocolDescriptor)))
             .Select(t => (IProtocolDescriptor)RuntimeHelpers.GetUninitializedObject(t))
@@ -70,7 +70,7 @@ public sealed class IconLibraryTests : IDisposable
     public void BuiltInSets_HaveEveryIcon_AndNothingElse(string setId)
     {
         var expected = Actions().Select(a => a.Id)
-            .Concat(Protocols().Select(p => $"protocol.{p.Id}"))
+            .Concat(Protocols().Select(p => p.IconId))
             .Concat(s_nonActionIds)
             .ToList();
 
@@ -86,7 +86,7 @@ public sealed class IconLibraryTests : IDisposable
         foreach (var action in Actions())
             classic.Icons[action.Id].Glyph.Should().Be(action.Glyph, action.Id);
         foreach (var protocol in Protocols())
-            classic.Icons[$"protocol.{protocol.Id}"].Glyph.Should().Be(protocol.Icon, protocol.Id);
+            classic.Icons[protocol.IconId].Glyph.Should().Be(protocol.Icon, protocol.Id);
     }
 
     [AvaloniaFact]

@@ -95,11 +95,11 @@ public sealed partial class ConnectionTreeViewModel : ViewModelBase
     }
 
     /// <summary>
-    /// The icon for a connection node of this protocol (issue #35), e.g. "🔐" for ssh. Falls back to
-    /// the old generic desktop glyph for an unregistered protocol id, matching
-    /// <see cref="IsProtocolAvailable"/>'s own treat-unknown-permissively precedent.
+    /// The icon for connections of this protocol (issues #35, #451), on tree nodes and tabs. An
+    /// unregistered protocol id gets a generic one, matching <see cref="IsProtocolAvailable"/>'s own
+    /// treat-unknown-permissively precedent.
     /// </summary>
-    internal string GetProtocolIcon(string protocolId) => _registry.Find(protocolId)?.Icon ?? "🖥";
+    internal ProtocolIcon GetProtocolIcon(string protocolId) => ProtocolIcon.For(protocolId, _registry.Find(protocolId));
 
     /// <summary>Reloads all profiles from the store and rebuilds <see cref="RootNodes"/> as a folder/connection hierarchy, with detected USB COM ports appended at the bottom (issue #33).</summary>
     [RelayCommand]
@@ -352,7 +352,11 @@ public sealed partial class ConnectionNodeViewModel : ViewModelBase
     /// </summary>
     public bool IsAdHoc { get; }
 
-    public string Icon => IsFolder ? "🗂" : IsAdHoc ? "🔌" : _tree.GetProtocolIcon(Profile.ProtocolId);
+    /// <summary>The node's ID in an icon set (issue #451).</summary>
+    public string IconId => IsFolder ? "tree.folder" : IsAdHoc ? "tree.adhoc" : _tree.GetProtocolIcon(Profile.ProtocolId).IconId;
+
+    /// <summary>The glyph to show if no icon set has <see cref="IconId"/>.</summary>
+    public string Icon => IsFolder ? "🗂" : IsAdHoc ? "🔌" : _tree.GetProtocolIcon(Profile.ProtocolId).Glyph;
     public bool CanConnect   => !IsFolder && _tree.IsProtocolAvailable(Profile.ProtocolId, out _);
     public bool CanDuplicate => !IsFolder && !IsAdHoc;
 

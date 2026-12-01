@@ -25,4 +25,5 @@ internal sealed record IconStyle(IconDrawMode Mode, double StrokeWidth, PenLineC
 internal sealed record IconDefinition(IReadOnlyList<Geometry> Paths, string? Glyph, IconStyle Style, double ViewBox);
 
 /// <summary>Icons by stable ID, as loaded by <see cref="IconSetLoader"/> (issue #450).</summary>
-internal sealed record IconSet(string Id, string Name, IReadOnlyDictionary<string, IconDefinition> Icons);
+/// <param name="TabIcons">Whether session tabs show the protocol's icon while this set is in use (issue #451).</param>
+internal sealed record IconSet(string Id, string Name, IReadOnlyDictionary<string, IconDefinition> Icons, bool TabIcons = true);
