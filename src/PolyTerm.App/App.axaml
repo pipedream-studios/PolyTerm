@@ -7,4 +7,13 @@
     <FluentTheme />
   </Application.Styles>
 
+  <Application.Resources>
+    <ResourceDictionary>
+      <ResourceDictionary.MergedDictionaries>
+        <!-- The PolyTerm.* colour tokens, for Dark and Light (issue #448). -->
+        <ResourceInclude Source="avares://PolyTerm/Themes/Tokens.axaml" />
+      </ResourceDictionary.MergedDictionaries>
+    </ResourceDictionary>
+  </Application.Resources>
+
 </Application>

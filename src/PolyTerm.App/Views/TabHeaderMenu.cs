@@ -19,10 +19,10 @@ internal static class TabHeaderMenu
         renameItem.Click += (_, _) => rename(tab);
 
         var colour = new MenuItem { Header = "Tab Colour" };
-        colour.Items.Add(ColourItem(tab, "Default", null, null));
+        colour.Items.Add(ColourItem(tab, "Default", null));
         colour.Items.Add(new Separator());
-        foreach (var (name, color) in TabColors.All)
-            colour.Items.Add(ColourItem(tab, name, name, color));
+        foreach (var name in TabColors.All)
+            colour.Items.Add(ColourItem(tab, name, name));
 
         var copyErrorItem = new MenuItem { Header = "Copy Error" };
         copyErrorItem.Click += (_, _) => copyError(tab);
@@ -43,7 +43,7 @@ internal static class TabHeaderMenu
         return menu;
     }
 
-    private static MenuItem ColourItem(SessionTabViewModel tab, string header, string? name, Color? color)
+    private static MenuItem ColourItem(SessionTabViewModel tab, string header, string? name)
     {
         var item = new MenuItem
         {
@@ -54,8 +54,12 @@ internal static class TabHeaderMenu
             Command = tab.SetTabColorCommand,
             CommandParameter = name,
         };
-        if (color is { } c)
-            item.Icon = new Ellipse { Width = 10, Height = 10, Fill = new SolidColorBrush(c) };
+        if (TabColors.ResourceKey(name) is { } key)
+        {
+            var swatch = new Ellipse { Width = 10, Height = 10 };
+            swatch.Bind(Shape.FillProperty, swatch.GetResourceObservable(key, r => r as IBrush));
+            item.Icon = swatch;
+        }
         return item;
     }
 }

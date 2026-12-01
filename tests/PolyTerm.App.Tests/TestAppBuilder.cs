@@ -1,4 +1,6 @@
 using Avalonia;
+using Avalonia.Controls;
+using Avalonia.Markup.Xaml;
 using Avalonia.Headless;
 using Avalonia.Headless.XUnit;
 using PolyTerm.App.Tests;
@@ -29,5 +31,13 @@ namespace PolyTerm.App.Tests;
 public static class TestAppBuilder
 {
     public static AppBuilder BuildAvaloniaApp() =>
-        AppBuilder.Configure<Application>().UseHeadless(new AvaloniaHeadlessPlatformOptions());
+        AppBuilder.Configure<TestApp>().UseHeadless(new AvaloniaHeadlessPlatformOptions());
+}
+
+/// <summary>A plain <see cref="Application"/> plus the app's colour tokens, so views find their colours as they do in the app.</summary>
+public sealed class TestApp : Application
+{
+    public override void Initialize() =>
+        Resources.MergedDictionaries.Add(
+            (IResourceProvider)AvaloniaXamlLoader.Load(new Uri("avares://PolyTerm/Themes/Tokens.axaml")));
 }

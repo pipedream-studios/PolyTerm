@@ -1,0 +1,95 @@
+<!--
+  PolyTerm's colour tokens (issue #448): every colour the UI sets itself, named by role. Views use them
+  only as {DynamicResource PolyTerm.…}, so a theme can change them while the app runs.
+
+  The names are a public contract: theme files set colours by these names. Rename or remove one only
+  with a migration for themes that use it.
+
+  Every token must be defined in both Dark and Light. A token missing from a variant resolves to nothing
+  there (ThemeDictionariesTests checks this). Light uses the same values as Dark for now, so nothing
+  looks different from before the tokens; tuning them for Light is later work.
+
+  Colours from Fluent (SystemControl…, SystemAccentColor) aren't repeated here; views keep using those.
+-->
+<ResourceDictionary xmlns="https://github.com/avaloniaui"
+                    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+  <ResourceDictionary.ThemeDictionaries>
+
+    <ResourceDictionary x:Key="Dark">
+      <!-- Errors: banners, inline messages and failed checks. -->
+      <SolidColorBrush x:Key="PolyTerm.Status.Danger.Background" Color="#44FF4444" />
+      <SolidColorBrush x:Key="PolyTerm.Status.Danger.Border" Color="#88FF4040" />
+      <SolidColorBrush x:Key="PolyTerm.Status.Danger.Text" Color="#E05757" />
+      <!-- Warnings: notices that need attention but don't stop anything. -->
+      <SolidColorBrush x:Key="PolyTerm.Status.Warning.Background" Color="#33FFA500" />
+      <SolidColorBrush x:Key="PolyTerm.Status.Warning.Border" Color="#88FFA500" />
+      <SolidColorBrush x:Key="PolyTerm.Status.Warning.Text" Color="#CC7700" />
+      <!-- Success: completed imports, passed checks, and the connected dot in the status bar. -->
+      <SolidColorBrush x:Key="PolyTerm.Status.Success.Background" Color="#4400AA44" />
+      <SolidColorBrush x:Key="PolyTerm.Status.Success.Text" Color="#66CC66" />
+      <SolidColorBrush x:Key="PolyTerm.Status.Success.Indicator" Color="#4CAF50" />
+      <!-- Information: progress bars such as SFTP transfers. -->
+      <SolidColorBrush x:Key="PolyTerm.Status.Info.Background" Color="#22007ACC" />
+
+      <!-- Session recording: the toolbar's record and resume icons, and the tab badges. -->
+      <SolidColorBrush x:Key="PolyTerm.Recording.Active" Color="#FF4444" />
+      <SolidColorBrush x:Key="PolyTerm.Recording.Paused" Color="#FFAA33" />
+
+      <SolidColorBrush x:Key="PolyTerm.Broadcast.Background" Color="#220000FF" />
+      <SolidColorBrush x:Key="PolyTerm.Broadcast.Label" Color="#FFA500" />
+
+      <SolidColorBrush x:Key="PolyTerm.Toolbar.HoverBackground" Color="#22808080" />
+
+      <SolidColorBrush x:Key="PolyTerm.Button.Destructive.Background" Color="#CC2200" />
+      <SolidColorBrush x:Key="PolyTerm.Button.Destructive.Foreground" Color="#FFFFFF" />
+
+      <SolidColorBrush x:Key="PolyTerm.Text.Disabled" Color="#808080" />
+
+      <!-- Tab colours (TabColors): saved connections store the name, so a theme can change the shade. -->
+      <SolidColorBrush x:Key="PolyTerm.TabColor.Red" Color="#E5484D" />
+      <SolidColorBrush x:Key="PolyTerm.TabColor.Orange" Color="#E5853B" />
+      <SolidColorBrush x:Key="PolyTerm.TabColor.Yellow" Color="#C9A227" />
+      <SolidColorBrush x:Key="PolyTerm.TabColor.Green" Color="#46A758" />
+      <SolidColorBrush x:Key="PolyTerm.TabColor.Teal" Color="#12A594" />
+      <SolidColorBrush x:Key="PolyTerm.TabColor.Blue" Color="#3E8EED" />
+      <SolidColorBrush x:Key="PolyTerm.TabColor.Purple" Color="#8E4EC6" />
+      <SolidColorBrush x:Key="PolyTerm.TabColor.Pink" Color="#D6409F" />
+    </ResourceDictionary>
+
+    <ResourceDictionary x:Key="Light">
+      <SolidColorBrush x:Key="PolyTerm.Status.Danger.Background" Color="#44FF4444" />
+      <SolidColorBrush x:Key="PolyTerm.Status.Danger.Border" Color="#88FF4040" />
+      <SolidColorBrush x:Key="PolyTerm.Status.Danger.Text" Color="#E05757" />
+      <SolidColorBrush x:Key="PolyTerm.Status.Warning.Background" Color="#33FFA500" />
+      <SolidColorBrush x:Key="PolyTerm.Status.Warning.Border" Color="#88FFA500" />
+      <SolidColorBrush x:Key="PolyTerm.Status.Warning.Text" Color="#CC7700" />
+      <SolidColorBrush x:Key="PolyTerm.Status.Success.Background" Color="#4400AA44" />
+      <SolidColorBrush x:Key="PolyTerm.Status.Success.Text" Color="#66CC66" />
+      <SolidColorBrush x:Key="PolyTerm.Status.Success.Indicator" Color="#4CAF50" />
+      <SolidColorBrush x:Key="PolyTerm.Status.Info.Background" Color="#22007ACC" />
+
+      <SolidColorBrush x:Key="PolyTerm.Recording.Active" Color="#FF4444" />
+      <SolidColorBrush x:Key="PolyTerm.Recording.Paused" Color="#FFAA33" />
+
+      <SolidColorBrush x:Key="PolyTerm.Broadcast.Background" Color="#220000FF" />
+      <SolidColorBrush x:Key="PolyTerm.Broadcast.Label" Color="#FFA500" />
+
+      <SolidColorBrush x:Key="PolyTerm.Toolbar.HoverBackground" Color="#22808080" />
+
+      <SolidColorBrush x:Key="PolyTerm.Button.Destructive.Background" Color="#CC2200" />
+      <SolidColorBrush x:Key="PolyTerm.Button.Destructive.Foreground" Color="#FFFFFF" />
+
+      <SolidColorBrush x:Key="PolyTerm.Text.Disabled" Color="#808080" />
+
+      <SolidColorBrush x:Key="PolyTerm.TabColor.Red" Color="#E5484D" />
+      <SolidColorBrush x:Key="PolyTerm.TabColor.Orange" Color="#E5853B" />
+      <SolidColorBrush x:Key="PolyTerm.TabColor.Yellow" Color="#C9A227" />
+      <SolidColorBrush x:Key="PolyTerm.TabColor.Green" Color="#46A758" />
+      <SolidColorBrush x:Key="PolyTerm.TabColor.Teal" Color="#12A594" />
+      <SolidColorBrush x:Key="PolyTerm.TabColor.Blue" Color="#3E8EED" />
+      <SolidColorBrush x:Key="PolyTerm.TabColor.Purple" Color="#8E4EC6" />
+      <SolidColorBrush x:Key="PolyTerm.TabColor.Pink" Color="#D6409F" />
+    </ResourceDictionary>
+
+  </ResourceDictionary.ThemeDictionaries>
+</ResourceDictionary>

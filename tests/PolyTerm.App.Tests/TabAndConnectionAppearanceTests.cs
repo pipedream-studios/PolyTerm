@@ -87,6 +87,7 @@ public sealed class TabAndConnectionAppearanceTests
 
         tab.TabColor.Should().Be("Red", "normalised to the palette's own spelling");
         tab.HasTabColor.Should().BeTrue();
+        tab.TabColorKey.Should().Be("PolyTerm.TabColor.Red");
     }
 
     [AvaloniaFact]
@@ -98,7 +99,7 @@ public sealed class TabAndConnectionAppearanceTests
 
         tab.TabColor.Should().BeNull();
         tab.HasTabColor.Should().BeFalse();
-        tab.TabColorBrush.Should().BeNull();
+        tab.TabColorKey.Should().BeNull();
     }
 
     [AvaloniaFact]
@@ -113,7 +114,7 @@ public sealed class TabAndConnectionAppearanceTests
         items.Where(i => i.IsVisible).Select(i => i.Header).Should().Equal("Rename…", "Tab Colour", "Close");
 
         var colours = items[1].Items.OfType<MenuItem>().ToList();
-        colours.Select(i => i.Header).Should().Equal(["Default", .. TabColors.All.Select(c => c.Name)]);
+        colours.Select(i => i.Header).Should().Equal(["Default", .. TabColors.All]);
         colours.Where(i => i.IsChecked).Select(i => i.Header).Should().Equal("Green");
 
         colours.Single(i => (string)i.Header! == "Purple").Command!.Execute("Purple");

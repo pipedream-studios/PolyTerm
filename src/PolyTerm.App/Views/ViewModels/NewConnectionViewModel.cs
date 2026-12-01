@@ -219,7 +219,7 @@ public sealed partial class NewConnectionViewModel : ViewModelBase
 
     /// <summary>Default tab header colour for this connection's tabs ("None" = theme default). Each tab can still change its own.</summary>
     [ObservableProperty] private string _selectedTabColor = "None";
-    public IReadOnlyList<string> TabColorOptions { get; } = ["None", .. TabColors.All.Select(c => c.Name)];
+    public IReadOnlyList<string> TabColorOptions { get; } = ["None", .. TabColors.All];
 
     [ObservableProperty] private IReadOnlyList<FolderItem> _folders = [];
     [ObservableProperty] private FolderItem? _selectedFolder;

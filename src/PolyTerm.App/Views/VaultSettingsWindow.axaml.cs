@@ -5,7 +5,6 @@ using System.Text.Json;
 using System.Threading;
 using Avalonia.Controls;
 using Avalonia.Interactivity;
-using Avalonia.Media;
 using Avalonia.Threading;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
@@ -27,8 +26,8 @@ namespace PolyTerm.App.Views;
 /// </summary>
 public sealed partial class VaultSettingsWindow : Window, IDisposable
 {
-    private static readonly ISolidColorBrush s_okBrush = new SolidColorBrush(Color.FromRgb(0x4c, 0xaf, 0x50));
-    private static readonly ISolidColorBrush s_failBrush = new SolidColorBrush(Color.FromRgb(0xe0, 0x57, 0x57));
+    private const string OkColorKey = "PolyTerm.Status.Success.Text";
+    private const string FailColorKey = "PolyTerm.Status.Danger.Text";
     private static readonly TimeSpan s_statusPollInterval = TimeSpan.FromSeconds(5);
 
     private Timer? _statusTimer;
@@ -122,7 +121,7 @@ public sealed partial class VaultSettingsWindow : Window, IDisposable
                     ? await CheckKeePassAsync().ConfigureAwait(true)
                     : await CheckBitwardenAsync().ConfigureAwait(true);
 
-                TestConnectionResult.Foreground = ok ? s_okBrush : s_failBrush;
+                ThemeResource.SetForegroundKey(TestConnectionResult, ok ? OkColorKey : FailColorKey);
                 TestConnectionResult.Text = message;
             }
             finally
@@ -141,7 +140,7 @@ public sealed partial class VaultSettingsWindow : Window, IDisposable
         var controller = App.Services?.GetService<BitwardenApiClient>();
         if (controller is null)
         {
-            TestConnectionResult.Foreground = s_failBrush;
+            ThemeResource.SetForegroundKey(TestConnectionResult, FailColorKey);
             TestConnectionResult.Text = "Bitwarden isn't active in this running instance — save and restart first.";
             return;
         }
@@ -156,7 +155,7 @@ public sealed partial class VaultSettingsWindow : Window, IDisposable
             var loggedIn = await dialog.ShowDialog<bool>(this).ConfigureAwait(true);
             if (loggedIn)
             {
-                TestConnectionResult.Foreground = s_okBrush;
+                ThemeResource.SetForegroundKey(TestConnectionResult, OkColorKey);
                 TestConnectionResult.Text = "Logged in — the vault is unlocked.";
             }
         }
@@ -172,7 +171,7 @@ public sealed partial class VaultSettingsWindow : Window, IDisposable
         var controller = App.Services?.GetService<BitwardenApiClient>();
         if (controller is null || App.Settings.BitwardenLastEmail is not { Length: > 0 } email)
         {
-            TestConnectionResult.Foreground = s_failBrush;
+            ThemeResource.SetForegroundKey(TestConnectionResult, FailColorKey);
             TestConnectionResult.Text = "Nothing to forget — no remembered account for this instance.";
             return;
         }
@@ -188,7 +187,7 @@ public sealed partial class VaultSettingsWindow : Window, IDisposable
         try
         {
             await forget().ConfigureAwait(true);
-            TestConnectionResult.Foreground = s_okBrush;
+            ThemeResource.SetForegroundKey(TestConnectionResult, OkColorKey);
             TestConnectionResult.Text = "This device has been forgotten — the master password will be required next launch.";
         }
         catch (Exception ex)
@@ -208,7 +207,7 @@ public sealed partial class VaultSettingsWindow : Window, IDisposable
     {
         if (!int.TryParse(KeePassPortBox.Text, out var port) || port <= 0)
         {
-            TestConnectionResult.Foreground = s_failBrush;
+            ThemeResource.SetForegroundKey(TestConnectionResult, FailColorKey);
             TestConnectionResult.Text = "Enter a valid port number first.";
             return;
         }
@@ -216,7 +215,7 @@ public sealed partial class VaultSettingsWindow : Window, IDisposable
         var pairingStore = App.Services?.GetService<KeePassPairingStore>();
         if (pairingStore is null)
         {
-            TestConnectionResult.Foreground = s_failBrush;
+            ThemeResource.SetForegroundKey(TestConnectionResult, FailColorKey);
             TestConnectionResult.Text = "KeePass pairing isn't available in this running instance.";
             return;
         }
@@ -230,7 +229,7 @@ public sealed partial class VaultSettingsWindow : Window, IDisposable
             var paired = await dialog.ShowDialog<bool>(this).ConfigureAwait(true);
             if (paired)
             {
-                TestConnectionResult.Foreground = s_okBrush;
+                ThemeResource.SetForegroundKey(TestConnectionResult, OkColorKey);
                 TestConnectionResult.Text = "Paired successfully.";
             }
         }
@@ -246,7 +245,7 @@ public sealed partial class VaultSettingsWindow : Window, IDisposable
         var pairingStore = App.Services?.GetService<KeePassPairingStore>();
         if (pairingStore is null)
         {
-            TestConnectionResult.Foreground = s_failBrush;
+            ThemeResource.SetForegroundKey(TestConnectionResult, FailColorKey);
             TestConnectionResult.Text = "Nothing to forget — KeePass pairing isn't available in this running instance.";
             return;
         }
@@ -255,7 +254,7 @@ public sealed partial class VaultSettingsWindow : Window, IDisposable
         try
         {
             await pairingStore.RemoveAsync().ConfigureAwait(true);
-            TestConnectionResult.Foreground = s_okBrush;
+            ThemeResource.SetForegroundKey(TestConnectionResult, OkColorKey);
             TestConnectionResult.Text = "Pairing forgotten — use Pair with KeePass… again to reconnect.";
         }
         finally
@@ -304,7 +303,7 @@ public sealed partial class VaultSettingsWindow : Window, IDisposable
                 ? await CheckKeePassAsync().ConfigureAwait(true)
                 : await CheckBitwardenAsync().ConfigureAwait(true);
 
-            TestConnectionResult.Foreground = ok ? s_okBrush : s_failBrush;
+            ThemeResource.SetForegroundKey(TestConnectionResult, ok ? OkColorKey : FailColorKey);
             TestConnectionResult.Text = message;
         }
         finally

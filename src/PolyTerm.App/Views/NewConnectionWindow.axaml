@@ -14,16 +14,18 @@
     <!-- Buttons docked to bottom -->
     <StackPanel DockPanel.Dock="Bottom" Spacing="10" Margin="0,16,0,0">
       <Border IsVisible="{Binding SaveError, Converter={x:Static StringConverters.IsNotNullOrEmpty}}"
-              Background="#33FF4040" BorderBrush="#88FF4040" BorderThickness="1"
+              Background="{DynamicResource PolyTerm.Status.Danger.Background}"
+              BorderBrush="{DynamicResource PolyTerm.Status.Danger.Border}" BorderThickness="1"
               CornerRadius="4" Padding="10,6">
         <TextBlock Text="{Binding SaveError}"
-                   Foreground="#FFD03030" FontSize="12" TextWrapping="Wrap" />
+                   Foreground="{DynamicResource PolyTerm.Status.Danger.Text}" FontSize="12" TextWrapping="Wrap" />
       </Border>
       <Border IsVisible="{Binding ShowCredentialWarning}"
-              Background="#33FFA500" BorderBrush="#88FFA500" BorderThickness="1"
+              Background="{DynamicResource PolyTerm.Status.Warning.Background}"
+              BorderBrush="{DynamicResource PolyTerm.Status.Warning.Border}" BorderThickness="1"
               CornerRadius="4" Padding="10,6">
         <TextBlock Text="{Binding CredentialWarningText}"
-                   Foreground="#FFCC7700" FontSize="12" TextWrapping="Wrap" />
+                   Foreground="{DynamicResource PolyTerm.Status.Warning.Text}" FontSize="12" TextWrapping="Wrap" />
       </Border>
       <Grid ColumnDefinitions="Auto,*,Auto">
         <Button Grid.Column="0" Content="Tunnels…" Command="{Binding EditTunnelsCommand}"
@@ -67,7 +69,7 @@
                 <StackPanel Orientation="Horizontal" Spacing="6"
                             ToolTip.Tip="{Binding UnavailableReason}">
                   <TextBlock Text="{Binding DisplayName}" IsEnabled="{Binding IsAvailable}" />
-                  <TextBlock Text="(unavailable)" FontSize="11" Foreground="Gray"
+                  <TextBlock Text="(unavailable)" FontSize="11" Foreground="{DynamicResource PolyTerm.Text.Disabled}"
                              IsVisible="{Binding !IsAvailable}" />
                 </StackPanel>
               </DataTemplate>
@@ -210,10 +212,11 @@
 
             <CheckBox Content="Enable X11 Forwarding" IsChecked="{Binding X11Forwarding}" Margin="0,0,0,4" />
             <Border IsVisible="{Binding ShowX11ServerWarning}"
-                    Background="#33FFA500" BorderBrush="#88FFA500" BorderThickness="1"
+                    Background="{DynamicResource PolyTerm.Status.Warning.Background}"
+                    BorderBrush="{DynamicResource PolyTerm.Status.Warning.Border}" BorderThickness="1"
                     CornerRadius="4" Padding="10,6" Margin="0,0,0,12">
               <TextBlock Text="{Binding X11ServerWarningMessage}"
-                         Foreground="#FFCC7700" FontSize="12" TextWrapping="Wrap" />
+                         Foreground="{DynamicResource PolyTerm.Status.Warning.Text}" FontSize="12" TextWrapping="Wrap" />
             </Border>
           </StackPanel>
 
