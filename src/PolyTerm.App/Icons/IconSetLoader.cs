@@ -1,0 +1,163 @@
+using System.Text.Json;
+using Avalonia.Media;
+using Microsoft.Extensions.Logging;
+
+namespace PolyTerm.App.Icons;
+
+/// <summary>
+/// Reads an icon set (format v1, docs/icon-sets.md) from a stream, wherever it came from. A set is data
+/// only: path data, which only Avalonia's <see cref="StreamGeometry"/> parses, and text glyphs, so nothing
+/// in it can run code. A set that is broken or over a limit is rejected whole, with a log line saying why.
+/// Unknown fields are ignored. Needs Avalonia to be running, to parse the paths.
+/// </summary>
+internal static class IconSetLoader
+{
+    public const int FormatVersion = 1;
+    public const int MaxFileBytes = 1024 * 1024;
+    public const int MaxIcons = 512;
+    public const int MaxPathsPerIcon = 16;
+    public const int MaxPathLength = 4096;
+
+    /// <summary>In UTF-16 units: room for any one emoji, including joined ones.</summary>
+    public const int MaxGlyphLength = 16;
+
+    /// <summary>For the set's ID and name, and each icon's ID.</summary>
+    public const int MaxNameLength = 128;
+
+    private const double MaxViewBox = 1024;
+
+    /// <summary>The set in <paramref name="stream"/>, or null if it was rejected. Never throws.</summary>
+    /// <param name="stream">The set's JSON.</param>
+    /// <param name="source">Where it came from, for the log line.</param>
+    /// <param name="logger">Gets the reason a set was rejected.</param>
+    public static IconSet? Load(Stream stream, string source, ILogger logger)
+    {
+        try
+        {
+            using var document = JsonDocument.Parse(ReadCapped(stream), new JsonDocumentOptions { MaxDepth = 8 });
+            return Read(document.RootElement);
+        }
+        catch (Exception ex)
+        {
+            // Everything, not just the expected parse errors: no file may take the app down.
+            logger.LogWarning("Icon set {Source} was rejected: {Reason}", source, ex.Message);
+            return null;
+        }
+    }
+
+    private static ReadOnlyMemory<byte> ReadCapped(Stream stream)
+    {
+        var buffer = new byte[MaxFileBytes + 1];
+        var length = stream.ReadAtLeast(buffer, buffer.Length, throwOnEndOfStream: false);
+        if (length > MaxFileBytes) throw Reject($"it is larger than {MaxFileBytes} bytes");
+        // A byte order mark, which some editors write, isn't JSON.
+        var start = buffer.AsSpan(0, length).StartsWith((ReadOnlySpan<byte>)[0xEF, 0xBB, 0xBF]) ? 3 : 0;
+        return buffer.AsMemory(start, length - start);
+    }
+
+    private static IconSet Read(JsonElement root)
+    {
+        if (root.ValueKind != JsonValueKind.Object) throw Reject("it isn't a JSON object");
+        if (!root.TryGetProperty("formatVersion", out var version)
+            || version.ValueKind != JsonValueKind.Number || !version.TryGetInt32(out var number) || number != FormatVersion)
+            throw Reject($"formatVersion must be {FormatVersion}");
+
+        var id = Text(root, "id", MaxNameLength) ?? throw Reject("it has no id");
+        var name = Text(root, "name", MaxNameLength) ?? id;
+        var viewBox = Positive(root, "viewBox", MaxViewBox) ?? 24;
+        var style = Style(root, IconStyle.Default);
+
+        if (!root.TryGetProperty("icons", out var iconsElement) || iconsElement.ValueKind != JsonValueKind.Object)
+            throw Reject("it has no \"icons\" object");
+
+        var icons = new Dictionary<string, IconDefinition>(StringComparer.Ordinal);
+        var count = 0;
+        foreach (var property in iconsElement.EnumerateObject())
+        {
+            if (++count > MaxIcons) throw Reject($"it has more than {MaxIcons} icons");
+            if (property.Name.Length > MaxNameLength) throw Reject($"an icon ID is longer than {MaxNameLength} characters");
+            try
+            {
+                icons[property.Name] = Icon(property.Value, style, viewBox);
+            }
+            catch (Exception ex)
+            {
+                throw Reject($"icon \"{property.Name}\": {ex.Message}");
+            }
+        }
+        return new IconSet(id, name, icons);
+    }
+
+    private static IconDefinition Icon(JsonElement icon, IconStyle setStyle, double viewBox)
+    {
+        if (icon.ValueKind != JsonValueKind.Object) throw Reject("it isn't a JSON object");
+        var style = Style(icon, setStyle);
+        var glyph = Text(icon, "glyph", MaxGlyphLength);
+        var hasPaths = icon.TryGetProperty("paths", out var paths);
+
+        if (glyph is not null)
+        {
+            if (hasPaths) throw Reject("it has both a glyph and paths");
+            return new IconDefinition([], glyph, style with { Mode = IconDrawMode.Glyph }, viewBox);
+        }
+
+        if (!hasPaths || paths.ValueKind != JsonValueKind.Array) throw Reject("it needs a \"glyph\" or a \"paths\" array");
+        if (style.Mode == IconDrawMode.Glyph) throw Reject("it has paths, so its style must be \"stroke\" or \"fill\"");
+        var count = paths.GetArrayLength();
+        if (count is 0 or > MaxPathsPerIcon) throw Reject($"it must have 1 to {MaxPathsPerIcon} paths");
+
+        var geometries = new List<Geometry>(count);
+        foreach (var path in paths.EnumerateArray())
+        {
+            var data = path.ValueKind == JsonValueKind.String ? path.GetString() : null;
+            if (string.IsNullOrWhiteSpace(data)) throw Reject("a path isn't a string of path data");
+            if (data.Length > MaxPathLength) throw Reject($"a path is longer than {MaxPathLength} characters");
+            geometries.Add(StreamGeometry.Parse(data));
+        }
+        return new IconDefinition(geometries, null, style, viewBox);
+    }
+
+    /// <summary><paramref name="owner"/>'s "style", laid over <paramref name="inherited"/>.</summary>
+    private static IconStyle Style(JsonElement owner, IconStyle inherited)
+    {
+        if (!owner.TryGetProperty("style", out var style)) return inherited;
+        if (style.ValueKind != JsonValueKind.Object) throw Reject("\"style\" isn't a JSON object");
+        return new IconStyle(
+            Choice(style, "mode", inherited.Mode,
+                ("stroke", IconDrawMode.Stroke), ("fill", IconDrawMode.Fill), ("glyph", IconDrawMode.Glyph)),
+            Positive(style, "strokeWidth", MaxViewBox) ?? inherited.StrokeWidth,
+            Choice(style, "lineCap", inherited.LineCap,
+                ("round", PenLineCap.Round), ("square", PenLineCap.Square), ("butt", PenLineCap.Flat)),
+            Choice(style, "lineJoin", inherited.LineJoin,
+                ("round", PenLineJoin.Round), ("miter", PenLineJoin.Miter), ("bevel", PenLineJoin.Bevel)));
+    }
+
+    private static T Choice<T>(JsonElement owner, string name, T inherited, params ReadOnlySpan<(string Text, T Value)> choices)
+    {
+        if (Text(owner, name, MaxNameLength) is not { } text) return inherited;
+        foreach (var choice in choices)
+            if (choice.Text == text) return choice.Value;
+        throw Reject($"\"{name}\" has an unknown value");
+    }
+
+    /// <summary>The string property, or null if there is none. Rejects an empty, overlong or non-string value.</summary>
+    private static string? Text(JsonElement owner, string name, int maxLength)
+    {
+        if (!owner.TryGetProperty(name, out var value)) return null;
+        var text = value.ValueKind == JsonValueKind.String ? value.GetString() : null;
+        return !string.IsNullOrWhiteSpace(text) && text.Length <= maxLength
+            ? text
+            : throw Reject($"\"{name}\" must be a string of 1 to {maxLength} characters");
+    }
+
+    /// <summary>The number property, or null if there is none. Rejects anything outside (0, <paramref name="max"/>].</summary>
+    private static double? Positive(JsonElement owner, string name, double max)
+    {
+        if (!owner.TryGetProperty(name, out var value)) return null;
+        return value.ValueKind == JsonValueKind.Number && value.TryGetDouble(out var number) && number > 0 && number <= max
+            ? number
+            : throw Reject($"\"{name}\" must be a number above 0, up to {max}");
+    }
+
+    private static InvalidDataException Reject(string reason) => new(reason);
+}

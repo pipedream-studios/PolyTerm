@@ -1,6 +1,6 @@
 using Avalonia.Automation;
 using Avalonia.Controls;
-using Avalonia.Controls.Documents;
+using Avalonia.Controls.Shapes;
 using Avalonia.Headless.XUnit;
 using Avalonia.Media;
 using Avalonia.Themes.Fluent;
@@ -8,6 +8,7 @@ using Avalonia.Threading;
 using Avalonia.VisualTree;
 using AwesomeAssertions;
 using PolyTerm.App.Actions;
+using PolyTerm.App.Icons;
 using PolyTerm.App.ViewModels;
 using PolyTerm.App.Views;
 using Xunit;
@@ -27,9 +28,10 @@ public sealed class MainToolbarTests
         public IEnumerable<string> VisibleLabels => Buttons.Where(b => b.IsEffectivelyVisible).Select(Label);
     }
 
-    private static string Label(Button button) => Texts(button)[1].Text!;
+    private static string Label(Button button) => ((StackPanel)button.Content!).Children.OfType<TextBlock>().Single().Text!;
 
-    private static List<TextBlock> Texts(Button button) => ((StackPanel)button.Content!).Children.Cast<TextBlock>().ToList();
+    private static IconPresenter Icon(Button button) =>
+        ((StackPanel)button.Content!).Children.OfType<IconPresenter>().Single();
 
     private static Rig Show(params string[] items)
     {
@@ -109,12 +111,12 @@ public sealed class MainToolbarTests
         var rig = Show("action.recording.toggle");
         using var host = rig.Host;
         var button = rig.Button("ToolbarButton.action.recording.toggle");
-        var icon = Texts(button)[0];
-        Color? IconColor() => (icon.GetValue(TextElement.ForegroundProperty) as ISolidColorBrush)?.Color;
+        var icon = Icon(button);
+        Color? IconColor() => (icon.Foreground as ISolidColorBrush)?.Color;
         var recordingRed = Token(rig.Window, "PolyTerm.Recording.Active");
 
         Label(button).Should().Be("Record");
-        icon.Text.Should().Be("⏺");
+        icon.IconId.Should().Be("action.recording.start");
         IconColor().Should().Be(recordingRed);
 
         using var tab = ActionTestHost.MakeTab();
@@ -124,7 +126,7 @@ public sealed class MainToolbarTests
         Dispatcher.UIThread.RunJobs();
 
         Label(button).Should().Be("Pause");
-        icon.Text.Should().Be("⏸");
+        icon.IconId.Should().Be("action.recording.pause");
         ToolTip.GetTip(button).Should().Be("Pause Recording");
         IconColor().Should().NotBe(recordingRed, "Pause uses the normal text colour");
 
@@ -134,6 +136,55 @@ public sealed class MainToolbarTests
         Label(button).Should().Be("Resume");
         IconColor().Should().Be(recordingRed);
         tab.StopRecording();
+    }
+
+    [AvaloniaFact]
+    public void EveryButton_DrawsAnIconFromTheDefaultSet()
+    {
+        var rig = Show();
+
+        foreach (var button in rig.Buttons.Where(b => b.IsEffectivelyVisible))
+        {
+            Icon(button).Child.Should().BeOfType<Viewbox>($"{Label(button)} has a Lucide icon");
+            Icon(button).Size.Should().Be(22);
+        }
+    }
+
+    [AvaloniaFact]
+    public void WithTheClassicSet_ButtonsShowTheirEmoji_AtTheSameSizeAsBefore()
+    {
+        var rig = Show();
+        try
+        {
+            IconLibrary.Use(IconLibrary.BuiltIn["classic"]);
+            Dispatcher.UIThread.RunJobs();
+
+            foreach (var button in rig.Buttons.Where(b => b.IsEffectivelyVisible))
+            {
+                var glyph = Icon(button).Child.Should().BeOfType<TextBlock>().Subject;
+                glyph.Text.Should().Be(rig.Registry[Icon(button).IconId!].Glyph);
+                glyph.FontSize.Should().Be(20);
+            }
+        }
+        finally
+        {
+            IconLibrary.Use(null);
+        }
+    }
+
+    [AvaloniaFact]
+    public void IconColour_FollowsTheButtonsForeground_IncludingWhenDisabled()
+    {
+        var rig = Show();
+        var button = rig.Button("NewConnectionButton");
+        Color? Stroke() => (Icon(button).GetVisualDescendants().OfType<Shape>().First().Stroke as ISolidColorBrush)?.Color;
+        var enabled = Stroke();
+
+        enabled.Should().NotBeNull();
+        button.IsEnabled = false;
+        Dispatcher.UIThread.RunJobs();
+
+        Stroke().Should().NotBe(enabled, "a disabled button's icon greys with its label");
     }
 
     private static Color Token(Window window, string key)

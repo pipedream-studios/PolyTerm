@@ -19,6 +19,14 @@
     <!-- Embedded so MainWindow can also reference it via avares:// for the window's own title-bar
          icon, not just the exe's own icon (which ApplicationIcon above already covers). -->
     <AvaloniaResource Include="Assets\app.ico" />
+    <!-- The built-in icon sets (issue #450, docs/icon-sets.md). -->
+    <AvaloniaResource Include="Assets\IconSets\*.json" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- The Lucide icons' licence notices have to ship with the app: beside it, in every package. -->
+    <None Include="Assets\IconSets\Lucide-LICENSE.txt" Link="licenses\Lucide-LICENSE.txt"
+          CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
   </ItemGroup>
 
   <ItemGroup>

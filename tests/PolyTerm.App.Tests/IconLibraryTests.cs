@@ -1,0 +1,191 @@
+using System.Runtime.CompilerServices;
+using Avalonia.Controls;
+using Avalonia.Controls.Shapes;
+using Avalonia.Headless.XUnit;
+using Avalonia.Media;
+using Avalonia.Threading;
+using Avalonia.VisualTree;
+using AwesomeAssertions;
+using Microsoft.Extensions.Logging.Abstractions;
+using PolyTerm.App.Actions;
+using PolyTerm.App.Icons;
+using PolyTerm.Engine;
+using PolyTerm.Protocols.LocalShell;
+using PolyTerm.Protocols.RdpFreerdp;
+using PolyTerm.Protocols.Serial;
+using PolyTerm.Protocols.Ssh;
+using PolyTerm.Protocols.Telnet;
+using PolyTerm.Protocols.Vnc;
+using PolyTerm.Protocols.Web;
+using Xunit;
+
+namespace PolyTerm.App.Tests;
+
+/// <summary>The built-in icon sets, fallback between sets, and <see cref="IconPresenter"/> (issue #450).</summary>
+public sealed class IconLibraryTests : IDisposable
+{
+    private static readonly string[] s_nonActionIds =
+        ["tree.folder", "tree.adhoc", "sftp.folder", "sftp.file", "sftp.up", "sftp.refresh"];
+
+    public void Dispose() => IconLibrary.Use(null);
+
+    private static IEnumerable<UiAction> Actions() =>
+        new ActionRegistry(ActionTestHost.MakeViewModel(), new ActionTestHost().Handlers).Actions;
+
+    /// <summary>Every protocol the app ships, found in the protocol assemblies so a new one can't be missed.</summary>
+    private static List<IProtocolDescriptor> Protocols()
+    {
+        Type[] oneFromEachAssembly =
+        [
+            typeof(LocalShellDescriptor), typeof(RdpFreerdpProtocolDescriptor), typeof(SerialProtocolDescriptor),
+            typeof(SshProtocolDescriptor), typeof(TelnetProtocolDescriptor), typeof(VncProtocolDescriptor),
+            typeof(HttpProtocolDescriptor),
+        ];
+        // Id and Icon are constants, so no constructor needs to run.
+        return oneFromEachAssembly.SelectMany(t => t.Assembly.GetTypes())
+            .Where(t => t is { IsClass: true, IsAbstract: false } && t.IsAssignableTo(typeof(IProtocolDescriptor)))
+            .Select(t => (IProtocolDescriptor)RuntimeHelpers.GetUninitializedObject(t))
+            .ToList();
+    }
+
+    private static IconSet MakeSet(params (string Id, string Glyph)[] icons) => new("mine", "Mine",
+        icons.ToDictionary(i => i.Id, i => new IconDefinition([], i.Glyph, IconStyle.Default, 24)));
+
+    private static (Window Window, IconPresenter Presenter) Show(string iconId, string fallback = "F")
+    {
+        var presenter = new IconPresenter { IconId = iconId, FallbackText = fallback };
+        var window = new Window { Content = presenter };
+        window.Show();
+        Dispatcher.UIThread.RunJobs();
+        return (window, presenter);
+    }
+
+    private static string? GlyphOf(IconPresenter presenter) => (presenter.Child as TextBlock)?.Text;
+
+    [AvaloniaTheory]
+    [InlineData("lucide")]
+    [InlineData("classic")]
+    public void BuiltInSets_HaveEveryIcon_AndNothingElse(string setId)
+    {
+        var expected = Actions().Select(a => a.Id)
+            .Concat(Protocols().Select(p => $"protocol.{p.Id}"))
+            .Concat(s_nonActionIds)
+            .ToList();
+
+        expected.Should().Contain("protocol.ssh").And.Contain("protocol.local-shell");
+        IconLibrary.BuiltIn[setId].Icons.Keys.Should().BeEquivalentTo(expected);
+    }
+
+    [AvaloniaFact]
+    public void TheClassicSet_IsTodaysEmoji()
+    {
+        var classic = IconLibrary.BuiltIn["classic"];
+
+        foreach (var action in Actions())
+            classic.Icons[action.Id].Glyph.Should().Be(action.Glyph, action.Id);
+        foreach (var protocol in Protocols())
+            classic.Icons[$"protocol.{protocol.Id}"].Glyph.Should().Be(protocol.Icon, protocol.Id);
+    }
+
+    [AvaloniaFact]
+    public void TheLucideSet_IsTheDefault_AndAllOutlines()
+    {
+        IconLibrary.Current!.Id.Should().Be("lucide");
+        IconLibrary.Current.Icons.Values.Should()
+            .OnlyContain(i => i.Glyph == null && i.Style.Mode == IconDrawMode.Stroke);
+    }
+
+    [AvaloniaFact]
+    public void Resolve_TakesTheChosenSet_ThenTheDefault_ThenNothing()
+    {
+        IconLibrary.Use(MakeSet(("tree.folder", "mine")));
+
+        IconLibrary.Resolve("tree.folder")!.Glyph.Should().Be("mine");
+        IconLibrary.Resolve("sftp.file").Should().BeSameAs(IconLibrary.BuiltIn["lucide"].Icons["sftp.file"]);
+        IconLibrary.Resolve("action.nobody.knows").Should().BeNull();
+        IconLibrary.Resolve(null).Should().BeNull();
+    }
+
+    [AvaloniaFact]
+    public void Initialise_AppliesTheRequestedSet_AndIgnoresAnUnknownOne()
+    {
+        IconLibrary.Initialise(NullLogger.Instance, "nonsense");
+        IconLibrary.Current!.Id.Should().Be("lucide");
+
+        IconLibrary.Initialise(NullLogger.Instance, "classic");
+        IconLibrary.Current!.Id.Should().Be("classic");
+    }
+
+    [AvaloniaFact]
+    public void Presenter_DrawsPaths_AtItsSize()
+    {
+        var (_, presenter) = Show("action.connection.new");
+
+        var box = presenter.Child.Should().BeOfType<Viewbox>().Subject;
+        box.Width.Should().Be(16);
+        box.Height.Should().Be(16);
+        presenter.GetVisualDescendants().OfType<Avalonia.Controls.Shapes.Path>().Should().HaveCount(2);
+    }
+
+    [AvaloniaFact]
+    public void Presenter_ShowsTheFallbackGlyph_ForAnIdNoSetHas()
+    {
+        var (_, presenter) = Show("action.nobody.knows");
+        GlyphOf(presenter).Should().Be("F");
+
+        presenter.FallbackText = null;
+        GlyphOf(presenter).Should().Be("?");
+
+        presenter.IconId = "action.connection.new";
+        presenter.Child.Should().BeOfType<Viewbox>();
+    }
+
+    [AvaloniaFact]
+    public void Presenter_RedrawsWhenTheSetChanges_UntilItLeavesTheScreen()
+    {
+        var (window, presenter) = Show("tree.folder");
+
+        IconLibrary.Use(MakeSet(("tree.folder", "mine")));
+        GlyphOf(presenter).Should().Be("mine");
+
+        window.Content = null;
+        IconLibrary.Use(null);
+        GlyphOf(presenter).Should().Be("mine", "a detached presenter no longer follows the library");
+
+        window.Content = presenter;
+        Dispatcher.UIThread.RunJobs();
+        presenter.Child.Should().BeOfType<Viewbox>("attaching again catches up");
+    }
+
+    [AvaloniaFact]
+    public void Presenter_ColoursPathsFromTheForeground_AndFollowsIt()
+    {
+        var (window, presenter) = Show("tree.folder");
+        Shape Path() => presenter.GetVisualDescendants().OfType<Shape>().First();
+
+        var inherited = new SolidColorBrush(0xFF112233);
+        window.Foreground = inherited;
+        Path().Stroke.Should().BeSameAs(inherited);
+        Path().Fill.Should().BeNull();
+
+        var own = new SolidColorBrush(0xFF445566);
+        presenter.Foreground = own;
+        Path().Stroke.Should().BeSameAs(own);
+    }
+
+    [AvaloniaFact]
+    public void Presenter_FillsPaths_ForAFillIcon()
+    {
+        var fill = new IconStyle(IconDrawMode.Fill, 2, PenLineCap.Round, PenLineJoin.Round);
+        IconLibrary.Use(new IconSet("mine", "Mine", new Dictionary<string, IconDefinition>
+        {
+            ["tree.folder"] = new([StreamGeometry.Parse("M0 0h4v4z")], null, fill, 24),
+        }));
+        var (window, presenter) = Show("tree.folder");
+        window.Foreground = Brushes.Teal;
+
+        var path = presenter.GetVisualDescendants().OfType<Shape>().Single();
+        path.Fill.Should().BeSameAs(Brushes.Teal);
+        path.Stroke.Should().BeNull();
+    }
+}

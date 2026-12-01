@@ -251,6 +251,7 @@ notarized, so the first launch needs System Settings → Privacy & Security → 
 | [`docs/architecture.md`](docs/architecture.md) | How the layers fit together, project-by-project |
 | [`docs/protocols.md`](docs/protocols.md) | How to add a new protocol module |
 | [`docs/storage.md`](docs/storage.md) | Profile/settings/credential storage model |
+| [`docs/icon-sets.md`](docs/icon-sets.md) | The icon set format, its limits, and updating the Lucide set |
 | [`docs/testing.md`](docs/testing.md) | Testing strategy and what's verified vs. still open |
 
 ## Contributing
@@ -266,3 +267,8 @@ PolyTerm is free software: you can redistribute it and/or modify it under the te
 General Public License as published by the Free Software Foundation, either version 2 of the
 License ([full text](LICENSE)), or (at your option) any later version (GPLv3 text:
 https://www.gnu.org/licenses/gpl-3.0.html).
+
+The toolbar icons are from [Lucide](https://lucide.dev) (ISC; the icons that came from Feather
+are MIT). Both notices are in
+[`Lucide-LICENSE.txt`](src/PolyTerm.App/Assets/IconSets/Lucide-LICENSE.txt), which ships with the
+app in its `licenses` folder.

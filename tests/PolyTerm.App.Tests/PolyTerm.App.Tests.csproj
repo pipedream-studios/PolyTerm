@@ -15,6 +15,11 @@
   </ItemGroup>
 
   <ItemGroup>
+    <!-- The dev-time icon importer's flattening, for SvgPathDataTests: the tool isn't in the solution. -->
+    <Compile Include="..\..\tools\IconImport\SvgPathData.cs" Link="IconImport\SvgPathData.cs" />
+  </ItemGroup>
+
+  <ItemGroup>
     <PackageReference Include="xunit.v3" />
     <PackageReference Include="xunit.runner.visualstudio" />
     <PackageReference Include="Microsoft.NET.Test.Sdk" />

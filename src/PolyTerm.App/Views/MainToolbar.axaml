@@ -1,6 +1,7 @@
 <UserControl xmlns="https://github.com/avaloniaui"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:actions="using:PolyTerm.App.Actions"
+             xmlns:icons="using:PolyTerm.App.Icons"
              xmlns:views="using:PolyTerm.App.Views"
              x:Class="PolyTerm.App.Views.MainToolbar">
 
@@ -19,8 +20,9 @@
     <Style Selector="Button.ribbon.checked">
       <Setter Property="Background" Value="{DynamicResource PolyTerm.Toolbar.HoverBackground}" />
     </Style>
-    <Style Selector="Button.ribbon TextBlock.ribbonIcon">
-      <Setter Property="FontSize" Value="20" />
+    <!-- 22 gives an emoji glyph the 20 point font the toolbar has always used. -->
+    <Style Selector="Button.ribbon icons|IconPresenter.ribbonIcon">
+      <Setter Property="Size" Value="22" />
       <Setter Property="HorizontalAlignment" Value="Center" />
     </Style>
     <Style Selector="Button.ribbon TextBlock.ribbonLabel">
@@ -41,8 +43,8 @@
               ToolTip.ShowOnDisabled="{Binding ShowToolTipWhenDisabled}"
               AutomationProperties.AutomationId="{Binding AutomationId}">
         <StackPanel>
-          <TextBlock Classes="ribbonIcon" Text="{Binding Glyph}"
-                     views:ThemeResource.ForegroundKey="{Binding ColorKey}" />
+          <icons:IconPresenter Classes="ribbonIcon" IconId="{Binding IconId}" FallbackText="{Binding Glyph}"
+                               views:ThemeResource.ForegroundKey="{Binding ColorKey}" />
           <TextBlock Classes="ribbonLabel" Text="{Binding Label}" />
         </StackPanel>
       </Button>
