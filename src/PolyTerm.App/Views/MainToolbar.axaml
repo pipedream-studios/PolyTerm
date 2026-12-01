@@ -1,0 +1,68 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:actions="using:PolyTerm.App.Actions"
+             xmlns:views="using:PolyTerm.App.Views"
+             x:Class="PolyTerm.App.Views.MainToolbar">
+
+  <UserControl.Styles>
+    <Style Selector="Button.ribbon">
+      <Setter Property="Background" Value="Transparent" />
+      <Setter Property="BorderThickness" Value="0" />
+      <Setter Property="Padding" Value="10,6" />
+      <Setter Property="MinWidth" Value="64" />
+      <Setter Property="CornerRadius" Value="4" />
+    </Style>
+    <Style Selector="Button.ribbon:pointerover">
+      <Setter Property="Background" Value="{DynamicResource PolyTerm.Toolbar.HoverBackground}" />
+    </Style>
+    <!-- An action that is on, such as Broadcast while broadcasting. -->
+    <Style Selector="Button.ribbon.checked">
+      <Setter Property="Background" Value="{DynamicResource PolyTerm.Toolbar.HoverBackground}" />
+    </Style>
+    <Style Selector="Button.ribbon TextBlock.ribbonIcon">
+      <Setter Property="FontSize" Value="20" />
+      <Setter Property="HorizontalAlignment" Value="Center" />
+    </Style>
+    <Style Selector="Button.ribbon TextBlock.ribbonLabel">
+      <Setter Property="FontSize" Value="10" />
+      <Setter Property="HorizontalAlignment" Value="Center" />
+      <Setter Property="Margin" Value="0,2,0,0" />
+    </Style>
+  </UserControl.Styles>
+
+  <!-- Both groups below take their buttons from a ToolbarLayout (MainToolbar.Show). -->
+  <UserControl.DataTemplates>
+    <DataTemplate DataType="actions:UiAction">
+      <Button Classes="ribbon" Classes.checked="{Binding IsChecked}"
+              Command="{Binding Command}"
+              IsEnabled="{Binding IsEnabled}"
+              IsVisible="{Binding IsVisible}"
+              ToolTip.Tip="{Binding ToolTip}"
+              ToolTip.ShowOnDisabled="{Binding ShowToolTipWhenDisabled}"
+              AutomationProperties.AutomationId="{Binding AutomationId}">
+        <StackPanel>
+          <TextBlock Classes="ribbonIcon" Text="{Binding Glyph}"
+                     views:ThemeResource.ForegroundKey="{Binding ColorKey}" />
+          <TextBlock Classes="ribbonLabel" Text="{Binding Label}" />
+        </StackPanel>
+      </Button>
+    </DataTemplate>
+    <DataTemplate DataType="actions:ToolbarSeparator">
+      <Border Width="1" Margin="6,6" Background="{DynamicResource SystemControlBackgroundBaseMediumBrush}" />
+    </DataTemplate>
+  </UserControl.DataTemplates>
+
+  <Grid ColumnDefinitions="Auto,*,Auto">
+    <ItemsControl x:Name="LeftItems" Grid.Column="0" Margin="4">
+      <ItemsControl.ItemsPanel>
+        <ItemsPanelTemplate><StackPanel Orientation="Horizontal" /></ItemsPanelTemplate>
+      </ItemsControl.ItemsPanel>
+    </ItemsControl>
+    <ItemsControl x:Name="RightItems" Grid.Column="2" Margin="4">
+      <ItemsControl.ItemsPanel>
+        <ItemsPanelTemplate><StackPanel Orientation="Horizontal" /></ItemsPanelTemplate>
+      </ItemsControl.ItemsPanel>
+    </ItemsControl>
+  </Grid>
+
+</UserControl>

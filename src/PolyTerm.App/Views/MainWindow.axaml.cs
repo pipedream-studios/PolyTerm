@@ -8,6 +8,7 @@ using Avalonia.Platform.Storage;
 using Avalonia.Threading;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
+using PolyTerm.App.Actions;
 using PolyTerm.App.CommandPalette;
 using PolyTerm.App.Import;
 using PolyTerm.App.Macros;
@@ -27,6 +28,7 @@ public sealed partial class MainWindow : Window
 {
     private readonly CollapsibleColumn _sidebarColumn;
     private bool _awaitingFrameSize;
+    private ActionRegistry? _actions;
 
     public MainWindow()
     {
@@ -119,12 +121,16 @@ public sealed partial class MainWindow : Window
         Position = placement.Position;
     }
 
-    /// <summary>Wires up tree edit/rename requests, and the close/reattach dialogs (issue #77 Phase 1), once the <see cref="MainViewModel"/> is bound.</summary>
+    /// <summary>Builds the toolbar, and wires up tree edit/rename requests and the close/reattach dialogs (issue #77 Phase 1), once the <see cref="MainViewModel"/> is bound.</summary>
     protected override void OnDataContextChanged(EventArgs e)
     {
         base.OnDataContextChanged(e);
         if (DataContext is MainViewModel vm)
         {
+            _actions?.Detach();
+            _actions = new ActionRegistry(vm, ActionHandlersFor(vm));
+            Toolbar.Show(ToolbarLayout.Build(_actions, ToolbarLayout.DefaultMain));
+
             vm.ConnectionTree.EditRequested   += OnEditRequested;
             vm.ConnectionTree.RenameRequested += OnRenameRequested;
             // A connect can fail off the UI thread; InvokeAsync brings the dialog back onto it.
@@ -188,49 +194,54 @@ public sealed partial class MainWindow : Window
     }
 
     /// <summary>
-    /// Every action reachable from the command palette. Reuses the exact same click handlers wired to
-    /// the menu/ribbon (calling them with this window as sender and an empty <see cref="RoutedEventArgs"/>
-    /// — none of them actually inspect either), so the palette can never drift out of sync with what a
-    /// menu item actually does; a menu item added later just needs one line here to also become
-    /// palette-reachable. Tab-scoped entries are guarded the same way their originating handler already
-    /// guards them (a null <c>ActiveTab</c> is a no-op, not an error).
+    /// What each action does (<see cref="ActionRegistry"/>). Most reuse the exact click handlers wired to
+    /// the menu (calling them with this window as sender and an empty <see cref="RoutedEventArgs"/> — none
+    /// of them need more than that), so an action can't drift out of sync with its menu item.
+    /// </summary>
+    private ActionHandlers ActionHandlersFor(MainViewModel vm)
+    {
+        var e = new RoutedEventArgs();
+        return new ActionHandlers
+        {
+            NewConnection        = () => NewConnection_Click(this, e),
+            QuickConnect         = () => QuickConnect_Click(this, e),
+            NewLocalShell        = () => NewLocalShell_Click(this, e),
+            ToggleSftp           = () => ToggleSftp_Click(this, e),
+            StartRecording       = () => StartRecording_Click(this, e),
+            StopRecording        = () => StopRecording_Click(this, e),
+            ToggleRecordingPause = () => ToggleRecordingPause_Click(this, e),
+            ToggleBroadcast      = () => vm.ToggleBroadcastCommand.Execute(null),
+            ManageMacros         = () => Macros_Click(this, e),
+            NewFolder            = () => TreeNewFolder_Click(this, e),
+            ImportMRemoteNg      = () => ImportMRemoteNg_Click(this, e),
+            ImportMobaXterm      = () => ImportMobaXterm_Click(this, e),
+            ThemeDark            = () => ThemeDark_Click(this, e),
+            ThemeLight           = () => ThemeLight_Click(this, e),
+            ThemeSystem          = () => ThemeSystem_Click(this, e),
+            McpPolicyPrompt      = () => McpPolicyPrompt_Click(this, e),
+            McpPolicyAllow       = () => McpPolicyAllow_Click(this, e),
+            McpPolicyDeny        = () => McpPolicyDeny_Click(this, e),
+            McpRateLimit         = () => McpRateLimit_Click(this, e),
+            ToggleConnectionTree = () => ToggleConnectionTree_Click(this, e),
+            CloseActiveTab       = () =>
+            {
+                if (vm.ActiveTab is { } tab) vm.CloseTabCommand.Execute(tab);
+            },
+            SendCtrlAltDelete    = () => SendCtrlAltDelete_Click(this, e),
+            Exit                 = () => Exit_Click(this, e),
+        };
+    }
+
+    /// <summary>
+    /// Every entry in the command palette: the registry's actions, then the saved connections. A new
+    /// action reaches the palette by having a <see cref="UiAction.PaletteTitle"/>.
     /// </summary>
     private List<PaletteCommand> BuildPaletteCommands()
     {
-        var e = new RoutedEventArgs();
-        List<PaletteCommand> commands =
-        [
-            new("New Connection…",       "Session",     null,          () => NewConnection_Click(this, e)),
-            new("Quick Connect…",        "Session",     "Ctrl+Shift+K", () => QuickConnect_Click(this, e)),
-            new("New Local Shell",       "Session",     null,          () => NewLocalShell_Click(this, e)),
-            new("Toggle SFTP Panel",     "Session",     null,          () => ToggleSftp_Click(this, e)),
-            new("Start Recording…",      "Session",     null,          () => StartRecording_Click(this, e)),
-            new("Stop Recording",        "Session",     null,          () => StopRecording_Click(this, e)),
-            new("Pause/Resume Recording","Session",     null,          () => ToggleRecordingPause_Click(this, e)),
-            new("Manage Macros…",        "Session",     null,          () => Macros_Click(this, e)),
-            new("New Folder…",           "Connections", null,          () => TreeNewFolder_Click(this, e)),
-            new("Import mRemoteNG…",     "Import",      null,          () => ImportMRemoteNg_Click(this, e)),
-            new("Import MobaXterm…",     "Import",      null,          () => ImportMobaXterm_Click(this, e)),
-            new("Theme: Dark",           "Theme",       null,          () => ThemeDark_Click(this, e)),
-            new("Theme: Light",          "Theme",       null,          () => ThemeLight_Click(this, e)),
-            new("Theme: System",         "Theme",       null,          () => ThemeSystem_Click(this, e)),
-            new("MCP Approval Policy: Prompt", "MCP",   null,          () => McpPolicyPrompt_Click(this, e)),
-            new("MCP Approval Policy: Allow",  "MCP",   null,          () => McpPolicyAllow_Click(this, e)),
-            new("MCP Approval Policy: Deny",   "MCP",   null,          () => McpPolicyDeny_Click(this, e)),
-            new("MCP Rate Limit…",       "MCP",         null,          () => McpRateLimit_Click(this, e)),
-            new("Toggle Connection Tree","View",        null,          () => ToggleConnectionTree_Click(this, e)),
-        ];
+        List<PaletteCommand> commands = [.. _actions?.PaletteCommands() ?? []];
 
         if (DataContext is MainViewModel vm)
         {
-            commands.Add(new("Toggle Broadcast Mode", "Session", null, () => vm.ToggleBroadcastCommand.Execute(null)));
-            commands.Add(new("Close Active Tab", "Session", null, () =>
-            {
-                if (vm.ActiveTab is { } tab) vm.CloseTabCommand.Execute(tab);
-            }));
-            if (vm.ActiveTab is { CanSendCtrlAltDelete: true } activeTab)
-                commands.Add(new("Send Ctrl+Alt+Delete", "Session", null, () => _ = activeTab.SendCtrlAltDeleteAsync()));
-
             // "Go to connection" (VS Code's "Go to File", applied to saved connections) — reuses the
             // exact same ConnectCommand the tree's own double-click already calls (see
             // ConnectionNode_DoubleTapped), so this can never drift out of sync with what double-
@@ -519,9 +530,9 @@ public sealed partial class MainWindow : Window
     /// <summary>
     /// Opens the New Connection dialog for creating a fresh profile. Each File &gt; New Connection &gt;
     /// &lt;protocol&gt; submenu item stashes its protocol id in its own <see cref="Control.Tag"/> so this
-    /// one handler can pre-select the right protocol — other call sites (the ribbon button, the
-    /// connection tree's context menu, the command palette) leave <c>Tag</c> unset and get the dialog's
-    /// own default (SSH) instead.
+    /// one handler can pre-select the right protocol — other call sites (the connection tree's context
+    /// menu, and the toolbar and command palette through the action) leave <c>Tag</c> unset and get the
+    /// dialog's own default (SSH) instead.
     /// </summary>
     private async void NewConnection_Click(object? sender, RoutedEventArgs e)
     {
