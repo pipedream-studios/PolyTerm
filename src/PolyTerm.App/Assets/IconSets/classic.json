@@ -3,6 +3,7 @@
   "id": "classic",
   "name": "Classic",
   "style": { "mode": "glyph" },
+  "tabIcons": false,
   "icons": {
     "action.connection.new":        { "glyph": "➕" },
     "action.connection.quick":      { "glyph": "⚡" },

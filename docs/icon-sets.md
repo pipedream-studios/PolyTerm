@@ -2,8 +2,12 @@
 
 An icon set holds icons by stable ID, so changing the set changes every icon at once. Themes use
 them ([#442](https://github.com/pipedream-studios/PolyTerm/issues/442)); there is no menu for
-picking one. The main toolbar draws its icons this way. The connection tree, tabs and SFTP browser
-still show emoji ([#451](https://github.com/pipedream-studios/PolyTerm/issues/451)).
+picking one. The main toolbar, the connection tree, session tabs and the SFTP browser's rows and its
+Up and Refresh buttons draw their icons this way.
+
+**Tab icons are up to the set.** A set shows the protocol's icon on each session tab unless it says
+`"tabIcons": false`. `classic` says so: tabs had no icon before icon sets, and the default look
+doesn't change.
 
 ## Built-in sets
 
@@ -26,8 +30,8 @@ To try the other set before then, start PolyTerm with `POLYTERM_ICON_SET=lucide`
 | IDs | For |
 |---|---|
 | `action.<area>.<verb>` | Actions. An action's ID is its icon ID (`Actions/ActionRegistry.cs`) |
-| `protocol.<id>` | Protocols, by the protocol descriptor's ID |
-| `tree.folder`, `tree.adhoc` | The connection tree |
+| `protocol.<id>` | Protocols, in the connection tree and on tabs (`IProtocolDescriptor.IconId`) |
+| `tree.folder`, `tree.adhoc` | The connection tree: folders, and detected COM ports |
 | `sftp.folder`, `sftp.file`, `sftp.up`, `sftp.refresh` | The SFTP browser |
 
 IDs are a public contract: add to them, but don't rename one that has shipped.
@@ -64,13 +68,15 @@ A set is a JSON file. It is data only: path data and text, with no SVG, images o
 | `style.strokeWidth` | No | In view box units. Default 2 |
 | `style.lineCap` | No | `round` (default), `square` or `butt` |
 | `style.lineJoin` | No | `round` (default), `miter` or `bevel` |
+| `tabIcons` | No | `true` (default) or `false`: whether session tabs show the protocol's icon |
 | `icons` | Yes | Icons by ID. Each has either `paths` (SVG path data) or `glyph` (text) |
 
 Colour is never part of a set: an icon takes the foreground colour from the theme. Unknown fields
 are ignored.
 
 **Fallback:** an icon missing from the set in use comes from `classic`. An ID that no set has shows
-a fallback glyph. So a set doesn't have to be complete.
+a fallback glyph, which for a protocol is its descriptor's emoji. So a set doesn't have to be
+complete. `tabIcons` always goes by the set in use.
 
 ### Limits
 

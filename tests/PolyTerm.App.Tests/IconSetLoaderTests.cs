@@ -92,6 +92,13 @@ public sealed class IconSetLoaderTests
         _logger.Lines.Should().BeEmpty();
     }
 
+    [AvaloniaTheory]
+    [InlineData("", true)]
+    [InlineData("\"tabIcons\": true,", true)]
+    [InlineData("\"tabIcons\": false,", false)]
+    public void TabIcons_AreOnUnlessTheSetSaysNot(string field, bool expected) =>
+        Load(Set("", field))!.TabIcons.Should().Be(expected);
+
     [AvaloniaFact]
     public void AByteOrderMark_IsAccepted()
     {
@@ -112,6 +119,7 @@ public sealed class IconSetLoaderTests
     [InlineData("""{ "formatVersion": 1, "id": "test" }""", "icons")]
     [InlineData("""{ "formatVersion": 1, "id": "test", "icons": [] }""", "icons")]
     [InlineData("""{ "formatVersion": 1, "id": "test", "viewBox": 0, "icons": {} }""", "viewBox")]
+    [InlineData("""{ "formatVersion": 1, "id": "test", "tabIcons": "no", "icons": {} }""", "tabIcons")]
     [InlineData("""{ "formatVersion": 1, "id": "test", "style": "stroke", "icons": {} }""", "style")]
     [InlineData("""{ "formatVersion": 1, "id": "test", "style": { "mode": "glow" }, "icons": {} }""", "mode")]
     [InlineData("""{ "formatVersion": 1, "id": "test", "style": { "strokeWidth": -1 }, "icons": {} }""", "strokeWidth")]
