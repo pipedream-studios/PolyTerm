@@ -47,7 +47,8 @@
                 IsVisible="False" HorizontalAlignment="Left" Margin="0,0,0,4" />
       </StackPanel>
       <!-- Not TestConnectionResult: the status poll overwrites that within seconds. -->
-      <TextBlock x:Name="ForgetDeviceError" IsVisible="False" Foreground="#FFE05757"
+      <TextBlock x:Name="ForgetDeviceError" IsVisible="False"
+                 Foreground="{DynamicResource PolyTerm.Status.Danger.Text}"
                  TextWrapping="Wrap" FontSize="12" Margin="0,0,0,4" />
     </StackPanel>
 
@@ -56,10 +57,11 @@
       <TextBlock x:Name="TestConnectionResult" TextWrapping="Wrap" FontSize="12" />
     </StackPanel>
 
-    <Border Background="#33FFA500" BorderBrush="#88FFA500" BorderThickness="1"
+    <Border Background="{DynamicResource PolyTerm.Status.Warning.Background}"
+            BorderBrush="{DynamicResource PolyTerm.Status.Warning.Border}" BorderThickness="1"
             CornerRadius="4" Padding="10,6" Margin="0,0,0,4">
       <TextBlock Text="Restart PolyTerm for a changed provider to take effect. Both Bitwarden and KeePass can be logged in/paired from this window without restarting first — Save is only needed to make the provider active for new connections."
-                 Foreground="#FFCC7700" FontSize="12" TextWrapping="Wrap" />
+                 Foreground="{DynamicResource PolyTerm.Status.Warning.Text}" FontSize="12" TextWrapping="Wrap" />
     </Border>
 
     <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Spacing="8" Margin="0,10,0,0">

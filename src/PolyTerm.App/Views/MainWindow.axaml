@@ -15,8 +15,6 @@
   </Window.Resources>
 
   <Window.Styles>
-    <!-- A session tab's chosen colour (right-click the tab, or the connection's default) tints its title;
-         uncoloured tabs keep the theme's normal text colour. -->
     <!-- Session tab headers: Fluent's TabItem defaults (large header font, tall minimum height) made the tab
          strip oversized next to the rest of the window chrome. -->
     <Style Selector="TabItem">
@@ -25,9 +23,6 @@
       <Setter Property="Padding" Value="10,0" />
     </Style>
 
-    <Style Selector="TextBlock.tabTitle.colored">
-      <Setter Property="Foreground" Value="{ReflectionBinding TabColorBrush}" />
-    </Style>
     <Style Selector="Button.ribbon">
       <Setter Property="Background" Value="Transparent" />
       <Setter Property="BorderThickness" Value="0" />
@@ -36,7 +31,7 @@
       <Setter Property="CornerRadius" Value="4" />
     </Style>
     <Style Selector="Button.ribbon:pointerover">
-      <Setter Property="Background" Value="#22808080" />
+      <Setter Property="Background" Value="{DynamicResource PolyTerm.Toolbar.HoverBackground}" />
     </Style>
     <Style Selector="Button.ribbon TextBlock.ribbonIcon">
       <Setter Property="FontSize" Value="20" />
@@ -179,7 +174,8 @@
                   IsVisible="{Binding !ActiveTab.IsRecording, FallbackValue=True}"
                   ToolTip.Tip="Start Recording…">
             <StackPanel>
-              <TextBlock Classes="ribbonIcon" Text="⏺" Foreground="#FF4444" />
+              <TextBlock Classes="ribbonIcon" Text="⏺"
+                         Foreground="{DynamicResource PolyTerm.Recording.Active}" />
               <TextBlock Classes="ribbonLabel" Text="Record" />
             </StackPanel>
           </Button>
@@ -195,7 +191,8 @@
                   IsVisible="{Binding ActiveTab.IsRecordingPaused, FallbackValue=False}"
                   ToolTip.Tip="Resume Recording">
             <StackPanel>
-              <TextBlock Classes="ribbonIcon" Text="⏵" Foreground="#FF4444" />
+              <TextBlock Classes="ribbonIcon" Text="⏵"
+                         Foreground="{DynamicResource PolyTerm.Recording.Active}" />
               <TextBlock Classes="ribbonLabel" Text="Resume" />
             </StackPanel>
           </Button>
@@ -240,12 +237,13 @@
 
     <!-- Import result banner -->
     <Border DockPanel.Dock="Bottom" IsVisible="{Binding HasImportResult}"
-            Background="#4400AA44" Padding="8,4">
+            Background="{DynamicResource PolyTerm.Status.Success.Background}" Padding="8,4">
       <DockPanel>
         <Button DockPanel.Dock="Right" Content="✕" Padding="4,2"
                 VerticalAlignment="Center"
                 Command="{Binding DismissImportCommand}" />
-        <TextBlock Text="{Binding ImportResult}" Foreground="#FF66CC66"
+        <TextBlock Text="{Binding ImportResult}"
+                   Foreground="{DynamicResource PolyTerm.Status.Success.Text}"
                    FontSize="12" VerticalAlignment="Center" TextWrapping="Wrap" />
       </DockPanel>
     </Border>
@@ -261,7 +259,8 @@
             Padding="8,2">
       <DockPanel>
         <StackPanel DockPanel.Dock="Left" Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
-          <Ellipse Width="7" Height="7" Fill="#4CAF50" VerticalAlignment="Center"
+          <Ellipse Width="7" Height="7" VerticalAlignment="Center"
+                   Fill="{DynamicResource PolyTerm.Status.Success.Indicator}"
                    IsVisible="{Binding HasActiveConnections}" />
           <TextBlock Text="{Binding ActiveConnectionsText}" FontSize="12" VerticalAlignment="Center" />
         </StackPanel>
@@ -364,23 +363,25 @@
             <StackPanel Orientation="Horizontal" Spacing="6" Background="Transparent"
                         ToolTip.Tip="{Binding LastErrorMessage}"
                         Loaded="TabHeader_Loaded" DoubleTapped="TabHeader_DoubleTapped">
-              <Ellipse Width="7" Height="7" Fill="#FF4444"
+              <Ellipse Width="7" Height="7" Fill="{DynamicResource PolyTerm.Recording.Active}"
                        IsVisible="{Binding IsRecordingActive}"
                        VerticalAlignment="Center"
                        ToolTip.Tip="Recording"
                        AutomationProperties.AutomationId="RecordingActiveBadge"
                        AutomationProperties.AccessibilityView="Content" />
-              <Ellipse Width="7" Height="7" Fill="#FFAA33"
+              <Ellipse Width="7" Height="7" Fill="{DynamicResource PolyTerm.Recording.Paused}"
                        IsVisible="{Binding IsRecordingPaused}"
                        VerticalAlignment="Center"
                        ToolTip.Tip="Recording paused"
                        AutomationProperties.AutomationId="RecordingPausedBadge"
                        AutomationProperties.AccessibilityView="Content" />
+              <!-- A chosen tab colour (right-click the tab, or the connection's default) tints the title;
+                   uncoloured tabs keep the theme's normal text colour. -->
               <!-- Capped so one long automatic title (e.g. Windows' "Administrator: C:\WINDOWS\...\conhost.exe")
                    doesn't push the tab strip onto extra rows; the full title shows on hover. -->
               <TextBlock Text="{Binding Title}" VerticalAlignment="Center"
                          MaxWidth="240" TextTrimming="CharacterEllipsis" ToolTip.Tip="{Binding Title}"
-                         Classes="tabTitle" Classes.colored="{Binding HasTabColor}"
+                         views:ThemeResource.ForegroundKey="{Binding TabColorKey}"
                          FontFamily="{DynamicResource TerminalFontFamily}" />
               <TextBlock Text="⚠" VerticalAlignment="Center"
                          IsVisible="{Binding LastErrorMessage, Converter={x:Static StringConverters.IsNotNullOrEmpty}}"

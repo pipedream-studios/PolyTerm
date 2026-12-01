@@ -80,14 +80,14 @@ public sealed partial class SessionTabViewModel : ViewModelBase, IDisposable
     /// connection's "tabColor" setting; right-click the tab to change it for this tab only.
     /// </summary>
     [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(TabColorBrush))]
+    [NotifyPropertyChangedFor(nameof(TabColorKey))]
     [NotifyPropertyChangedFor(nameof(HasTabColor))]
     private string? _tabColor;
 
-    public Avalonia.Media.IBrush? TabColorBrush =>
-        TabColors.Find(TabColor) is { } color ? new Avalonia.Media.SolidColorBrush(color) : null;
+    /// <summary>The colour token for <see cref="TabColor"/>, or null for the theme default.</summary>
+    public string? TabColorKey => TabColors.ResourceKey(TabColor);
 
-    public bool HasTabColor => TabColorBrush is not null;
+    public bool HasTabColor => TabColorKey is not null;
 
     /// <summary>Sets <see cref="TabColor"/>; an unknown name or null resets to the theme default.</summary>
     [RelayCommand]

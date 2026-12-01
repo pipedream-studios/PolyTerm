@@ -51,7 +51,7 @@
 
     <!-- Transfer progress bar -->
     <Border DockPanel.Dock="Top" IsVisible="{Binding IsTransferring}"
-            Background="#22007ACC" Padding="6,2">
+            Background="{DynamicResource PolyTerm.Status.Info.Background}" Padding="6,2">
       <StackPanel Orientation="Horizontal" Spacing="8">
         <ProgressBar IsIndeterminate="True" Width="100" Height="8"
                      VerticalAlignment="Center" />
@@ -63,8 +63,9 @@
     <!-- Error banner -->
     <Border DockPanel.Dock="Top"
             IsVisible="{Binding Error, Converter={x:Static StringConverters.IsNotNullOrEmpty}}"
-            Background="#44FF4444" Padding="6,2">
-      <TextBlock Text="{Binding Error}" FontSize="11" Foreground="#FFDD4444"
+            Background="{DynamicResource PolyTerm.Status.Danger.Background}" Padding="6,2">
+      <TextBlock Text="{Binding Error}" FontSize="11"
+                 Foreground="{DynamicResource PolyTerm.Status.Danger.Text}"
                  TextWrapping="Wrap" />
     </Border>
 

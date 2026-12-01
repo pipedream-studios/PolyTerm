@@ -23,8 +23,9 @@
 
     <Border DockPanel.Dock="Top"
             IsVisible="{Binding Error, Converter={x:Static StringConverters.IsNotNullOrEmpty}}"
-            Background="#44FF4444" Padding="6,2" Margin="0,0,0,8">
-      <TextBlock Text="{Binding Error}" FontSize="11" Foreground="#FFDD4444" TextWrapping="Wrap" />
+            Background="{DynamicResource PolyTerm.Status.Danger.Background}" Padding="6,2" Margin="0,0,0,8">
+      <TextBlock Text="{Binding Error}" FontSize="11"
+                 Foreground="{DynamicResource PolyTerm.Status.Danger.Text}" TextWrapping="Wrap" />
     </Border>
 
     <ListBox ItemsSource="{Binding Macros}">

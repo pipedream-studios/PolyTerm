@@ -10,7 +10,8 @@
     <TextBlock x:Name="MessageLabel" TextWrapping="Wrap" FontSize="13" />
     <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Spacing="8">
       <Button x:Name="ActionButton" Content="Delete" Click="Confirm_Click"
-              Foreground="White" Background="#CC2200" />
+              Foreground="{DynamicResource PolyTerm.Button.Destructive.Foreground}"
+              Background="{DynamicResource PolyTerm.Button.Destructive.Background}" />
       <Button Content="Cancel" IsCancel="True" Click="Cancel_Click" />
     </StackPanel>
   </StackPanel>

@@ -8,7 +8,8 @@
         WindowStartupLocation="CenterOwner">
   <StackPanel Margin="16" Spacing="10">
     <TextBlock x:Name="HeadingText" FontSize="13" FontWeight="SemiBold" TextWrapping="Wrap" />
-    <TextBlock x:Name="MessageText" FontSize="12" TextWrapping="Wrap" Foreground="#FFE05757" />
+    <TextBlock x:Name="MessageText" FontSize="12" TextWrapping="Wrap"
+               Foreground="{DynamicResource PolyTerm.Status.Danger.Text}" />
 
     <StackPanel Spacing="4">
       <TextBlock Text="Username" FontSize="12" />

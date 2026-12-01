@@ -15,7 +15,7 @@
     </StackPanel>
 
     <TextBlock x:Name="ErrorText" TextWrapping="Wrap" FontSize="12"
-               Foreground="#FFE05757" IsVisible="False" />
+               Foreground="{DynamicResource PolyTerm.Status.Danger.Text}" IsVisible="False" />
 
     <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Spacing="8" Margin="0,6,0,0">
       <Button x:Name="CancelButton" Content="Cancel" Click="Cancel_Click" IsCancel="True" />
