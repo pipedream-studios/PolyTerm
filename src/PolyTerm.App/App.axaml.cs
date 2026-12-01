@@ -32,6 +32,9 @@ public sealed partial class App : Application
     /// </summary>
     public override void OnFrameworkInitializationCompleted()
     {
+        // SPIKE (#440): themes and icon packs load before the theme is applied and the window is built.
+        PolyTerm.App.Theming.ThemeManager.Initialise(this);
+        PolyTerm.App.Theming.IconPacks.Initialise(Settings.IconPack);
         ApplyTheme(Settings.ThemeVariant);
         ApplyTerminalFontResource();
 
@@ -174,11 +177,6 @@ public sealed partial class App : Application
     public static void ApplyTheme(string variant)
     {
         if (Current is null) return;
-        Current.RequestedThemeVariant = variant switch
-        {
-            "Light" => ThemeVariant.Light,
-            "Dark"  => ThemeVariant.Dark,
-            _       => ThemeVariant.Default,
-        };
+        Current.RequestedThemeVariant = PolyTerm.App.Theming.ThemeManager.Resolve(variant);
     }
 }

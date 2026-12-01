@@ -1,0 +1,24 @@
+{
+  "formatVersion": 1,
+  "id": "nord",
+  "name": "Nord",
+  "base": "Dark",
+  "suggestedTerminalScheme": "Nord",
+  "colors": {
+    "Fluent.Accent": "#88C0D0",
+    "Fluent.WindowBackground": "#2E3440",
+    "Fluent.PanelBackground": "#2E3440",
+    "Fluent.ChromeBackground": "#3B4252",
+    "Fluent.Divider": "#4C566A",
+    "Fluent.TextMuted": "#D8DEE9",
+    "PolyTerm.Toolbar.HoverBackground": "#434C5E",
+    "PolyTerm.Recording.Active": "#BF616A",
+    "PolyTerm.Recording.Paused": "#EBCB8B",
+    "PolyTerm.Broadcast.Background": "#5E81AC",
+    "PolyTerm.Broadcast.Label": "#ECEFF4",
+    "PolyTerm.Status.Success.Indicator": "#A3BE8C",
+    "PolyTerm.Status.Danger.Background": "#55BF616A",
+    "PolyTerm.Status.Danger.Text": "#ECEFF4"
+  },
+  "fonts": { "comment": "Ignored by formatVersion 1 loaders: shows an unknown section being skipped." }
+}

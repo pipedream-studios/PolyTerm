@@ -19,6 +19,9 @@
     <!-- Embedded so MainWindow can also reference it via avares:// for the window's own title-bar
          icon, not just the exe's own icon (which ApplicationIcon above already covers). -->
     <AvaloniaResource Include="Assets\app.ico" />
+    <!-- SPIKE (#440): built-in themes and icon packs, loaded as data. -->
+    <AvaloniaResource Include="Assets\Themes\*.json" />
+    <AvaloniaResource Include="Assets\IconPacks\*.json" />
   </ItemGroup>
 
   <ItemGroup>

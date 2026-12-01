@@ -1,0 +1,24 @@
+{
+  "formatVersion": 1,
+  "id": "classic",
+  "name": "Classic (emoji)",
+  "comment": "SPIKE (#440): today's emoji as a pack, using glyph icons. Shows the format isn't tied to path data or one style.",
+  "style": { "mode": "glyph" },
+  "icons": {
+    "action.connection.new":   { "glyph": "➕" },
+    "action.connection.quick": { "glyph": "⚡" },
+    "action.shell.new":        { "glyph": "🐚" },
+    "action.sftp.toggle":      { "glyph": "📁" },
+    "action.recording.start":  { "glyph": "⏺" },
+    "action.recording.pause":  { "glyph": "⏸" },
+    "action.recording.resume": { "glyph": "⏵" },
+    "action.recording.stop":   { "glyph": "⏹" },
+    "action.broadcast.toggle": { "glyph": "📢" },
+    "action.macros.manage":    { "glyph": "📜" },
+    "action.app.exit":         { "glyph": "🚪" },
+    "tree.folder":             { "glyph": "🗂" },
+    "tree.adhoc":              { "glyph": "🔌" },
+    "sftp.folder":             { "glyph": "📁" },
+    "sftp.file":               { "glyph": "📄" }
+  }
+}

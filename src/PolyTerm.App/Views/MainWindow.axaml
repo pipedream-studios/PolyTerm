@@ -2,6 +2,7 @@
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:vm="using:PolyTerm.App.ViewModels"
         xmlns:views="using:PolyTerm.App.Views"
+        xmlns:theming="using:PolyTerm.App.Theming"
         x:Class="PolyTerm.App.Views.MainWindow"
         x:DataType="vm:MainViewModel"
         Title="PolyTerm"
@@ -35,8 +36,14 @@
       <Setter Property="MinWidth" Value="64" />
       <Setter Property="CornerRadius" Value="4" />
     </Style>
-    <Style Selector="Button.ribbon:pointerover">
-      <Setter Property="Background" Value="#22808080" />
+    <Style Selector="Button.ribbon:pointerover /template/ ContentPresenter">
+      <Setter Property="Background" Value="{DynamicResource PolyTerm.Toolbar.HoverBackground}" />
+    </Style>
+    <Style Selector="Button.ribbon.checked">
+      <Setter Property="Background" Value="{DynamicResource PolyTerm.Toolbar.HoverBackground}" />
+    </Style>
+    <Style Selector="Button.ribbon:disabled theming|IconPresenter">
+      <Setter Property="Opacity" Value="0.4" />
     </Style>
     <Style Selector="Button.ribbon TextBlock.ribbonIcon">
       <Setter Property="FontSize" Value="20" />
@@ -115,11 +122,9 @@
         <MenuItem Header="_Connection Tree" Click="ToggleConnectionTree_Click" />
         <MenuItem Header="_SFTP Sidebar" Click="ToggleSftp_Click" />
         <Separator />
-        <MenuItem Header="_Theme">
-          <MenuItem Header="_Dark"           Click="ThemeDark_Click" />
-          <MenuItem Header="_Light"          Click="ThemeLight_Click" />
-          <MenuItem Header="_System Default" Click="ThemeSystem_Click" />
-        </MenuItem>
+        <!-- SPIKE (#440): filled from the loaded themes and icon packs (MainWindow.Toolbar.cs). -->
+        <MenuItem x:Name="ThemeMenu" Header="_Theme" />
+        <MenuItem x:Name="IconPackMenu" Header="_Icon Pack" />
         <MenuItem Header="Terminal _Appearance…" Click="TerminalAppearance_Click" />
         <MenuItem x:Name="CopyOnSelectMenuItem" Header="C_opy on Select" ToggleType="CheckBox" Click="CopyOnSelect_Click"
                   ToolTip.Tip="Copy terminal text to the clipboard as soon as you finish selecting it with the mouse." />
@@ -139,99 +144,38 @@
             BorderBrush="{DynamicResource SystemControlBackgroundBaseMediumBrush}"
             Background="{DynamicResource SystemControlBackgroundChromeMediumBrush}">
       <Grid ColumnDefinitions="Auto,*,Auto">
-        <StackPanel Grid.Column="0" Orientation="Horizontal" Margin="4" Spacing="0">
+        <!-- SPIKE (#441): built from the saved layout (App.Settings.ToolbarMain) in MainWindow.Toolbar.cs.
+             Items after "spacer" go in the right-hand list. -->
+        <ItemsControl x:Name="ToolbarLeft" Grid.Column="0" Margin="4">
+          <ItemsControl.ItemsPanel>
+            <ItemsPanelTemplate><StackPanel Orientation="Horizontal" /></ItemsPanelTemplate>
+          </ItemsControl.ItemsPanel>
+          <ItemsControl.ItemTemplate>
+            <DataTemplate x:DataType="vm:ToolbarItem">
+              <Panel IsVisible="{Binding IsVisible}">
+                <Border IsVisible="{Binding IsSeparator}" Width="1" Margin="6,6"
+                        Background="{DynamicResource SystemControlBackgroundBaseMediumBrush}" />
+                <Button IsVisible="{Binding IsButton}" Classes="ribbon" Classes.checked="{Binding IsChecked}"
+                        Command="{Binding Command}" IsEnabled="{Binding IsEnabled}"
+                        ToolTip.Tip="{Binding Tooltip}" ToolTip.ShowOnDisabled="True"
+                        AutomationProperties.AutomationId="{Binding AutomationId}">
+                  <StackPanel>
+                    <theming:IconPresenter IconId="{Binding IconId}" FallbackText="{Binding FallbackGlyph}"
+                                           Foreground="{Binding IconBrush}" Size="22" HorizontalAlignment="Center" />
+                    <TextBlock Classes="ribbonLabel" Text="{Binding Label}" />
+                  </StackPanel>
+                </Button>
+              </Panel>
+            </DataTemplate>
+          </ItemsControl.ItemTemplate>
+        </ItemsControl>
 
-          <Button Classes="ribbon" Click="NewConnection_Click" ToolTip.Tip="New SSH Connection…"
-                  AutomationProperties.AutomationId="NewConnectionButton">
-            <StackPanel>
-              <TextBlock Classes="ribbonIcon" Text="➕" />
-              <TextBlock Classes="ribbonLabel" Text="New" />
-            </StackPanel>
-          </Button>
-          <Button Classes="ribbon" Click="QuickConnect_Click" ToolTip.Tip="Quick Connect (Ctrl+Shift+K)"
-                  AutomationProperties.AutomationId="QuickConnectButton">
-            <StackPanel>
-              <TextBlock Classes="ribbonIcon" Text="⚡" />
-              <TextBlock Classes="ribbonLabel" Text="Quick" />
-            </StackPanel>
-          </Button>
-          <Button Classes="ribbon" Click="NewLocalShell_Click" ToolTip.Tip="New Local Shell"
-                  AutomationProperties.AutomationId="NewLocalShellButton">
-            <StackPanel>
-              <TextBlock Classes="ribbonIcon" Text="🐚" />
-              <TextBlock Classes="ribbonLabel" Text="Shell" />
-            </StackPanel>
-          </Button>
-
-          <Border Width="1" Margin="6,6" Background="{DynamicResource SystemControlBackgroundBaseMediumBrush}" />
-
-          <Button Classes="ribbon" Click="ToggleSftp_Click"
-                  IsEnabled="{Binding ActiveTab.CanOpenSftp}"
-                  ToolTip.Tip="{Binding ActiveTab.SftpToolTip, FallbackValue='Toggle SFTP Panel'}"
-                  ToolTip.ShowOnDisabled="True">
-            <StackPanel>
-              <TextBlock Classes="ribbonIcon" Text="📁" />
-              <TextBlock Classes="ribbonLabel" Text="SFTP" />
-            </StackPanel>
-          </Button>
-          <Button Classes="ribbon" Click="StartRecording_Click"
-                  IsEnabled="{Binding ActiveTab, Converter={x:Static ObjectConverters.IsNotNull}}"
-                  IsVisible="{Binding !ActiveTab.IsRecording, FallbackValue=True}"
-                  ToolTip.Tip="Start Recording…">
-            <StackPanel>
-              <TextBlock Classes="ribbonIcon" Text="⏺" Foreground="#FF4444" />
-              <TextBlock Classes="ribbonLabel" Text="Record" />
-            </StackPanel>
-          </Button>
-          <Button Classes="ribbon" Click="ToggleRecordingPause_Click"
-                  IsVisible="{Binding ActiveTab.IsRecordingActive, FallbackValue=False}"
-                  ToolTip.Tip="Pause Recording">
-            <StackPanel>
-              <TextBlock Classes="ribbonIcon" Text="⏸" />
-              <TextBlock Classes="ribbonLabel" Text="Pause" />
-            </StackPanel>
-          </Button>
-          <Button Classes="ribbon" Click="ToggleRecordingPause_Click"
-                  IsVisible="{Binding ActiveTab.IsRecordingPaused, FallbackValue=False}"
-                  ToolTip.Tip="Resume Recording">
-            <StackPanel>
-              <TextBlock Classes="ribbonIcon" Text="⏵" Foreground="#FF4444" />
-              <TextBlock Classes="ribbonLabel" Text="Resume" />
-            </StackPanel>
-          </Button>
-          <Button Classes="ribbon" Click="StopRecording_Click"
-                  IsVisible="{Binding ActiveTab.IsRecording, FallbackValue=False}"
-                  ToolTip.Tip="Stop Recording">
-            <StackPanel>
-              <TextBlock Classes="ribbonIcon" Text="⏹" />
-              <TextBlock Classes="ribbonLabel" Text="Stop" />
-            </StackPanel>
-          </Button>
-
-          <Border Width="1" Margin="6,6" Background="{DynamicResource SystemControlBackgroundBaseMediumBrush}" />
-
-          <Button Classes="ribbon" Command="{Binding ToggleBroadcastCommand}" ToolTip.Tip="Toggle Broadcast Mode">
-            <StackPanel>
-              <TextBlock Classes="ribbonIcon" Text="📢" />
-              <TextBlock Classes="ribbonLabel" Text="Broadcast" />
-            </StackPanel>
-          </Button>
-          <Button Classes="ribbon" Click="Macros_Click" ToolTip.Tip="Manage Macros">
-            <StackPanel>
-              <TextBlock Classes="ribbonIcon" Text="📜" />
-              <TextBlock Classes="ribbonLabel" Text="Macros" />
-            </StackPanel>
-          </Button>
-
-        </StackPanel>
-
-        <Button Grid.Column="2" Classes="ribbon" Click="Exit_Click"
-                Margin="4" ToolTip.Tip="Exit">
-          <StackPanel>
-            <TextBlock Classes="ribbonIcon" Text="🚪" />
-            <TextBlock Classes="ribbonLabel" Text="Exit" />
-          </StackPanel>
-        </Button>
+        <ItemsControl x:Name="ToolbarRight" Grid.Column="2" Margin="4"
+                      ItemTemplate="{Binding #ToolbarLeft.ItemTemplate}">
+          <ItemsControl.ItemsPanel>
+            <ItemsPanelTemplate><StackPanel Orientation="Horizontal" /></ItemsPanelTemplate>
+          </ItemsControl.ItemsPanel>
+        </ItemsControl>
       </Grid>
     </Border>
 
@@ -261,7 +205,7 @@
             Padding="8,2">
       <DockPanel>
         <StackPanel DockPanel.Dock="Left" Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
-          <Ellipse Width="7" Height="7" Fill="#4CAF50" VerticalAlignment="Center"
+          <Ellipse Width="7" Height="7" Fill="{DynamicResource PolyTerm.Status.Success.Indicator}" VerticalAlignment="Center"
                    IsVisible="{Binding HasActiveConnections}" />
           <TextBlock Text="{Binding ActiveConnectionsText}" FontSize="12" VerticalAlignment="Center" />
         </StackPanel>
@@ -339,7 +283,7 @@
                                 IsVisible="{ReflectionBinding CanModify}" />
                     </ContextMenu>
                   </StackPanel.ContextMenu>
-                  <TextBlock Text="{Binding Icon}" />
+                  <theming:IconPresenter IconId="{Binding IconId}" FallbackText="{Binding Icon}" Size="16" />
                   <TextBlock Text="{Binding Name}" />
                 </StackPanel>
               </TreeDataTemplate>
@@ -364,13 +308,13 @@
             <StackPanel Orientation="Horizontal" Spacing="6" Background="Transparent"
                         ToolTip.Tip="{Binding LastErrorMessage}"
                         Loaded="TabHeader_Loaded" DoubleTapped="TabHeader_DoubleTapped">
-              <Ellipse Width="7" Height="7" Fill="#FF4444"
+              <Ellipse Width="7" Height="7" Fill="{DynamicResource PolyTerm.Recording.Active}"
                        IsVisible="{Binding IsRecordingActive}"
                        VerticalAlignment="Center"
                        ToolTip.Tip="Recording"
                        AutomationProperties.AutomationId="RecordingActiveBadge"
                        AutomationProperties.AccessibilityView="Content" />
-              <Ellipse Width="7" Height="7" Fill="#FFAA33"
+              <Ellipse Width="7" Height="7" Fill="{DynamicResource PolyTerm.Recording.Paused}"
                        IsVisible="{Binding IsRecordingPaused}"
                        VerticalAlignment="Center"
                        ToolTip.Tip="Recording paused"

@@ -353,6 +353,9 @@ public sealed partial class ConnectionNodeViewModel : ViewModelBase
     public bool IsAdHoc { get; }
 
     public string Icon => IsFolder ? "🗂" : IsAdHoc ? "🔌" : _tree.GetProtocolIcon(Profile.ProtocolId);
+
+    /// <summary>SPIKE (#440): stable icon id for the selected icon pack; <see cref="Icon"/> is the fallback.</summary>
+    public string IconId => IsFolder ? "tree.folder" : IsAdHoc ? "tree.adhoc" : "protocol." + Profile.ProtocolId;
     public bool CanConnect   => !IsFolder && _tree.IsProtocolAvailable(Profile.ProtocolId, out _);
     public bool CanDuplicate => !IsFolder && !IsAdHoc;
 

@@ -1,0 +1,26 @@
+{
+  "formatVersion": 1,
+  "comment": "SPIKE (#440): default token values for the built-in Dark and Light bases. Every token must exist here, so a theme that leaves one out falls back to its base.",
+  "bases": {
+    "Dark": {
+      "PolyTerm.Toolbar.HoverBackground": "#22808080",
+      "PolyTerm.Recording.Active": "#FF4444",
+      "PolyTerm.Recording.Paused": "#FFAA33",
+      "PolyTerm.Broadcast.Background": "#220000FF",
+      "PolyTerm.Broadcast.Label": "#FFA500",
+      "PolyTerm.Status.Success.Indicator": "#4CAF50",
+      "PolyTerm.Status.Danger.Background": "#44FF4444",
+      "PolyTerm.Status.Danger.Text": "#FFDD4444"
+    },
+    "Light": {
+      "PolyTerm.Toolbar.HoverBackground": "#22808080",
+      "PolyTerm.Recording.Active": "#E53935",
+      "PolyTerm.Recording.Paused": "#E08A00",
+      "PolyTerm.Broadcast.Background": "#220000FF",
+      "PolyTerm.Broadcast.Label": "#C06000",
+      "PolyTerm.Status.Success.Indicator": "#2E7D32",
+      "PolyTerm.Status.Danger.Background": "#33FF4444",
+      "PolyTerm.Status.Danger.Text": "#FFC62828"
+    }
+  }
+}

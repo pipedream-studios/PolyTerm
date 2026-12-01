@@ -10,6 +10,14 @@ internal sealed class AppSettings
     [JsonPropertyName("themeVariant")]
     public string ThemeVariant { get; set; } = "Dark";
 
+    /// <summary>SPIKE (#440): selected icon pack id; null means the default pack.</summary>
+    [JsonPropertyName("iconPack")]
+    public string? IconPack { get; set; }
+
+    /// <summary>SPIKE (#441): main toolbar layout as stable action ids plus "separator" and "spacer"; null means the default.</summary>
+    [JsonPropertyName("toolbarMain")]
+    public List<string>? ToolbarMain { get; set; }
+
     /// <summary>
     /// Default MCP approval policy for state-changing tools (connection_open, terminal_execute,
     /// terminal_send_keys, sftp_write/delete/rename): "Prompt", "Allow", or "Deny". Individual

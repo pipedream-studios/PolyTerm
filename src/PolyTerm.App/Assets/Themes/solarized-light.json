@@ -1,0 +1,20 @@
+{
+  "formatVersion": 1,
+  "id": "solarized-light",
+  "name": "Solarized Light",
+  "base": "Light",
+  "suggestedTerminalScheme": "Solarized Light",
+  "colors": {
+    "Fluent.Accent": "#268BD2",
+    "Fluent.WindowBackground": "#FDF6E3",
+    "Fluent.PanelBackground": "#FDF6E3",
+    "Fluent.ChromeBackground": "#EEE8D5",
+    "Fluent.Divider": "#93A1A1",
+    "Fluent.TextMuted": "#586E75",
+    "PolyTerm.Recording.Active": "#DC322F",
+    "PolyTerm.Recording.Paused": "#B58900",
+    "PolyTerm.Broadcast.Background": "#33CB4B16",
+    "PolyTerm.Broadcast.Label": "#CB4B16",
+    "PolyTerm.Status.Danger.Text": "#FDF6E3"
+  }
+}

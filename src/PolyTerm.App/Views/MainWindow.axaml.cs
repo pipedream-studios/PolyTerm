@@ -47,6 +47,8 @@ public sealed partial class MainWindow : Window
         // Bubbles up from whichever terminal tab did the copying.
         AddHandler(TerminalSurface.TextCopiedEvent, (_, e) => (DataContext as MainViewModel)?.ShowCopiedNotice(e.CharacterCount));
 
+        BuildAppearanceMenus(); // SPIKE (#440): before the macOS native menu mirrors the in-window one.
+
         if (OperatingSystem.IsMacOS())
             UseNativeMenuBar();
     }
@@ -125,6 +127,9 @@ public sealed partial class MainWindow : Window
         base.OnDataContextChanged(e);
         if (DataContext is MainViewModel vm)
         {
+            WireToolbarState(); // SPIKE (#441)
+            if (Environment.GetEnvironmentVariable("POLYTERM_SPIKE_SNAPSHOTS") is { Length: > 0 } snapDir)
+                Opened += (_, _) => _ = RunSpikeSnapshotsAsync(snapDir);
             vm.ConnectionTree.EditRequested   += OnEditRequested;
             vm.ConnectionTree.RenameRequested += OnRenameRequested;
             // A connect can fail off the UI thread; InvokeAsync brings the dialog back onto it.
