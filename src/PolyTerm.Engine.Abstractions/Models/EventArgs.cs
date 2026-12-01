@@ -20,6 +20,14 @@ public sealed class SessionErrorEventArgs : EventArgs
 public sealed class SessionEventArgs : EventArgs
 {
     public required IProtocolSession Session { get; init; }
+
+    /// <summary>
+    /// On <see cref="ISessionManager.SessionOpened"/>, whether the session was opened from a saved profile, so that
+    /// finding no profile with its id later means the profile has been deleted. False for a transient one
+    /// (<see cref="ISessionManager.OpenDirectAsync"/>). Defaults to true, the stricter answer for the MCP approval
+    /// gate. Not set on <see cref="ISessionManager.SessionClosed"/>.
+    /// </summary>
+    public bool IsSaved { get; init; } = true;
 }
 
 /// <summary>Raised via <see cref="IFramebufferChannel.RegionUpdated"/> when a rectangular region of the remote desktop changes.</summary>

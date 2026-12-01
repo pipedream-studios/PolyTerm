@@ -177,6 +177,23 @@ public sealed class SessionManagerTests
         manager.ActiveSessions.Should().BeEmpty();
     }
 
+    /// <summary>The MCP bridge relies on this to tell a deleted connection from a session that was never saved (#369).</summary>
+    [Fact]
+    public async Task SessionOpened_SaysWhetherTheSessionCameFromASavedProfile()
+    {
+        var profile = ProfileWithSavedLogin();
+        var manager = ManagerFor(profile, Mock.Of<ICredentialProvider>(p => p.ProviderId == "vault"), onConnect: _ => { });
+        var reported = new List<bool>();
+        manager.SessionOpened += (_, e) => reported.Add(e.IsSaved);
+        var ct = TestContext.Current.CancellationToken;
+
+        await manager.OpenAsync(profile.Id, ct);
+        await manager.OpenWithLoginAsync(profile.Id, new TypedLogin { Username = "alice", Password = "not-a-real-password" }, ct);
+        await manager.OpenDirectAsync(new ConnectionProfile { Name = "quick", ProtocolId = profile.ProtocolId }, ct);
+
+        reported.Should().Equal(true, true, false);
+    }
+
     private static ConnectionProfile ProfileWithSavedLogin() => new()
     {
         Name = "win",

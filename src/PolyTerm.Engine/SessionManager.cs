@@ -60,7 +60,7 @@ internal sealed class SessionManager : ISessionManager
     {
         var profile = await _profiles.ResolveAsync(profileId, ct).ConfigureAwait(false);
         _logger.LogInformation("Opening session for profile {ProfileId} ({Protocol})", profileId, profile.ProtocolId);
-        return await OpenCoreAsync(profile, login: null, ct).ConfigureAwait(false);
+        return await OpenCoreAsync(profile, login: null, isSaved: true, ct).ConfigureAwait(false);
     }
 
     /// <summary>
@@ -73,7 +73,7 @@ internal sealed class SessionManager : ISessionManager
     {
         var profile = await _profiles.ResolveAsync(profileId, ct).ConfigureAwait(false);
         _logger.LogInformation("Opening session for profile {ProfileId} ({Protocol}) with a typed login", profileId, profile.ProtocolId);
-        return await OpenCoreAsync(WithLogin(profile, login), login, ct).ConfigureAwait(false);
+        return await OpenCoreAsync(WithLogin(profile, login), login, isSaved: true, ct).ConfigureAwait(false);
     }
 
     /// <summary>
@@ -117,7 +117,7 @@ internal sealed class SessionManager : ISessionManager
     public Task<IProtocolSession> OpenDirectAsync(ConnectionProfile profile, CancellationToken ct = default)
     {
         _logger.LogInformation("Opening direct session ({Protocol})", profile.ProtocolId);
-        return OpenCoreAsync(profile, login: null, ct);
+        return OpenCoreAsync(profile, login: null, isSaved: false, ct);
     }
 
     /// <summary>
@@ -141,7 +141,7 @@ internal sealed class SessionManager : ISessionManager
     /// (jump hops still resolve their own), and there's no refresh delegate: that would mean keeping the typed
     /// password.
     /// </remarks>
-    private async Task<IProtocolSession> OpenCoreAsync(ConnectionProfile profile, TypedLogin? login, CancellationToken ct)
+    private async Task<IProtocolSession> OpenCoreAsync(ConnectionProfile profile, TypedLogin? login, bool isSaved, CancellationToken ct)
     {
         var descriptor = _registry.Find(profile.ProtocolId)
             ?? throw new InvalidOperationException($"Unknown protocol '{profile.ProtocolId}'.");
@@ -195,7 +195,7 @@ internal sealed class SessionManager : ISessionManager
                 throw;
             }
 
-            SessionOpened?.Invoke(this, new SessionEventArgs { Session = session });
+            SessionOpened?.Invoke(this, new SessionEventArgs { Session = session, IsSaved = isSaved });
             return session;
         }
         finally
