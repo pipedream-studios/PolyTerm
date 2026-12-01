@@ -122,12 +122,12 @@ public sealed class ActionRegistryTests : IDisposable
     }
 
     [Fact]
-    public void WithNoTab_RecordIsDisabled_AndSftpStaysEnabled()
+    public void WithNoTab_RecordAndSftpAreDisabled()
     {
         VisibleRecordingActions().Should().Equal("start");
         Action("action.recording.start").IsEnabled.Should().BeFalse();
         Action("action.recording.toggle").IsEnabled.Should().BeFalse();
-        Action("action.sftp.toggle").IsEnabled.Should().BeTrue("the toolbar has always left SFTP enabled with no tab open");
+        Action("action.sftp.toggle").IsEnabled.Should().BeFalse("there is no session to browse (issue #463)");
         Action("action.sftp.toggle").ToolTip.Should().Be("Toggle SFTP Panel");
         Toggle().Should().Be(("Record", "Start Recording…", "⏺", "action.recording.start", "PolyTerm.Recording.Active"));
     }
@@ -188,7 +188,7 @@ public sealed class ActionRegistryTests : IDisposable
         VisibleRecordingActions().Should().Equal("start");
         Action("action.recording.start").IsEnabled.Should().BeFalse();
         idle.CanOpenSftp.Should().BeFalse();
-        Action("action.sftp.toggle").IsEnabled.Should().BeTrue();
+        Action("action.sftp.toggle").IsEnabled.Should().BeFalse();
     }
 
     [Fact]

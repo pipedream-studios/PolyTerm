@@ -2,8 +2,8 @@
 
 An icon set holds icons by stable ID, so changing the set changes every icon at once. Themes use
 them ([#442](https://github.com/pipedream-studios/PolyTerm/issues/442)); there is no menu for
-picking one. The main toolbar, the connection tree, session tabs and the SFTP browser's rows and its
-Up and Refresh buttons draw their icons this way.
+picking one. The main toolbar, the connection tree, session tabs and the SFTP browser (its rows, and
+its Up, Refresh, Download and Upload buttons) draw their icons this way.
 
 **Tab icons are up to the set.** A set shows the protocol's icon on each session tab unless it says
 `"tabIcons": false`. `classic` says so: tabs had no icon before icon sets, and the default look
@@ -32,7 +32,7 @@ To try the other set before then, start PolyTerm with `POLYTERM_ICON_SET=lucide`
 | `action.<area>.<verb>` | Actions. An action's ID is its icon ID (`Actions/ActionRegistry.cs`) |
 | `protocol.<id>` | Protocols, in the connection tree and on tabs (`IProtocolDescriptor.IconId`) |
 | `tree.folder`, `tree.adhoc` | The connection tree: folders, and detected COM ports |
-| `sftp.folder`, `sftp.file`, `sftp.up`, `sftp.refresh` | The SFTP browser |
+| `sftp.folder`, `sftp.file`, `sftp.up`, `sftp.refresh`, `sftp.download`, `sftp.upload` | The SFTP browser |
 
 IDs are a public contract: add to them, but don't rename one that has shipped.
 

@@ -48,6 +48,8 @@
     "sftp.folder":                  { "glyph": "📁" },
     "sftp.file":                    { "glyph": "📄" },
     "sftp.up":                      { "glyph": "↑" },
-    "sftp.refresh":                 { "glyph": "⟳" }
+    "sftp.refresh":                 { "glyph": "⟳" },
+    "sftp.download":                { "glyph": "↓" },
+    "sftp.upload":                  { "glyph": "↑" }
   }
 }

@@ -44,6 +44,8 @@
     "sftp.folder": "folder",
     "sftp.file": "file",
     "sftp.up": "arrow-up",
-    "sftp.refresh": "refresh-cw"
+    "sftp.refresh": "refresh-cw",
+    "sftp.download": "download",
+    "sftp.upload": "upload"
   }
 }
