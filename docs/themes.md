@@ -6,7 +6,9 @@ View → Theme, or in the command palette ("Theme: …"). Switching applies whil
 choice is saved. Colours of one theme can't be mixed with the icons of another.
 
 Terminals have their own colour schemes (View → Terminal Appearance), which themes don't change.
-The macOS menu bar, the window title bars and Fluent's popups and menus aren't themed.
+The macOS menu bar and the window title bars stay native. Fluent's own controls, such as buttons,
+text boxes, popups and menus, take the accent but otherwise mostly keep Fluent's Dark or Light
+colours.
 
 ## Built-in themes
 
