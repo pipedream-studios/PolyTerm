@@ -78,7 +78,8 @@ shared extension method (matching the tunnels/jump-host pattern) is the better l
 A newer example of the same scalar-in-`Settings` pattern, this time genuinely protocol-agnostic
 rather than SSH-specific: the MCP approval gate's per-connection policy override lives at
 `Settings["mcpPolicy"]` (`"Allow"`/`"Deny"`/`"Prompt"`, checked by
-`ApprovalGateService.ResolvePolicy` — see `docs/architecture.md`'s MCP section). Every protocol's
+`ApprovalGateService.ResolvePolicy`, re-read from the store for actions on an open session — see
+`docs/architecture.md`'s MCP section). Every protocol's
 `ConnectionProfile` can carry this key regardless of what protocol-specific settings it also has,
 which is exactly the point of keeping `Settings` opaque to the storage layer — a cross-cutting,
 non-protocol-specific setting fits the same dictionary with zero schema changes anywhere.

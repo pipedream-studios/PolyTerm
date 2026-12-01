@@ -201,6 +201,15 @@ MCP client (e.g. Claude Code)
   else Prompt (blocks on a real ConfirmDialog on the UI thread, one dialog at a time)
 ```
 
+An action on an open session is checked against the policy as it stands now (#369), not the copy of the
+profile the session was opened with. For a saved connection the bridge reads `mcpPolicy` from the store
+before each check, so editing the connection applies without reconnecting, and if the store can't be
+read the action doesn't run. A session that was never saved (Quick Connect, local shell, detected COM
+port) keeps its own settings; `SessionEventArgs.IsSaved` is what tells it apart from a connection
+deleted while open. A deleted one is denied if the session's own settings resolve to `Deny`, and
+prompts otherwise. The bridge has only the settings from when the session opened to go on, so a `Deny`
+set after that doesn't outlast the connection being deleted: its next action prompts.
+
 `McpBridgeService` never called `ISessionManager.OpenAsync` at all until `connection_open` was
 added — every tool before that only ever *observed* sessions the GUI had already opened, tracked in
 its own `Dictionary<Guid, SessionEntry>` populated by subscribing to `SessionOpened`/`SessionClosed`.

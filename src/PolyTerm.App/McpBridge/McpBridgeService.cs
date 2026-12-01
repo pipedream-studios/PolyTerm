@@ -79,6 +79,9 @@ internal sealed class McpBridgeService : IDisposable, IAsyncDisposable
         /// </summary>
         public EventHandler<FramebufferRegionUpdatedEventArgs>? FramebufferRegionHandler { get; init; }
 
+        /// <summary><see cref="SessionEventArgs.IsSaved"/> from the event that announced the session.</summary>
+        public required bool IsSaved { get; init; }
+
         /// <summary>
         /// The session's shell as identified by <c>terminal_execute</c>'s probe; null until probed, and reset when a
         /// command may have switched shells or a marker never arrived.
@@ -201,7 +204,7 @@ internal sealed class McpBridgeService : IDisposable, IAsyncDisposable
             fb.RegionUpdated += fbHandler;
         }
 
-        var entry = new SessionEntry(session, buffer, fbVersion) { FramebufferRegionHandler = fbHandler };
+        var entry = new SessionEntry(session, buffer, fbVersion) { FramebufferRegionHandler = fbHandler, IsSaved = e.IsSaved };
         lock (_lock) { _tracked[session.SessionId] = entry; }
 
         if (session.Terminal is { } terminal)
@@ -777,7 +780,7 @@ internal sealed class McpBridgeService : IDisposable, IAsyncDisposable
         if (entry.Session.Terminal is null)
             throw new InvalidOperationException("Session has no terminal.");
 
-        var approval = await GateCheckAsync(McpAction.TerminalExecute, entry.Session.Profile, command, ct).ConfigureAwait(false);
+        var approval = await GateCheckAsync(McpAction.TerminalExecute, entry, command, ct).ConfigureAwait(false);
 
         var deadline = DateTime.UtcNow.AddSeconds(timeout);
         var switches = ShellSentinel.SwitchesShell(command);
@@ -895,7 +898,7 @@ internal sealed class McpBridgeService : IDisposable, IAsyncDisposable
         if (entry.Session.Terminal is null)
             throw new InvalidOperationException("Session has no terminal.");
 
-        var approval = await GateCheckAsync(McpAction.TerminalSendKeys, entry.Session.Profile, EscapeForDisplay(keys), ct).ConfigureAwait(false);
+        var approval = await GateCheckAsync(McpAction.TerminalSendKeys, entry, EscapeForDisplay(keys), ct).ConfigureAwait(false);
 
         await entry.Session.Terminal
             .SendInputAsync(Encoding.UTF8.GetBytes(keys), ct)
@@ -1066,7 +1069,7 @@ internal sealed class McpBridgeService : IDisposable, IAsyncDisposable
         if (entry.Session.FileTransfer is null)
             throw new InvalidOperationException("Session has no SFTP channel.");
 
-        var approval = await GateCheckAsync(McpAction.SftpWrite, entry.Session.Profile, $"write {path}", ct).ConfigureAwait(false);
+        var approval = await GateCheckAsync(McpAction.SftpWrite, entry, $"write {path}", ct).ConfigureAwait(false);
 
         var bytes = new UTF8Encoding(false).GetBytes(content);
         using var ms = new MemoryStream(bytes);
@@ -1084,7 +1087,7 @@ internal sealed class McpBridgeService : IDisposable, IAsyncDisposable
         if (entry.Session.FileTransfer is null)
             throw new InvalidOperationException("Session has no SFTP channel.");
 
-        var approval = await GateCheckAsync(McpAction.SftpDelete, entry.Session.Profile, $"delete {path}", ct).ConfigureAwait(false);
+        var approval = await GateCheckAsync(McpAction.SftpDelete, entry, $"delete {path}", ct).ConfigureAwait(false);
 
         await entry.Session.FileTransfer.DeleteAsync(path, ct).ConfigureAwait(false);
 
@@ -1101,7 +1104,7 @@ internal sealed class McpBridgeService : IDisposable, IAsyncDisposable
         if (entry.Session.FileTransfer is null)
             throw new InvalidOperationException("Session has no SFTP channel.");
 
-        var approval = await GateCheckAsync(McpAction.SftpRename, entry.Session.Profile, $"rename {source} -> {destination}", ct).ConfigureAwait(false);
+        var approval = await GateCheckAsync(McpAction.SftpRename, entry, $"rename {source} -> {destination}", ct).ConfigureAwait(false);
 
         await entry.Session.FileTransfer.RenameAsync(source, destination, ct).ConfigureAwait(false);
 
@@ -1261,7 +1264,7 @@ internal sealed class McpBridgeService : IDisposable, IAsyncDisposable
         var button = @params.TryGetProperty("button", out var b) ? b.GetString() ?? "left" : "left";
 
         var entry = GetEntry(sessionId);
-        var approval = await GateCheckAsync(McpAction.FramebufferClick, entry.Session.Profile, $"click ({button}) at ({x}, {y})", ct).ConfigureAwait(false);
+        var approval = await GateCheckAsync(McpAction.FramebufferClick, entry, $"click ({button}) at ({x}, {y})", ct).ConfigureAwait(false);
 
         var pointerButton = button.ToLowerInvariant() switch
         {
@@ -1283,7 +1286,7 @@ internal sealed class McpBridgeService : IDisposable, IAsyncDisposable
         var text      = @params.GetProperty("text").GetString()!;
 
         var entry = GetEntry(sessionId);
-        var approval = await GateCheckAsync(McpAction.FramebufferType, entry.Session.Profile, $"type {text.Length} character(s)", ct).ConfigureAwait(false);
+        var approval = await GateCheckAsync(McpAction.FramebufferType, entry, $"type {text.Length} character(s)", ct).ConfigureAwait(false);
 
         foreach (var c in text)
         {
@@ -1318,7 +1321,7 @@ internal sealed class McpBridgeService : IDisposable, IAsyncDisposable
         var key       = @params.GetProperty("key").GetString()!;
 
         var entry = GetEntry(sessionId);
-        var approval = await GateCheckAsync(McpAction.FramebufferKey, entry.Session.Profile, $"press {key}", ct).ConfigureAwait(false);
+        var approval = await GateCheckAsync(McpAction.FramebufferKey, entry, $"press {key}", ct).ConfigureAwait(false);
 
         await SendKeyToSessionAsync(entry, key, KeyEventKind.Press, ct).ConfigureAwait(false);
         await SendKeyToSessionAsync(entry, key, KeyEventKind.Release, ct).ConfigureAwait(false);
@@ -1362,7 +1365,7 @@ internal sealed class McpBridgeService : IDisposable, IAsyncDisposable
         if (entry.Session.Web is not { } web)
             throw new InvalidOperationException("Session has no embedded web view.");
 
-        var approval = await GateCheckAsync(McpAction.WebNavigate, entry.Session.Profile, $"navigate to {url}", ct).ConfigureAwait(false);
+        var approval = await GateCheckAsync(McpAction.WebNavigate, entry, $"navigate to {url}", ct).ConfigureAwait(false);
         await web.NavigateAsync(new Uri(url), ct).ConfigureAwait(false);
         return new { ok = true, approval = approval.ToResponse() };
     }
@@ -1402,7 +1405,7 @@ internal sealed class McpBridgeService : IDisposable, IAsyncDisposable
         if (entry.Session.Web is not { } web)
             throw new InvalidOperationException("Session has no embedded web view.");
 
-        var approval = await GateCheckAsync(McpAction.WebInvokeScript, entry.Session.Profile, $"run script: {script}", ct).ConfigureAwait(false);
+        var approval = await GateCheckAsync(McpAction.WebInvokeScript, entry, $"run script: {script}", ct).ConfigureAwait(false);
         var result = await web.InvokeScriptAsync(script, ct).ConfigureAwait(false);
         return new { result, approval = approval.ToResponse() };
     }
@@ -1450,6 +1453,44 @@ internal sealed class McpBridgeService : IDisposable, IAsyncDisposable
         });
 
     // ── Helpers ──────────────────────────────────────────────────────────────
+
+    /// <summary>
+    /// Gate-checks an action on an open session, against the approval policy that applies to it now rather than the
+    /// one it had when it opened (issue #369).
+    /// </summary>
+    private async Task<ApprovalDecision> GateCheckAsync(McpAction action, SessionEntry entry, string detail, CancellationToken ct)
+    {
+        var profile = await CurrentProfileForApprovalAsync(entry, ct).ConfigureAwait(false);
+        return await GateCheckAsync(action, profile, detail, ct).ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// The session's own profile, which dates from when it opened, with the approval policy brought up to date:
+    /// <list type="bullet">
+    /// <item>a saved connection uses the policy saved now, including none (the app-wide default);</item>
+    /// <item>a session that was never saved keeps its own;</item>
+    /// <item>a connection deleted since the session opened is denied if the session's own settings resolve to Deny,
+    /// and prompts otherwise, so deleting it can't leave an Allow behind.</item>
+    /// </list>
+    /// Only the policy is replaced, so that the prompt names the connection as the rest of the app shows the session.
+    /// If the store can't be read this throws, and the action doesn't run. <c>GetByIdAsync</c> is enough because
+    /// folders don't pass settings down.
+    /// </summary>
+    private async Task<ConnectionProfile> CurrentProfileForApprovalAsync(SessionEntry entry, CancellationToken ct)
+    {
+        var opened = entry.Session.Profile;
+        if (!entry.IsSaved) return opened;
+
+        var settings = new Dictionary<string, JsonElement>(opened.Settings);
+        if (await _profiles.GetByIdAsync(opened.Id, ct).ConfigureAwait(false) is not { } saved)
+            settings["mcpPolicy"] = JsonSerializer.SerializeToElement(ApprovalGateService.ResolvePolicy(opened) == "Deny" ? "Deny" : "Prompt");
+        else if (saved.Settings.TryGetValue("mcpPolicy", out var policy))
+            settings["mcpPolicy"] = policy;
+        else
+            settings.Remove("mcpPolicy");
+
+        return new ConnectionProfile { Id = opened.Id, Name = opened.Name, ProtocolId = opened.ProtocolId, Settings = settings };
+    }
 
     /// <summary>
     /// Returns the gate's decision, which every gated tool reports in its response as <c>approval</c> (#228), so
