@@ -19,6 +19,9 @@ internal sealed class ThemeManager
     public const string Light = "Light";
     public const string FollowSystem = "Default";
 
+    /// <summary>The Fluent resource behind a ListBox's background.</summary>
+    private const string ListBackgroundKey = "SystemControlBackgroundChromeMediumLowBrush";
+
     // Fluent looks these up from inside its own resources, which a theme dictionary of the app's doesn't
     // reach: an accent only takes effect as a plain application resource, so it is set and removed on each
     // switch. The darker and lighter shades are what its controls use under the pointer and while pressed.
@@ -125,6 +128,10 @@ internal sealed class ThemeManager
             if (name == ThemeBase.Accent) continue;
             dictionary[ThemeBase.FluentNames.GetValueOrDefault(name) ?? name] = new SolidColorBrush(color);
         }
+        // A list's background is a Fluent grey of its own, which would sit oddly in the theme's panels, such
+        // as the SFTP browser's.
+        if (definition.Overrides.TryGetValue(ThemeBase.PanelBackground, out var panel))
+            dictionary[ListBackgroundKey] = new SolidColorBrush(panel);
         foreach (var (iconId, color) in definition.IconColors)
             dictionary[IconPresenter.OwnColourKey(iconId)] = new SolidColorBrush(color);
 

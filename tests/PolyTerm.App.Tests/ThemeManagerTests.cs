@@ -57,6 +57,7 @@ public sealed class ThemeManagerTests : IDisposable
         public Border Chrome { get; } = new();
         public Border Recording { get; } = new();
         public CheckBox CheckBox { get; } = new() { IsChecked = true, Content = "x" };
+        public ListBox List { get; } = new() { ItemsSource = new[] { "a" } };
         public IconPresenter Icon { get; }
 
         public Probe(string iconId = "tree.folder")
@@ -64,7 +65,7 @@ public sealed class ThemeManagerTests : IDisposable
             Icon = new IconPresenter { IconId = iconId };
             Chrome.Bind(Border.BackgroundProperty, Chrome.GetResourceObservable("SystemControlBackgroundChromeMediumBrush"));
             Recording.Bind(Border.BackgroundProperty, Recording.GetResourceObservable("PolyTerm.Recording.Active"));
-            Window = new Window { Content = new StackPanel { Children = { Chrome, Recording, CheckBox, Icon } } };
+            Window = new Window { Content = new StackPanel { Children = { Chrome, Recording, CheckBox, List, Icon } } };
             Window.Show();
             Dispatcher.UIThread.RunJobs();
         }
@@ -105,8 +106,10 @@ public sealed class ThemeManagerTests : IDisposable
         var probe = new Probe();
         Apply(manager, "polyterm", "Dark");
         var (chrome, recording, accent) = (ColorOf(probe.Chrome.Background), ColorOf(probe.Recording.Background), probe.Accent);
+        var list = ColorOf(probe.List.Background);
 
         Apply(manager, "nord", "Dark");
+        ColorOf(probe.List.Background).Should().Be(Hex(0x2E3440), "a list takes the theme's panel colour");
         ColorOf(probe.Chrome.Background).Should().Be(Hex(0x3B4252));
         ColorOf(probe.Recording.Background).Should().Be(Hex(0xD9848C));
         probe.Accent.Should().Be(Hex(0x5E81AC), "Fluent's own controls take the theme's accent");
@@ -122,6 +125,7 @@ public sealed class ThemeManagerTests : IDisposable
         ColorOf(probe.Chrome.Background).Should().Be(chrome);
         ColorOf(probe.Recording.Background).Should().Be(recording);
         probe.Accent.Should().Be(accent, "the accent goes back too");
+        ColorOf(probe.List.Background).Should().Be(list);
         probe.Window.Close();
     }
 
