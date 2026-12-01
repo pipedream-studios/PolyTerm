@@ -18,6 +18,7 @@ internal sealed class ThemeBase(Func<string, bool, Color?> lookup)
     public const string WindowBackground = "Fluent.WindowBackground";
     public const string PanelBackground = "Fluent.PanelBackground";
     public const string ChromeBackground = "Fluent.ChromeBackground";
+    public const string Divider = "Fluent.Divider";
     public const string TextMuted = "Fluent.TextMuted";
 
     /// <summary>The Fluent resource behind the text colour. A theme can't set it.</summary>
@@ -33,7 +34,7 @@ internal sealed class ThemeBase(Func<string, bool, Color?> lookup)
         [WindowBackground]   = "SystemRegionBrush",
         [PanelBackground]    = "SystemControlBackgroundAltHighBrush",
         [ChromeBackground]   = "SystemControlBackgroundChromeMediumBrush",
-        ["Fluent.Divider"]   = "SystemControlBackgroundBaseMediumBrush",
+        [Divider]            = "SystemControlBackgroundBaseMediumBrush",
         [TextMuted]          = "SystemControlForegroundBaseMediumBrush",
     };
 

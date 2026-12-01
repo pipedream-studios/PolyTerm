@@ -6,9 +6,10 @@ View → Theme, or in the command palette ("Theme: …"). Switching applies whil
 choice is saved. Colours of one theme can't be mixed with the icons of another.
 
 Terminals have their own colour schemes (View → Terminal Appearance), which themes don't change.
-The macOS menu bar and the window title bars stay native. Fluent's own controls, such as buttons,
-text boxes, popups and menus, take the accent but otherwise mostly keep Fluent's Dark or Light
-colours.
+The macOS menu bar and the window title bars stay native. Fluent's own controls (menus, drop-downs,
+tooltips, buttons, text boxes, tabs and the rest) take the theme's accent, and their surfaces follow
+the window, panel, toolbar and divider colours it sets ([how](#fluents-own-controls)). Text stays
+Fluent's: white on Dark, black on Light.
 
 ## Built-in themes
 
@@ -75,13 +76,26 @@ later additions (such as `fonts`) don't break older versions.
 |---|---|
 | `Fluent.Accent` | Checkboxes, the selected tab's line, selections and other highlights. Fluent's darker and lighter shades are derived from it |
 | `Fluent.WindowBackground` | Windows and dialogs |
-| `Fluent.PanelBackground` | Panels such as the SFTP browser, including lists |
-| `Fluent.ChromeBackground` | The toolbar |
+| `Fluent.PanelBackground` | Panels such as the SFTP browser, including lists, and the fill of text boxes |
+| `Fluent.ChromeBackground` | The toolbar, and Fluent's menus, drop-downs and tooltips |
 | `Fluent.Divider` | Divider lines |
 | `Fluent.TextMuted` | Secondary text |
 
 The normal text colour can't be set: it comes from the variant's base, white on Dark and black on
 Light. Anything a variant leaves out keeps the base's colour.
+
+### Fluent's own controls
+
+Each Fluent control draws its colours from a small base palette. A theme that sets a window, panel,
+toolbar or divider colour gives Fluent a palette made from them (`Themes/FluentPalette.cs`), so
+controls that no theme names, such as a drop-down's list or a tooltip, follow without a name of
+their own. Anything the palette doesn't cover stays Fluent's.
+
+Fluent works its colours out the first time they're asked for and doesn't redo that when the palette
+changes. So each theme with colours of its own gets its own copy of Fluent, with the palette set
+before it is used, and `ThemeManager` swaps the copy in on a switch. The themes that leave those
+colours alone, the default among them, use the original, so their look doesn't change. A new theme
+needs nothing for this. A new Fluent colour only needs a name if it's worth setting on its own.
 
 ### Icon colours
 

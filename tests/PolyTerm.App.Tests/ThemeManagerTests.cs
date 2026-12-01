@@ -22,8 +22,14 @@ namespace PolyTerm.App.Tests;
 public sealed class ThemeManagerTests : IDisposable
 {
     private bool _systemIsDark = true;
+    private ThemeManager? _manager;
 
-    public void Dispose() => IconLibrary.Use(null);
+    public void Dispose()
+    {
+        // The test app is shared: leave it with the stock Fluent and the default theme.
+        _manager?.Apply(BuiltInThemes.DefaultId, ThemeManager.FollowSystem);
+        IconLibrary.Use(null);
+    }
 
     private static Color Hex(uint rgb) => new(255, (byte)(rgb >> 16), (byte)(rgb >> 8), (byte)rgb);
 
@@ -35,8 +41,26 @@ public sealed class ThemeManagerTests : IDisposable
         var app = ThemeTestHost.FluentApp();
         var themes = BuiltInThemes.Load(ThemeBase.FromApplication(app), new ListLogger()).ToList();
         themes.AddRange(extraThemes.Select(json => ThemeTestHost.Load(json, new ListLogger())!));
-        return new ThemeManager(app, themes, () => _systemIsDark);
+        return _manager = new ThemeManager(app, themes, () => _systemIsDark);
     }
+
+    /// <summary>The colour behind a Fluent resource, as it is in the theme in use.</summary>
+    private static Color Fluent(string key)
+    {
+        var app = Application.Current!;
+        app.TryGetResource(key, app.ActualThemeVariant, out var value).Should().BeTrue($"Fluent has {key}");
+        return ColorOf((IBrush)value!);
+    }
+
+    /// <summary>
+    /// What Fluent's own controls draw on, and what they draw on it. Menus and pop-ups come up in windows of
+    /// their own, which a test can't capture, so what they are painted with is looked up instead.
+    /// </summary>
+    private static readonly string[] s_fluentSurfaces =
+    [
+        "MenuFlyoutPresenterBackground", "ComboBoxDropDownBackground", "ToolTipBackground", "FlyoutPresenterBackground",
+        "ButtonBackground", "TextControlBackground", "TextControlBackgroundFocused",
+    ];
 
     /// <summary>Dark and Light variants that differ, with one icon coloured differently in each.</summary>
     private static string TwoColourTheme => ThemeTestHost.Theme(
@@ -127,6 +151,71 @@ public sealed class ThemeManagerTests : IDisposable
         probe.Accent.Should().Be(accent, "the accent goes back too");
         ColorOf(probe.List.Background).Should().Be(list);
         probe.Window.Close();
+    }
+
+    [AvaloniaFact]
+    public void FluentsOwnControls_TakeTheThemesColours_AndTheDefaultKeepsFluentsOwn()
+    {
+        var manager = Manager();
+        Apply(manager, "polyterm", "Dark");
+        var stock = s_fluentSurfaces.ToDictionary(key => key, Fluent);
+        var stockText = Fluent("SystemControlForegroundBaseHighBrush");
+
+        Apply(manager, "nord", "Dark");
+        Fluent("MenuFlyoutPresenterBackground").Should().Be(Hex(0x3B4252), "menus take the toolbar colour");
+        Fluent("ComboBoxDropDownBackground").Should().Be(Hex(0x3B4252));
+        Fluent("ToolTipBackground").Should().Be(Hex(0x3B4252));
+        Fluent("SystemRegionBrush").Should().Be(Hex(0x2E3440));
+        Application.Current!.Styles.OfType<Avalonia.Themes.Fluent.FluentTheme>().Should().ContainSingle();
+
+        Apply(manager, "solarized-light", "Light");
+        Fluent("MenuFlyoutPresenterBackground").Should().Be(Hex(0xEEE8D5));
+        Fluent("ComboBoxDropDownBackground").Should().Be(Hex(0xEEE8D5));
+
+        // Back to the default theme, in Dark and in Light, and the control colours are Fluent's again.
+        Apply(manager, "polyterm", "Dark");
+        foreach (var (key, color) in stock) Fluent(key).Should().Be(color, key);
+        Fluent("SystemControlForegroundBaseHighBrush").Should().Be(stockText);
+        Application.Current.Styles.OfType<Avalonia.Themes.Fluent.FluentTheme>().Should().ContainSingle();
+
+        Apply(manager, "polyterm", "Light");
+        Fluent("MenuFlyoutPresenterBackground").Should().NotBe(Hex(0xEEE8D5));
+    }
+
+    [AvaloniaFact]
+    public void InEveryBuiltInTheme_FluentsControlsCanBeRead()
+    {
+        var manager = Manager();
+        var problems = new List<string>();
+        foreach (var theme in manager.Themes)
+        {
+            foreach (var appearance in new[] { ThemeManager.Dark, ThemeManager.Light })
+            {
+                Apply(manager, theme.Id, appearance);
+                var text = Fluent("SystemControlForegroundBaseHighBrush");
+                var window = Fluent("SystemRegionBrush");
+                foreach (var key in s_fluentSurfaces)
+                {
+                    // Translucent fills, such as a button's, show the window through them.
+                    var surface = ColorContrast.Over(Fluent(key), window);
+                    var ratio = ColorContrast.Ratio(text, surface);
+                    if (ratio < ColorContrast.Text) problems.Add($"{theme.Id}/{appearance}: text on {key} is {ratio:0.0}:1");
+                }
+            }
+        }
+        problems.Should().BeEmpty();
+    }
+
+    [AvaloniaFact]
+    public void AThemeThatOnlySetsTheAccent_KeepsFluentsOwnColours()
+    {
+        var manager = Manager(ThemeTestHost.Theme(dark: "\"colors\": { \"Fluent.Accent\": \"#FF8800\" }", id: "accent-only"));
+        Apply(manager, "polyterm", "Dark");
+        var menu = Fluent("MenuFlyoutPresenterBackground");
+
+        Apply(manager, "accent-only", "Dark");
+        Fluent("MenuFlyoutPresenterBackground").Should().Be(menu);
+        Application.Current!.Styles.OfType<Avalonia.Themes.Fluent.FluentTheme>().Should().ContainSingle();
     }
 
     [AvaloniaFact]

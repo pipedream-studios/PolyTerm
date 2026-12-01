@@ -2,6 +2,7 @@ using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Media;
 using Avalonia.Styling;
+using Avalonia.Themes.Fluent;
 using PolyTerm.App.Icons;
 
 namespace PolyTerm.App.Themes;
@@ -35,7 +36,16 @@ internal sealed class ThemeManager
     private readonly Application _app;
     private readonly Func<bool> _systemIsDark;
     private readonly Dictionary<(string Id, bool Dark), ThemeVariant> _variants = [];
+    private readonly Dictionary<(string Id, bool Dark), ColorPaletteResources> _palettes = [];
+    private readonly Dictionary<string, FluentTheme> _fluents = [];
     private readonly ThemeDefinition _default;
+
+    // Fluent works out its controls' colours when it is first asked for them, and doesn't redo that when its
+    // base palette changes. So each theme with colours of its own gets a Fluent of its own, with the palette
+    // set before it is used, and the app's Fluent is swapped on each switch. The stock one is kept for the
+    // themes that leave Fluent's colours alone, so those look as they always did.
+    private readonly FluentTheme? _stockFluent;
+    private FluentTheme? _activeFluent;
 
     /// <summary>The themes there are to choose from, in menu order.</summary>
     public IReadOnlyList<ThemeDefinition> Themes { get; }
@@ -62,6 +72,7 @@ internal sealed class ThemeManager
             ?? new ThemeDefinition(BuiltInThemes.DefaultId, "PolyTerm", null,
                 ThemeVariantDefinition.Unchanged, ThemeVariantDefinition.Unchanged);
         Current = _default;
+        _stockFluent = _activeFluent = app.Styles.OfType<FluentTheme>().FirstOrDefault();
 
         foreach (var theme in themes)
         {
@@ -94,6 +105,7 @@ internal sealed class ThemeManager
     private void Show()
     {
         IconLibrary.Use(Current.Icons);
+        UseFluentOf(Current);
 
         bool? dark = Current switch
         {
@@ -139,6 +151,35 @@ internal sealed class ThemeManager
             dark ? ThemeVariant.Dark : ThemeVariant.Light);
         _app.Resources.ThemeDictionaries[variant] = dictionary;
         _variants[(theme.Id, dark)] = variant;
+
+        if (FluentPalette.For(definition.Overrides) is { } palette) _palettes[(theme.Id, dark)] = palette;
+    }
+
+    /// <summary>Puts in the app the Fluent that goes with <paramref name="theme"/>: the stock one, or one with its palette.</summary>
+    private void UseFluentOf(ThemeDefinition theme)
+    {
+        if (_stockFluent is null || _activeFluent is null) return;
+
+        var wanted = _stockFluent;
+        if (_palettes.ContainsKey((theme.Id, true)) || _palettes.ContainsKey((theme.Id, false)))
+        {
+            if (!_fluents.TryGetValue(theme.Id, out wanted))
+            {
+                wanted = new FluentTheme();
+                foreach (var dark in new[] { true, false })
+                {
+                    if (_palettes.TryGetValue((theme.Id, dark), out var palette))
+                        wanted.Palettes[dark ? ThemeVariant.Dark : ThemeVariant.Light] = palette;
+                }
+                _fluents[theme.Id] = wanted;
+            }
+        }
+        if (wanted == _activeFluent) return;
+
+        var index = _app.Styles.IndexOf(_activeFluent);
+        if (index < 0) return;
+        _app.Styles[index] = wanted;
+        _activeFluent = wanted;
     }
 
     private void SetAccent(Color? accent)
