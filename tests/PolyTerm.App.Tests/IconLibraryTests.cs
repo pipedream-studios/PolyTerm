@@ -29,6 +29,8 @@ public sealed class IconLibraryTests : IDisposable
 
     public void Dispose() => IconLibrary.Use(null);
 
+    private static void UseLucide() => IconLibrary.Use(IconLibrary.BuiltIn["lucide"]);
+
     private static IEnumerable<UiAction> Actions() =>
         new ActionRegistry(ActionTestHost.MakeViewModel(), new ActionTestHost().Handlers).Actions;
 
@@ -88,12 +90,17 @@ public sealed class IconLibraryTests : IDisposable
     }
 
     [AvaloniaFact]
-    public void TheLucideSet_IsTheDefault_AndAllOutlines()
+    public void TheClassicSet_IsTheDefault()
     {
-        IconLibrary.Current!.Id.Should().Be("lucide");
-        IconLibrary.Current.Icons.Values.Should()
-            .OnlyContain(i => i.Glyph == null && i.Style.Mode == IconDrawMode.Stroke);
+        // What a new install looks like. Changing it changes what users are used to, so it takes a decision.
+        IconLibrary.DefaultSetId.Should().Be("classic");
+        IconLibrary.Current.Should().BeSameAs(IconLibrary.BuiltIn["classic"]);
     }
+
+    [AvaloniaFact]
+    public void TheLucideSet_IsAllOutlines() =>
+        IconLibrary.BuiltIn["lucide"].Icons.Values.Should()
+            .OnlyContain(i => i.Glyph == null && i.Style.Mode == IconDrawMode.Stroke);
 
     [AvaloniaFact]
     public void Resolve_TakesTheChosenSet_ThenTheDefault_ThenNothing()
@@ -101,7 +108,7 @@ public sealed class IconLibraryTests : IDisposable
         IconLibrary.Use(MakeSet(("tree.folder", "mine")));
 
         IconLibrary.Resolve("tree.folder")!.Glyph.Should().Be("mine");
-        IconLibrary.Resolve("sftp.file").Should().BeSameAs(IconLibrary.BuiltIn["lucide"].Icons["sftp.file"]);
+        IconLibrary.Resolve("sftp.file").Should().BeSameAs(IconLibrary.BuiltIn["classic"].Icons["sftp.file"]);
         IconLibrary.Resolve("action.nobody.knows").Should().BeNull();
         IconLibrary.Resolve(null).Should().BeNull();
     }
@@ -110,15 +117,16 @@ public sealed class IconLibraryTests : IDisposable
     public void Initialise_AppliesTheRequestedSet_AndIgnoresAnUnknownOne()
     {
         IconLibrary.Initialise(NullLogger.Instance, "nonsense");
-        IconLibrary.Current!.Id.Should().Be("lucide");
-
-        IconLibrary.Initialise(NullLogger.Instance, "classic");
         IconLibrary.Current!.Id.Should().Be("classic");
+
+        IconLibrary.Initialise(NullLogger.Instance, "lucide");
+        IconLibrary.Current!.Id.Should().Be("lucide");
     }
 
     [AvaloniaFact]
     public void Presenter_DrawsPaths_AtItsSize()
     {
+        UseLucide();
         var (_, presenter) = Show("action.connection.new");
 
         var box = presenter.Child.Should().BeOfType<Viewbox>().Subject;
@@ -137,7 +145,7 @@ public sealed class IconLibraryTests : IDisposable
         GlyphOf(presenter).Should().Be("?");
 
         presenter.IconId = "action.connection.new";
-        presenter.Child.Should().BeOfType<Viewbox>();
+        GlyphOf(presenter).Should().Be("➕");
     }
 
     [AvaloniaFact]
@@ -149,7 +157,7 @@ public sealed class IconLibraryTests : IDisposable
         GlyphOf(presenter).Should().Be("mine");
 
         window.Content = null;
-        IconLibrary.Use(null);
+        UseLucide();
         GlyphOf(presenter).Should().Be("mine", "a detached presenter no longer follows the library");
 
         window.Content = presenter;
@@ -160,6 +168,7 @@ public sealed class IconLibraryTests : IDisposable
     [AvaloniaFact]
     public void Presenter_ColoursPathsFromTheForeground_AndFollowsIt()
     {
+        UseLucide();
         var (window, presenter) = Show("tree.folder");
         Shape Path() => presenter.GetVisualDescendants().OfType<Shape>().First();
 

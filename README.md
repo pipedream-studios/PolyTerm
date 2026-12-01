@@ -268,7 +268,7 @@ General Public License as published by the Free Software Foundation, either vers
 License ([full text](LICENSE)), or (at your option) any later version (GPLv3 text:
 https://www.gnu.org/licenses/gpl-3.0.html).
 
-The toolbar icons are from [Lucide](https://lucide.dev) (ISC; the icons that came from Feather
+The outline icon set is from [Lucide](https://lucide.dev) (ISC; the icons that came from Feather
 are MIT). Both notices are in
 [`Lucide-LICENSE.txt`](src/PolyTerm.App/Assets/IconSets/Lucide-LICENSE.txt), which ships with the
 app in its `licenses` folder.

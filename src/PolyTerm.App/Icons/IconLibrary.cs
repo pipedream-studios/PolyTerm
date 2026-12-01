@@ -10,8 +10,12 @@ namespace PolyTerm.App.Icons;
 /// </summary>
 internal static class IconLibrary
 {
-    /// <summary>The set used unless another is chosen, and where an icon missing from the chosen one comes from.</summary>
-    public const string DefaultSetId = "lucide";
+    /// <summary>
+    /// The set used unless another is chosen, and where an icon missing from the chosen one comes from.
+    /// Classic keeps the look users know: it stays the default for a new install until that is decided
+    /// otherwise.
+    /// </summary>
+    public const string DefaultSetId = "classic";
 
     /// <summary>Environment variable that picks a built-in set by ID, for trying one out. It has no setting or menu.</summary>
     public const string SetVariable = "POLYTERM_ICON_SET";

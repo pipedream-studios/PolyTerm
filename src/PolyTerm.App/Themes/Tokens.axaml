@@ -39,6 +39,9 @@
       <SolidColorBrush x:Key="PolyTerm.Broadcast.Label" Color="#FFA500" />
 
       <SolidColorBrush x:Key="PolyTerm.Toolbar.HoverBackground" Color="#22808080" />
+      <!-- A toolbar button that is on, such as Broadcast while broadcasting (issue #461). -->
+      <SolidColorBrush x:Key="PolyTerm.Toolbar.Checked.Background" Color="#403E8EED" />
+      <SolidColorBrush x:Key="PolyTerm.Toolbar.Checked.Border" Color="#3E8EED" />
 
       <SolidColorBrush x:Key="PolyTerm.Button.Destructive.Background" Color="#CC2200" />
       <SolidColorBrush x:Key="PolyTerm.Button.Destructive.Foreground" Color="#FFFFFF" />
@@ -75,6 +78,9 @@
       <SolidColorBrush x:Key="PolyTerm.Broadcast.Label" Color="#FFA500" />
 
       <SolidColorBrush x:Key="PolyTerm.Toolbar.HoverBackground" Color="#22808080" />
+      <!-- A toolbar button that is on, such as Broadcast while broadcasting (issue #461). -->
+      <SolidColorBrush x:Key="PolyTerm.Toolbar.Checked.Background" Color="#403E8EED" />
+      <SolidColorBrush x:Key="PolyTerm.Toolbar.Checked.Border" Color="#3E8EED" />
 
       <SolidColorBrush x:Key="PolyTerm.Button.Destructive.Background" Color="#CC2200" />
       <SolidColorBrush x:Key="PolyTerm.Button.Destructive.Foreground" Color="#FFFFFF" />

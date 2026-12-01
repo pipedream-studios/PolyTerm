@@ -1,5 +1,6 @@
 using Avalonia.Automation;
 using Avalonia.Controls;
+using Avalonia.Controls.Presenters;
 using Avalonia.Controls.Shapes;
 using Avalonia.Headless.XUnit;
 using Avalonia.Media;
@@ -16,8 +17,10 @@ using Xunit;
 namespace PolyTerm.App.Tests;
 
 /// <summary>Covers <see cref="MainToolbar"/> (issue #449): the buttons it builds from the registry and how they follow the actions' state.</summary>
-public sealed class MainToolbarTests
+public sealed class MainToolbarTests : IDisposable
 {
+    public void Dispose() => IconLibrary.Use(null);
+
     private sealed record Rig(Window Window, ActionTestHost Host, MainViewModel ViewModel, ActionRegistry Registry)
     {
         public IReadOnlyList<Button> Buttons => Window.GetVisualDescendants().OfType<Button>().ToList();
@@ -96,13 +99,11 @@ public sealed class MainToolbarTests
         var rig = Show();
         var button = rig.Button("ToolbarButton.action.broadcast.toggle");
         button.Classes.Should().NotContain("checked");
-        var unchecked_ = ((ISolidColorBrush)button.Background!).Color;
 
         rig.ViewModel.BroadcastEnabled = true;
         Dispatcher.UIThread.RunJobs();
 
         button.Classes.Should().Contain("checked");
-        ((ISolidColorBrush)button.Background!).Color.Should().NotBe(unchecked_);
     }
 
     [AvaloniaFact]
@@ -139,9 +140,25 @@ public sealed class MainToolbarTests
     }
 
     [AvaloniaFact]
-    public void EveryButton_DrawsAnIconFromTheDefaultSet()
+    public void ByDefault_ButtonsShowTheirEmoji_AtTheSameSizeAsBefore()
     {
         var rig = Show();
+
+        foreach (var button in rig.Buttons.Where(b => b.IsEffectivelyVisible))
+        {
+            var glyph = Icon(button).Child.Should().BeOfType<TextBlock>().Subject;
+            glyph.Text.Should().Be(rig.Registry[Icon(button).IconId!].Glyph);
+            glyph.FontSize.Should().Be(20);
+        }
+    }
+
+    [AvaloniaFact]
+    public void WithTheLucideSet_EveryButtonDrawsAnIcon()
+    {
+        var rig = Show();
+
+        IconLibrary.Use(IconLibrary.BuiltIn["lucide"]);
+        Dispatcher.UIThread.RunJobs();
 
         foreach (var button in rig.Buttons.Where(b => b.IsEffectivelyVisible))
         {
@@ -150,31 +167,47 @@ public sealed class MainToolbarTests
         }
     }
 
-    [AvaloniaFact]
-    public void WithTheClassicSet_ButtonsShowTheirEmoji_AtTheSameSizeAsBefore()
+    [AvaloniaTheory]
+    [InlineData("classic")]
+    [InlineData("lucide")]
+    public void ADisabledButton_HasNoBox_AndAFadedIcon(string setId)
     {
+        IconLibrary.Use(IconLibrary.BuiltIn[setId]);
         var rig = Show();
-        try
-        {
-            IconLibrary.Use(IconLibrary.BuiltIn["classic"]);
-            Dispatcher.UIThread.RunJobs();
+        var record = rig.Button("ToolbarButton.action.recording.start");
+        var enabled = rig.Button("NewConnectionButton");
 
-            foreach (var button in rig.Buttons.Where(b => b.IsEffectivelyVisible))
-            {
-                var glyph = Icon(button).Child.Should().BeOfType<TextBlock>().Subject;
-                glyph.Text.Should().Be(rig.Registry[Icon(button).IconId!].Glyph);
-                glyph.FontSize.Should().Be(20);
-            }
-        }
-        finally
-        {
-            IconLibrary.Use(null);
-        }
+        record.IsEffectivelyEnabled.Should().BeFalse("there is no tab to record");
+        Box(record).Should().Be((Colors.Transparent, Colors.Transparent));
+        Icon(record).Opacity.Should().Be(0.35);
+        Icon(enabled).Opacity.Should().Be(1);
     }
 
     [AvaloniaFact]
-    public void IconColour_FollowsTheButtonsForeground_IncludingWhenDisabled()
+    public void AButtonThatIsOn_IsFilledAndOutlined_WithThePointerOverItToo()
     {
+        var rig = Show();
+        var button = rig.Button("ToolbarButton.action.broadcast.toggle");
+        var on = (Token(rig.Window, "PolyTerm.Toolbar.Checked.Background"), Token(rig.Window, "PolyTerm.Toolbar.Checked.Border"));
+        Box(button).Should().Be((Colors.Transparent, Colors.Transparent));
+        var size = button.Bounds.Size;
+
+        rig.ViewModel.BroadcastEnabled = true;
+        Dispatcher.UIThread.RunJobs();
+
+        Box(button).Should().Be(on);
+        button.Bounds.Size.Should().Be(size, "turning a button on mustn't move the others");
+
+        ((IPseudoClasses)button.Classes).Set(":pointerover", true);
+        Dispatcher.UIThread.RunJobs();
+
+        Box(button).Should().Be(on);
+    }
+
+    [AvaloniaFact]
+    public void ADrawnIcon_TakesTheForeground_AndFadesLikeAnyOtherWhenDisabled()
+    {
+        IconLibrary.Use(IconLibrary.BuiltIn["lucide"]);
         var rig = Show();
         var button = rig.Button("NewConnectionButton");
         Color? Stroke() => (Icon(button).GetVisualDescendants().OfType<Shape>().First().Stroke as ISolidColorBrush)?.Color;
@@ -184,7 +217,15 @@ public sealed class MainToolbarTests
         button.IsEnabled = false;
         Dispatcher.UIThread.RunJobs();
 
-        Stroke().Should().NotBe(enabled, "a disabled button's icon greys with its label");
+        Stroke().Should().Be(enabled, "only the fading marks it, not a second grey on top");
+        Icon(button).Opacity.Should().Be(0.35);
+    }
+
+    /// <summary>The fill and outline drawn behind a button, which is the presenter inside it.</summary>
+    private static (Color Fill, Color Outline) Box(Button button)
+    {
+        var presenter = button.GetVisualDescendants().OfType<ContentPresenter>().Single(p => p.Name == "PART_ContentPresenter");
+        return (((ISolidColorBrush)presenter.Background!).Color, ((ISolidColorBrush)presenter.BorderBrush!).Color);
     }
 
     private static Color Token(Window window, string key)

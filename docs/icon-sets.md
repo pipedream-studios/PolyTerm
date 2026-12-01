@@ -9,12 +9,17 @@ still show emoji ([#451](https://github.com/pipedream-studios/PolyTerm/issues/45
 
 | ID | What it is |
 |---|---|
-| `lucide` | The default: [Lucide](https://lucide.dev)'s outline icons |
-| `classic` | The emoji PolyTerm used before icon sets, as glyphs |
+| `classic` | The default: the emoji PolyTerm used before icon sets, as glyphs |
+| `lucide` | [Lucide](https://lucide.dev)'s outline icons |
 
 Both are in `src/PolyTerm.App/Assets/IconSets/`, and both have every icon (a test checks this).
 
-To try one out, start PolyTerm with `POLYTERM_ICON_SET=classic`.
+**Classic stays the default for a new install**, because it is the look users know. That may be
+revisited, but changing it takes a decision. A look the user selects is saved and used from then
+on; selecting comes with themes
+([#452](https://github.com/pipedream-studios/PolyTerm/issues/452)).
+
+To try the other set before then, start PolyTerm with `POLYTERM_ICON_SET=lucide`.
 
 ## IDs
 
@@ -64,7 +69,7 @@ A set is a JSON file. It is data only: path data and text, with no SVG, images o
 Colour is never part of a set: an icon takes the foreground colour from the theme. Unknown fields
 are ignored.
 
-**Fallback:** an icon missing from the set in use comes from `lucide`. An ID that no set has shows
+**Fallback:** an icon missing from the set in use comes from `classic`. An ID that no set has shows
 a fallback glyph. So a set doesn't have to be complete.
 
 ### Limits
