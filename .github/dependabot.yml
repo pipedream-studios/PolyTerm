@@ -42,6 +42,11 @@ updates:
       # System.CommandLine ships from the same .NET repo: 2.0.x is the .NET 10 line, 3.0.0 came out with .NET 11.
       - dependency-name: "System.CommandLine"
         update-types: ["version-update:semver-major"]
+      # Serilog.Extensions.Logging's major follows .NET's, and 11.x requires Microsoft.Extensions.Logging
+      # 11.x. Without this, its update brings the locked packages up to 11 with it (#443).
+      # REMOVE THIS when upgrading to .NET 11 (#251).
+      - dependency-name: "Serilog.Extensions.Logging"
+        update-types: ["version-update:semver-major"]
       # xunit 4.x: every test project is on xunit v3, and App.Tests can't move until
       # Avalonia.Headless.XUnit is built against v4. REMOVE THESE when moving to xunit 4 (#265).
       - dependency-name: "xunit.v3"
