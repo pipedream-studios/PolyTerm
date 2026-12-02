@@ -41,6 +41,53 @@ public sealed partial class MainToolbar : UserControl
     private Border? _strip;
     private ItemsControl? _tiles;
     private Border? _marker;
+    private Canvas? _groups;
+    private List<Rect> _groupRects = [];
+
+    /// <summary>
+    /// Draws a dashed outline round each group of tiles: what is before the spacer, and what is after it. With
+    /// no spacer there is one group. The spacer is the gap between the two outlines.
+    /// </summary>
+    private void UpdateGroups()
+    {
+        if (_editor is null || _tiles is null || _groups is null) return;
+        var current = _editor.Current;
+        var spacer = -1;
+        for (var i = 0; i < current.Count && spacer < 0; i++) if (current[i].IsSpacer) spacer = i;
+
+        Rect? Span(int from, int to)
+        {
+            Rect? span = null;
+            for (var i = from; i < to; i++)
+            {
+                if (_tiles.ContainerFromIndex(i) is not { } c || c.TranslatePoint(new Point(0, 0), _groups) is not { } p) continue;
+                var r = new Rect(p, c.Bounds.Size);
+                span = span is { } s ? s.Union(r) : r;
+            }
+            return span;
+        }
+
+        var rects = new List<Rect>();
+        if (Span(0, spacer < 0 ? current.Count : spacer) is { } left) rects.Add(left);
+        if (spacer >= 0 && Span(spacer + 1, current.Count) is { } right) rects.Add(right);
+        if (rects.Count == 0) rects.Add(new Rect(0, 0, 160, 50));
+        if (rects.SequenceEqual(_groupRects)) return;
+
+        _groupRects = rects;
+        _groups.Children.Clear();
+        foreach (var r in rects)
+        {
+            var box = new Avalonia.Controls.Shapes.Rectangle
+            {
+                Width = r.Width, Height = r.Height, RadiusX = 4, RadiusY = 4, StrokeThickness = 1,
+                Stroke = Avalonia.Media.Brushes.DodgerBlue,
+                StrokeDashArray = [4, 3],
+            };
+            Canvas.SetLeft(box, r.X);
+            Canvas.SetTop(box, r.Y);
+            _groups.Children.Add(box);
+        }
+    }
 
     public void BeginEdit(ToolbarEditor editor)
     {
@@ -53,6 +100,7 @@ public sealed partial class MainToolbar : UserControl
                 ItemTemplate = new Avalonia.Controls.Templates.FuncDataTemplate<ToolbarEntry>((entry, _) =>
                     ToolbarDrag.CreateTile(entry, tile => tile.GetVisualParent() is Control c ? _tiles!.IndexFromContainer(c) : -1)),
             };
+            _groups = new Canvas { IsHitTestVisible = false };
             _marker = new Border
             {
                 Width = 3, HorizontalAlignment = Avalonia.Layout.HorizontalAlignment.Left, IsHitTestVisible = false, IsVisible = false,
@@ -61,13 +109,11 @@ public sealed partial class MainToolbar : UserControl
             _strip = new Border
             {
                 Margin = new Avalonia.Thickness(4),
-                MinHeight = 56,
+                MinHeight = 50,
                 Background = Avalonia.Media.Brushes.Transparent,
-                BorderBrush = Avalonia.Media.Brushes.DodgerBlue,
-                BorderThickness = new Avalonia.Thickness(1),
-                CornerRadius = new Avalonia.CornerRadius(4),
-                Child = new Grid { Children = { _tiles, _marker } },
+                Child = new Grid { Children = { _groups, _tiles, _marker } },
             };
+            _tiles.LayoutUpdated += (_, _) => UpdateGroups();
             DragDrop.SetAllowDrop(_strip, true);
             _strip.AddHandler(DragDrop.DragOverEvent, Strip_DragOver);
             _strip.AddHandler(DragDrop.DragLeaveEvent, (_, _) => _marker.IsVisible = false);

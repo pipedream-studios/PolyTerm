@@ -27,15 +27,18 @@ internal static class ToolbarDrag
     /// <summary>A tile: the action's icon over its label. <paramref name="indexOf"/> says where it is on the toolbar, or is null in the palette.</summary>
     internal static Control CreateTile(ToolbarEntry entry, Func<Control, int>? indexOf, Func<bool>? canDrag = null)
     {
+        // On the toolbar (indexOf is set) a tile takes the room the live button does, with no box of its own: a
+        // separator is the thin line and the spacer a gap. The palette's tiles are the same, but the lines and gap
+        // have labels there, so they can be told apart.
+        var onToolbar = indexOf is not null;
         var tile = new Border
         {
-            Padding = new Thickness(8, 5),
+            Padding = new Thickness(9, 5),
             MinWidth = 64,
             CornerRadius = new CornerRadius(4),
             BorderThickness = new Thickness(1),
-            BorderBrush = Brushes.Gray,
+            BorderBrush = Brushes.Transparent,
             Background = Brushes.Transparent,
-            Margin = new Thickness(2),
             Cursor = new Cursor(StandardCursorType.Hand),
             Child = new StackPanel
             {
@@ -46,6 +49,24 @@ internal static class ToolbarDrag
                 },
             },
         };
+        if (onToolbar && entry.IsSeparator)
+        {
+            tile.Padding = default;
+            tile.MinWidth = 0;
+            tile.Width = 15;
+            tile.Child = new Border { Width = 1, Margin = new Thickness(0, 6), HorizontalAlignment = HorizontalAlignment.Center, Background = Brushes.Gray };
+        }
+        else if (onToolbar && entry.IsSpacer)
+        {
+            tile.MinWidth = 0;
+            tile.Width = 44;
+            tile.Child = new TextBlock { Text = "⇹", FontSize = 18, Opacity = 0.6, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
+        }
+        tile.PointerEntered += (_, _) =>
+        {
+            if (tile.TryFindResource("PolyTerm.Toolbar.HoverBackground", tile.ActualThemeVariant, out var b) && b is IBrush brush) tile.Background = brush;
+        };
+        tile.PointerExited += (_, _) => tile.Background = Brushes.Transparent;
         ToolTip.SetTip(tile, entry.Title);
 
         PointerPressedEventArgs? pressed = null;
