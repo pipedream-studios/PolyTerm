@@ -47,9 +47,15 @@
 
     "sftp.folder":                  { "glyph": "📁" },
     "sftp.file":                    { "glyph": "📄" },
-    "sftp.up":                      { "glyph": "↑" },
-    "sftp.refresh":                 { "glyph": "⟳" },
-    "sftp.download":                { "glyph": "↓" },
-    "sftp.upload":                  { "glyph": "↑" }
+
+    "action.sftp.up":               { "glyph": "↑" },
+    "action.sftp.refresh":          { "glyph": "⟳" },
+    "action.sftp.newFolder":        { "glyph": "📁" },
+    "action.sftp.edit":             { "glyph": "✏️" },
+    "action.sftp.rename":           { "glyph": "🏷️" },
+    "action.sftp.permissions":      { "glyph": "🔑" },
+    "action.sftp.delete":           { "glyph": "🗑️" },
+    "action.sftp.download":         { "glyph": "↓" },
+    "action.sftp.upload":           { "glyph": "↑" }
   }
 }

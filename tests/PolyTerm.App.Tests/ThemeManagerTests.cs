@@ -352,8 +352,8 @@ public sealed class ThemeManagerTests : IDisposable
     [AvaloniaFact]
     public void IconColour_AlsoColoursAGlyph_AndClearsAgain()
     {
-        var manager = Manager(ThemeTestHost.Theme(dark: """ "iconColors": { "sftp.up": "#FFCC00" } """, id: "glyphs"));
-        var probe = new Probe("sftp.up");
+        var manager = Manager(ThemeTestHost.Theme(dark: """ "iconColors": { "action.sftp.up": "#FFCC00" } """, id: "glyphs"));
+        var probe = new Probe("action.sftp.up");
         TextBlock Glyph() => (TextBlock)probe.Icon.Child!;
 
         Apply(manager, "glyphs", "Dark");

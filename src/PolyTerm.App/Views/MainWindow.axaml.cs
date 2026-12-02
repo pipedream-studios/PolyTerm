@@ -30,7 +30,7 @@ public sealed partial class MainWindow : Window
     private readonly CollapsibleColumn _sidebarColumn;
     private bool _awaitingFrameSize;
     private ActionRegistry? _actions;
-    private ToolbarLayout? _toolbarLayout;
+    private ToolbarLayout? _toolbarLayout, _sftpToolbarLayout;
     private readonly ThemeMenu _themeMenu;
 
     public MainWindow()
@@ -42,6 +42,7 @@ public sealed partial class MainWindow : Window
         App.Toolbars.Changed += (_, toolbar) =>
         {
             if (toolbar == ToolbarLayoutStore.Main) ShowToolbar();
+            else if (toolbar == ToolbarLayoutStore.Sftp) ShowSftpToolbar();
         };
 
         // Default width/min come from the XAML column definition, so they're declared in one place.
@@ -141,29 +142,49 @@ public sealed partial class MainWindow : Window
         previous?.Dispose();
     }
 
-    /// <summary>Opens the Customise toolbar dialog (issue #454). OK saves what it shows, and the toolbar follows at once.</summary>
-    private async void CustomiseToolbar_Click(object? sender, RoutedEventArgs e)
+    /// <summary>
+    /// Gives every SFTP panel its toolbar, from the saved layout or the built-in one (issue #457). The panels take
+    /// it from this window, through <see cref="SftpBrowserView.ToolbarProperty"/>. Run again when the layout changes.
+    /// </summary>
+    private void ShowSftpToolbar()
+    {
+        if (_actions is null) return;
+        var previous = _sftpToolbarLayout;
+        var store = App.Toolbars;
+        _sftpToolbarLayout = ToolbarLayout.Build(_actions, store.Get(ToolbarLayoutStore.Sftp, ToolbarLayout.DefaultSftp));
+        SftpBrowserView.SetToolbar(this, new ToolbarContext(_sftpToolbarLayout, store.GetOptions(ToolbarLayoutStore.Sftp),
+            Customise: () => _ = CustomiseToolbarAsync(ToolbarLayoutStore.Sftp, ToolbarLayout.DefaultSftp),
+            Reset: () => store.Reset(ToolbarLayoutStore.Sftp),
+            CanReset: IsToolbarSaved(ToolbarLayoutStore.Sftp)));
+        previous?.Dispose();
+    }
+
+    private static bool IsToolbarSaved(string toolbar) =>
+        App.Toolbars.IsCustomised(toolbar) || !App.Toolbars.GetOptions(toolbar).IsDefault;
+
+    private async void CustomiseToolbar_Click(object? sender, RoutedEventArgs e) =>
+        await CustomiseToolbarAsync(ToolbarLayoutStore.Main, ToolbarLayout.DefaultMain);
+
+    /// <summary>Opens the Customise toolbar dialog for a toolbar (issues #454 and #457). OK saves what it shows, and the toolbar follows at once.</summary>
+    private async Task CustomiseToolbarAsync(string toolbar, IReadOnlyList<string> builtIn)
     {
         if (_actions is null) return;
         var store = App.Toolbars;
-        var editor = new ToolbarEditor(_actions, store.Get(ToolbarLayoutStore.Main, ToolbarLayout.DefaultMain),
-            store.GetOptions(ToolbarLayoutStore.Main), ToolbarLayout.DefaultMain);
+        var editor = new ToolbarEditor(_actions, store.Get(toolbar, builtIn), store.GetOptions(toolbar), builtIn, toolbar);
         if (!await new CustomiseToolbarWindow(editor).ShowDialog<bool>(this)) return;
 
         // The built-in items go in as "none", so an action a later build adds still reaches this toolbar.
         if (editor.IsDefault)
-            store.Reset(ToolbarLayoutStore.Main);
+            store.Reset(toolbar);
         else
-            store.Set(ToolbarLayoutStore.Main,
-                editor.ToItems().SequenceEqual(ToolbarLayout.DefaultMain) ? null : editor.ToItems(), editor.Options);
+            store.Set(toolbar, editor.ToItems().SequenceEqual(builtIn) ? null : editor.ToItems(), editor.Options);
     }
 
     private void ResetToolbar_Click(object? sender, RoutedEventArgs e) => App.Toolbars.Reset(ToolbarLayoutStore.Main);
 
     /// <summary>"Reset to default" applies only while something about the toolbar is saved.</summary>
     private void ToolbarMenu_Opening(object? sender, System.ComponentModel.CancelEventArgs e) =>
-        ResetToolbarMenuItem.IsEnabled = App.Toolbars.IsCustomised(ToolbarLayoutStore.Main)
-                                         || !App.Toolbars.GetOptions(ToolbarLayoutStore.Main).IsDefault;
+        ResetToolbarMenuItem.IsEnabled = IsToolbarSaved(ToolbarLayoutStore.Main);
 
     /// <summary>Builds the toolbar, and wires up tree edit/rename requests and the close/reattach dialogs (issue #77 Phase 1), once the <see cref="MainViewModel"/> is bound.</summary>
     protected override void OnDataContextChanged(EventArgs e)
@@ -175,6 +196,7 @@ public sealed partial class MainWindow : Window
             _actions = new ActionRegistry(vm, ActionHandlersFor(vm));
             ShowThemeState();
             ShowToolbar();
+            ShowSftpToolbar();
 
             vm.ConnectionTree.EditRequested  += OnEditRequested;
             vm.ConnectionTree.RenameRequested += OnRenameRequested;

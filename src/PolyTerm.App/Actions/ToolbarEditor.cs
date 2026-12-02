@@ -27,6 +27,13 @@ public sealed partial class ToolbarEditor : ObservableObject
     private readonly IReadOnlyList<string> _builtIn;
     private readonly List<ToolbarEntry> _all;
     private readonly HashSet<string> _offered;
+    private readonly ToolbarEntry _spacer;
+
+    /// <summary>The dialog's title.</summary>
+    public string Title { get; }
+
+    /// <summary>The label of the Show labels box, which says where the text sits.</summary>
+    public string ShowLabelsText { get; }
 
     /// <summary>The toolbar's items, in order.</summary>
     public ObservableCollection<ToolbarEntry> Current { get; } = [];
@@ -43,11 +50,20 @@ public sealed partial class ToolbarEditor : ObservableObject
     /// <summary>Whether there is no spacer yet. A toolbar has one: it right-aligns what follows it.</summary>
     public bool CanAddSpacer => !Current.Any(e => e.IsSpacer);
 
-    public ToolbarEditor(ActionRegistry registry, IReadOnlyList<string> items, ToolbarOptions options, IReadOnlyList<string> builtIn)
+    /// <param name="toolbar">Which toolbar this edits (<see cref="UiAction.Toolbar"/>): only its actions are offered.</param>
+    public ToolbarEditor(ActionRegistry registry, IReadOnlyList<string> items, ToolbarOptions options, IReadOnlyList<string> builtIn,
+        string toolbar = ToolbarLayoutStore.Main)
     {
         _builtIn = builtIn;
         _all = registry.Actions.Select(a => new ToolbarEntry(a.Id, a.Label, a.Id)).ToList();
-        _offered = registry.Actions.Where(a => a.OfferedOnToolbar).Select(a => a.Id).ToHashSet(StringComparer.Ordinal);
+        _offered = registry.Actions.Where(a => a.OfferedOnToolbar && a.Toolbar == toolbar).Select(a => a.Id)
+            .ToHashSet(StringComparer.Ordinal);
+        var sftp = toolbar == ToolbarLayoutStore.Sftp;
+        _spacer = sftp
+            ? new ToolbarEntry(ToolbarLayout.Spacer, "Spacer", "The path box fills it, and everything after it is right-aligned")
+            : DefaultSpacer;
+        Title = sftp ? "Customise SFTP Toolbar" : "Customise Toolbar";
+        ShowLabelsText = sftp ? "Show _labels beside the icons" : "Show _labels under the icons";
         Load(items, options);
     }
 
@@ -77,7 +93,7 @@ public sealed partial class ToolbarEditor : ObservableObject
     public int AddSeparator(int after = -1) => Insert(new ToolbarEntry(ToolbarLayout.Separator, "Separator", "A vertical line"), after);
 
     /// <summary>Puts the spacer after the item at <paramref name="after"/>, or at the end if that is -1. Returns where it went, or -1 if the toolbar has one already.</summary>
-    public int AddSpacer(int after = -1) => CanAddSpacer ? Insert(SpacerEntry, after) : -1;
+    public int AddSpacer(int after = -1) => CanAddSpacer ? Insert(_spacer, after) : -1;
 
     /// <summary>Takes the item at <paramref name="index"/> off the toolbar. An action goes back to <see cref="Available"/>.</summary>
     public void Remove(int index)
@@ -95,7 +111,7 @@ public sealed partial class ToolbarEditor : ObservableObject
     /// <summary>Moves the item at <paramref name="index"/> one place towards the end. Returns where it is now.</summary>
     public int MoveDown(int index) => Move(index, index + 1);
 
-    private static ToolbarEntry SpacerEntry { get; } =
+    private static ToolbarEntry DefaultSpacer { get; } =
         new(ToolbarLayout.Spacer, "Spacer", "Everything after it is right-aligned");
 
     private int Move(int index, int to)
@@ -121,7 +137,7 @@ public sealed partial class ToolbarEditor : ObservableObject
             Current.Add(id switch
             {
                 ToolbarLayout.Separator => new ToolbarEntry(id, "Separator", "A vertical line"),
-                ToolbarLayout.Spacer    => SpacerEntry,
+                ToolbarLayout.Spacer    => _spacer,
                 _ => _all.Find(a => a.Id == id)
                      ?? new ToolbarEntry(id, id, "Not in this version of PolyTerm. It stays on the toolbar until you remove it."),
             });

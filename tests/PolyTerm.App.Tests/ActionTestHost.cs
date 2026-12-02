@@ -53,14 +53,15 @@ internal sealed class ActionTestHost : IDisposable
     }
 
     /// <summary>A tab on a connected terminal session, optionally with SFTP or a graphical desktop.</summary>
-    public static SessionTabViewModel MakeTab(bool sftp = false, bool graphical = false, string? sftpUnavailable = null)
+    public static SessionTabViewModel MakeTab(bool sftp = false, bool graphical = false, string? sftpUnavailable = null,
+        IFileTransferChannel? files = null)
     {
         var session = new Mock<IProtocolSession>();
         session.SetupGet(s => s.SessionId).Returns(Guid.NewGuid());
         session.SetupGet(s => s.Profile).Returns(new ConnectionProfile { Name = "test-session", ProtocolId = "ssh" });
         session.SetupGet(s => s.State).Returns(SessionState.Connected);
         session.SetupGet(s => s.Terminal).Returns(Mock.Of<ITerminalChannel>());
-        session.SetupGet(s => s.FileTransfer).Returns(sftp ? Mock.Of<IFileTransferChannel>() : null);
+        session.SetupGet(s => s.FileTransfer).Returns(files ?? (sftp ? Mock.Of<IFileTransferChannel>() : null));
         session.SetupGet(s => s.FileTransferUnavailableReason).Returns(sftpUnavailable);
         session.SetupGet(s => s.Framebuffer).Returns(graphical ? Mock.Of<IFramebufferChannel>() : null);
         return new SessionTabViewModel(session.Object);

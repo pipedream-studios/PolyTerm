@@ -55,7 +55,7 @@
     </Grid>
 
     <StackPanel Grid.Row="2" Orientation="Horizontal" Spacing="16">
-      <CheckBox x:Name="LabelsBox" Content="Show _labels under the icons" IsChecked="{Binding ShowLabels}" />
+      <CheckBox x:Name="LabelsBox" Content="{Binding ShowLabelsText}" IsChecked="{Binding ShowLabels}" />
       <StackPanel Orientation="Horizontal" Spacing="8">
         <TextBlock Text="Icon size:" VerticalAlignment="Center" />
         <ComboBox x:Name="SizeBox" AutomationProperties.Name="Icon size" MinWidth="110" />

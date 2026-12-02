@@ -20,6 +20,9 @@ internal sealed class ToolbarLayoutStore(AppSettings settings, Action save)
     /// <summary>The name of the main window's toolbar.</summary>
     public const string Main = "main";
 
+    /// <summary>The name of the SFTP browser's toolbar (issue #457).</summary>
+    public const string Sftp = "sftp";
+
     private const string ItemsKey = "items", ShowLabelsKey = "showLabels", IconSizeKey = "iconSize";
 
     /// <summary>A toolbar's saved layout was set or reset. The argument is the toolbar's name.</summary>

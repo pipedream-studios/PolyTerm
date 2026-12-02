@@ -24,7 +24,7 @@ namespace PolyTerm.App.Tests;
 public sealed class IconLibraryTests : IDisposable
 {
     private static readonly string[] s_nonActionIds =
-        ["tree.folder", "tree.adhoc", "sftp.folder", "sftp.file", "sftp.up", "sftp.refresh", "sftp.download", "sftp.upload"];
+        ["tree.folder", "tree.adhoc", "sftp.folder", "sftp.file"];
 
     public void Dispose() => IconLibrary.Use(null);
 

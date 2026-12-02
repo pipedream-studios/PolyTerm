@@ -85,13 +85,13 @@ public sealed class ToolbarLayoutStoreTests
     [Fact]
     public void SettingOneToolbar_KeepsAnotherOneThisBuildDoesNotKnow()
     {
-        var settings = FromJson("""{"toolbars":{"sftp":["sftp.up","sftp.refresh"],"main":["action.app.exit"]}}""");
+        var settings = FromJson("""{"toolbars":{"later":["action.sftp.up","action.sftp.refresh"],"main":["action.app.exit"]}}""");
         var store = new ToolbarLayoutStore(settings, () => { });
 
         store.Set(Main, ["action.connection.new"]);
 
         var written = JsonSerializer.Serialize(settings);
-        written.Should().Contain("""{"sftp":["sftp.up","sftp.refresh"],"main":["action.connection.new"]}""");
+        written.Should().Contain("""{"later":["action.sftp.up","action.sftp.refresh"],"main":["action.connection.new"]}""");
     }
 
     [Fact]
