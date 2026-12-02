@@ -1,0 +1,72 @@
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:actions="using:PolyTerm.App.Actions"
+        x:Class="PolyTerm.App.Views.CustomiseToolbarWindow"
+        x:DataType="actions:ToolbarEditor"
+        Title="Customise Toolbar"
+        Width="720" Height="540" MinWidth="620" MinHeight="420"
+        ShowInTaskbar="False"
+        WindowStartupLocation="CenterOwner">
+
+  <Window.DataTemplates>
+    <DataTemplate DataType="actions:ToolbarEntry">
+      <StackPanel Margin="2,3">
+        <TextBlock Text="{Binding Title}" />
+        <TextBlock Text="{Binding Detail}" FontSize="11" Opacity="0.65" TextWrapping="Wrap" />
+      </StackPanel>
+    </DataTemplate>
+  </Window.DataTemplates>
+
+  <Grid Margin="16" RowDefinitions="Auto,*,Auto,Auto" RowSpacing="10">
+    <TextBlock Grid.Row="0" TextWrapping="Wrap"
+               Text="Pick actions on the left and add them. Select one on the right to move or remove it. Nothing changes until you choose OK." />
+
+    <Grid Grid.Row="1" ColumnDefinitions="*,Auto,*,Auto" ColumnSpacing="8">
+      <Grid Grid.Column="0" RowDefinitions="Auto,*" RowSpacing="4">
+        <TextBlock Text="Available" FontWeight="SemiBold" />
+        <ListBox x:Name="AvailableList" Grid.Row="1" ItemsSource="{Binding Available}"
+                 AutomationProperties.Name="Available actions" DoubleTapped="AvailableList_DoubleTapped" />
+      </Grid>
+
+      <StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="6">
+        <Button x:Name="AddButton" Content="_Add →" Click="Add_Click" HorizontalAlignment="Stretch"
+                ToolTip.Tip="Put the selected action on the toolbar (Alt+Right)." />
+        <Button x:Name="RemoveButton" Content="← _Remove" Click="Remove_Click" HorizontalAlignment="Stretch"
+                ToolTip.Tip="Take the selected item off the toolbar (Delete or Alt+Left)." />
+      </StackPanel>
+
+      <Grid Grid.Column="2" RowDefinitions="Auto,*" RowSpacing="4">
+        <TextBlock Text="On the toolbar, left to right" FontWeight="SemiBold" />
+        <ListBox x:Name="CurrentList" Grid.Row="1" ItemsSource="{Binding Current}"
+                 AutomationProperties.Name="Toolbar items" />
+      </Grid>
+
+      <StackPanel Grid.Column="3" VerticalAlignment="Center" Spacing="6">
+        <Button x:Name="UpButton" Content="Move _up" Click="Up_Click" HorizontalAlignment="Stretch"
+                ToolTip.Tip="Move the selected item towards the start (Alt+Up)." />
+        <Button x:Name="DownButton" Content="Move _down" Click="Down_Click" HorizontalAlignment="Stretch"
+                ToolTip.Tip="Move the selected item towards the end (Alt+Down)." />
+        <Button Content="Add _separator" Click="AddSeparator_Click" HorizontalAlignment="Stretch"
+                ToolTip.Tip="Add a vertical line after the selected item." />
+        <Button x:Name="SpacerButton" Content="Add s_pacer" Click="AddSpacer_Click" HorizontalAlignment="Stretch"
+                IsEnabled="{Binding CanAddSpacer}"
+                ToolTip.Tip="Everything after the spacer is right-aligned. A toolbar has one." />
+      </StackPanel>
+    </Grid>
+
+    <StackPanel Grid.Row="2" Orientation="Horizontal" Spacing="16">
+      <CheckBox x:Name="LabelsBox" Content="Show _labels under the icons" IsChecked="{Binding ShowLabels}" />
+      <StackPanel Orientation="Horizontal" Spacing="8">
+        <TextBlock Text="Icon size:" VerticalAlignment="Center" />
+        <ComboBox x:Name="SizeBox" AutomationProperties.Name="Icon size" MinWidth="110" />
+      </StackPanel>
+    </StackPanel>
+
+    <Grid Grid.Row="3" ColumnDefinitions="Auto,*,Auto,Auto" ColumnSpacing="8">
+      <Button Content="Reset to _default" Click="Reset_Click"
+              ToolTip.Tip="Show the built-in buttons and look. Nothing is saved until you choose OK." />
+      <Button Grid.Column="2" Content="OK" IsDefault="True" MinWidth="80" Click="Ok_Click" />
+      <Button Grid.Column="3" Content="Cancel" IsCancel="True" MinWidth="80" Click="Cancel_Click" />
+    </Grid>
+  </Grid>
+</Window>

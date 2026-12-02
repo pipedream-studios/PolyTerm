@@ -59,6 +59,13 @@ public sealed partial class UiAction : ViewModelBase
     /// <summary>Lists the action in the command palette only while <see cref="IsEnabled"/> is true. Other entries are always listed.</summary>
     public bool PaletteOnlyWhenEnabled { get; init; }
 
+    /// <summary>
+    /// Whether the Customise toolbar dialog offers the action (issue #454). False for actions that make little sense as a
+    /// button, such as settings with no on state. It only decides what is offered: a saved layout that names the action
+    /// still shows it, and the command palette lists it as usual.
+    /// </summary>
+    public bool OfferedOnToolbar { get; init; } = true;
+
     public UiAction(string id, string label, string toolTip, string glyph, Action execute)
     {
         Id           = id;

@@ -118,6 +118,108 @@ public sealed class ToolbarLayoutStoreTests
         store.Get(Main, Built).Should().Equal(Built);
     }
 
+    private string Written() => JsonSerializer.Serialize(_settings);
+
+    [Fact]
+    public void WithNoEntry_TheLookIsTheDefaultOne()
+    {
+        _store.GetOptions(Main).Should().Be(ToolbarOptions.Default);
+    }
+
+    [Fact]
+    public void ALookAndItems_AreSavedTogether_AndReadBack()
+    {
+        _store.Set(Main, ["action.macros.manage", "spacer"], new ToolbarOptions(false, ToolbarIconSize.Large));
+
+        _store.Get(Main, Built).Should().Equal("action.macros.manage", "spacer");
+        _store.GetOptions(Main).Should().Be(new ToolbarOptions(false, ToolbarIconSize.Large));
+        Written().Should().Contain("""{"main":{"items":["action.macros.manage","spacer"],"showLabels":false,"iconSize":"large"}}""");
+    }
+
+    [Fact]
+    public void ItemsAlone_AreWrittenAsAPlainList_ThatEarlierBuildsRead()
+    {
+        _store.Set(Main, ["action.macros.manage"], new ToolbarOptions());
+
+        Written().Should().Contain("""{"main":["action.macros.manage"]}""");
+    }
+
+    [Fact]
+    public void ALookWithNoItems_KeepsTheBuiltInItems()
+    {
+        _store.Set(Main, null, new ToolbarOptions(ShowLabels: false));
+
+        _store.IsCustomised(Main).Should().BeFalse("no list of items is saved");
+        _store.Get(Main, Built).Should().Equal(Built);
+        _store.GetOptions(Main).ShowLabels.Should().BeFalse();
+        Written().Should().Contain("""{"main":{"showLabels":false}}""");
+    }
+
+    [Fact]
+    public void SettingItems_LeavesTheLookAlone()
+    {
+        _store.Set(Main, ["action.macros.manage"], new ToolbarOptions(false, ToolbarIconSize.Small));
+
+        _store.Set(Main, ["action.app.exit"]);
+
+        _store.Get(Main, Built).Should().Equal("action.app.exit");
+        _store.GetOptions(Main).Should().Be(new ToolbarOptions(false, ToolbarIconSize.Small));
+    }
+
+    [Fact]
+    public void BuiltInItemsWithTheDefaultLook_AreNothingSaved()
+    {
+        _store.Set(Main, ["action.macros.manage"], new ToolbarOptions(false));
+        _changed.Clear();
+
+        _store.Set(Main, null, ToolbarOptions.Default);
+
+        _store.IsCustomised(Main).Should().BeFalse();
+        _settings.Toolbars.Should().BeNull();
+        _changed.Should().Equal(Main);
+    }
+
+    [Fact]
+    public void KeysThisBuildDoesNotKnow_SurviveASave()
+    {
+        var settings = FromJson("""{"toolbars":{"main":{"items":["action.app.exit"],"density":"tight","showLabels":false}}}""");
+        var store = new ToolbarLayoutStore(settings, () => { });
+
+        store.Set(Main, ["action.connection.new"]);
+
+        JsonSerializer.Serialize(settings).Should().Contain(
+            """{"main":{"density":"tight","items":["action.connection.new"],"showLabels":false}}""");
+    }
+
+    [Theory]
+    [InlineData("""{"toolbars":{"main":{"showLabels":"no","iconSize":"huge"}}}""")]
+    [InlineData("""{"toolbars":{"main":{"showLabels":null,"iconSize":3}}}""")]
+    [InlineData("""{"toolbars":{"main":["action.app.exit"]}}""")]
+    public void ALookThatIsNotReadable_CountsAsTheDefault(string json)
+    {
+        new ToolbarLayoutStore(FromJson(json), () => { }).GetOptions(Main).Should().Be(ToolbarOptions.Default);
+    }
+
+    [Fact]
+    public void AnObjectWithItemsThatAreNotNames_HasNoItems_ButKeepsItsLook()
+    {
+        var store = new ToolbarLayoutStore(FromJson("""{"toolbars":{"main":{"items":[1],"iconSize":"small"}}}"""), () => { });
+
+        store.IsCustomised(Main).Should().BeFalse();
+        store.GetOptions(Main).IconSize.Should().Be(ToolbarIconSize.Small);
+    }
+
+    [Fact]
+    public void Reset_DropsTheLookToo()
+    {
+        _store.Set(Main, null, new ToolbarOptions(false, ToolbarIconSize.Large));
+
+        _store.Reset(Main);
+
+        _store.GetOptions(Main).Should().Be(ToolbarOptions.Default);
+        _settings.Toolbars.Should().BeNull();
+    }
+
     [Fact]
     public void WithNoLayouts_NothingIsWrittenToTheFile()
     {

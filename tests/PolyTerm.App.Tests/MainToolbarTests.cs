@@ -36,13 +36,15 @@ public sealed class MainToolbarTests : IDisposable
     private static IconPresenter Icon(Button button) =>
         ((StackPanel)button.Content!).Children.OfType<IconPresenter>().Single();
 
-    private static Rig Show(params string[] items)
+    private static Rig Show(params string[] items) => ShowLooking(null, items);
+
+    private static Rig ShowLooking(ToolbarOptions? options, params string[] items)
     {
         var host = new ActionTestHost();
         var viewModel = ActionTestHost.MakeViewModel();
         var registry = new ActionRegistry(viewModel, host.Handlers);
         var toolbar = new MainToolbar();
-        toolbar.Show(ToolbarLayout.Build(registry, items.Length > 0 ? items : ToolbarLayout.DefaultMain));
+        toolbar.Show(ToolbarLayout.Build(registry, items.Length > 0 ? items : ToolbarLayout.DefaultMain), options);
         var window = new Window { Width = 1200, Height = 200 };
         // The test app has no control theme, and without one an ItemsControl builds nothing.
         window.Styles.Add(new FluentTheme());
@@ -161,6 +163,50 @@ public sealed class MainToolbarTests : IDisposable
             glyph.Text.Should().Be(rig.Registry[Icon(button).IconId!].Glyph);
             glyph.FontSize.Should().Be(20);
         }
+    }
+
+    [AvaloniaFact]
+    public void WithLabelsHidden_TheTextIsGone_ButEachButtonKeepsItsAccessibleName()
+    {
+        var rig = ShowLooking(new ToolbarOptions(ShowLabels: false));
+
+        foreach (var button in rig.Buttons.Where(b => b.IsEffectivelyVisible))
+        {
+            ((StackPanel)button.Content!).Children.OfType<TextBlock>().Single().IsEffectivelyVisible.Should().BeFalse();
+            button.MinWidth.Should().Be(0);
+        }
+        AutomationProperties.GetName(rig.Button("NewConnectionButton")).Should().Be("New");
+        rig.Button("NewConnectionButton").Bounds.Width.Should().BeLessThan(64, "no text to make it wide");
+    }
+
+    [AvaloniaTheory]
+    [InlineData(ToolbarIconSize.Small, 16, 15)]
+    [InlineData(ToolbarIconSize.Normal, 22, 20)]
+    [InlineData(ToolbarIconSize.Large, 30, 27)]
+    public void TheIconSize_SetsEveryIcon(ToolbarIconSize size, double icon, double glyphFont)
+    {
+        var rig = ShowLooking(new ToolbarOptions(IconSize: size));
+
+        foreach (var button in rig.Buttons.Where(b => b.IsEffectivelyVisible))
+        {
+            Icon(button).Size.Should().Be(icon);
+            ((TextBlock)Icon(button).Child!).FontSize.Should().BeApproximately(glyphFont, 1);
+        }
+    }
+
+    [AvaloniaFact]
+    public void ShowingAnotherLook_ChangesTheSameToolbar()
+    {
+        var rig = ShowLooking(new ToolbarOptions(false, ToolbarIconSize.Large));
+        var toolbar = (MainToolbar)rig.Window.Content!;
+
+        toolbar.Show(ToolbarLayout.Build(rig.Registry, ToolbarLayout.DefaultMain));
+        Dispatcher.UIThread.RunJobs();
+
+        Label(rig.Button("NewConnectionButton")).Should().Be("New");
+        rig.Button("NewConnectionButton").GetVisualDescendants().OfType<TextBlock>().First(t => t.Text == "New")
+            .IsEffectivelyVisible.Should().BeTrue();
+        Icon(rig.Button("NewConnectionButton")).Size.Should().Be(22);
     }
 
     [AvaloniaFact]
