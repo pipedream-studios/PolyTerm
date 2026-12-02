@@ -6,8 +6,9 @@
   with a migration for themes that use it.
 
   Every token must be defined in both Dark and Light. A token missing from a variant resolves to nothing
-  there (ThemeDictionariesTests checks this). Light uses the same values as Dark for now, so nothing
-  looks different from before the tokens; tuning them for Light is later work.
+  there (ThemeDictionariesTests checks this). Light has its own, darker values for the text and icon
+  colours (issue #465), so they can be read on a light window; ThemeTokenContrastTests holds them to the
+  same contrast checks a theme's colours get. Dark is as it was.
 
   Colours from Fluent (SystemControl…, SystemAccentColor) aren't repeated here; views keep using those.
 -->
@@ -62,20 +63,20 @@
     <ResourceDictionary x:Key="Light">
       <SolidColorBrush x:Key="PolyTerm.Status.Danger.Background" Color="#44FF4444" />
       <SolidColorBrush x:Key="PolyTerm.Status.Danger.Border" Color="#88FF4040" />
-      <SolidColorBrush x:Key="PolyTerm.Status.Danger.Text" Color="#E05757" />
+      <SolidColorBrush x:Key="PolyTerm.Status.Danger.Text" Color="#A81F1F" />
       <SolidColorBrush x:Key="PolyTerm.Status.Warning.Background" Color="#33FFA500" />
       <SolidColorBrush x:Key="PolyTerm.Status.Warning.Border" Color="#88FFA500" />
-      <SolidColorBrush x:Key="PolyTerm.Status.Warning.Text" Color="#CC7700" />
+      <SolidColorBrush x:Key="PolyTerm.Status.Warning.Text" Color="#915500" />
       <SolidColorBrush x:Key="PolyTerm.Status.Success.Background" Color="#4400AA44" />
-      <SolidColorBrush x:Key="PolyTerm.Status.Success.Text" Color="#66CC66" />
-      <SolidColorBrush x:Key="PolyTerm.Status.Success.Indicator" Color="#4CAF50" />
+      <SolidColorBrush x:Key="PolyTerm.Status.Success.Text" Color="#226722" />
+      <SolidColorBrush x:Key="PolyTerm.Status.Success.Indicator" Color="#3F9142" />
       <SolidColorBrush x:Key="PolyTerm.Status.Info.Background" Color="#22007ACC" />
 
-      <SolidColorBrush x:Key="PolyTerm.Recording.Active" Color="#FF4444" />
-      <SolidColorBrush x:Key="PolyTerm.Recording.Paused" Color="#FFAA33" />
+      <SolidColorBrush x:Key="PolyTerm.Recording.Active" Color="#FF1111" />
+      <SolidColorBrush x:Key="PolyTerm.Recording.Paused" Color="#BA6D00" />
 
       <SolidColorBrush x:Key="PolyTerm.Broadcast.Background" Color="#220000FF" />
-      <SolidColorBrush x:Key="PolyTerm.Broadcast.Label" Color="#FFA500" />
+      <SolidColorBrush x:Key="PolyTerm.Broadcast.Label" Color="#7A4F00" />
 
       <SolidColorBrush x:Key="PolyTerm.Toolbar.HoverBackground" Color="#22808080" />
       <!-- A toolbar button that is on, such as Broadcast while broadcasting (issue #461). -->
@@ -87,14 +88,14 @@
 
       <SolidColorBrush x:Key="PolyTerm.Text.Disabled" Color="#808080" />
 
-      <SolidColorBrush x:Key="PolyTerm.TabColor.Red" Color="#E5484D" />
-      <SolidColorBrush x:Key="PolyTerm.TabColor.Orange" Color="#E5853B" />
-      <SolidColorBrush x:Key="PolyTerm.TabColor.Yellow" Color="#C9A227" />
-      <SolidColorBrush x:Key="PolyTerm.TabColor.Green" Color="#46A758" />
-      <SolidColorBrush x:Key="PolyTerm.TabColor.Teal" Color="#12A594" />
-      <SolidColorBrush x:Key="PolyTerm.TabColor.Blue" Color="#3E8EED" />
-      <SolidColorBrush x:Key="PolyTerm.TabColor.Purple" Color="#8E4EC6" />
-      <SolidColorBrush x:Key="PolyTerm.TabColor.Pink" Color="#D6409F" />
+      <SolidColorBrush x:Key="PolyTerm.TabColor.Red" Color="#D21E24" />
+      <SolidColorBrush x:Key="PolyTerm.TabColor.Orange" Color="#A65516" />
+      <SolidColorBrush x:Key="PolyTerm.TabColor.Yellow" Color="#836919" />
+      <SolidColorBrush x:Key="PolyTerm.TabColor.Green" Color="#337A40" />
+      <SolidColorBrush x:Key="PolyTerm.TabColor.Teal" Color="#0D796D" />
+      <SolidColorBrush x:Key="PolyTerm.TabColor.Blue" Color="#136AD0" />
+      <SolidColorBrush x:Key="PolyTerm.TabColor.Purple" Color="#8D4CC5" />
+      <SolidColorBrush x:Key="PolyTerm.TabColor.Pink" Color="#C1298A" />
     </ResourceDictionary>
 
   </ResourceDictionary.ThemeDictionaries>
