@@ -114,7 +114,9 @@ used instead.
 | Text colours the theme sets, or whose background it sets (`Themes/TextRule.cs`) | 4.5:1 | What the text is drawn on. The text colour is dropped first, and the background too if the base's text can't be read on it |
 | Icon colours | 3:1 | The toolbar and window backgrounds |
 
-The checks only look at what a theme sets. PolyTerm's own colours aren't held to them yet.
+The checks only look at what a theme sets. PolyTerm's own colours are held to them by a test
+(`ThemeTokenContrastTests`): the text colours in Light, and the icon colours in Dark and Light. Dark's
+text colours aren't yet: its error text is just under 4.5:1 on its banner.
 
 ### Broken themes and limits
 
