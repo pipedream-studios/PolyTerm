@@ -24,6 +24,39 @@ public sealed class ToolbarEditorTests : IDisposable
 
     private static ToolbarEntry Find(ToolbarEditor editor, string id) => editor.Available.Single(e => e.Id == id);
 
+    // SPIKE #473
+    [Fact]
+    public void AddAt_PutsAnActionWhereItIsDropped_IncludingFirst_AndKeepsTheOtherRules()
+    {
+        var editor = Edit();
+        var entry = editor.Available[0];
+
+        editor.AddAt(entry, 0).Should().Be(0);
+        editor.Current[0].Should().Be(entry);
+        editor.Available.Should().NotContain(entry);
+
+        var other = editor.Available[0];
+        editor.AddAt(other, 99).Should().Be(editor.Current.Count - 1);
+        editor.Current[^1].Should().Be(other);
+        editor.CanAddSpacer.Should().BeFalse();
+    }
+
+    [Theory]
+    [InlineData(0, 3, 2)]   // down: dropped in the gap before item 3, so it ends at 2
+    [InlineData(3, 0, 0)]   // up
+    [InlineData(1, 1, 1)]   // the gap either side of itself changes nothing
+    [InlineData(1, 2, 1)]
+    [InlineData(0, 5, 4)]   // the last gap
+    public void MoveToGap_MovesToTheGapBeforeTheNamedItem(int from, int gap, int expected)
+    {
+        var editor = Edit();
+        var moved = editor.Current[from];
+
+        editor.MoveToGap(from, gap).Should().Be(expected);
+        editor.Current[expected].Should().Be(moved);
+        editor.Current.Count.Should().Be(Built.Length);
+    }
+
     [Fact]
     public void TheCurrentList_IsTheItems_AndTheAvailableListIsTheOtherActions()
     {

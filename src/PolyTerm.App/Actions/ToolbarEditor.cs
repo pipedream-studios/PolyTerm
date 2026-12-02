@@ -89,6 +89,25 @@ public sealed partial class ToolbarEditor : ObservableObject
         return Insert(entry, after);
     }
 
+    // SPIKE #473: Add(entry, after) can't put an entry first (after = -1 means "at the end"), so drops need these.
+    /// <summary>Puts an entry from <see cref="Available"/> on the toolbar so it ends up at <paramref name="index"/> (clamped to the ends). Returns where it went.</summary>
+    public int AddAt(ToolbarEntry entry, int index)
+    {
+        if (!Available.Remove(entry)) throw new ArgumentException("That action is on the toolbar already.", nameof(entry));
+        var at = Math.Clamp(index, 0, Current.Count);
+        Current.Insert(at, entry);
+        return at;
+    }
+
+    /// <summary>Moves the item at <paramref name="from"/> to the gap before the item currently at <paramref name="gap"/> (0 to <c>Count</c>). Returns where it is now.</summary>
+    public int MoveToGap(int from, int gap)
+    {
+        if (from < 0 || from >= Current.Count) return from;
+        var to = Math.Clamp(gap > from ? gap - 1 : gap, 0, Current.Count - 1);
+        if (to != from) Current.Move(from, to);
+        return to;
+    }
+
     /// <summary>Puts a separator after the item at <paramref name="after"/>, or at the end if that is -1. Returns where it went.</summary>
     public int AddSeparator(int after = -1) => Insert(new ToolbarEntry(ToolbarLayout.Separator, "Separator", "A vertical line"), after);
 
