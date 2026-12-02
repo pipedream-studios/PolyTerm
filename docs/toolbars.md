@@ -118,8 +118,8 @@ own entry in `settings.json` and its own actions:
   buttons after it to its right. With no spacer, every button is on the left and the path box takes the rest.
 - **Show labels** off gives every button its icon alone. Icons are 13, 16 or 22 points (small, normal, large),
   and 16 is how they have always been drawn.
-- **The actions** act on the active tab's SFTP browser, so they are off while it has none. The command palette
-  lists them (as "SFTP: …") only while it has one. The main toolbar's dialog doesn't offer them, and this
+- **The actions** act on the active tab's SFTP browser, so they are off while its panel is closed or the tab has
+  none. The command palette lists them (as "SFTP: …") only while the panel is open. The main toolbar's dialog doesn't offer them, and this
   toolbar's dialog offers only these.
 - **Customise** with a right-click on the toolbar: **Customise toolbar…** and **Reset to default**. They
   change every SFTP panel at once.

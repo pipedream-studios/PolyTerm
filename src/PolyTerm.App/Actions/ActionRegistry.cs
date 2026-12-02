@@ -26,6 +26,12 @@ public sealed class ActionRegistry
     private SftpBrowserViewModel? _browser;
     private readonly List<System.Windows.Input.ICommand> _browserCommands = [];
 
+    /// <summary>
+    /// The browser the SFTP actions apply to: the active tab's, while its panel is open. A tab keeps its browser
+    /// after the panel is closed, but then there is nothing on screen to act on.
+    /// </summary>
+    private SftpBrowserViewModel? Browser => _tab is { SftpPanelOpen: true } ? _browser : null;
+
     /// <summary>All actions, in the order the command palette lists them.</summary>
     public IReadOnlyList<UiAction> Actions { get; }
 
@@ -92,55 +98,55 @@ public sealed class ActionRegistry
         // entry: that menu has no keyboard-accessible way to open it at all (issue #25), so these are the only way
         // to reach them without a working right-click.
         _sftpUp = new("action.sftp.up", "Up", "Go to parent directory", "↑",
-            () => { if (_browser is { ParentPath: not null } b) b.NavigateUpCommand.Execute(null); })
+            () => { if (Browser is { ParentPath: not null } b) b.NavigateUpCommand.Execute(null); })
         {
             PaletteTitle = "SFTP: Go to Parent Directory", Category = "SFTP", PaletteOnlyWhenEnabled = true,
             Toolbar = ToolbarLayoutStore.Sftp, Compact = CompactButton.IconOnly,
         };
         _sftpRefresh = new("action.sftp.refresh", "Refresh", "Refresh", "⟳",
-            () => { if (_browser is { IsBusy: false } b) b.RefreshCommand.Execute(null); })
+            () => { if (Browser is { IsBusy: false } b) b.RefreshCommand.Execute(null); })
         {
             PaletteTitle = "SFTP: Refresh", Category = "SFTP", PaletteOnlyWhenEnabled = true,
             Toolbar = ToolbarLayoutStore.Sftp, Compact = CompactButton.IconOnly, AutomationId = "SftpRefreshButton",
         };
         _sftpNewFolder = new("action.sftp.newFolder", "+ Folder", "Create new folder", "📁",
-            () => { if (_browser is { IsBusy: false } b) _ = b.MkDirAsync(); })
+            () => { if (Browser is { IsBusy: false } b) _ = b.MkDirAsync(); })
         {
             PaletteTitle = "SFTP: New Folder…", Category = "SFTP", PaletteOnlyWhenEnabled = true,
             Toolbar = ToolbarLayoutStore.Sftp, Compact = CompactButton.TextOnly,
         };
         _sftpEdit = new("action.sftp.edit", "Edit…", "Open the selected file in a local editor and re-upload on save", "✏️",
-            () => _browser?.EditSelectedCommand.Execute(null))
+            () => Browser?.EditSelectedCommand.Execute(null))
         {
             PaletteTitle = "SFTP: Edit Selected File…", Category = "SFTP", PaletteOnlyWhenEnabled = true,
             Toolbar = ToolbarLayoutStore.Sftp, Compact = CompactButton.TextOnly,
         };
         _sftpRename = new("action.sftp.rename", "Rename…", "Rename the selected entry", "🏷️",
-            () => _browser?.RenameSelectedCommand.Execute(null))
+            () => Browser?.RenameSelectedCommand.Execute(null))
         {
             PaletteTitle = "SFTP: Rename Selected…", Category = "SFTP", PaletteOnlyWhenEnabled = true,
             Toolbar = ToolbarLayoutStore.Sftp, Compact = CompactButton.TextOnly,
         };
         _sftpPermissions = new("action.sftp.permissions", "Permissions…", "Change permissions (chmod) for the selected entry", "🔑",
-            () => _browser?.ChmodSelectedCommand.Execute(null))
+            () => Browser?.ChmodSelectedCommand.Execute(null))
         {
             PaletteTitle = "SFTP: Permissions of Selected…", Category = "SFTP", PaletteOnlyWhenEnabled = true,
             Toolbar = ToolbarLayoutStore.Sftp, Compact = CompactButton.TextOnly, AutomationId = "SftpChmodSelectedButton",
         };
         _sftpDelete = new("action.sftp.delete", "Delete", "Delete the selected entry", "🗑️",
-            () => _browser?.DeleteSelectedCommand.Execute(null))
+            () => Browser?.DeleteSelectedCommand.Execute(null))
         {
             PaletteTitle = "SFTP: Delete Selected…", Category = "SFTP", PaletteOnlyWhenEnabled = true,
             Toolbar = ToolbarLayoutStore.Sftp, Compact = CompactButton.TextOnly,
         };
         _sftpDownload = new("action.sftp.download", "Download", "Download selected file", "↓",
-            () => _browser?.DownloadCommand.Execute(null))
+            () => Browser?.DownloadCommand.Execute(null))
         {
             PaletteTitle = "SFTP: Download Selected File…", Category = "SFTP", PaletteOnlyWhenEnabled = true,
             Toolbar = ToolbarLayoutStore.Sftp,
         };
         _sftpUpload = new("action.sftp.upload", "Upload", "Upload files to current directory", "↑",
-            () => _browser?.UploadCommand.Execute(null))
+            () => Browser?.UploadCommand.Execute(null))
         {
             PaletteTitle = "SFTP: Upload Files…", Category = "SFTP", PaletteOnlyWhenEnabled = true,
             Toolbar = ToolbarLayoutStore.Sftp,
@@ -269,6 +275,7 @@ public sealed class ActionRegistry
         if (e.PropertyName == nameof(SessionTabViewModel.SftpBrowser)) WatchBrowser(_tab?.SftpBrowser);
         if (e.PropertyName is nameof(SessionTabViewModel.IsRecording)
             or nameof(SessionTabViewModel.SftpBrowser)
+            or nameof(SessionTabViewModel.SftpPanelOpen)
             or nameof(SessionTabViewModel.IsRecordingPaused)
             or nameof(SessionTabViewModel.IsRecordingActive)
             or nameof(SessionTabViewModel.CanOpenSftp)
@@ -340,8 +347,8 @@ public sealed class ActionRegistry
     /// <summary>The SFTP actions apply while the active tab has a browser, as its buttons did.</summary>
     private void UpdateSftpState()
     {
-        var b = _browser;
-        _sftpUp.IsEnabled        = b?.ParentPath is not null;
+        var b = Browser;
+        _sftpUp.IsEnabled       = b?.ParentPath is not null;
         _sftpRefresh.IsEnabled   = b is { IsBusy: false };
         _sftpNewFolder.IsEnabled = b is { IsBusy: false };
         _sftpEdit.IsEnabled        = b?.EditSelectedCommand.CanExecute(null) == true;

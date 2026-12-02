@@ -185,6 +185,26 @@ public sealed class SftpToolbarTests : IDisposable
     }
 
     [AvaloniaFact]
+    public async Task ClosingThePanel_TurnsTheActionsOff_AndOpeningItAgainTurnsThemOn()
+    {
+        await OpenBrowser();
+        var tab = _viewModel.ActiveTab!;
+        Action("action.sftp.refresh").IsEnabled.Should().BeTrue();
+
+        tab.ToggleSftpPanel(); // closes it; the tab keeps its browser
+        tab.SftpBrowser.Should().NotBeNull();
+        Enabled().Should().BeEmpty();
+        _registry.PaletteCommands().Select(c => c.Category).Should().NotContain("SFTP");
+        var listed = _channel.Invocations.Count;
+        Action("action.sftp.refresh").Execute();
+        _channel.Invocations.Count.Should().Be(listed, "a closed panel has nothing to refresh");
+
+        tab.ToggleSftpPanel();
+        Action("action.sftp.refresh").IsEnabled.Should().BeTrue();
+        _registry.PaletteCommands().Select(c => c.Category).Should().Contain("SFTP");
+    }
+
+    [AvaloniaFact]
     public async Task ThePaletteListsTheSftpActions_WhileABrowserIsThere()
     {
         await OpenBrowser();
