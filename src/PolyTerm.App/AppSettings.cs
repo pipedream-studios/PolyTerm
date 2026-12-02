@@ -19,6 +19,16 @@ internal sealed class AppSettings
     public string ThemeVariant { get; set; } = "Default";
 
     /// <summary>
+    /// Saved toolbar layouts by toolbar name (<c>"main"</c>), each a list of action IDs plus <c>"separator"</c> and
+    /// <c>"spacer"</c> (issue #453). A toolbar with no entry has its built-in layout. Kept as raw JSON so an entry
+    /// this build can't read, or a toolbar a newer build has, is written back as it was. Read and change it
+    /// through <see cref="Actions.ToolbarLayoutStore"/>.
+    /// </summary>
+    [JsonPropertyName("toolbars")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public Dictionary<string, JsonElement>? Toolbars { get; set; }
+
+    /// <summary>
     /// Default MCP approval policy for state-changing tools (connection_open, terminal_execute,
     /// terminal_send_keys, sftp_write/delete/rename): "Prompt", "Allow", or "Deny". Individual
     /// connections can override this via their own "mcpPolicy" setting. Defaults to "Prompt" —

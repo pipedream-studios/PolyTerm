@@ -63,6 +63,17 @@ public sealed class MainToolbarTests : IDisposable
     }
 
     [AvaloniaFact]
+    public void ALayoutFromSettings_IsDrawnAsGiven_WithStrayLinesAndUnknownIdsLeftOut()
+    {
+        var rig = Show("separator", "action.macros.manage", "action.fromNewerBuild.thing", "separator", "separator",
+            "action.connection.new", "spacer", "action.app.exit", "separator");
+
+        rig.VisibleLabels.Should().Equal("Macros", "New", "Exit");
+        rig.Window.GetVisualDescendants().OfType<Border>().Where(b => b.Width == 1 && b.IsEffectivelyVisible)
+            .Should().HaveCount(1);
+    }
+
+    [AvaloniaFact]
     public void Buttons_HaveTheirAutomationIds()
     {
         var rig = Show();

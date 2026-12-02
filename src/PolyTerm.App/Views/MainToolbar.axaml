@@ -68,7 +68,7 @@
       </Button>
     </DataTemplate>
     <DataTemplate DataType="actions:ToolbarSeparator">
-      <Border Width="1" Margin="6,6" Background="{DynamicResource SystemControlBackgroundBaseMediumBrush}" />
+      <Border Width="1" Margin="6,6" IsVisible="{Binding IsVisible}" Background="{DynamicResource SystemControlBackgroundBaseMediumBrush}" />
     </DataTemplate>
   </UserControl.DataTemplates>
 

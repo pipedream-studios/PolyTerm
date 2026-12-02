@@ -153,6 +153,9 @@ public sealed class ActionRegistry
     /// <summary>The action with this ID. Throws if there is none.</summary>
     public UiAction this[string id] => _byId[id];
 
+    /// <summary>The action with this ID, or null if there is none (an ID from a newer build, say).</summary>
+    public UiAction? Find(string id) => _byId.GetValueOrDefault(id);
+
     /// <summary>
     /// The command palette's view of the registry: an entry for each action that has a
     /// <see cref="UiAction.PaletteTitle"/>. State only hides entries marked
