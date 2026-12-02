@@ -1,39 +1,90 @@
 using System.Text.Json;
+using System.Text.Json.Nodes;
 
 namespace PolyTerm.App.Actions;
 
 /// <summary>
-/// The toolbar layouts saved in settings (<c>toolbars</c>, issue #453): which items each toolbar shows. A toolbar
-/// with no saved layout has its built-in one, which also gets any action a later build adds. A saved layout is
-/// the person's own, so it only changes when they change it. Raises <see cref="Changed"/> on the UI thread when
-/// a layout is set or reset, so the toolbar can rebuild.
+/// The toolbar layouts saved in settings (<c>toolbars</c>, issues #453 and #454): which items each toolbar shows,
+/// and how it looks. A toolbar with no saved layout has its built-in one, which also gets any action a later build
+/// adds. A saved layout is the person's own, so it only changes when they change it. Raises <see cref="Changed"/>
+/// on the UI thread when a toolbar is set or reset, so the toolbar can rebuild.
 /// </summary>
+/// <remarks>
+/// A toolbar's entry is a list of items (<c>["action.connection.new", "separator"]</c>), or an object when it also
+/// says how the toolbar looks: <c>{"items": [...], "showLabels": false, "iconSize": "large"}</c>. Every key is
+/// optional: with no <c>items</c> the toolbar has its built-in layout, and the defaults are labels shown and
+/// <c>"normal"</c> icons. Keys this build doesn't know are written back as they were.
+/// </remarks>
 internal sealed class ToolbarLayoutStore(AppSettings settings, Action save)
 {
     /// <summary>The name of the main window's toolbar.</summary>
     public const string Main = "main";
 
+    private const string ItemsKey = "items", ShowLabelsKey = "showLabels", IconSizeKey = "iconSize";
+
     /// <summary>A toolbar's saved layout was set or reset. The argument is the toolbar's name.</summary>
     public event EventHandler<string>? Changed;
 
-    /// <summary>Whether this toolbar has a saved layout.</summary>
-    public bool IsCustomised(string toolbar) => Saved(toolbar) is not null;
+    /// <summary>Whether this toolbar has a saved list of items. Saved options alone don't count: the built-in items still apply.</summary>
+    public bool IsCustomised(string toolbar) => Items(Entry(toolbar)) is not null;
 
-    /// <summary>This toolbar's saved layout, or <paramref name="builtIn"/> if it has none.</summary>
-    public IReadOnlyList<string> Get(string toolbar, IReadOnlyList<string> builtIn) => Saved(toolbar) ?? builtIn;
+    /// <summary>This toolbar's saved items, or <paramref name="builtIn"/> if it has none.</summary>
+    public IReadOnlyList<string> Get(string toolbar, IReadOnlyList<string> builtIn) => Items(Entry(toolbar)) ?? builtIn;
+
+    /// <summary>How this toolbar looks: what is saved, and the default for whatever isn't (or isn't a value this build knows).</summary>
+    public ToolbarOptions GetOptions(string toolbar)
+    {
+        if (Entry(toolbar) is not { ValueKind: JsonValueKind.Object } entry) return ToolbarOptions.Default;
+
+        var showLabels = !(entry.TryGetProperty(ShowLabelsKey, out var labels) && labels.ValueKind == JsonValueKind.False);
+        var size = ToolbarIconSize.Normal;
+        if (entry.TryGetProperty(IconSizeKey, out var iconSize) && iconSize.ValueKind == JsonValueKind.String
+            && Enum.TryParse(iconSize.GetString(), ignoreCase: true, out ToolbarIconSize parsed)
+            && Enum.IsDefined(parsed))
+            size = parsed;
+        return new ToolbarOptions(showLabels, size);
+    }
 
     /// <summary>
-    /// Saves a layout for this toolbar. An editor passes on the IDs it doesn't know along with the others, because
-    /// they may be actions a newer build has. An empty list is a layout too: a toolbar with nothing on it.
+    /// Saves the items for this toolbar and leaves how it looks as it is. An editor passes on the IDs it doesn't
+    /// know along with the others, because they may be actions a newer build has. An empty list is a layout too:
+    /// a toolbar with nothing on it.
     /// </summary>
-    public void Set(string toolbar, IEnumerable<string> items)
+    public void Set(string toolbar, IEnumerable<string> items) => Set(toolbar, items, GetOptions(toolbar));
+
+    /// <summary>
+    /// Saves the items and the look of this toolbar. <paramref name="items"/> of null means the built-in items,
+    /// which a later build's new actions join. Saving the built-in items with the default look is the same as
+    /// <see cref="Reset"/>.
+    /// </summary>
+    public void Set(string toolbar, IEnumerable<string>? items, ToolbarOptions options)
     {
-        (settings.Toolbars ??= [])[toolbar] = JsonSerializer.SerializeToElement(items.ToArray());
+        var entry = new JsonObject();
+        // Keys from a newer build stay where they were.
+        if (Entry(toolbar) is { ValueKind: JsonValueKind.Object } old)
+            foreach (var property in old.EnumerateObject())
+                if (property.Name is not (ItemsKey or ShowLabelsKey or IconSizeKey))
+                    entry[property.Name] = JsonNode.Parse(property.Value.GetRawText());
+
+        if (items is not null)
+            entry[ItemsKey] = new JsonArray(items.Select(i => (JsonNode?)JsonValue.Create(i)).ToArray());
+        if (!options.ShowLabels) entry[ShowLabelsKey] = false;
+        if (options.IconSize != ToolbarIconSize.Normal) entry[IconSizeKey] = options.IconSize.ToString().ToLowerInvariant();
+
+        if (entry.Count == 0)
+        {
+            Reset(toolbar);
+            return;
+        }
+
+        // Items alone are written as a plain list, which is also what a build from before #454 reads.
+        var value = entry.Count == 1 && items is not null ? entry[ItemsKey]! : entry;
+        (settings.Toolbars ??= [])[toolbar] = JsonSerializer.SerializeToElement(value);
         save();
         Changed?.Invoke(this, toolbar);
     }
 
-    /// <summary>Goes back to this toolbar's built-in layout. Does nothing if it has no saved one.</summary>
+    /// <summary>Goes back to this toolbar's built-in layout and look. Does nothing if it has no saved entry.</summary>
     public void Reset(string toolbar)
     {
         if (settings.Toolbars?.Remove(toolbar) != true) return;
@@ -42,21 +93,29 @@ internal sealed class ToolbarLayoutStore(AppSettings settings, Action save)
         Changed?.Invoke(this, toolbar);
     }
 
-    /// <summary>
-    /// The saved layout, or null if there is none. A value that isn't a list of strings (the settings file is
-    /// meant to be editable by hand) counts as none, so a typo costs the layout and not the rest of the settings.
-    /// </summary>
-    private IReadOnlyList<string>? Saved(string toolbar)
-    {
-        if (settings.Toolbars?.TryGetValue(toolbar, out var value) != true || value.ValueKind != JsonValueKind.Array)
-            return null;
+    private JsonElement? Entry(string toolbar) =>
+        settings.Toolbars?.TryGetValue(toolbar, out var value) == true ? value : null;
 
-        var items = new List<string>();
-        foreach (var item in value.EnumerateArray())
+    /// <summary>
+    /// The items in a toolbar's entry, or null if it has none. A value that isn't a list of strings (the settings
+    /// file is meant to be editable by hand) counts as none, so a typo costs the layout and not the rest of the settings.
+    /// </summary>
+    private static IReadOnlyList<string>? Items(JsonElement? entry)
+    {
+        var list = entry switch
+        {
+            { ValueKind: JsonValueKind.Array } e => e,
+            { ValueKind: JsonValueKind.Object } e when e.TryGetProperty(ItemsKey, out var items) => items,
+            _ => default(JsonElement?),
+        };
+        if (list is not { ValueKind: JsonValueKind.Array } array) return null;
+
+        var result = new List<string>();
+        foreach (var item in array.EnumerateArray())
         {
             if (item.ValueKind != JsonValueKind.String) return null;
-            items.Add(item.GetString()!);
+            result.Add(item.GetString()!);
         }
-        return items;
+        return result;
     }
 }

@@ -48,6 +48,20 @@
       <Setter Property="HorizontalAlignment" Value="Center" />
       <Setter Property="Margin" Value="0,2,0,0" />
     </Style>
+    <!-- How the toolbar looks (issue #454, ToolbarOptions): MainToolbar.Show puts these classes on the root.
+         A button's accessible name is its Label, so it still has one with the text hidden. -->
+    <Style Selector="Grid.noLabels Button.ribbon">
+      <Setter Property="MinWidth" Value="0" />
+    </Style>
+    <Style Selector="Grid.noLabels Button.ribbon TextBlock.ribbonLabel">
+      <Setter Property="IsVisible" Value="False" />
+    </Style>
+    <Style Selector="Grid.iconSmall Button.ribbon icons|IconPresenter.ribbonIcon">
+      <Setter Property="Size" Value="16" />
+    </Style>
+    <Style Selector="Grid.iconLarge Button.ribbon icons|IconPresenter.ribbonIcon">
+      <Setter Property="Size" Value="30" />
+    </Style>
   </UserControl.Styles>
 
   <!-- Both groups below take their buttons from a ToolbarLayout (MainToolbar.Show). -->
@@ -59,7 +73,8 @@
               IsVisible="{Binding IsVisible}"
               ToolTip.Tip="{Binding ToolTip}"
               ToolTip.ShowOnDisabled="{Binding ShowToolTipWhenDisabled}"
-              AutomationProperties.AutomationId="{Binding AutomationId}">
+              AutomationProperties.AutomationId="{Binding AutomationId}"
+              AutomationProperties.Name="{Binding Label}">
         <StackPanel>
           <icons:IconPresenter Classes="ribbonIcon" IconId="{Binding IconId}" FallbackText="{Binding Glyph}"
                                views:ThemeResource.ForegroundKey="{Binding ColorKey}" />
@@ -72,7 +87,7 @@
     </DataTemplate>
   </UserControl.DataTemplates>
 
-  <Grid ColumnDefinitions="Auto,*,Auto">
+  <Grid x:Name="Root" ColumnDefinitions="Auto,*,Auto">
     <ItemsControl x:Name="LeftItems" Grid.Column="0" Margin="4">
       <ItemsControl.ItemsPanel>
         <ItemsPanelTemplate><StackPanel Orientation="Horizontal" /></ItemsPanelTemplate>

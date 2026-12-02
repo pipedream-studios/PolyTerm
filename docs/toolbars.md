@@ -14,6 +14,48 @@ its built-in layout, which looks and works as the toolbar always has.
 }
 ```
 
+A toolbar can also say how it looks
+([#454](https://github.com/pipedream-studios/PolyTerm/issues/454)). Its entry is then an object, and every
+key in it is optional:
+
+```json
+{
+  "toolbars": {
+    "main": { "items": ["action.connection.new", "spacer", "action.app.exit"],
+              "showLabels": false, "iconSize": "large" }
+  }
+}
+```
+
+| Key | Meaning | Default |
+|---|---|---|
+| `items` | The list above. Left out, the built-in layout applies, and later builds' new actions join it. | built-in layout |
+| `showLabels` | `false` hides the short text under each icon. A button keeps it as its accessible name, and the tooltip still shows. | `true` |
+| `iconSize` | `"small"` (16), `"normal"` (22) or `"large"` (30). | `"normal"` |
+
+A plain list is the same as an object with only `items`, and that is how the file is written when nothing
+else is set. A value that isn't one of these counts as the default, and keys this build doesn't know are
+written back as they were.
+
+## Customise toolbar
+
+**View → Customise Toolbar…**, or right-click the toolbar, opens a dialog with:
+
+- **Available**: every action that isn't on the toolbar, including ones an update added.
+- **On the toolbar, left to right**: the items, with **Move up** and **Move down**, **Add separator** and
+  **Add spacer** (a toolbar has one). An item this build doesn't know (from a newer build) is listed under its
+  ID and stays until you remove it.
+- **Show labels** and **Icon size**.
+- **Reset to default**, which shows the built-in layout and look in the dialog. Nothing is saved until **OK**,
+  and **Cancel** leaves everything as it was.
+
+The keyboard works throughout: Tab between the lists and buttons, Alt+Right adds the selected action,
+Delete or Alt+Left removes the selected item, Alt+Up and Alt+Down move it.
+
+OK saves the layout and the toolbar changes at once. If the result is the built-in layout, it saves no list
+of items, so the toolbar keeps following the built-in one. If it is the built-in layout with the default look,
+it saves nothing at all. **Reset to default** in the toolbar's right-click menu does that without the dialog.
+
 ## Items
 
 | Item | Meaning |
