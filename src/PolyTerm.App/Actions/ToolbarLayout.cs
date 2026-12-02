@@ -36,6 +36,18 @@ public sealed class ToolbarLayout : IDisposable
         Spacer, "action.app.exit",
     ];
 
+    /// <summary>
+    /// The SFTP browser's built-in layout (issue #457). Its path box always has the room the <see cref="Spacer"/>
+    /// leaves: with no spacer, it takes what the left-aligned buttons leave over.
+    /// </summary>
+    public static IReadOnlyList<string> DefaultSftp { get; } =
+    [
+        "action.sftp.up", "action.sftp.refresh",
+        Spacer,
+        "action.sftp.edit", "action.sftp.rename", "action.sftp.permissions", "action.sftp.delete",
+        "action.sftp.newFolder", "action.sftp.download", "action.sftp.upload",
+    ];
+
     private readonly List<UiAction> _watched = [];
 
     /// <summary>What the left-aligned group shows, in order.</summary>

@@ -3,7 +3,8 @@
 The main toolbar is built from a list of items saved in `settings.json`
 ([#453](https://github.com/pipedream-studios/PolyTerm/issues/453), part of
 [#442](https://github.com/pipedream-studios/PolyTerm/issues/442)). A toolbar with no saved list shows
-its built-in layout, which looks and works as the toolbar always has.
+its built-in layout, which looks and works as the toolbar always has. The SFTP browser's toolbar works
+the same way, see [SFTP toolbar](#sftp-toolbar).
 
 ```json
 {
@@ -85,3 +86,40 @@ it saves nothing at all. **Reset to default** in the toolbar's right-click menu 
   rest of the settings. Toolbars this build doesn't know are written back as they were.
 - **Changes apply while the app runs.** `ToolbarLayoutStore.Set` and `Reset` save the settings and raise
   `Changed`, and the main window rebuilds. Editing `settings.json` by hand is read at the next start.
+
+## SFTP toolbar
+
+The toolbar over the SFTP browser's file list is the `sftp` toolbar
+([#457](https://github.com/pipedream-studios/PolyTerm/issues/457)). It follows every rule above, with its
+own entry in `settings.json` and its own actions:
+
+| Action | What it does |
+|---|---|
+| `action.sftp.up` | Goes to the parent directory |
+| `action.sftp.refresh` | Lists the directory again |
+| `action.sftp.newFolder` | Asks for a name and creates a folder |
+| `action.sftp.edit` | Opens the selected file in a local editor, and uploads it again on save |
+| `action.sftp.rename`, `action.sftp.permissions`, `action.sftp.delete` | Act on the selected entry |
+| `action.sftp.download`, `action.sftp.upload` | Download the selected file; upload files into this directory |
+
+```json
+{
+  "toolbars": {
+    "sftp": { "items": ["action.sftp.up", "action.sftp.refresh", "spacer", "action.sftp.download", "action.sftp.upload"],
+              "iconSize": "large" }
+  }
+}
+```
+
+- **Built-in layout** (`ToolbarLayout.DefaultSftp`): Up, Refresh, the path box, then Edit, Rename, Permissions,
+  Delete, + Folder, Download and Upload. It looks as it always has: Up and Refresh show an icon, Download and
+  Upload an icon and text, and the rest text.
+- **The path box** is always there, and the `spacer` marks its place: buttons before it sit to its left, and
+  buttons after it to its right. With no spacer, every button is on the left and the path box takes the rest.
+- **Show labels** off gives every button its icon alone. Icons are 13, 16 or 22 points (small, normal, large),
+  and 16 is how they have always been drawn.
+- **The actions** act on the active tab's SFTP browser, so they are off while its panel is closed or the tab has
+  none. The command palette lists them (as "SFTP: …") only while the panel is open. The main toolbar's dialog doesn't offer them, and this
+  toolbar's dialog offers only these.
+- **Customise** with a right-click on the toolbar: **Customise toolbar…** and **Reset to default**. They
+  change every SFTP panel at once.

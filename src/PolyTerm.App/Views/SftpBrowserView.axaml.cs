@@ -1,7 +1,9 @@
+using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.Platform.Storage;
+using PolyTerm.App.Actions;
 using PolyTerm.App.ViewModels;
 
 namespace PolyTerm.App.Views;
@@ -9,11 +11,48 @@ namespace PolyTerm.App.Views;
 /// <summary>SFTP file browser panel. Wires the view model's file-picker/dialog delegates to Avalonia's storage provider and shared dialogs.</summary>
 public sealed partial class SftpBrowserView : UserControl
 {
+    /// <summary>
+    /// The toolbar's layout and look (issue #457). The main window sets it on itself, and every panel in it inherits
+    /// the value, so a change reaches all of them. A panel with none has no buttons.
+    /// </summary>
+    internal static readonly AttachedProperty<ToolbarContext?> ToolbarProperty =
+        AvaloniaProperty.RegisterAttached<SftpBrowserView, Control, ToolbarContext?>("Toolbar", inherits: true);
+
+    internal static ToolbarContext? GetToolbar(Control control) => control.GetValue(ToolbarProperty);
+
+    internal static void SetToolbar(Control control, ToolbarContext? value) => control.SetValue(ToolbarProperty, value);
+
+    static SftpBrowserView() =>
+        ToolbarProperty.Changed.AddClassHandler<SftpBrowserView>((view, e) => view.ShowToolbar(e.NewValue as ToolbarContext));
+
+    private ToolbarContext? _toolbar;
+
     public SftpBrowserView()
     {
         InitializeComponent();
         DataContextChanged += OnDataContextChanged;
     }
+
+    /// <summary>Puts the layout's buttons either side of the path box, as <see cref="ToolbarOptions"/> say they look.</summary>
+    private void ShowToolbar(ToolbarContext? toolbar)
+    {
+        _toolbar = toolbar;
+        LeftItems.ItemsSource = toolbar is null ? null : Items(toolbar.Layout.Left, toolbar.Options);
+        RightItems.ItemsSource = toolbar is null ? null : Items(toolbar.Layout.Right, toolbar.Options);
+    }
+
+    private static List<object> Items(IReadOnlyList<object> items, ToolbarOptions options) =>
+        items.Select(item => item is UiAction action ? SftpToolbarButton.For(action, options) : item).ToList();
+
+    private void ToolbarMenu_Opening(object? sender, System.ComponentModel.CancelEventArgs e)
+    {
+        CustomiseMenuItem.IsEnabled = _toolbar is not null;
+        ResetMenuItem.IsEnabled = _toolbar is { CanReset: true };
+    }
+
+    private void CustomiseToolbar_Click(object? sender, RoutedEventArgs e) => _toolbar?.Customise();
+
+    private void ResetToolbar_Click(object? sender, RoutedEventArgs e) => _toolbar?.Reset();
 
     /// <summary>
     /// Binds the view model's UI-facing delegates: save/open file pickers (via the owning
@@ -78,12 +117,6 @@ public sealed partial class SftpBrowserView : UserControl
             e.Handled = true;
             _ = vm.NavigateFromBarAsync(PathBox.Text ?? "/");
         }
-    }
-
-    private void MkDir_Click(object? sender, RoutedEventArgs e)
-    {
-        if (DataContext is SftpBrowserViewModel vm)
-            _ = vm.MkDirAsync();
     }
 
     private void EntryEdit_Click(object? sender, RoutedEventArgs e)

@@ -60,7 +60,9 @@ public sealed class ActionRegistryTests : IDisposable
             "action.folder.new", "action.import.mobaxterm", "action.import.mremoteng", "action.macros.manage",
             "action.mcp.policyAllow", "action.mcp.policyDeny", "action.mcp.policyPrompt", "action.mcp.rateLimit",
             "action.recording.pause", "action.recording.resume", "action.recording.start", "action.recording.stop",
-            "action.recording.toggle", "action.session.ctrlAltDelete", "action.sftp.toggle", "action.shell.new",
+            "action.recording.toggle", "action.session.ctrlAltDelete", "action.sftp.delete", "action.sftp.download",
+            "action.sftp.edit", "action.sftp.newFolder", "action.sftp.permissions", "action.sftp.refresh",
+            "action.sftp.rename", "action.sftp.toggle", "action.sftp.up", "action.sftp.upload", "action.shell.new",
             "action.tab.close", "action.theme.dark", "action.theme.light", "action.theme.system",
             "action.tree.toggle",
         ]);

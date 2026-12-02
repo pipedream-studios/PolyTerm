@@ -1,0 +1,466 @@
+using Avalonia.Automation;
+using Avalonia.Controls;
+using Avalonia.Headless.XUnit;
+using Avalonia.Interactivity;
+using Avalonia.Themes.Fluent;
+using Avalonia.Threading;
+using Avalonia.VisualTree;
+using AwesomeAssertions;
+using Moq;
+using PolyTerm.App.Actions;
+using PolyTerm.App.Icons;
+using PolyTerm.App.ViewModels;
+using PolyTerm.App.Views;
+using PolyTerm.Engine;
+using Xunit;
+
+namespace PolyTerm.App.Tests;
+
+/// <summary>
+/// Covers the SFTP browser's toolbar on the action registry and saved layouts (issue #457): the <c>action.sftp.*</c>
+/// actions following the active tab's browser, the panel drawing a layout, and the Customise toolbar dialog's editor.
+/// </summary>
+public sealed class SftpToolbarTests : IDisposable
+{
+    private static readonly string[] Everything =
+    [
+        "action.sftp.up", "action.sftp.refresh", "action.sftp.newFolder", "action.sftp.edit", "action.sftp.rename",
+        "action.sftp.permissions", "action.sftp.delete", "action.sftp.download", "action.sftp.upload",
+    ];
+
+    private readonly ActionTestHost _host = new();
+    private readonly MainViewModel _viewModel = ActionTestHost.MakeViewModel();
+    private readonly ActionRegistry _registry;
+    private readonly List<SessionTabViewModel> _tabs = [];
+    private readonly Mock<IFileTransferChannel> _channel = new();
+
+    public SftpToolbarTests()
+    {
+        _registry = new ActionRegistry(_viewModel, _host.Handlers);
+        _channel.SetupGet(c => c.InitialDirectory).Returns("/home/user");
+        _channel.Setup(c => c.ListAsync(It.IsAny<string>(), It.IsAny<CancellationToken>())).ReturnsAsync(new[]
+        {
+            new RemoteFileInfo { Name = "docs", FullPath = "/home/user/docs", IsDirectory = true },
+            new RemoteFileInfo { Name = "a.txt", FullPath = "/home/user/a.txt", IsDirectory = false },
+        });
+    }
+
+    public void Dispose()
+    {
+        foreach (var tab in _tabs) tab.Dispose();
+        _host.Dispose();
+        IconLibrary.Use(null);
+    }
+
+    private UiAction Action(string id) => _registry[id];
+
+    private async Task<SftpBrowserViewModel> OpenBrowser()
+    {
+        var tab = ActionTestHost.MakeTab(files: _channel.Object);
+        _tabs.Add(tab);
+        _viewModel.Tabs.Add(tab);
+        _viewModel.ActiveTab = tab;
+        tab.ToggleSftpPanel();
+        await Settle(tab.SftpBrowser!);
+        return tab.SftpBrowser!;
+    }
+
+    /// <summary>Lets the browser finish listing a directory, which ends back on the UI thread.</summary>
+    private static async Task Settle(SftpBrowserViewModel browser)
+    {
+        for (var i = 0; i < 300; i++)
+        {
+            Dispatcher.UIThread.RunJobs();
+            if (!browser.IsBusy) return;
+            await Task.Delay(10);
+        }
+        throw new TimeoutException("The browser never finished listing.");
+    }
+
+    private static void Select(SftpBrowserViewModel browser, string name) =>
+        browser.SelectedEntry = browser.Entries.Single(e => e.Name == name);
+
+    private IEnumerable<string> Enabled() => Everything.Where(id => Action(id).IsEnabled);
+
+    // ----- the actions -----
+
+    [Fact]
+    public void TheSftpActions_AreIdsOfTheirOwn_OnTheSftpToolbar()
+    {
+        _registry.Actions.Where(a => a.Toolbar == ToolbarLayoutStore.Sftp).Select(a => a.Id)
+            .Should().BeEquivalentTo(Everything);
+        // The built-in layout has every one of them, and no other.
+        ToolbarLayout.DefaultSftp.Where(i => i.StartsWith("action.", StringComparison.Ordinal)).Should().BeEquivalentTo(Everything);
+        Action("action.sftp.toggle").Toolbar.Should().Be(ToolbarLayoutStore.Main, "it opens the panel, from the main toolbar");
+    }
+
+    [Fact]
+    public void WithoutABrowser_NoSftpActionApplies_AndThePaletteLeavesThemOut()
+    {
+        Enabled().Should().BeEmpty();
+        _registry.PaletteCommands().Select(c => c.Category).Should().NotContain("SFTP");
+    }
+
+    [AvaloniaFact]
+    public async Task TheActions_FollowTheBrowsersState()
+    {
+        var browser = await OpenBrowser();
+
+        // Nothing is selected yet. The listing ends at /home/user, so there is a parent to go to.
+        Enabled().Should().BeEquivalentTo(
+            "action.sftp.up", "action.sftp.refresh", "action.sftp.newFolder", "action.sftp.upload");
+
+        Select(browser, "a.txt");
+        Enabled().Should().BeEquivalentTo(Everything, "a file can be downloaded and edited, as well as renamed and so on");
+
+        Select(browser, "docs");
+        Enabled().Should().BeEquivalentTo(
+            "action.sftp.up", "action.sftp.refresh", "action.sftp.newFolder", "action.sftp.upload",
+            "action.sftp.rename", "action.sftp.permissions", "action.sftp.delete");
+
+        browser.SelectedEntry = null;
+        Action("action.sftp.rename").IsEnabled.Should().BeFalse();
+    }
+
+    [AvaloniaFact]
+    public async Task Up_NeedsAParent_AndRefreshAndNewFolderWaitForTheBrowserToBeFree()
+    {
+        var browser = await OpenBrowser();
+        await browser.NavigateFromBarAsync("/");
+        await Settle(browser);
+        Action("action.sftp.up").IsEnabled.Should().BeFalse("the root has no parent");
+
+        var gate = new TaskCompletionSource<IReadOnlyList<RemoteFileInfo>>();
+        _channel.Setup(c => c.ListAsync("/slow", It.IsAny<CancellationToken>())).Returns(gate.Task);
+        var navigating = browser.NavigateFromBarAsync("/slow");
+        browser.IsBusy.Should().BeTrue();
+        Action("action.sftp.refresh").IsEnabled.Should().BeFalse();
+        Action("action.sftp.newFolder").IsEnabled.Should().BeFalse();
+
+        gate.SetResult([]);
+        await navigating;
+        await Settle(browser);
+        Action("action.sftp.refresh").IsEnabled.Should().BeTrue();
+        Action("action.sftp.newFolder").IsEnabled.Should().BeTrue();
+    }
+
+    [AvaloniaFact]
+    public async Task RunningAnAction_DoesWhatItsButtonDid()
+    {
+        var browser = await OpenBrowser();
+
+        Action("action.sftp.refresh").Execute();
+        await Settle(browser);
+        _channel.Verify(c => c.ListAsync("/home/user", It.IsAny<CancellationToken>()), Times.Exactly(2));
+
+        Action("action.sftp.up").Execute();
+        await Settle(browser);
+        browser.CurrentPath.Should().Be("/home");
+    }
+
+    [AvaloniaFact]
+    public async Task ActionsThatDoNotApply_DoNothingWhenRun()
+    {
+        var browser = await OpenBrowser();
+        var prompted = false;
+        browser.PromptForNameAsync = (_, _) => { prompted = true; return Task.FromResult<string?>(null); };
+
+        Action("action.sftp.rename").Execute(); // nothing is selected
+
+        prompted.Should().BeFalse();
+    }
+
+    [AvaloniaFact]
+    public async Task TheActions_FollowTheActiveTab()
+    {
+        await OpenBrowser();
+        Action("action.sftp.refresh").IsEnabled.Should().BeTrue();
+
+        var other = ActionTestHost.MakeTab();
+        _tabs.Add(other);
+        _viewModel.Tabs.Add(other);
+        _viewModel.ActiveTab = other;
+
+        Enabled().Should().BeEmpty("the other tab has no SFTP browser");
+    }
+
+    [AvaloniaFact]
+    public async Task ClosingThePanel_TurnsTheActionsOff_AndOpeningItAgainTurnsThemOn()
+    {
+        await OpenBrowser();
+        var tab = _viewModel.ActiveTab!;
+        Action("action.sftp.refresh").IsEnabled.Should().BeTrue();
+
+        tab.ToggleSftpPanel(); // closes it; the tab keeps its browser
+        tab.SftpBrowser.Should().NotBeNull();
+        Enabled().Should().BeEmpty();
+        _registry.PaletteCommands().Select(c => c.Category).Should().NotContain("SFTP");
+        var listed = _channel.Invocations.Count;
+        Action("action.sftp.refresh").Execute();
+        _channel.Invocations.Count.Should().Be(listed, "a closed panel has nothing to refresh");
+
+        tab.ToggleSftpPanel();
+        Action("action.sftp.refresh").IsEnabled.Should().BeTrue();
+        _registry.PaletteCommands().Select(c => c.Category).Should().Contain("SFTP");
+    }
+
+    [AvaloniaFact]
+    public async Task ThePaletteListsTheSftpActions_WhileABrowserIsThere()
+    {
+        await OpenBrowser();
+
+        _registry.PaletteCommands().Where(c => c.Category == "SFTP").Select(c => c.Title).Should().Equal(
+            "SFTP: Go to Parent Directory", "SFTP: Refresh", "SFTP: New Folder…", "SFTP: Upload Files…");
+    }
+
+    // ----- the panel -----
+
+    private (Window Window, SftpBrowserView View) ShowPanel(SftpBrowserViewModel browser, ToolbarOptions? options = null,
+        IReadOnlyList<string>? items = null, Action? customise = null)
+    {
+        var view = new SftpBrowserView { DataContext = browser };
+        var window = new Window { Width = 1600, Height = 400 };
+        // The test app has no control theme, and without one an ItemsControl builds nothing. It comes first,
+        // so that the view is styled with it when it joins the window.
+        window.Styles.Add(new FluentTheme());
+        SftpBrowserView.SetToolbar(window, Context(items, options, customise));
+        window.Content = view;
+        window.Show();
+        Dispatcher.UIThread.RunJobs();
+        return (window, view);
+    }
+
+    private ToolbarContext Context(IReadOnlyList<string>? items, ToolbarOptions? options, Action? customise = null) =>
+        new(ToolbarLayout.Build(_registry, items ?? ToolbarLayout.DefaultSftp), options ?? ToolbarOptions.Default,
+            customise ?? (() => { }), () => { }, CanReset: true);
+
+    private static List<Button> Buttons(SftpBrowserView view, string group) =>
+        view.FindControl<ItemsControl>(group)!.GetVisualDescendants().OfType<Button>().ToList();
+
+    private static string Name(Button button) => AutomationProperties.GetName(button)!;
+
+    private static (bool Icon, bool Text) Shown(Button button)
+    {
+        var content = (StackPanel)button.Content!;
+        return (content.Children.OfType<IconPresenter>().Single().IsVisible, content.Children.OfType<TextBlock>().Single().IsVisible);
+    }
+
+    [AvaloniaFact]
+    public async Task TheBuiltInLayout_HasTheButtonsItAlwaysHad_InTheSameOrderAndLook()
+    {
+        var (window, view) = ShowPanel(await OpenBrowser());
+
+        Buttons(view, "LeftItems").Select(Name).Should().Equal("Up", "Refresh");
+        Buttons(view, "RightItems").Select(Name).Should().Equal(
+            "Edit…", "Rename…", "Permissions…", "Delete", "+ Folder", "Download", "Upload");
+
+        var look = Buttons(view, "LeftItems").Concat(Buttons(view, "RightItems")).ToDictionary(Name, Shown);
+        look["Up"].Should().Be((true, false), "an icon");
+        look["Refresh"].Should().Be((true, false));
+        look["Download"].Should().Be((true, true), "an icon and text");
+        look["Upload"].Should().Be((true, true));
+        foreach (var name in new[] { "Edit…", "Rename…", "Permissions…", "Delete", "+ Folder" })
+            look[name].Should().Be((false, true), $"{name} is text");
+
+        // The path box sits between the two groups, in the room they leave.
+        var path = view.FindControl<TextBox>("PathBox")!;
+        path.Text.Should().Be("/home/user");
+        var (left, right) = (view.FindControl<ItemsControl>("LeftItems")!, view.FindControl<ItemsControl>("RightItems")!);
+        left.Bounds.Right.Should().BeLessThanOrEqualTo(path.Bounds.Left);
+        right.Bounds.Left.Should().BeGreaterThanOrEqualTo(path.Bounds.Right);
+        path.Bounds.Width.Should().BeGreaterThan(100);
+        window.Close();
+    }
+
+    [AvaloniaFact]
+    public async Task TheButtons_KeepTheirAutomationIds_AndFollowTheActionsState()
+    {
+        var browser = await OpenBrowser();
+        var (window, view) = ShowPanel(browser);
+        var all = Buttons(view, "LeftItems").Concat(Buttons(view, "RightItems")).ToDictionary(Name);
+
+        AutomationProperties.GetAutomationId(all["Refresh"]).Should().Be("SftpRefreshButton");
+        AutomationProperties.GetAutomationId(all["Permissions…"]).Should().Be("SftpChmodSelectedButton");
+        all["Rename…"].IsEnabled.Should().BeFalse();
+        all["Upload"].IsEnabled.Should().BeTrue();
+
+        Select(browser, "a.txt");
+        Dispatcher.UIThread.RunJobs();
+        all["Rename…"].IsEnabled.Should().BeTrue();
+        all["Download"].IsEnabled.Should().BeTrue();
+        window.Close();
+    }
+
+    [AvaloniaFact]
+    public async Task AButton_RunsItsAction()
+    {
+        var browser = await OpenBrowser();
+        var (window, view) = ShowPanel(browser);
+
+        Buttons(view, "LeftItems").Single(b => Name(b) == "Refresh").Command!.Execute(null);
+        await Settle(browser);
+
+        _channel.Verify(c => c.ListAsync("/home/user", It.IsAny<CancellationToken>()), Times.Exactly(2));
+        window.Close();
+    }
+
+    [AvaloniaFact]
+    public async Task ASavedLayout_ChoosesTheButtons_AndWhereThePathBoxSits()
+    {
+        var (window, view) = ShowPanel(await OpenBrowser(), items:
+            ["action.sftp.refresh", ToolbarLayout.Separator, "action.sftp.upload", ToolbarLayout.Spacer, "action.sftp.delete"]);
+
+        Buttons(view, "LeftItems").Select(Name).Should().Equal("Refresh", "Upload");
+        Buttons(view, "RightItems").Select(Name).Should().Equal("Delete");
+        window.Close();
+    }
+
+    [AvaloniaFact]
+    public async Task APanelInATabsContent_TakesTheWindowsToolbar_AsInTheMainWindow()
+    {
+        await OpenBrowser();
+        var window = new Window { Width = 1600, Height = 400 };
+        window.Styles.Add(new FluentTheme());
+        SftpBrowserView.SetToolbar(window, Context(["action.sftp.refresh", "action.sftp.upload"], null));
+        // The main window shows each tab's panel from the tab control's content template.
+        window.Content = new TabControl
+        {
+            ItemsSource = new[] { _viewModel.ActiveTab! },
+            ContentTemplate = new Avalonia.Controls.Templates.FuncDataTemplate<SessionTabViewModel>(
+                (tab, _) => new SftpBrowserView { DataContext = tab.SftpBrowser }),
+        };
+        window.Show();
+        Dispatcher.UIThread.RunJobs();
+
+        var view = window.GetVisualDescendants().OfType<SftpBrowserView>().Single();
+        Buttons(view, "LeftItems").Select(Name).Should().Equal("Refresh", "Upload");
+        window.Close();
+    }
+
+    [AvaloniaFact]
+    public async Task WithNoSpacer_EveryButtonIsOnTheLeft_AndThePathBoxTakesTheRest()
+    {
+        var (window, view) = ShowPanel(await OpenBrowser(), items: ["action.sftp.up", "action.sftp.refresh"]);
+
+        Buttons(view, "LeftItems").Select(Name).Should().Equal("Up", "Refresh");
+        Buttons(view, "RightItems").Should().BeEmpty();
+        view.FindControl<TextBox>("PathBox")!.Bounds.Width.Should().BeGreaterThan(500);
+        window.Close();
+    }
+
+    [AvaloniaFact]
+    public async Task AnItemThisBuildDoesNotKnow_IsLeftOut_WithoutBreakingTheRest()
+    {
+        var (window, view) = ShowPanel(await OpenBrowser(), items: ["action.sftp.up", "action.sftp.future", "action.sftp.upload"]);
+
+        Buttons(view, "LeftItems").Select(Name).Should().Equal("Up", "Upload");
+        window.Close();
+    }
+
+    [AvaloniaFact]
+    public async Task HidingLabels_LeavesTheIconOnEveryButton()
+    {
+        var (window, view) = ShowPanel(await OpenBrowser(), new ToolbarOptions(ShowLabels: false));
+
+        foreach (var button in Buttons(view, "LeftItems").Concat(Buttons(view, "RightItems")))
+            Shown(button).Should().Be((true, false), Name(button));
+        window.Close();
+    }
+
+    [AvaloniaTheory]
+    [InlineData(ToolbarIconSize.Small, 13)]
+    [InlineData(ToolbarIconSize.Normal, 16)]
+    [InlineData(ToolbarIconSize.Large, 22)]
+    public async Task TheIconSize_IsTheOptions(ToolbarIconSize size, int expected)
+    {
+        var (window, view) = ShowPanel(await OpenBrowser(), new ToolbarOptions(IconSize: size));
+
+        var icon = ((StackPanel)Buttons(view, "LeftItems").First().Content!).Children.OfType<IconPresenter>().Single();
+        icon.Size.Should().Be(expected);
+        window.Close();
+    }
+
+    [AvaloniaFact]
+    public async Task ANewLayout_ReplacesTheButtons_InEveryPanel()
+    {
+        var (window, view) = ShowPanel(await OpenBrowser());
+        Buttons(view, "RightItems").Should().HaveCount(7);
+
+        SftpBrowserView.SetToolbar(window, Context(["action.sftp.up"], null));
+        Dispatcher.UIThread.RunJobs();
+
+        Buttons(view, "LeftItems").Select(Name).Should().Equal("Up");
+        Buttons(view, "RightItems").Should().BeEmpty();
+        window.Close();
+    }
+
+    [AvaloniaFact]
+    public async Task TheToolbarsRightClickMenu_CustomisesAndResets()
+    {
+        var customised = 0;
+        var (window, view) = ShowPanel(await OpenBrowser(), customise: () => customised++);
+
+        var menu = view.FindControl<DockPanel>("Bar")!.ContextMenu!;
+        menu.Items.OfType<MenuItem>().Select(m => m.Header).Should().Equal("Customise toolbar…", "Reset to default");
+        menu.Items.OfType<MenuItem>().First().RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
+
+        customised.Should().Be(1);
+        window.Close();
+    }
+
+    // ----- the Customise toolbar dialog -----
+
+    [Fact]
+    public void TheDialogForTheSftpToolbar_OffersTheSftpActionsOnly()
+    {
+        var editor = new ToolbarEditor(_registry, ["action.sftp.up", ToolbarLayout.Spacer], ToolbarOptions.Default,
+            ToolbarLayout.DefaultSftp, ToolbarLayoutStore.Sftp);
+
+        editor.Available.Select(e => e.Id).Should().BeEquivalentTo(Everything.Except(["action.sftp.up"]));
+        editor.Title.Should().Be("Customise SFTP Toolbar");
+        editor.Current.Single(e => e.IsSpacer).Detail.Should().Contain("path box");
+    }
+
+    [Fact]
+    public void TheDialogForTheMainToolbar_OffersNoSftpActionsFromTheBrowser()
+    {
+        var editor = new ToolbarEditor(_registry, ToolbarLayout.DefaultMain, ToolbarOptions.Default, ToolbarLayout.DefaultMain);
+
+        editor.Available.Select(e => e.Id).Should().NotContain(Everything);
+        editor.Title.Should().Be("Customise Toolbar");
+    }
+
+    [Fact]
+    public void TheBuiltInSftpLayout_IsTheDefault_ForTheDialog()
+    {
+        var editor = new ToolbarEditor(_registry, ToolbarLayout.DefaultSftp, ToolbarOptions.Default, ToolbarLayout.DefaultSftp,
+            ToolbarLayoutStore.Sftp);
+
+        editor.IsDefault.Should().BeTrue();
+        editor.Available.Should().BeEmpty();
+    }
+
+    [Fact]
+    public void ASavedSftpLayout_IsKeptAndResetLikeTheMainOne()
+    {
+        var settings = new AppSettings();
+        var store = new ToolbarLayoutStore(settings, () => { });
+        store.Get(ToolbarLayoutStore.Sftp, ToolbarLayout.DefaultSftp).Should().Equal(ToolbarLayout.DefaultSftp);
+
+        store.Set(ToolbarLayoutStore.Sftp, ["action.sftp.up", "action.sftp.future"], new ToolbarOptions(ShowLabels: false));
+
+        store.Get(ToolbarLayoutStore.Sftp, ToolbarLayout.DefaultSftp).Should().Equal("action.sftp.up", "action.sftp.future");
+        store.GetOptions(ToolbarLayoutStore.Sftp).ShowLabels.Should().BeFalse();
+        store.IsCustomised(ToolbarLayoutStore.Main).Should().BeFalse("the toolbars are saved apart");
+
+        store.Reset(ToolbarLayoutStore.Sftp);
+        store.Get(ToolbarLayoutStore.Sftp, ToolbarLayout.DefaultSftp).Should().Equal(ToolbarLayout.DefaultSftp);
+    }
+
+    [Fact]
+    public void EverySftpAction_HasAnIcon_InBothBuiltInSets()
+    {
+        foreach (var set in IconLibrary.BuiltIn.Values)
+            set.Icons.Keys.Should().Contain(Everything, set.Id);
+    }
+}

@@ -5,6 +5,17 @@ using PolyTerm.App.ViewModels;
 namespace PolyTerm.App.Actions;
 
 /// <summary>
+/// What an action's button shows on a compact toolbar (issue #457), by default. Turning labels off for the toolbar
+/// shows only the icon on every button.
+/// </summary>
+public enum CompactButton
+{
+    IconAndText,
+    IconOnly,
+    TextOnly,
+}
+
+/// <summary>
 /// One UI action (issue #449): what the toolbar and the command palette show for it, what it does, and its
 /// current state. The properties that follow the app's state raise change notifications, so anything bound
 /// to them updates by itself. <see cref="ActionRegistry"/> holds every action and keeps that state current.
@@ -65,6 +76,16 @@ public sealed partial class UiAction : ViewModelBase
     /// still shows it, and the command palette lists it as usual.
     /// </summary>
     public bool OfferedOnToolbar { get; init; } = true;
+
+    /// <summary>
+    /// The toolbar the Customise toolbar dialog offers the action for (issue #457): <see cref="ToolbarLayoutStore.Main"/>
+    /// or <see cref="ToolbarLayoutStore.Sftp"/>. Only what is offered depends on it: a saved layout that names the
+    /// action shows it on any toolbar.
+    /// </summary>
+    public string Toolbar { get; init; } = ToolbarLayoutStore.Main;
+
+    /// <summary>What the action's button shows on a compact toolbar, where text sits beside the icon (the SFTP browser's).</summary>
+    public CompactButton Compact { get; init; } = CompactButton.IconAndText;
 
     public UiAction(string id, string label, string toolTip, string glyph, Action execute)
     {

@@ -24,6 +24,7 @@ public sealed partial class CustomiseToolbarWindow : Window
     {
         _editor     = editor;
         DataContext = editor;
+        Title       = editor.Title;
         SizeBox.ItemsSource   = SizeNames;
         SizeBox.SelectedIndex = (int)editor.IconSize;
         SizeBox.SelectionChanged += (_, _) =>

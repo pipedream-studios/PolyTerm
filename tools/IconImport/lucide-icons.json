@@ -43,9 +43,15 @@
 
     "sftp.folder": "folder",
     "sftp.file": "file",
-    "sftp.up": "arrow-up",
-    "sftp.refresh": "refresh-cw",
-    "sftp.download": "download",
-    "sftp.upload": "upload"
+
+    "action.sftp.up": "arrow-up",
+    "action.sftp.refresh": "refresh-cw",
+    "action.sftp.newFolder": "folder-plus",
+    "action.sftp.edit": "square-pen",
+    "action.sftp.rename": "text-cursor-input",
+    "action.sftp.permissions": "shield-check",
+    "action.sftp.delete": "trash-2",
+    "action.sftp.download": "download",
+    "action.sftp.upload": "upload"
   }
 }

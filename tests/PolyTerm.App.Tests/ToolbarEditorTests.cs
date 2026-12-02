@@ -36,8 +36,9 @@ public sealed class ToolbarEditorTests : IDisposable
         editor.Available.Should().NotContain(e => e.Id == "action.connection.new");
     }
 
-    /// <summary>The actions the dialog offers: all but the ones marked <see cref="UiAction.OfferedOnToolbar"/> = false.</summary>
-    private IEnumerable<string> Offered => _registry.Actions.Where(a => a.OfferedOnToolbar).Select(a => a.Id);
+    /// <summary>The actions the main toolbar's dialog offers: its own, but not the ones marked <see cref="UiAction.OfferedOnToolbar"/> = false.</summary>
+    private IEnumerable<string> Offered =>
+        _registry.Actions.Where(a => a.OfferedOnToolbar && a.Toolbar == ToolbarLayoutStore.Main).Select(a => a.Id);
 
     [Fact]
     public void SettingsLikeTheMcpPolicyAndTheThemeChoice_AreNotOffered_ButStayInThePalette()
