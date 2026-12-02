@@ -48,6 +48,16 @@
       <Setter Property="HorizontalAlignment" Value="Center" />
       <Setter Property="Margin" Value="0,2,0,0" />
     </Style>
+    <!-- Small icons also take less room round them (issue #473): the padding and the least width shrink with
+         the icon, or a smaller icon would save no space on the bar. This comes before noLabels, which sets the
+         least width to 0 and has to win. ToolbarDrag.CreateTile has the same numbers for the edit tiles. -->
+    <Style Selector="Grid.iconSmall Button.ribbon">
+      <Setter Property="Padding" Value="6,3" />
+      <Setter Property="MinWidth" Value="48" />
+    </Style>
+    <Style Selector="Grid.iconSmall Button.ribbon TextBlock.ribbonLabel">
+      <Setter Property="Margin" Value="0,1,0,0" />
+    </Style>
     <!-- How the toolbar looks (issue #454, ToolbarOptions): MainToolbar.Show puts these classes on the root.
          A button's accessible name is its Label, so it still has one with the text hidden. -->
     <Style Selector="Grid.noLabels Button.ribbon">

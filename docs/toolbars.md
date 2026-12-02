@@ -32,7 +32,7 @@ key in it is optional:
 |---|---|---|
 | `items` | The list above. Left out, the built-in layout applies, and later builds' new actions join it. | built-in layout |
 | `showLabels` | `false` hides the short text under each icon. A button keeps it as its accessible name, and the tooltip still shows. | `true` |
-| `iconSize` | `"small"` (16), `"normal"` (22) or `"large"` (30). | `"normal"` |
+| `iconSize` | `"small"` (16), `"normal"` (22) or `"large"` (30). Small also takes less room round each button, so the bar is smaller. | `"normal"` |
 
 A plain list is the same as an object with only `items`, and that is how the file is written when nothing
 else is set. A value that isn't one of these counts as the default, and keys this build doesn't know are

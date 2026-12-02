@@ -179,6 +179,19 @@ public sealed class MainToolbarTests : IDisposable
         rig.Button("NewConnectionButton").Bounds.Width.Should().BeLessThan(64, "no text to make it wide");
     }
 
+    [AvaloniaFact]
+    public void SmallIcons_TakeLessRoomRoundThem_AndWithoutLabelsLessStill()
+    {
+        double Width(ToolbarOptions options) => ShowLooking(options).Button("NewConnectionButton").Bounds.Width;
+        var normal = Width(new ToolbarOptions());
+        var small = Width(new ToolbarOptions(IconSize: ToolbarIconSize.Small));
+        var smallNoLabels = Width(new ToolbarOptions(ShowLabels: false, IconSize: ToolbarIconSize.Small));
+
+        small.Should().BeLessThan(normal, "a smaller icon should save room on the bar");
+        smallNoLabels.Should().BeLessThan(small);
+        ShowLooking(new ToolbarOptions(IconSize: ToolbarIconSize.Small)).Button("NewConnectionButton").MinWidth.Should().Be(48);
+    }
+
     [AvaloniaTheory]
     [InlineData(ToolbarIconSize.Small, 16, 15)]
     [InlineData(ToolbarIconSize.Normal, 22, 20)]

@@ -76,9 +76,13 @@ internal static class ToolbarDrag
                     spacerMark.FontSize = size * 0.8;
                     return;
                 }
+                // Small icons take less room round them too, as MainToolbar.axaml has it.
+                var small = look.IconSize == ToolbarIconSize.Small;
                 icon.Size = size;
                 label.IsVisible = look.ShowLabels;
-                tile.MinWidth = look.ShowLabels ? 64 : 0;
+                label.Margin = new Thickness(0, small ? 1 : 2, 0, 0);
+                tile.Padding = small ? new Thickness(6, 3) : new Thickness(9, 5);
+                tile.MinWidth = !look.ShowLabels ? 0 : small ? 48 : 64;
             }
             void OnChanged(object? sender, PropertyChangedEventArgs e)
             {

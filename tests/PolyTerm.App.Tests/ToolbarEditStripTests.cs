@@ -180,7 +180,7 @@ public sealed class ToolbarEditStripTests : IDisposable
 
         icon().Size.Should().Be(16);
         label().IsVisible.Should().BeTrue();
-        ((Border)tile()).MinWidth.Should().Be(64);
+        ((Border)tile()).MinWidth.Should().Be(48, "small icons take less room round them");
     }
 
     [AvaloniaFact]
@@ -199,6 +199,22 @@ public sealed class ToolbarEditStripTests : IDisposable
         Dispatcher.UIThread.RunJobs();
 
         widths().Should().Equal(before);
+    }
+
+    [AvaloniaFact]
+    public void SmallIcons_TakeLessRoomRoundThem_OnTheTilesAsOnTheToolbar()
+    {
+        var editor = Edit();
+        var strip = new ToolbarEditStrip(editor);
+        Show(strip);
+        var tile = () => (Border)Tiles(strip).Single(t => AutomationProperties.GetAutomationId(t) == "ToolbarTile.action.macros.manage");
+        var normal = tile().Bounds.Width;
+
+        editor.IconSize = ToolbarIconSize.Small;
+        Dispatcher.UIThread.RunJobs();
+
+        tile().MinWidth.Should().Be(48);
+        tile().Bounds.Width.Should().BeLessThan(normal);
     }
 
     [AvaloniaFact]
