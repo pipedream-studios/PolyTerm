@@ -6,6 +6,7 @@ using Avalonia.Platform;
 using Avalonia.Threading;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
+using PolyTerm.App.Actions;
 using PolyTerm.App.Icons;
 using PolyTerm.App.McpBridge;
 using PolyTerm.App.Serial;
@@ -25,6 +26,9 @@ public sealed partial class App : Application
 
     /// <summary>App settings loaded once from disk at process start (see <see cref="AppSettings.Load"/>).</summary>
     internal static AppSettings Settings { get; } = AppSettings.Load();
+
+    /// <summary>The toolbar layouts in <see cref="Settings"/>. Changing one rebuilds that toolbar while the app runs.</summary>
+    internal static ToolbarLayoutStore Toolbars { get; } = new(Settings, Settings.Save);
 
     /// <summary>Loads the app's XAML (App.axaml).</summary>
     public override void Initialize() => AvaloniaXamlLoader.Load(this);

@@ -1,13 +1,24 @@
+using System.ComponentModel;
+using CommunityToolkit.Mvvm.ComponentModel;
+
 namespace PolyTerm.App.Actions;
 
-/// <summary>A vertical line between groups of toolbar buttons.</summary>
-public sealed class ToolbarSeparator;
+/// <summary>
+/// A vertical line between groups of toolbar buttons. It hides itself while it would sit at the end of a
+/// group or next to another line (see <see cref="ToolbarLayout"/>).
+/// </summary>
+public sealed partial class ToolbarSeparator : ObservableObject
+{
+    [ObservableProperty] private bool _isVisible = true;
+}
 
 /// <summary>
 /// A toolbar as lists of what to show: <see cref="UiAction"/>s and <see cref="ToolbarSeparator"/>s, in a
-/// left-aligned group and a right-aligned one.
+/// left-aligned group and a right-aligned one (issues #449 and #453). It is built from a list of item names,
+/// the form <c>toolbars.main</c> has in settings, and follows the actions' visibility while it exists.
+/// Dispose it when it is replaced, so it stops following them.
 /// </summary>
-public sealed record ToolbarLayout(IReadOnlyList<object> Left, IReadOnlyList<object> Right)
+public sealed class ToolbarLayout : IDisposable
 {
     /// <summary>Layout item for a separator.</summary>
     public const string Separator = "separator";
@@ -15,7 +26,7 @@ public sealed record ToolbarLayout(IReadOnlyList<object> Left, IReadOnlyList<obj
     /// <summary>Layout item that right-aligns everything after it.</summary>
     public const string Spacer = "spacer";
 
-    /// <summary>The main toolbar's built-in layout.</summary>
+    /// <summary>The main toolbar's built-in layout. Actions added in an update go here, and not into a layout someone has saved.</summary>
     public static IReadOnlyList<string> DefaultMain { get; } =
     [
         "action.connection.new", "action.connection.quick", "action.shell.new", Separator,
@@ -25,16 +36,115 @@ public sealed record ToolbarLayout(IReadOnlyList<object> Left, IReadOnlyList<obj
         Spacer, "action.app.exit",
     ];
 
-    /// <summary>Builds a layout from its item list: action IDs, <see cref="Separator"/> and <see cref="Spacer"/>. Throws on an ID the registry doesn't have.</summary>
+    private readonly List<UiAction> _watched = [];
+
+    /// <summary>What the left-aligned group shows, in order.</summary>
+    public IReadOnlyList<object> Left { get; }
+
+    /// <summary>What the right-aligned group shows, in order: everything that came after the first <see cref="Spacer"/>.</summary>
+    public IReadOnlyList<object> Right { get; }
+
+    private ToolbarLayout(List<object> left, List<object> right)
+    {
+        Left  = left;
+        Right = right;
+    }
+
+    /// <summary>
+    /// Builds a layout from its item list: action IDs, <see cref="Separator"/> and <see cref="Spacer"/>.
+    /// Items it can't use are left out of what is shown, and the list itself isn't touched, so a saved layout
+    /// keeps them:
+    /// <list type="bullet">
+    /// <item>an ID the registry doesn't have (one from a newer build);</item>
+    /// <item>an action that is already shown, as a second button for it would only repeat the first;</item>
+    /// <item>a second <see cref="Spacer"/>, since the first already starts the right-aligned group.</item>
+    /// </list>
+    /// </summary>
     public static ToolbarLayout Build(ActionRegistry registry, IEnumerable<string> items)
     {
         List<object> left = [], right = [];
         var target = left;
+        var shown = new HashSet<string>(StringComparer.Ordinal);
+        var spaced = false;
         foreach (var item in items)
         {
-            if (item == Spacer) target = right;
-            else target.Add(item == Separator ? new ToolbarSeparator() : registry[item]);
+            if (item == Spacer)
+            {
+                if (spaced) continue;
+                spaced = true;
+                target = right;
+            }
+            else if (item == Separator)
+                target.Add(new ToolbarSeparator());
+            else if (registry.Find(item) is { } action && shown.Add(item))
+                target.Add(action);
         }
-        return new ToolbarLayout(left, right);
+
+        var layout = new ToolbarLayout(left, right);
+        layout.Follow(left);
+        layout.Follow(right);
+        return layout;
+    }
+
+    /// <summary>Stops following the actions. What the layout shows stays as it was.</summary>
+    public void Dispose()
+    {
+        foreach (var action in _watched) action.PropertyChanged -= OnActionChanged;
+        _watched.Clear();
+    }
+
+    private void Follow(List<object> group)
+    {
+        foreach (var action in group.OfType<UiAction>())
+        {
+            action.PropertyChanged += OnActionChanged;
+            _watched.Add(action);
+        }
+        ShowSeparators(group);
+    }
+
+    private void OnActionChanged(object? sender, PropertyChangedEventArgs e)
+    {
+        if (e.PropertyName != nameof(UiAction.IsVisible)) return;
+        ShowSeparators(Left);
+        ShowSeparators(Right);
+    }
+
+    /// <summary>
+    /// A separator shows only if something visible comes before it and something visible comes after it, within
+    /// its group, and no other separator is already shown in between. That drops the lines at the ends of a
+    /// group and the doubled ones left when everything between two lines is hidden.
+    /// </summary>
+    private static void ShowSeparators(IReadOnlyList<object> group)
+    {
+        var separators = group.OfType<ToolbarSeparator>().ToList();
+        if (separators.Count == 0) return;
+
+        // Forwards: does something visible come before it, since the last separator that had something before it?
+        var shown = new Dictionary<ToolbarSeparator, bool>();
+        var runHasVisible = false;
+        foreach (var item in group)
+        {
+            if (item is UiAction { IsVisible: true }) runHasVisible = true;
+            else if (item is ToolbarSeparator separator)
+            {
+                shown[separator] = runHasVisible;
+                runHasVisible = false;
+            }
+        }
+
+        // Backwards: and does something visible come after it, before the next separator that shows?
+        var visibleAfter = false;
+        foreach (var item in group.Reverse())
+        {
+            if (item is UiAction { IsVisible: true }) visibleAfter = true;
+            else if (item is ToolbarSeparator separator)
+            {
+                shown[separator] &= visibleAfter;
+                if (shown[separator]) visibleAfter = false;
+            }
+        }
+
+        foreach (var separator in separators) separator.IsVisible = shown[separator];
     }
 }

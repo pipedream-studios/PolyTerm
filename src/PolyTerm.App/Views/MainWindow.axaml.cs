@@ -30,6 +30,7 @@ public sealed partial class MainWindow : Window
     private readonly CollapsibleColumn _sidebarColumn;
     private bool _awaitingFrameSize;
     private ActionRegistry? _actions;
+    private ToolbarLayout? _toolbarLayout;
     private readonly ThemeMenu _themeMenu;
 
     public MainWindow()
@@ -38,6 +39,10 @@ public sealed partial class MainWindow : Window
         // Before the macOS menu bar mirrors the menu, below. The window lives as long as the app does.
         _themeMenu = new ThemeMenu(ThemeMenuItem, App.Themes, App.ChooseTheme, App.ChooseAppearance);
         App.Themes.Changed += (_, _) => ShowThemeState();
+        App.Toolbars.Changed += (_, toolbar) =>
+        {
+            if (toolbar == ToolbarLayoutStore.Main) ShowToolbar();
+        };
 
         // Default width/min come from the XAML column definition, so they're declared in one place.
         var sidebar = MainContentGrid.ColumnDefinitions[0];
@@ -126,6 +131,16 @@ public sealed partial class MainWindow : Window
         Position = placement.Position;
     }
 
+    /// <summary>Draws the main toolbar from its saved layout, or the built-in one if it has none (issue #453). Run again when the layout changes.</summary>
+    private void ShowToolbar()
+    {
+        if (_actions is null) return;
+        var previous = _toolbarLayout;
+        _toolbarLayout = ToolbarLayout.Build(_actions, App.Toolbars.Get(ToolbarLayoutStore.Main, ToolbarLayout.DefaultMain));
+        Toolbar.Show(_toolbarLayout);
+        previous?.Dispose();
+    }
+
     /// <summary>Builds the toolbar, and wires up tree edit/rename requests and the close/reattach dialogs (issue #77 Phase 1), once the <see cref="MainViewModel"/> is bound.</summary>
     protected override void OnDataContextChanged(EventArgs e)
     {
@@ -135,9 +150,9 @@ public sealed partial class MainWindow : Window
             _actions?.Detach();
             _actions = new ActionRegistry(vm, ActionHandlersFor(vm));
             ShowThemeState();
-            Toolbar.Show(ToolbarLayout.Build(_actions, ToolbarLayout.DefaultMain));
+            ShowToolbar();
 
-            vm.ConnectionTree.EditRequested   += OnEditRequested;
+            vm.ConnectionTree.EditRequested  += OnEditRequested;
             vm.ConnectionTree.RenameRequested += OnRenameRequested;
             // A connect can fail off the UI thread; InvokeAsync brings the dialog back onto it.
             vm.ConnectionTree.AskForLogin = request => Avalonia.Threading.Dispatcher.UIThread.InvokeAsync(
