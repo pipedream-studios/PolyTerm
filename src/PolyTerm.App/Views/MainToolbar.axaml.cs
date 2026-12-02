@@ -1,12 +1,22 @@
 using Avalonia.Controls;
+using Avalonia.Data;
+using Avalonia.Interactivity;
 using PolyTerm.App.Actions;
+using PolyTerm.App.Icons;
 
 namespace PolyTerm.App.Views;
 
-/// <summary>The main window's toolbar: a button for each action in a <see cref="ToolbarLayout"/> (issue #449).</summary>
+/// <summary>
+/// The main window's toolbar: a button for each action in a <see cref="ToolbarLayout"/> (issue #449). What doesn't
+/// fit the window's width moves into a <c>⋯</c> menu (issue #455), see <see cref="OverflowPanel"/>.
+/// </summary>
 public sealed partial class MainToolbar : UserControl
 {
-    public MainToolbar() => InitializeComponent();
+    public MainToolbar()
+    {
+        InitializeComponent();
+        AddHandler(Button.ClickEvent, OnClick);
+    }
 
     /// <summary>
     /// Shows <paramref name="layout"/>, looking as <paramref name="options"/> say (the default look if null). Each
@@ -18,7 +28,46 @@ public sealed partial class MainToolbar : UserControl
         Root.Classes.Set("noLabels", !options.ShowLabels);
         Root.Classes.Set("iconSmall", options.IconSize == ToolbarIconSize.Small);
         Root.Classes.Set("iconLarge", options.IconSize == ToolbarIconSize.Large);
-        LeftItems.ItemsSource  = layout.Left;
-        RightItems.ItemsSource = layout.Right;
+        Items.ItemsSource = new List<object>([.. layout.Left, new OverflowMarker(), new SpacerMarker(), .. layout.Right]);
+    }
+
+    private void OnClick(object? sender, RoutedEventArgs e)
+    {
+        if (e.Source is not Button { DataContext: OverflowMarker } button || Items.ItemsPanelRoot is not OverflowPanel panel) return;
+        e.Handled = true;
+        BuildMenu(panel.Overflowed).ShowAt(button);
+    }
+
+    /// <summary>
+    /// A menu with an entry for each overflowed action, built as it opens so it shows the actions' state then. Each
+    /// entry runs its action's command and follows whether the action is enabled. Lines that would lead or trail
+    /// the menu, or double up, are left out.
+    /// </summary>
+    internal static MenuFlyout BuildMenu(IEnumerable<object> overflowed)
+    {
+        var flyout = new MenuFlyout();
+        var items = (System.Collections.IList)flyout.Items;
+        foreach (var item in overflowed)
+        {
+            if (item is UiAction { IsVisible: true } action)
+            {
+                var entry = new MenuItem
+                {
+                    Header = action.Label,
+                    Command = action.Command,
+                    Icon = new IconPresenter { IconId = action.IconId, FallbackText = action.Glyph, Size = 16 },
+                    ToggleType = action.IsChecked ? MenuItemToggleType.CheckBox : MenuItemToggleType.None,
+                    IsChecked = action.IsChecked,
+                };
+                entry.Bind(IsEnabledProperty, new Binding(nameof(UiAction.IsEnabled)) { Source = action });
+                Avalonia.Automation.AutomationProperties.SetAutomationId(entry, $"OverflowItem.{action.Id}");
+                ToolTip.SetTip(entry, action.ToolTip);
+                items.Add(entry);
+            }
+            else if (item is ToolbarSeparator { IsVisible: true } && items.Count > 0 && items[items.Count - 1] is not Separator)
+                items.Add(new Separator());
+        }
+        if (items.Count > 0 && items[items.Count - 1] is Separator) items.RemoveAt(items.Count - 1);
+        return flyout;
     }
 }

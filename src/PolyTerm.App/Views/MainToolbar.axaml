@@ -64,8 +64,19 @@
     </Style>
   </UserControl.Styles>
 
-  <!-- Both groups below take their buttons from a ToolbarLayout (MainToolbar.Show). -->
+  <!-- The items below come from a ToolbarLayout (MainToolbar.Show), with an OverflowMarker and a SpacerMarker
+       between its two groups. OverflowPanel hides what doesn't fit, and the ⋯ button lists it. -->
   <UserControl.DataTemplates>
+    <DataTemplate DataType="views:OverflowMarker">
+      <Button Classes="ribbon" MinWidth="0" Padding="10,5" Content="⋯" FontSize="20"
+              VerticalAlignment="Stretch"
+              ToolTip.Tip="More"
+              AutomationProperties.AutomationId="ToolbarButton.overflow"
+              AutomationProperties.Name="More" />
+    </DataTemplate>
+    <DataTemplate DataType="views:SpacerMarker">
+      <Border />
+    </DataTemplate>
     <DataTemplate DataType="actions:UiAction">
       <Button Classes="ribbon" Classes.checked="{Binding IsChecked}"
               Command="{Binding Command}"
@@ -87,15 +98,10 @@
     </DataTemplate>
   </UserControl.DataTemplates>
 
-  <Grid x:Name="Root" ColumnDefinitions="Auto,*,Auto">
-    <ItemsControl x:Name="LeftItems" Grid.Column="0" Margin="4">
+  <Grid x:Name="Root">
+    <ItemsControl x:Name="Items" Margin="4">
       <ItemsControl.ItemsPanel>
-        <ItemsPanelTemplate><StackPanel Orientation="Horizontal" /></ItemsPanelTemplate>
-      </ItemsControl.ItemsPanel>
-    </ItemsControl>
-    <ItemsControl x:Name="RightItems" Grid.Column="2" Margin="4">
-      <ItemsControl.ItemsPanel>
-        <ItemsPanelTemplate><StackPanel Orientation="Horizontal" /></ItemsPanelTemplate>
+        <ItemsPanelTemplate><views:OverflowPanel /></ItemsPanelTemplate>
       </ItemsControl.ItemsPanel>
     </ItemsControl>
   </Grid>
