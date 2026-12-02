@@ -61,6 +61,27 @@ OK saves the layout and the toolbar changes at once. If the result is the built-
 of items, so the toolbar keeps following the built-in one. If it is the built-in layout with the default look,
 it saves nothing at all. **Reset to default** in the toolbar's right-click menu does that without the dialog.
 
+## Edit the toolbar by dragging
+
+**View → Edit Toolbar by Dragging…**, or right-click the toolbar
+([#473](https://github.com/pipedream-studios/PolyTerm/issues/473)), edits the main toolbar on the toolbar itself.
+It does the same as the dialog, and the dialog stays for the keyboard and for the toolbar's look.
+
+- **On the toolbar:** the buttons turn into tiles with the same icon and label, the size the buttons are. They
+  can't run anything while you edit. A dashed outline goes round each group (what is before the spacer, and what
+  is after it), and the spacer is the gap between the two outlines.
+- **In the small "Edit Toolbar" window:** a tile for each action that isn't on the toolbar, one for a separator,
+  and one for the spacer (faded while the toolbar has one, since a toolbar has one).
+- **Add** by dragging a tile from the window onto the toolbar: a blue line shows where it will go.
+  **Move** by dragging a tile along the toolbar. **Remove** by dragging a tile of the toolbar back onto the window.
+- **Done** saves, and the toolbar follows at once. **Cancel**, or closing the window, leaves everything as it was.
+  Nothing is saved before Done, and the same rules apply as in the dialog: items this build doesn't know stay,
+  and an action is on the toolbar once.
+
+It isn't a way to change the toolbar's look (labels and icon size): those are in the dialog. A toolbar wider than
+the window scrolls while it is edited, and the SFTP browser's toolbar is edited in the dialog
+([#475](https://github.com/pipedream-studios/PolyTerm/issues/475) adds dragging there).
+
 ## Items
 
 | Item | Meaning |

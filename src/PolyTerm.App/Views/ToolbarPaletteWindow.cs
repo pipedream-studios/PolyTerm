@@ -1,0 +1,103 @@
+using Avalonia;
+using Avalonia.Automation;
+using Avalonia.Controls;
+using Avalonia.Controls.Templates;
+using Avalonia.Input;
+using Avalonia.Layout;
+using Avalonia.Media;
+using PolyTerm.App.Actions;
+
+namespace PolyTerm.App.Views;
+
+/// <summary>
+/// The small window shown while a toolbar is edited by dragging (issue #473). It has a tile for each action that
+/// isn't on the toolbar, and for a separator and the spacer. Drag a tile onto the toolbar to add it, and drag a
+/// tile of the toolbar back here to take it off. <b>Done</b> keeps the changes: it closes the window with
+/// <see cref="Accepted"/> set. <b>Cancel</b>, and closing the window, leave the toolbar as it was.
+/// </summary>
+internal sealed class ToolbarPaletteWindow : Window
+{
+    private readonly ToolbarEditor _editor;
+
+    /// <summary>True when Done was chosen, false for Cancel or closing the window.</summary>
+    public bool Accepted { get; private set; }
+
+    public ToolbarPaletteWindow(ToolbarEditor editor)
+    {
+        _editor = editor;
+        Title = "Edit Toolbar";
+        Width = 560;
+        Height = 380;
+        MinWidth = 360;
+        MinHeight = 260;
+        ShowInTaskbar = false;
+        WindowStartupLocation = WindowStartupLocation.CenterOwner;
+
+        var available = new ItemsControl
+        {
+            ItemsSource = editor.Available,
+            ItemsPanel = new FuncTemplate<Panel?>(() => new WrapPanel()),
+            ItemTemplate = new FuncDataTemplate<ToolbarEntry>((entry, _) => ToolbarDrag.CreateTile(entry, null)),
+        };
+        AutomationProperties.SetName(available, "Actions that aren't on the toolbar");
+
+        // A toolbar has one spacer, so its tile fades while the toolbar has one, and can't be dragged.
+        var spacerTile = ToolbarDrag.CreateTile(editor.SpacerEntry, null, () => editor.CanAddSpacer);
+        void ShowSpacerTile() => spacerTile.Opacity = editor.CanAddSpacer ? 1 : 0.35;
+        editor.PropertyChanged += (_, e) =>
+        {
+            if (e.PropertyName == nameof(ToolbarEditor.CanAddSpacer)) ShowSpacerTile();
+        };
+        ShowSpacerTile();
+        var layoutTiles = new WrapPanel { Children = { ToolbarDrag.CreateTile(ToolbarEditor.SeparatorEntry, null), spacerTile } };
+
+        var done = new Button { Content = "Done", IsDefault = true, MinWidth = 80 };
+        done.Click += (_, _) => { Accepted = true; Close(); };
+        var cancel = new Button { Content = "Cancel", IsCancel = true, MinWidth = 80 };
+        cancel.Click += (_, _) => Close();
+        var buttons = new StackPanel
+        {
+            Orientation = Orientation.Horizontal, Spacing = 8, HorizontalAlignment = HorizontalAlignment.Right,
+            Margin = new Thickness(0, 10, 0, 0), Children = { done, cancel },
+        };
+
+        var hint = new TextBlock
+        {
+            TextWrapping = TextWrapping.Wrap,
+            Text = "Drag a tile onto the toolbar to add it. Drag the buttons on the toolbar to move them, or drag one back here to take it off. Nothing changes until you choose Done.",
+        };
+        var layoutHeading = new TextBlock { Text = "Lines and spacing", FontWeight = FontWeight.SemiBold, Margin = new Thickness(0, 10, 0, 4) };
+
+        DockPanel.SetDock(hint, Dock.Top);
+        DockPanel.SetDock(buttons, Dock.Bottom);
+        DockPanel.SetDock(layoutTiles, Dock.Bottom);
+        DockPanel.SetDock(layoutHeading, Dock.Bottom);
+        Content = new DockPanel
+        {
+            Margin = new Thickness(16),
+            // The tiles take what is left, and the whole window takes drops: a tile of the toolbar dropped
+            // anywhere on it comes off the toolbar.
+            Children =
+            {
+                hint, buttons, layoutTiles, layoutHeading,
+                new ScrollViewer { Margin = new Thickness(0, 10, 0, 0), Content = available },
+            },
+        };
+
+        DragDrop.SetAllowDrop(this, true);
+        AddHandler(DragDrop.DragOverEvent, (_, e) =>
+            e.DragEffects = ToolbarDrag.Current is { FromPalette: false } ? DragDropEffects.Move : DragDropEffects.None);
+        AddHandler(DragDrop.DropEvent, (_, e) =>
+        {
+            if (ToolbarDrag.Current is not { } source) return;
+            Drop(source);
+            e.Handled = true;
+        });
+    }
+
+    /// <summary>Does what dropping <paramref name="source"/> on the palette does: a tile of the toolbar comes off it. A tile of the palette stays where it is.</summary>
+    internal void Drop(ToolbarDrag.Source source)
+    {
+        if (!source.FromPalette && source.StripIndex < _editor.Current.Count) _editor.Remove(source.StripIndex);
+    }
+}

@@ -168,16 +168,43 @@ public sealed partial class MainWindow : Window
     /// <summary>Opens the Customise toolbar dialog for a toolbar (issues #454 and #457). OK saves what it shows, and the toolbar follows at once.</summary>
     private async Task CustomiseToolbarAsync(string toolbar, IReadOnlyList<string> builtIn)
     {
-        if (_actions is null) return;
+        // The main toolbar can't be edited by two things at once.
+        if (_actions is null || (toolbar == ToolbarLayoutStore.Main && Toolbar.IsEditing)) return;
         var store = App.Toolbars;
         var editor = new ToolbarEditor(_actions, store.Get(toolbar, builtIn), store.GetOptions(toolbar), builtIn, toolbar);
         if (!await new CustomiseToolbarWindow(editor).ShowDialog<bool>(this)) return;
+        SaveToolbar(toolbar, builtIn, editor);
+    }
 
+    /// <summary>
+    /// Edits the main toolbar by dragging on it (issue #473): its buttons become tiles, and a small window offers
+    /// the other actions to drag onto it. Done saves what the toolbar then shows, and the toolbar follows at once;
+    /// Cancel leaves it as it was.
+    /// </summary>
+    private async void EditToolbarByDragging_Click(object? sender, RoutedEventArgs e)
+    {
+        if (_actions is null || Toolbar.IsEditing) return;
+        var toolbar = ToolbarLayoutStore.Main;
+        IReadOnlyList<string> builtIn = ToolbarLayout.DefaultMain;
+        var editor = new ToolbarEditor(_actions, App.Toolbars.Get(toolbar, builtIn), App.Toolbars.GetOptions(toolbar), builtIn, toolbar);
+        var palette = new ToolbarPaletteWindow(editor);
+        var closed = new TaskCompletionSource();
+        palette.Closed += (_, _) => closed.TrySetResult();
+
+        Toolbar.BeginEdit(editor);
+        palette.Show(this);
+        await closed.Task;
+        Toolbar.EndEdit();
+        if (palette.Accepted) SaveToolbar(toolbar, builtIn, editor);
+    }
+
+    private static void SaveToolbar(string toolbar, IReadOnlyList<string> builtIn, ToolbarEditor editor)
+    {
         // The built-in items go in as "none", so an action a later build adds still reaches this toolbar.
         if (editor.IsDefault)
-            store.Reset(toolbar);
+            App.Toolbars.Reset(toolbar);
         else
-            store.Set(toolbar, editor.ToItems().SequenceEqual(builtIn) ? null : editor.ToItems(), editor.Options);
+            App.Toolbars.Set(toolbar, editor.ToItems().SequenceEqual(builtIn) ? null : editor.ToItems(), editor.Options);
     }
 
     private void ResetToolbar_Click(object? sender, RoutedEventArgs e) => App.Toolbars.Reset(ToolbarLayoutStore.Main);

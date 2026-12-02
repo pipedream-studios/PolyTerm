@@ -96,6 +96,8 @@
         <MenuItem Header="Terminal _Appearance…" Click="TerminalAppearance_Click" />
         <MenuItem Header="Customise Tool_bar…" Click="CustomiseToolbar_Click"
                   ToolTip.Tip="Choose which buttons the toolbar has, in what order, and how they look." />
+        <MenuItem Header="Edit Toolbar by _Dragging…" Click="EditToolbarByDragging_Click"
+                  ToolTip.Tip="Drag buttons onto the toolbar, along it and off it." />
         <MenuItem x:Name="CopyOnSelectMenuItem" Header="C_opy on Select" ToggleType="CheckBox" Click="CopyOnSelect_Click"
                   ToolTip.Tip="Copy terminal text to the clipboard as soon as you finish selecting it with the mouse." />
         <MenuItem Header="_Vault Provider…" Click="VaultSettings_Click" />
@@ -116,6 +118,7 @@
       <Border.ContextMenu>
         <ContextMenu Opening="ToolbarMenu_Opening">
           <MenuItem Header="Customise toolbar…" Click="CustomiseToolbar_Click" />
+          <MenuItem Header="Edit toolbar by dragging…" Click="EditToolbarByDragging_Click" />
           <MenuItem x:Name="ResetToolbarMenuItem" Header="Reset to default" Click="ResetToolbar_Click" />
         </ContextMenu>
       </Border.ContextMenu>
