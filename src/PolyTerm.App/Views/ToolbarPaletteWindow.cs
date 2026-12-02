@@ -10,7 +10,7 @@ using PolyTerm.App.Actions;
 namespace PolyTerm.App.Views;
 
 /// <summary>
-/// The small window shown while a toolbar is edited by dragging (issue #473). It has a tile for each action that
+/// The small window shown while a toolbar is edited by dragging (issues #473 and #475). It has a tile for each action that
 /// isn't on the toolbar, and for a separator and the spacer. Drag a tile onto the toolbar to add it, and drag a
 /// tile of the toolbar back here to take it off. <b>Done</b> keeps the changes: it closes the window with
 /// <see cref="Accepted"/> set. <b>Cancel</b>, and closing the window, leave the toolbar as it was.
@@ -27,7 +27,7 @@ internal sealed class ToolbarPaletteWindow : Window
     public ToolbarPaletteWindow(ToolbarEditor editor)
     {
         _editor = editor;
-        Title = "Edit Toolbar";
+        Title = editor.Title;
         Width = 560;
         Height = 440;
         MinWidth = 520;
@@ -66,7 +66,7 @@ internal sealed class ToolbarPaletteWindow : Window
             Margin = new Thickness(0, 10, 0, 0), Children = { done, cancel, reset },
         };
 
-        // How the toolbar looks, as the Customise dialog has it: the tiles on the toolbar follow these at once.
+        // How the toolbar looks: the tiles on the toolbar follow these at once.
         var labels = new CheckBox { Content = editor.ShowLabelsText, IsChecked = editor.ShowLabels };
         labels.IsCheckedChanged += (_, _) => editor.ShowLabels = labels.IsChecked == true;
         var size = new ComboBox { ItemsSource = SizeNames, SelectedIndex = (int)editor.IconSize, MinWidth = 110 };

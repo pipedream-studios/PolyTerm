@@ -71,14 +71,14 @@ public sealed partial class UiAction : ViewModelBase
     public bool PaletteOnlyWhenEnabled { get; init; }
 
     /// <summary>
-    /// Whether the Customise toolbar dialog offers the action (issue #454). False for actions that make little sense as a
+    /// Whether Customise toolbar offers the action (issue #454). False for actions that make little sense as a
     /// button, such as settings with no on state. It only decides what is offered: a saved layout that names the action
     /// still shows it, and the command palette lists it as usual.
     /// </summary>
     public bool OfferedOnToolbar { get; init; } = true;
 
     /// <summary>
-    /// The toolbar the Customise toolbar dialog offers the action for (issue #457): <see cref="ToolbarLayoutStore.Main"/>
+    /// The toolbar Customise toolbar offers the action for (issue #457): <see cref="ToolbarLayoutStore.Main"/>
     /// or <see cref="ToolbarLayoutStore.Sftp"/>. Only what is offered depends on it: a saved layout that names the
     /// action shows it on any toolbar.
     /// </summary>

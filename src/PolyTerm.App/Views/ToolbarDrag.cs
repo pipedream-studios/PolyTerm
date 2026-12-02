@@ -40,10 +40,21 @@ internal static class ToolbarDrag
     /// spacer a gap. In the palette (no <paramref name="indexOf"/>) a separator and the spacer are labelled tiles.
     /// </summary>
     /// <param name="canDrag">Asked when a drag would start; a tile that can't be dragged now (the spacer, if there is one) stays put.</param>
-    /// <param name="look">On the toolbar, the editor whose labels and icon size the tile follows, as the live buttons do (<see cref="ToolbarOptions"/>).</param>
+    /// <param name="look">
+    /// On the toolbar, the editor whose labels and icon size the tile follows, as the live buttons do
+    /// (<see cref="ToolbarOptions"/>). For the SFTP toolbar the tile looks like that toolbar's buttons
+    /// (<see cref="SftpTile"/>).
+    /// </param>
     internal static Control CreateTile(ToolbarEntry entry, Func<Control, int>? indexOf, Func<bool>? canDrag = null, ToolbarEditor? look = null)
     {
-        var onToolbar = indexOf is not null;
+        var tile = indexOf is not null && look is { IsSftp: true } ? SftpTile(entry, look) : RibbonTile(entry, indexOf is not null, look);
+        MakeDraggable(tile, entry, indexOf, canDrag);
+        return tile;
+    }
+
+    /// <summary>A tile for the palette, or for the main toolbar, whose buttons have the icon over the label.</summary>
+    private static Border RibbonTile(ToolbarEntry entry, bool onToolbar, ToolbarEditor? look)
+    {
         var icon = new IconPresenter { IconId = entry.IconId, FallbackText = entry.Glyph, Size = 22, HorizontalAlignment = HorizontalAlignment.Center };
         var label = new TextBlock { Text = entry.Title, FontSize = 10, HorizontalAlignment = HorizontalAlignment.Center, Margin = new Thickness(0, 2, 0, 0) };
         var tile = new Border
@@ -107,7 +118,83 @@ internal static class ToolbarDrag
             tile.Width = 44;
             tile.Child = spacerMark;
         }
+        return tile;
+    }
 
+    /// <summary>
+    /// A tile on the SFTP toolbar (issue #475): the size of its buttons, with the icon beside the label, and the
+    /// icon or the text left out as the action's own <see cref="CompactButton"/> says (<see cref="SftpToolbarButton.Look"/>).
+    /// The spacer is where the path box goes, so its tile looks like the box, and the strip stretches it to fill the
+    /// room the buttons leave.
+    /// </summary>
+    internal static Border SftpTile(ToolbarEntry entry, ToolbarEditor look)
+    {
+        var tile = new Border
+        {
+            Height = SftpHeight,
+            CornerRadius = new CornerRadius(4),
+            BorderThickness = new Thickness(1),
+            BorderBrush = Brushes.Transparent,
+            Background = Brushes.Transparent,
+            Cursor = new Cursor(StandardCursorType.Hand),
+        };
+        if (entry.IsSeparator)
+        {
+            // The live line takes 9 points; two more make it easier to pick up.
+            var line = new Border { Width = 1, Margin = new Thickness(0, 3), HorizontalAlignment = HorizontalAlignment.Center };
+            line.Bind(Border.BackgroundProperty, line.GetResourceObservable("SystemControlBackgroundBaseMediumBrush"));
+            tile.Width = 11;
+            tile.Child = line;
+            return tile;
+        }
+        if (entry.IsSpacer)
+        {
+            tile.MinWidth = SftpPathBoxMinWidth;
+            tile.Margin = new Thickness(2, 0);
+            tile.Bind(Border.BorderBrushProperty, tile.GetResourceObservable("SystemControlForegroundBaseMediumLowBrush"));
+            tile.Child = new TextBlock
+            {
+                Text = $"{entry.Glyph}  Path box", Opacity = 0.6, FontSize = 12,
+                VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(8, 0),
+            };
+            return tile;
+        }
+
+        var icon = new IconPresenter { IconId = entry.IconId, FallbackText = entry.Glyph, VerticalAlignment = VerticalAlignment.Center };
+        var label = new TextBlock { Text = entry.Title, VerticalAlignment = VerticalAlignment.Center };
+        tile.Padding = new Thickness(6, 3);
+        tile.MinWidth = 30;
+        tile.Margin = new Thickness(1, 0);
+        tile.Child = new StackPanel
+        {
+            Orientation = Orientation.Horizontal, Spacing = 4, HorizontalAlignment = HorizontalAlignment.Center, Children = { icon, label },
+        };
+        void Apply()
+        {
+            var (showIcon, showText, size) = SftpToolbarButton.Look(entry.Compact, look.Options);
+            icon.IsVisible = showIcon;
+            icon.Size = size;
+            label.IsVisible = showText;
+        }
+        void OnChanged(object? sender, PropertyChangedEventArgs e)
+        {
+            if (e.PropertyName is nameof(ToolbarEditor.ShowLabels) or nameof(ToolbarEditor.IconSize)) Apply();
+        }
+        Apply();
+        tile.AttachedToVisualTree += (_, _) => { look.PropertyChanged += OnChanged; Apply(); };
+        tile.DetachedFromVisualTree += (_, _) => look.PropertyChanged -= OnChanged;
+        return tile;
+    }
+
+    /// <summary>How tall the SFTP toolbar's buttons are (<c>SftpBrowserView.axaml</c>), and so its tiles.</summary>
+    internal const double SftpHeight = 28;
+
+    /// <summary>The least room the path box's tile takes, so there is always something to see and to drop beside.</summary>
+    internal const double SftpPathBoxMinWidth = 120;
+
+    /// <summary>What every tile does, wherever it is: its name and tooltip, a hover colour, and a drag when the pointer moves with the button down.</summary>
+    private static void MakeDraggable(Border tile, ToolbarEntry entry, Func<Control, int>? indexOf, Func<bool>? canDrag)
+    {
         AutomationProperties.SetAutomationId(tile, $"ToolbarTile.{entry.Id}");
         AutomationProperties.SetName(tile, entry.Title);
         ToolTip.SetTip(tile, entry.Detail);
@@ -144,6 +231,5 @@ internal static class ToolbarDrag
             try { await DragDrop.DoDragDropAsync(args, transfer, DragDropEffects.Move); }
             finally { tile.Opacity = 1; Current = null; }
         };
-        return tile;
     }
 }

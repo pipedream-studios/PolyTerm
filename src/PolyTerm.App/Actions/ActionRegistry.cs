@@ -62,7 +62,7 @@ public sealed class ActionRegistry
         };
         // One button for the start of a recording and its pauses. It looks like whichever of Record, Pause and
         // Resume applies, and runs that one. Stopping stays a separate action. The built-in layout already has
-        // Record, Pause and Resume take each other's place, so the dialog doesn't offer this as a second Record.
+        // Record, Pause and Resume take each other's place, so Customise toolbar doesn't offer this as a second Record.
         _recordToggle = new("action.recording.toggle", "Record", "Start Recording…", "⏺",
             () => RecordingStep().Execute())
         {

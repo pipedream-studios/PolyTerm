@@ -1,3 +1,4 @@
+using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Headless.XUnit;
@@ -18,7 +19,7 @@ namespace PolyTerm.App.Tests;
 
 /// <summary>
 /// Covers the SFTP browser's toolbar on the action registry and saved layouts (issue #457): the <c>action.sftp.*</c>
-/// actions following the active tab's browser, the panel drawing a layout, and the Customise toolbar dialog's editor.
+/// actions following the active tab's browser, the panel drawing a layout, and editing it by dragging (issue #475).
 /// </summary>
 public sealed class SftpToolbarTests : IDisposable
 {
@@ -216,7 +217,7 @@ public sealed class SftpToolbarTests : IDisposable
     // ----- the panel -----
 
     private (Window Window, SftpBrowserView View) ShowPanel(SftpBrowserViewModel browser, ToolbarOptions? options = null,
-        IReadOnlyList<string>? items = null, Action? customise = null)
+        IReadOnlyList<string>? items = null, Action<SftpBrowserView>? customise = null)
     {
         var view = new SftpBrowserView { DataContext = browser };
         var window = new Window { Width = 1600, Height = 400 };
@@ -230,9 +231,9 @@ public sealed class SftpToolbarTests : IDisposable
         return (window, view);
     }
 
-    private ToolbarContext Context(IReadOnlyList<string>? items, ToolbarOptions? options, Action? customise = null) =>
+    private ToolbarContext Context(IReadOnlyList<string>? items, ToolbarOptions? options, Action<SftpBrowserView>? customise = null) =>
         new(ToolbarLayout.Build(_registry, items ?? ToolbarLayout.DefaultSftp), options ?? ToolbarOptions.Default,
-            customise ?? (() => { }), () => { }, CanReset: true);
+            customise ?? (_ => { }), () => { }, CanReset: true);
 
     private static List<Button> Buttons(SftpBrowserView view, string group) =>
         view.FindControl<ItemsControl>(group)!.GetVisualDescendants().OfType<Button>().ToList();
@@ -395,43 +396,123 @@ public sealed class SftpToolbarTests : IDisposable
     }
 
     [AvaloniaFact]
-    public async Task TheToolbarsRightClickMenu_CustomisesAndResets()
+    public async Task TheToolbarsRightClickMenu_CustomisesThePanelItWasOpenedOn_AndResets()
     {
-        var customised = 0;
-        var (window, view) = ShowPanel(await OpenBrowser(), customise: () => customised++);
+        SftpBrowserView? customised = null;
+        var (window, view) = ShowPanel(await OpenBrowser(), customise: panel => customised = panel);
 
         var menu = view.FindControl<DockPanel>("Bar")!.ContextMenu!;
         menu.Items.OfType<MenuItem>().Select(m => m.Header).Should().Equal("Customise toolbar…", "Reset to default");
         menu.Items.OfType<MenuItem>().First().RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
 
-        customised.Should().Be(1);
+        customised.Should().BeSameAs(view);
         window.Close();
     }
 
-    // ----- the Customise toolbar dialog -----
+    // ----- editing by dragging (issue #475) -----
+
+    private ToolbarEditor Editor(IReadOnlyList<string>? items = null) =>
+        new(_registry, items ?? ToolbarLayout.DefaultSftp, ToolbarOptions.Default, ToolbarLayout.DefaultSftp, ToolbarLayoutStore.Sftp);
+
+    private static List<Control> Tiles(Visual root) =>
+        root.GetVisualDescendants().OfType<Control>()
+            .Where(c => AutomationProperties.GetAutomationId(c)?.StartsWith("ToolbarTile.", StringComparison.Ordinal) == true)
+            .ToList();
+
+    [AvaloniaFact]
+    public async Task BeginEdit_SwapsTheButtonsAndThePathBox_ForTiles_AndEndEditPutsThemBack()
+    {
+        var (window, view) = ShowPanel(await OpenBrowser());
+        var path = view.FindControl<TextBox>("PathBox")!;
+
+        view.BeginEdit(Editor());
+        Dispatcher.UIThread.RunJobs();
+
+        view.IsEditing.Should().BeTrue();
+        view.GetVisualDescendants().OfType<Button>().Should().OnlyContain(b => !b.IsEffectivelyVisible, "nothing can run while editing");
+        path.IsEffectivelyVisible.Should().BeFalse();
+        Tiles(view).Select(t => AutomationProperties.GetAutomationId(t)).Should().Equal(
+            ToolbarLayout.DefaultSftp.Select(i => $"ToolbarTile.{i}"));
+
+        view.EndEdit();
+        Dispatcher.UIThread.RunJobs();
+
+        view.IsEditing.Should().BeFalse();
+        Tiles(view).Should().BeEmpty();
+        path.IsEffectivelyVisible.Should().BeTrue();
+        Buttons(view, "RightItems").Should().HaveCount(7).And.OnlyContain(b => b.IsEffectivelyVisible);
+        window.Close();
+    }
+
+    [AvaloniaFact]
+    public async Task WhileEditing_TheStripTakesTheWholeBar_AndOnlyThatPanelIsEdited()
+    {
+        var browser = await OpenBrowser();
+        var (window, view) = ShowPanel(browser);
+        var other = new SftpBrowserView { DataContext = browser };
+        // A second panel, as another tab would have, with the same toolbar from the window.
+        window.Content = null;
+        window.Content = new StackPanel { Children = { view, other } };
+        Dispatcher.UIThread.RunJobs();
+
+        view.BeginEdit(Editor());
+        Dispatcher.UIThread.RunJobs();
+
+        var bar = view.FindControl<DockPanel>("Bar")!;
+        var strip = bar.Children.OfType<ToolbarEditStrip>().Single();
+        strip.Bounds.Width.Should().BeApproximately(bar.Bounds.Width, 1);
+        Tiles(other).Should().BeEmpty();
+        Buttons(other, "RightItems").Should().OnlyContain(b => b.IsEffectivelyVisible);
+        window.Close();
+    }
+
+    [AvaloniaFact]
+    public async Task WhileEditing_TheRightClickMenuIsOff()
+    {
+        var (window, view) = ShowPanel(await OpenBrowser());
+        var bar = view.FindControl<DockPanel>("Bar")!;
+        var menu = bar.ContextMenu!;
+        var items = menu.Items.OfType<MenuItem>().ToList();
+        // A right-click runs the panel's own Opening handler first; the popup itself is cancelled after it.
+        menu.Opening += (_, e) => e.Cancel = true;
+        void RightClick() => bar.RaiseEvent(new Avalonia.Input.ContextRequestedEventArgs());
+
+        view.BeginEdit(Editor());
+        RightClick();
+
+        items.Should().OnlyContain(m => !m.IsEnabled);
+
+        view.EndEdit();
+        RightClick();
+
+        items.Should().OnlyContain(m => m.IsEnabled);
+        window.Close();
+    }
 
     [Fact]
-    public void TheDialogForTheSftpToolbar_OffersTheSftpActionsOnly()
+    public void TheEditorForTheSftpToolbar_OffersTheSftpActionsOnly()
     {
-        var editor = new ToolbarEditor(_registry, ["action.sftp.up", ToolbarLayout.Spacer], ToolbarOptions.Default,
-            ToolbarLayout.DefaultSftp, ToolbarLayoutStore.Sftp);
+        var editor = Editor(["action.sftp.up", ToolbarLayout.Spacer]);
 
         editor.Available.Select(e => e.Id).Should().BeEquivalentTo(Everything.Except(["action.sftp.up"]));
-        editor.Title.Should().Be("Customise SFTP Toolbar");
+        editor.IsSftp.Should().BeTrue();
+        editor.Title.Should().Be("Edit SFTP Toolbar");
+        editor.ShowLabelsText.Should().Contain("beside");
         editor.Current.Single(e => e.IsSpacer).Detail.Should().Contain("path box");
     }
 
     [Fact]
-    public void TheDialogForTheMainToolbar_OffersNoSftpActionsFromTheBrowser()
+    public void TheEditorForTheMainToolbar_OffersNoSftpActionsFromTheBrowser()
     {
         var editor = new ToolbarEditor(_registry, ToolbarLayout.DefaultMain, ToolbarOptions.Default, ToolbarLayout.DefaultMain);
 
         editor.Available.Select(e => e.Id).Should().NotContain(Everything);
-        editor.Title.Should().Be("Customise Toolbar");
+        editor.IsSftp.Should().BeFalse();
+        editor.Title.Should().Be("Edit Toolbar");
     }
 
     [Fact]
-    public void TheBuiltInSftpLayout_IsTheDefault_ForTheDialog()
+    public void TheBuiltInSftpLayout_IsTheDefault_ForTheEditor()
     {
         var editor = new ToolbarEditor(_registry, ToolbarLayout.DefaultSftp, ToolbarOptions.Default, ToolbarLayout.DefaultSftp,
             ToolbarLayoutStore.Sftp);

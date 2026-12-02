@@ -12,14 +12,19 @@ using PolyTerm.App.Actions;
 namespace PolyTerm.App.Views;
 
 /// <summary>
-/// What stands in for the main toolbar's buttons while the toolbar is edited by dragging (issue #473): a tile for
-/// each item of a <see cref="ToolbarEditor"/>, in order, with a dashed outline round each group (what comes before
-/// the spacer, and what comes after it). The tiles take the room the live buttons do, and can't run anything.
+/// What stands in for a toolbar's buttons while the toolbar is edited by dragging (issues #473 and #475): a tile
+/// for each item of a <see cref="ToolbarEditor"/>, in order, with a dashed outline round each group (what comes
+/// before the spacer, and what comes after it). The tiles take the room the live buttons do, and can't run anything.
 /// </summary>
 /// <remarks>
 /// Drag tiles along the strip to move them. Drops from the palette window (<see cref="ToolbarPaletteWindow"/>) add
 /// to the strip, and a blue line shows the gap a drop would go into. Nothing here saves anything: it edits the
 /// editor, and the caller decides what to do with the result.
+/// <para>
+/// On the main toolbar the tiles sit from the left and the spacer is a small gap. On the SFTP toolbar
+/// (<see cref="ToolbarEditor.IsSftp"/>) the strip lays out as the bar does: it fills the bar's width, and the
+/// spacer is the path box's tile, which takes the room the other tiles leave.
+/// </para>
 /// </remarks>
 internal sealed class ToolbarEditStrip : Border
 {
@@ -28,15 +33,20 @@ internal sealed class ToolbarEditStrip : Border
     private readonly Grid _content;
     private readonly Canvas _groups = new() { IsHitTestVisible = false };
     private readonly Border _marker;
+    private readonly double _emptyHeight;
     private List<Rect> _groupRects = [];
 
     public ToolbarEditStrip(ToolbarEditor editor)
     {
         _editor = editor;
+        var sftp = editor.IsSftp;
+        _emptyHeight = sftp ? ToolbarDrag.SftpHeight : 50;
         _tiles = new ItemsControl
         {
             ItemsSource = editor.Current,
-            ItemsPanel = new FuncTemplate<Panel?>(() => new StackPanel { Orientation = Orientation.Horizontal }),
+            ItemsPanel = sftp
+                ? new FuncTemplate<Panel?>(() => new SpacerFillPanel())
+                : new FuncTemplate<Panel?>(() => new StackPanel { Orientation = Orientation.Horizontal }),
         };
         // A tile's place on the toolbar is asked for when a drag starts, as tiles move.
         _tiles.ItemTemplate = new FuncDataTemplate<ToolbarEntry>((entry, _) =>
@@ -46,9 +56,16 @@ internal sealed class ToolbarEditStrip : Border
             Width = 3, HorizontalAlignment = HorizontalAlignment.Left, IsHitTestVisible = false, IsVisible = false,
         };
         _marker.Bind(BackgroundProperty, _marker.GetResourceObservable("SystemControlHighlightAccentBrush"));
-        _content = new Grid { MinWidth = 160, HorizontalAlignment = HorizontalAlignment.Left, Children = { _groups, _tiles, _marker } };
+        // On the SFTP toolbar the content is stretched to the bar's width (wider only when it has to scroll), so
+        // the path box's tile can fill what is left.
+        _content = new Grid
+        {
+            MinWidth = 160, HorizontalAlignment = sftp ? HorizontalAlignment.Stretch : HorizontalAlignment.Left,
+            Children = { _groups, _tiles, _marker },
+        };
 
-        Margin = new Thickness(4);
+        // The SFTP bar has its own margin round the strip.
+        Margin = sftp ? default : new Thickness(4);
         Background = Brushes.Transparent;
         Child = new ScrollViewer
         {
@@ -125,7 +142,7 @@ internal sealed class ToolbarEditStrip : Border
     {
         var current = _editor.Current;
         // The strip is as tall as its tiles, so small icons with no labels make a short bar. Only an empty strip needs a height, to drop onto.
-        var minHeight = current.Count == 0 ? 50 : 0;
+        var minHeight = current.Count == 0 ? _emptyHeight : 0;
         if (_content.MinHeight != minHeight) _content.MinHeight = minHeight;
         var spacer = -1;
         for (var i = 0; i < current.Count && spacer < 0; i++) if (current[i].IsSpacer) spacer = i;
@@ -145,7 +162,7 @@ internal sealed class ToolbarEditStrip : Border
         var rects = new List<Rect>();
         if (Span(0, spacer < 0 ? current.Count : spacer) is { } before) rects.Add(before);
         if (spacer >= 0 && Span(spacer + 1, current.Count) is { } after) rects.Add(after);
-        if (rects.Count == 0) rects.Add(new Rect(0, 0, 160, 50));
+        if (rects.Count == 0) rects.Add(new Rect(0, 0, 160, _emptyHeight));
         if (rects.SequenceEqual(_groupRects)) return;
 
         _groupRects = rects;
@@ -160,6 +177,41 @@ internal sealed class ToolbarEditStrip : Border
             Canvas.SetLeft(box, r.X);
             Canvas.SetTop(box, r.Y);
             _groups.Children.Add(box);
+        }
+    }
+
+    /// <summary>
+    /// Lays the SFTP strip's tiles out in a row, as the bar does (issue #475): the spacer's tile, which stands for
+    /// the path box, takes whatever room the others leave, so what comes after it sits on the right. With no spacer
+    /// the tiles sit on the left, and the room after them is where the path box goes.
+    /// </summary>
+    internal sealed class SpacerFillPanel : Panel
+    {
+        private static bool IsSpacer(Control child) => child.DataContext is ToolbarEntry { IsSpacer: true };
+
+        protected override Size MeasureOverride(Size availableSize)
+        {
+            double width = 0, height = 0;
+            foreach (var child in Children)
+            {
+                child.Measure(new Size(double.PositiveInfinity, availableSize.Height));
+                width += child.DesiredSize.Width;
+                height = Math.Max(height, child.DesiredSize.Height);
+            }
+            return new Size(width, height);
+        }
+
+        protected override Size ArrangeOverride(Size finalSize)
+        {
+            var spare = Math.Max(0, finalSize.Width - Children.Sum(c => c.DesiredSize.Width));
+            double x = 0;
+            foreach (var child in Children)
+            {
+                var width = child.DesiredSize.Width + (IsSpacer(child) ? spare : 0);
+                child.Arrange(new Rect(x, 0, width, finalSize.Height));
+                x += width;
+            }
+            return finalSize;
         }
     }
 }

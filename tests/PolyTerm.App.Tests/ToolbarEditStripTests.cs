@@ -14,9 +14,9 @@ using Xunit;
 namespace PolyTerm.App.Tests;
 
 /// <summary>
-/// Covers editing the main toolbar by dragging (issue #473): the tiles that stand in for the buttons
-/// (<see cref="ToolbarEditStrip"/>), the palette window (<see cref="ToolbarPaletteWindow"/>), and
-/// <see cref="MainToolbar.BeginEdit"/>. The drags themselves need a real pointer and a platform drag session, which
+/// Covers editing a toolbar by dragging (issues #473 and #475): the tiles that stand in for the buttons
+/// (<see cref="ToolbarEditStrip"/>), on the main toolbar and the SFTP one, the palette window
+/// (<see cref="ToolbarPaletteWindow"/>), and <see cref="MainToolbar.BeginEdit"/>. The drags themselves need a real pointer and a platform drag session, which
 /// the headless platform has not, so these call what a drop does, and the gestures are tried by hand.
 /// </summary>
 public sealed class ToolbarEditStripTests : IDisposable
@@ -371,6 +371,125 @@ public sealed class ToolbarEditStripTests : IDisposable
         Show(strip);
 
         strip.GetVisualDescendants().OfType<Avalonia.Controls.Shapes.Rectangle>().Should().ContainSingle();
+    }
+
+    // ---- the SFTP toolbar (issue #475) ----
+
+    private ToolbarEditor EditSftp(string[]? items = null, ToolbarOptions? options = null) =>
+        new(_registry, items ?? [.. ToolbarLayout.DefaultSftp], options ?? ToolbarOptions.Default, ToolbarLayout.DefaultSftp,
+            ToolbarLayoutStore.Sftp);
+
+    private static Control Tile(Visual root, string id) =>
+        Tiles(root).Single(t => AutomationProperties.GetAutomationId(t) == $"ToolbarTile.{id}");
+
+    /// <summary>Whether the tile shows its icon and its label, as an SFTP button would.</summary>
+    private static (bool Icon, bool Text) Shown(Control tile)
+    {
+        var row = tile.GetVisualDescendants().OfType<StackPanel>().First();
+        return (row.Children.OfType<IconPresenter>().Single().IsVisible, row.Children.OfType<TextBlock>().Single().IsVisible);
+    }
+
+    [AvaloniaFact]
+    public void SftpTiles_LookLikeTheSftpButtons_IconOrTextAsEachActionHasIt()
+    {
+        var strip = new ToolbarEditStrip(EditSftp());
+        Show(strip);
+
+        Shown(Tile(strip, "action.sftp.up")).Should().Be((true, false), "Up is an icon");
+        Shown(Tile(strip, "action.sftp.edit")).Should().Be((false, true), "Edit is text");
+        Shown(Tile(strip, "action.sftp.download")).Should().Be((true, true), "Download is both");
+        Tiles(strip).Should().OnlyContain(t => t.Bounds.Height == ToolbarDrag.SftpHeight, "the tiles are as tall as the buttons");
+        Tile(strip, "action.sftp.up").GetVisualDescendants().OfType<IconPresenter>().Single().Size.Should().Be(16);
+    }
+
+    [AvaloniaFact]
+    public void SftpTiles_FollowShowLabelsAndIconSize_AsTheSftpButtonsDo()
+    {
+        var editor = EditSftp();
+        var strip = new ToolbarEditStrip(editor);
+        Show(strip);
+
+        editor.ShowLabels = false;
+        editor.IconSize = ToolbarIconSize.Large;
+        Dispatcher.UIThread.RunJobs();
+
+        Shown(Tile(strip, "action.sftp.edit")).Should().Be((true, false), "with no labels every button is its icon");
+        Shown(Tile(strip, "action.sftp.download")).Should().Be((true, false));
+        Tile(strip, "action.sftp.edit").GetVisualDescendants().OfType<IconPresenter>().Single().Size.Should().Be(22);
+
+        editor.IconSize = ToolbarIconSize.Small;
+        Dispatcher.UIThread.RunJobs();
+
+        Tile(strip, "action.sftp.edit").GetVisualDescendants().OfType<IconPresenter>().Single().Size.Should().Be(13);
+    }
+
+    [AvaloniaFact]
+    public void TheSftpStrip_FillsTheBar_WithThePathBoxTileBetweenTheGroups()
+    {
+        var strip = new ToolbarEditStrip(EditSftp());
+        Show(strip);
+        var content = strip.GetVisualDescendants().OfType<Grid>().First();
+        var path = Tile(strip, Spacer);
+        var right = (Control)Tile(strip, "action.sftp.upload");
+        var rightEdge = LeftOf(strip, right) + right.Bounds.Width;
+
+        content.Bounds.Width.Should().BeApproximately(strip.Bounds.Width, 1, "it takes the bar's width");
+        path.Bounds.Width.Should().BeGreaterThan(ToolbarDrag.SftpPathBoxMinWidth + 50, "the path box takes the room the buttons leave");
+        rightEdge.Should().BeApproximately(content.Bounds.Width, 2, "what follows the spacer sits on the right");
+        AutomationProperties.GetName(path).Should().Be("Spacer");
+    }
+
+    [AvaloniaFact]
+    public void TheSftpStrip_WithNoSpacer_PutsEveryTileOnTheLeft()
+    {
+        var strip = new ToolbarEditStrip(EditSftp(["action.sftp.up", "action.sftp.refresh"]));
+        Show(strip);
+        var refresh = Tile(strip, "action.sftp.refresh");
+
+        (LeftOf(strip, refresh) + refresh.Bounds.Width).Should().BeLessThan(200);
+        strip.GetVisualDescendants().OfType<Avalonia.Controls.Shapes.Rectangle>().Should().ContainSingle();
+    }
+
+    [AvaloniaFact]
+    public void TheSftpStrip_HasTwoOutlines_WithThePathBoxBetween()
+    {
+        var strip = new ToolbarEditStrip(EditSftp());
+        Show(strip);
+        var boxes = strip.GetVisualDescendants().OfType<Avalonia.Controls.Shapes.Rectangle>().ToList();
+        var path = Tile(strip, Spacer);
+
+        boxes.Should().HaveCount(2);
+        (Canvas.GetLeft(boxes[0]) + boxes[0].Width).Should().BeLessThanOrEqualTo(LeftOf(strip, path) + 1);
+        Canvas.GetLeft(boxes[1]).Should().BeGreaterThanOrEqualTo(LeftOf(strip, path) + path.Bounds.Width - 1);
+    }
+
+    [AvaloniaFact]
+    public void DroppingOnTheSftpStrip_GoesBesideThePathBox_BySide()
+    {
+        var editor = EditSftp(["action.sftp.up", Spacer, "action.sftp.upload"]);
+        var strip = new ToolbarEditStrip(editor);
+        Show(strip);
+        var path = Tile(strip, Spacer);
+        var refresh = editor.Available.Single(e => e.Id == "action.sftp.refresh");
+        var delete = editor.Available.Single(e => e.Id == "action.sftp.delete");
+
+        strip.Drop(new ToolbarDrag.Source(refresh, -1), LeftOf(strip, path) + 10);
+        path = Tile(strip, Spacer);
+        strip.Drop(new ToolbarDrag.Source(delete, -1), LeftOf(strip, path) + path.Bounds.Width - 10);
+
+        editor.ToItems().Should().Equal("action.sftp.up", "action.sftp.refresh", Spacer, "action.sftp.delete", "action.sftp.upload");
+    }
+
+    [AvaloniaFact]
+    public void TheSftpPalette_SaysWhichToolbarItEdits()
+    {
+        var palette = new ToolbarPaletteWindow(EditSftp());
+        ShowPalette(palette);
+
+        palette.Title.Should().Be("Edit SFTP Toolbar");
+        palette.GetVisualDescendants().OfType<CheckBox>().Single().Content.Should().Be("Show _labels beside the icons");
+        TileIds(palette).Should().Contain([Sep, Spacer]);
+        palette.Close();
     }
 
     // ---- the palette ----
