@@ -138,7 +138,7 @@ public sealed class ActionRegistry
             _broadcast,
             new("action.tab.close", "Close Tab", "Close Active Tab", "✖", handlers.CloseActiveTab)
             {
-                PaletteTitle = "Close Active Tab", Category = "Session",
+                PaletteTitle = "Close Active Tab", Category = "Session", OfferedOnToolbar = false, // every tab has its own close button
             },
             _ctrlAltDelete,
             new("action.app.exit", "Exit", "Exit", "🚪", handlers.Exit),
