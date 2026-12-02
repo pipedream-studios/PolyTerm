@@ -162,22 +162,49 @@ public sealed partial class MainWindow : Window
     private static bool IsToolbarSaved(string toolbar) =>
         App.Toolbars.IsCustomised(toolbar) || !App.Toolbars.GetOptions(toolbar).IsDefault;
 
-    private async void CustomiseToolbar_Click(object? sender, RoutedEventArgs e) =>
-        await CustomiseToolbarAsync(ToolbarLayoutStore.Main, ToolbarLayout.DefaultMain);
-
-    /// <summary>Opens the Customise toolbar dialog for a toolbar (issues #454 and #457). OK saves what it shows, and the toolbar follows at once.</summary>
+    /// <summary>
+    /// Opens the Customise toolbar dialog for the SFTP browser's toolbar (issues #454 and #457). OK saves what it
+    /// shows, and the toolbar follows at once. The main toolbar is edited by dragging, see
+    /// <see cref="CustomiseToolbar_Click"/>.
+    /// </summary>
     private async Task CustomiseToolbarAsync(string toolbar, IReadOnlyList<string> builtIn)
     {
         if (_actions is null) return;
         var store = App.Toolbars;
         var editor = new ToolbarEditor(_actions, store.Get(toolbar, builtIn), store.GetOptions(toolbar), builtIn, toolbar);
         if (!await new CustomiseToolbarWindow(editor).ShowDialog<bool>(this)) return;
+        SaveToolbar(toolbar, builtIn, editor);
+    }
 
+    /// <summary>
+    /// Customises the main toolbar by dragging on it (issue #473): its buttons become tiles, and a small window
+    /// offers the other actions to drag onto it, and the toolbar's look. Done saves what the toolbar then shows, and
+    /// the toolbar follows at once; Cancel leaves it as it was.
+    /// </summary>
+    private async void CustomiseToolbar_Click(object? sender, RoutedEventArgs e)
+    {
+        if (_actions is null || Toolbar.IsEditing) return;
+        var toolbar = ToolbarLayoutStore.Main;
+        IReadOnlyList<string> builtIn = ToolbarLayout.DefaultMain;
+        var editor = new ToolbarEditor(_actions, App.Toolbars.Get(toolbar, builtIn), App.Toolbars.GetOptions(toolbar), builtIn, toolbar);
+        var palette = new ToolbarPaletteWindow(editor);
+        var closed = new TaskCompletionSource();
+        palette.Closed += (_, _) => closed.TrySetResult();
+
+        Toolbar.BeginEdit(editor);
+        palette.Show(this);
+        await closed.Task;
+        Toolbar.EndEdit();
+        if (palette.Accepted) SaveToolbar(toolbar, builtIn, editor);
+    }
+
+    private static void SaveToolbar(string toolbar, IReadOnlyList<string> builtIn, ToolbarEditor editor)
+    {
         // The built-in items go in as "none", so an action a later build adds still reaches this toolbar.
         if (editor.IsDefault)
-            store.Reset(toolbar);
+            App.Toolbars.Reset(toolbar);
         else
-            store.Set(toolbar, editor.ToItems().SequenceEqual(builtIn) ? null : editor.ToItems(), editor.Options);
+            App.Toolbars.Set(toolbar, editor.ToItems().SequenceEqual(builtIn) ? null : editor.ToItems(), editor.Options);
     }
 
     private void ResetToolbar_Click(object? sender, RoutedEventArgs e) => App.Toolbars.Reset(ToolbarLayoutStore.Main);

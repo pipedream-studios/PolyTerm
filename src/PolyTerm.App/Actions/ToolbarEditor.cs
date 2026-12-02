@@ -3,9 +3,18 @@ using CommunityToolkit.Mvvm.ComponentModel;
 
 namespace PolyTerm.App.Actions;
 
-/// <summary>One line in the Customise toolbar dialog: an action, a separator, the spacer, or an item this build doesn't know.</summary>
+/// <summary>
+/// One line in the Customise toolbar dialog, and one tile when the toolbar is edited by dragging: an action, a
+/// separator, the spacer, or an item this build doesn't know.
+/// </summary>
 public sealed record ToolbarEntry(string Id, string Title, string Detail)
 {
+    /// <summary>The icon to draw on a tile, as <see cref="UiAction.IconId"/> says; null for a separator, the spacer and unknown items.</summary>
+    public string? IconId { get; init; }
+
+    /// <summary>What a tile shows if no icon set has <see cref="IconId"/>.</summary>
+    public string? Glyph { get; init; }
+
     public bool IsSeparator => Id == ToolbarLayout.Separator;
     public bool IsSpacer => Id == ToolbarLayout.Spacer;
 }
@@ -55,12 +64,12 @@ public sealed partial class ToolbarEditor : ObservableObject
         string toolbar = ToolbarLayoutStore.Main)
     {
         _builtIn = builtIn;
-        _all = registry.Actions.Select(a => new ToolbarEntry(a.Id, a.Label, a.Id)).ToList();
+        _all = registry.Actions.Select(a => new ToolbarEntry(a.Id, a.Label, a.Id) { IconId = a.IconId, Glyph = a.Glyph }).ToList();
         _offered = registry.Actions.Where(a => a.OfferedOnToolbar && a.Toolbar == toolbar).Select(a => a.Id)
             .ToHashSet(StringComparer.Ordinal);
         var sftp = toolbar == ToolbarLayoutStore.Sftp;
         _spacer = sftp
-            ? new ToolbarEntry(ToolbarLayout.Spacer, "Spacer", "The path box fills it, and everything after it is right-aligned")
+            ? new ToolbarEntry(ToolbarLayout.Spacer, "Spacer", "The path box fills it, and everything after it is right-aligned") { Glyph = SpacerGlyph }
             : DefaultSpacer;
         Title = sftp ? "Customise SFTP Toolbar" : "Customise Toolbar";
         ShowLabelsText = sftp ? "Show _labels beside the icons" : "Show _labels under the icons";
@@ -90,7 +99,39 @@ public sealed partial class ToolbarEditor : ObservableObject
     }
 
     /// <summary>Puts a separator after the item at <paramref name="after"/>, or at the end if that is -1. Returns where it went.</summary>
-    public int AddSeparator(int after = -1) => Insert(new ToolbarEntry(ToolbarLayout.Separator, "Separator", "A vertical line"), after);
+    public int AddSeparator(int after = -1) => Insert(SeparatorEntry, after);
+
+    /// <summary>
+    /// Puts an entry from <see cref="Available"/> on the toolbar so that it ends up at <paramref name="index"/>
+    /// (a drop: the index is the gap it went into, and is kept within the toolbar). Returns where it went.
+    /// </summary>
+    public int AddAt(ToolbarEntry entry, int index)
+    {
+        if (!Available.Remove(entry)) throw new ArgumentException("That action is on the toolbar already.", nameof(entry));
+        return InsertAt(entry, index);
+    }
+
+    /// <summary>Puts a separator so that it ends up at <paramref name="index"/>. Returns where it went.</summary>
+    public int AddSeparatorAt(int index) => InsertAt(SeparatorEntry, index);
+
+    /// <summary>Puts the spacer so that it ends up at <paramref name="index"/>. Returns where it went, or -1 if the toolbar has one already.</summary>
+    public int AddSpacerAt(int index) => CanAddSpacer ? InsertAt(_spacer, index) : -1;
+
+    /// <summary>
+    /// Moves the item at <paramref name="from"/> into the gap before the item that is at <paramref name="gap"/> now
+    /// (0 to <c>Count</c>, where <c>Count</c> is the end). Returns where the item is afterwards.
+    /// </summary>
+    public int MoveToGap(int from, int gap)
+    {
+        if (from < 0 || from >= Current.Count) return from;
+        return Move(from, Math.Clamp(gap > from ? gap - 1 : gap, 0, Current.Count - 1));
+    }
+
+    /// <summary>The entry for a separator, which is the same wherever it goes.</summary>
+    public static ToolbarEntry SeparatorEntry { get; } = new(ToolbarLayout.Separator, "Separator", "A vertical line") { Glyph = "│" };
+
+    /// <summary>The entry for the spacer, as it is listed here.</summary>
+    public ToolbarEntry SpacerEntry => _spacer;
 
     /// <summary>Puts the spacer after the item at <paramref name="after"/>, or at the end if that is -1. Returns where it went, or -1 if the toolbar has one already.</summary>
     public int AddSpacer(int after = -1) => CanAddSpacer ? Insert(_spacer, after) : -1;
@@ -111,8 +152,10 @@ public sealed partial class ToolbarEditor : ObservableObject
     /// <summary>Moves the item at <paramref name="index"/> one place towards the end. Returns where it is now.</summary>
     public int MoveDown(int index) => Move(index, index + 1);
 
+    private const string SpacerGlyph = "⇹";
+
     private static ToolbarEntry DefaultSpacer { get; } =
-        new(ToolbarLayout.Spacer, "Spacer", "Everything after it is right-aligned");
+        new(ToolbarLayout.Spacer, "Spacer", "Everything after it is right-aligned") { Glyph = SpacerGlyph };
 
     private int Move(int index, int to)
     {
@@ -121,9 +164,12 @@ public sealed partial class ToolbarEditor : ObservableObject
         return to;
     }
 
-    private int Insert(ToolbarEntry entry, int after)
+    private int Insert(ToolbarEntry entry, int after) =>
+        InsertAt(entry, after < 0 || after >= Current.Count ? Current.Count : after + 1);
+
+    private int InsertAt(ToolbarEntry entry, int index)
     {
-        var at = after < 0 || after >= Current.Count ? Current.Count : after + 1;
+        var at = Math.Clamp(index, 0, Current.Count);
         Current.Insert(at, entry);
         if (entry.IsSpacer) OnPropertyChanged(nameof(CanAddSpacer));
         return at;
@@ -136,7 +182,7 @@ public sealed partial class ToolbarEditor : ObservableObject
         {
             Current.Add(id switch
             {
-                ToolbarLayout.Separator => new ToolbarEntry(id, "Separator", "A vertical line"),
+                ToolbarLayout.Separator => SeparatorEntry,
                 ToolbarLayout.Spacer    => _spacer,
                 _ => _all.Find(a => a.Id == id)
                      ?? new ToolbarEntry(id, id, "Not in this version of PolyTerm. It stays on the toolbar until you remove it."),

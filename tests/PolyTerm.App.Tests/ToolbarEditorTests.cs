@@ -25,6 +25,115 @@ public sealed class ToolbarEditorTests : IDisposable
     private static ToolbarEntry Find(ToolbarEditor editor, string id) => editor.Available.Single(e => e.Id == id);
 
     [Fact]
+    public void Entries_CarryTheIconAndGlyphOfTheirAction_ForTilesToDraw()
+    {
+        var editor = Edit();
+        var action = _registry.Actions.Single(a => a.Id == "action.connection.new");
+
+        var entry = editor.Current[0];
+
+        entry.IconId.Should().Be(action.IconId).And.NotBeNullOrEmpty();
+        entry.Glyph.Should().Be(action.Glyph).And.NotBeNullOrEmpty();
+        editor.Current[1].Should().Be(ToolbarEditor.SeparatorEntry);
+        editor.Current[1].Glyph.Should().NotBeNullOrEmpty();
+        editor.SpacerEntry.Glyph.Should().NotBeNullOrEmpty();
+    }
+
+    [Fact]
+    public void AddAt_PutsAnActionWhereItIsDropped_IncludingFirstAndLast()
+    {
+        var editor = Edit();
+        var first = editor.Available[0];
+        var last = editor.Available[1];
+
+        editor.AddAt(first, 0).Should().Be(0);
+        editor.AddAt(last, 99).Should().Be(editor.Current.Count - 1);
+
+        editor.Current[0].Should().Be(first);
+        editor.Current[^1].Should().Be(last);
+        editor.Available.Should().NotContain([first, last]);
+        editor.ToItems().Should().HaveCount(Built.Length + 2);
+    }
+
+    [Fact]
+    public void AddAt_ForAnActionThatIsOnTheToolbarAlready_Throws()
+    {
+        var editor = Edit();
+        var entry = editor.Available[0];
+        editor.AddAt(entry, 0);
+
+        var again = () => editor.AddAt(entry, 0);
+
+        again.Should().Throw<ArgumentException>();
+    }
+
+    [Fact]
+    public void AddSeparatorAt_AddsOneWhereItIsDropped()
+    {
+        var editor = Edit();
+
+        editor.AddSeparatorAt(0).Should().Be(0);
+        editor.AddSeparatorAt(99).Should().Be(editor.Current.Count - 1);
+
+        editor.ToItems().Should().Equal([Sep, .. Built, Sep]);
+    }
+
+    [Fact]
+    public void AddSpacerAt_AddsTheOneSpacer_AndASecondIsRefused()
+    {
+        var editor = Edit(["action.connection.new", "action.app.exit"]);
+        editor.CanAddSpacer.Should().BeTrue();
+
+        editor.AddSpacerAt(1).Should().Be(1);
+
+        editor.ToItems().Should().Equal("action.connection.new", Spacer, "action.app.exit");
+        editor.CanAddSpacer.Should().BeFalse();
+        editor.AddSpacerAt(0).Should().Be(-1);
+        editor.ToItems().Should().Equal("action.connection.new", Spacer, "action.app.exit");
+    }
+
+    [Theory]
+    [InlineData(0, 3, 2)]   // later: into the gap before item 3, so it ends at 2
+    [InlineData(3, 0, 0)]   // earlier
+    [InlineData(1, 1, 1)]   // either gap beside itself changes nothing
+    [InlineData(1, 2, 1)]
+    [InlineData(0, 5, 4)]   // the gap at the end
+    [InlineData(4, 0, 0)]   // the last item to the front
+    public void MoveToGap_MovesIntoTheGapBeforeTheItemThatIsThere(int from, int gap, int expected)
+    {
+        var editor = Edit();
+        var moved = editor.Current[from];
+
+        editor.MoveToGap(from, gap).Should().Be(expected);
+
+        editor.Current[expected].Should().Be(moved);
+        editor.Current.Should().HaveCount(Built.Length);
+    }
+
+    [Fact]
+    public void MoveToGap_ForAnItemThatIsNotThere_ChangesNothing()
+    {
+        var editor = Edit();
+
+        editor.MoveToGap(-1, 0).Should().Be(-1);
+        editor.MoveToGap(Built.Length, 0).Should().Be(Built.Length);
+
+        editor.ToItems().Should().Equal(Built);
+    }
+
+    [Fact]
+    public void RemovingTheSpacer_AllowsAnotherToBeDropped()
+    {
+        var editor = Edit();
+        editor.Remove(Array.IndexOf(Built, Spacer));
+        editor.CanAddSpacer.Should().BeTrue();
+
+        editor.AddSpacerAt(0).Should().Be(0);
+
+        editor.Current[0].IsSpacer.Should().BeTrue();
+    }
+
+    [Fact]
     public void TheCurrentList_IsTheItems_AndTheAvailableListIsTheOtherActions()
     {
         var editor = Edit();

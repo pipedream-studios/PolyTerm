@@ -31,6 +31,32 @@ public sealed partial class MainToolbar : UserControl
         Items.ItemsSource = new List<object>([.. layout.Left, new OverflowMarker(), new SpacerMarker(), .. layout.Right]);
     }
 
+    private ToolbarEditStrip? _strip;
+
+    /// <summary>Whether the toolbar is being edited by dragging (<see cref="BeginEdit"/>).</summary>
+    public bool IsEditing => _strip is not null;
+
+    /// <summary>
+    /// Swaps the buttons for tiles that edit <paramref name="editor"/> (issue #473): the buttons stay as they were,
+    /// and can't be clicked while the tiles stand in for them. <see cref="EndEdit"/> brings them back.
+    /// </summary>
+    public void BeginEdit(ToolbarEditor editor)
+    {
+        EndEdit();
+        _strip = new ToolbarEditStrip(editor);
+        Root.Children.Add(_strip);
+        Items.IsVisible = false;
+    }
+
+    /// <summary>Puts the buttons back. Saving the result is up to the caller, and the buttons follow it when the layout changes.</summary>
+    public void EndEdit()
+    {
+        if (_strip is null) return;
+        Root.Children.Remove(_strip);
+        _strip = null;
+        Items.IsVisible = true;
+    }
+
     private void OnClick(object? sender, RoutedEventArgs e)
     {
         if (e.Source is not Button { DataContext: OverflowMarker } button || Items.ItemsPanelRoot is not OverflowPanel panel) return;
