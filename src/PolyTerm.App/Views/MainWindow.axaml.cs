@@ -180,6 +180,25 @@ public sealed partial class MainWindow : Window
             store.Set(toolbar, editor.ToItems().SequenceEqual(builtIn) ? null : editor.ToItems(), editor.Options);
     }
 
+    // SPIKE #473: edit the main toolbar by dragging on it, with a palette window of tiles.
+    private async void EditToolbarByDragging_Click(object? sender, RoutedEventArgs e)
+    {
+        if (_actions is null) return;
+        var store = App.Toolbars;
+        var builtIn = ToolbarLayout.DefaultMain;
+        var editor = new ToolbarEditor(_actions, store.Get(ToolbarLayoutStore.Main, builtIn), store.GetOptions(ToolbarLayoutStore.Main), builtIn);
+        var palette = new ToolbarPaletteWindow(editor);
+        var closed = new TaskCompletionSource();
+        palette.Closed += (_, _) => closed.TrySetResult();
+        Toolbar.BeginEdit(editor);
+        palette.Show(this);
+        await closed.Task;
+        Toolbar.EndEdit();
+        if (!palette.Accepted) return;
+        if (editor.IsDefault) store.Reset(ToolbarLayoutStore.Main);
+        else store.Set(ToolbarLayoutStore.Main, editor.ToItems().SequenceEqual(builtIn) ? null : editor.ToItems(), editor.Options);
+    }
+
     private void ResetToolbar_Click(object? sender, RoutedEventArgs e) => App.Toolbars.Reset(ToolbarLayoutStore.Main);
 
     /// <summary>"Reset to default" applies only while something about the toolbar is saved.</summary>

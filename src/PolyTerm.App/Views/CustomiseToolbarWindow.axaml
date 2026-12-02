@@ -39,9 +39,6 @@
         <TextBlock Text="On the toolbar, left to right" FontWeight="SemiBold" />
         <ListBox x:Name="CurrentList" Grid.Row="1" ItemsSource="{Binding Current}"
                  AutomationProperties.Name="Toolbar items" />
-        <!-- SPIKE #473: where a drop will land. -->
-        <Border x:Name="DropMarker" Grid.Row="1" Height="2" VerticalAlignment="Top" IsVisible="False"
-                IsHitTestVisible="False" Background="{DynamicResource SystemAccentColor}" />
       </Grid>
 
       <StackPanel Grid.Column="3" VerticalAlignment="Center" Spacing="6">

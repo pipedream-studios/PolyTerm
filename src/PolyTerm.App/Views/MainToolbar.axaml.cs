@@ -1,5 +1,8 @@
+using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Data;
+using Avalonia.Input;
+using Avalonia.VisualTree;
 using Avalonia.Interactivity;
 using PolyTerm.App.Actions;
 using PolyTerm.App.Icons;
@@ -29,6 +32,101 @@ public sealed partial class MainToolbar : UserControl
         Root.Classes.Set("iconSmall", options.IconSize == ToolbarIconSize.Small);
         Root.Classes.Set("iconLarge", options.IconSize == ToolbarIconSize.Large);
         Items.ItemsSource = new List<object>([.. layout.Left, new OverflowMarker(), new SpacerMarker(), .. layout.Right]);
+    }
+
+    // ---- SPIKE #473: editing on the toolbar --------------------------------------------------------------------
+    // While editing, the live buttons are hidden and a strip of tiles for the editor's Current list stands in for
+    // them. Tiles can't run anything, so there is nothing to click by mistake. Throwaway.
+    private ToolbarEditor? _editor;
+    private Border? _strip;
+    private ItemsControl? _tiles;
+    private Border? _marker;
+
+    public void BeginEdit(ToolbarEditor editor)
+    {
+        _editor = editor;
+        if (_strip is null)
+        {
+            _tiles = new ItemsControl
+            {
+                ItemsPanel = new Avalonia.Controls.Templates.FuncTemplate<Panel?>(() => new StackPanel { Orientation = Avalonia.Layout.Orientation.Horizontal }),
+                ItemTemplate = new Avalonia.Controls.Templates.FuncDataTemplate<ToolbarEntry>((entry, _) =>
+                    ToolbarDrag.CreateTile(entry, tile => tile.GetVisualParent() is Control c ? _tiles!.IndexFromContainer(c) : -1)),
+            };
+            _marker = new Border
+            {
+                Width = 3, HorizontalAlignment = Avalonia.Layout.HorizontalAlignment.Left, IsHitTestVisible = false, IsVisible = false,
+                Background = Avalonia.Media.Brushes.DodgerBlue,
+            };
+            _strip = new Border
+            {
+                Margin = new Avalonia.Thickness(4),
+                MinHeight = 56,
+                Background = Avalonia.Media.Brushes.Transparent,
+                BorderBrush = Avalonia.Media.Brushes.DodgerBlue,
+                BorderThickness = new Avalonia.Thickness(1),
+                CornerRadius = new Avalonia.CornerRadius(4),
+                Child = new Grid { Children = { _tiles, _marker } },
+            };
+            DragDrop.SetAllowDrop(_strip, true);
+            _strip.AddHandler(DragDrop.DragOverEvent, Strip_DragOver);
+            _strip.AddHandler(DragDrop.DragLeaveEvent, (_, _) => _marker.IsVisible = false);
+            _strip.AddHandler(DragDrop.DropEvent, Strip_Drop);
+            Root.Children.Add(_strip);
+        }
+        _tiles!.ItemsSource = editor.Current;
+        _strip.IsVisible = true;
+        Items.IsVisible = false;
+    }
+
+    public void EndEdit()
+    {
+        _editor = null;
+        if (_strip is not null) { _strip.IsVisible = false; _tiles!.ItemsSource = null; }
+        Items.IsVisible = true;
+    }
+
+    /// <summary>The gap (0 to Count) nearest the pointer, and the x to draw the marker at.</summary>
+    private (int Gap, double X) GapAt(Avalonia.Point inStrip)
+    {
+        var count = _editor!.Current.Count;
+        double lastRight = 0;
+        for (var i = 0; i < count; i++)
+        {
+            if (_tiles!.ContainerFromIndex(i) is not { } c) continue;
+            var left = c.TranslatePoint(new Avalonia.Point(0, 0), _strip!)?.X ?? 0;
+            if (inStrip.X < left + c.Bounds.Width / 2) return (i, left);
+            lastRight = left + c.Bounds.Width;
+        }
+        return (count, lastRight);
+    }
+
+    private void Strip_DragOver(object? sender, DragEventArgs e)
+    {
+        if (_editor is null || ToolbarDrag.Current is not { } src
+            || (src.StripIndex < 0 && src.Entry.IsSpacer && !_editor.CanAddSpacer))
+        {
+            e.DragEffects = DragDropEffects.None;
+            _marker!.IsVisible = false;
+            return;
+        }
+        e.DragEffects = DragDropEffects.Move;
+        var (_, x) = GapAt(e.GetPosition(_strip!));
+        _marker!.Margin = new Avalonia.Thickness(Math.Max(0, x - 1), 0, 0, 0);
+        _marker.IsVisible = true;
+        e.Handled = true;
+    }
+
+    private void Strip_Drop(object? sender, DragEventArgs e)
+    {
+        _marker!.IsVisible = false;
+        if (_editor is null || ToolbarDrag.Current is not { } src) return;
+        var (gap, _) = GapAt(e.GetPosition(_strip!));
+        if (src.StripIndex >= 0) _editor.MoveToGap(src.StripIndex, gap);
+        else if (src.Entry.IsSeparator) _editor.AddSeparatorAt(gap);
+        else if (src.Entry.IsSpacer) _editor.AddSpacerAt(gap);
+        else _editor.AddAt(src.Entry, gap);
+        e.Handled = true;
     }
 
     private void OnClick(object? sender, RoutedEventArgs e)

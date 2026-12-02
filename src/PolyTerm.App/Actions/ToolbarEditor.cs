@@ -6,6 +6,10 @@ namespace PolyTerm.App.Actions;
 /// <summary>One line in the Customise toolbar dialog: an action, a separator, the spacer, or an item this build doesn't know.</summary>
 public sealed record ToolbarEntry(string Id, string Title, string Detail)
 {
+    // SPIKE #473: what a tile in the edit strip and the palette draws.
+    public string? IconId { get; init; }
+    public string? Glyph { get; init; }
+
     public bool IsSeparator => Id == ToolbarLayout.Separator;
     public bool IsSpacer => Id == ToolbarLayout.Spacer;
 }
@@ -55,7 +59,7 @@ public sealed partial class ToolbarEditor : ObservableObject
         string toolbar = ToolbarLayoutStore.Main)
     {
         _builtIn = builtIn;
-        _all = registry.Actions.Select(a => new ToolbarEntry(a.Id, a.Label, a.Id)).ToList();
+        _all = registry.Actions.Select(a => new ToolbarEntry(a.Id, a.Label, a.Id) { IconId = a.IconId, Glyph = a.Glyph }).ToList();
         _offered = registry.Actions.Where(a => a.OfferedOnToolbar && a.Toolbar == toolbar).Select(a => a.Id)
             .ToHashSet(StringComparer.Ordinal);
         var sftp = toolbar == ToolbarLayoutStore.Sftp;
@@ -109,7 +113,26 @@ public sealed partial class ToolbarEditor : ObservableObject
     }
 
     /// <summary>Puts a separator after the item at <paramref name="after"/>, or at the end if that is -1. Returns where it went.</summary>
-    public int AddSeparator(int after = -1) => Insert(new ToolbarEntry(ToolbarLayout.Separator, "Separator", "A vertical line"), after);
+    public int AddSeparator(int after = -1) => Insert(SeparatorEntry, after);
+
+    // SPIKE #473
+    public static ToolbarEntry SeparatorEntry { get; } = new(ToolbarLayout.Separator, "Separator", "A vertical line") { Glyph = "│" };
+
+    /// <summary>The spacer, as a tile to drag in the palette.</summary>
+    public ToolbarEntry SpacerEntry => _spacer;
+
+    /// <summary>Puts a separator so it ends up at <paramref name="index"/>. Returns where it went.</summary>
+    public int AddSeparatorAt(int index) { var at = Math.Clamp(index, 0, Current.Count); Current.Insert(at, SeparatorEntry); return at; }
+
+    /// <summary>Puts the spacer so it ends up at <paramref name="index"/>, or returns -1 if the toolbar has one already.</summary>
+    public int AddSpacerAt(int index)
+    {
+        if (!CanAddSpacer) return -1;
+        var at = Math.Clamp(index, 0, Current.Count);
+        Current.Insert(at, _spacer);
+        OnPropertyChanged(nameof(CanAddSpacer));
+        return at;
+    }
 
     /// <summary>Puts the spacer after the item at <paramref name="after"/>, or at the end if that is -1. Returns where it went, or -1 if the toolbar has one already.</summary>
     public int AddSpacer(int after = -1) => CanAddSpacer ? Insert(_spacer, after) : -1;
@@ -131,7 +154,7 @@ public sealed partial class ToolbarEditor : ObservableObject
     public int MoveDown(int index) => Move(index, index + 1);
 
     private static ToolbarEntry DefaultSpacer { get; } =
-        new(ToolbarLayout.Spacer, "Spacer", "Everything after it is right-aligned");
+        new(ToolbarLayout.Spacer, "Spacer", "Everything after it is right-aligned") { Glyph = "⇹" };
 
     private int Move(int index, int to)
     {
@@ -155,7 +178,7 @@ public sealed partial class ToolbarEditor : ObservableObject
         {
             Current.Add(id switch
             {
-                ToolbarLayout.Separator => new ToolbarEntry(id, "Separator", "A vertical line"),
+                ToolbarLayout.Separator => SeparatorEntry,
                 ToolbarLayout.Spacer    => _spacer,
                 _ => _all.Find(a => a.Id == id)
                      ?? new ToolbarEntry(id, id, "Not in this version of PolyTerm. It stays on the toolbar until you remove it."),
