@@ -62,7 +62,7 @@ in `src/PolyTerm.App/Assets/Themes/`. A theme is data only. No XAML is ever load
 | `variants` | Yes | `dark`, `light` or both |
 | `…colors` | No | Colours by name, laid over the base's own |
 | `…iconColors` | No | A colour for single icons, by [icon ID](icon-sets.md#ids) |
-| `…suggestedTerminalScheme` | No | A terminal scheme that suits the variant. Not used yet ([#456](https://github.com/pipedream-studios/PolyTerm/issues/456)) |
+| `…suggestedTerminalScheme` | No | The name of a built-in terminal scheme that suits the variant. New terminals use it when no scheme is chosen (View → Terminal Appearance set to Match theme, and none on the connection). A name that isn't a built-in scheme is ignored, with a log line |
 
 Colours are written `#RRGGBB` or `#AARRGGBB`. Unknown sections are ignored with a log line, so that
 later additions (such as `fonts`) don't break older versions.

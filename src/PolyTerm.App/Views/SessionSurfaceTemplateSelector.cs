@@ -77,20 +77,28 @@ public sealed class SessionSurfaceTemplateSelector : IDataTemplate
     {
         surface.TerminalFont = TerminalFonts.Resolve(App.Settings.TerminalFontFamily);
         surface.FontSize     = App.Settings.TerminalFontSize;
-        surface.ColorScheme  = ResolveColorScheme(profile, App.Settings.TerminalColorScheme);
+        surface.ColorScheme  = ResolveColorScheme(profile, App.Settings.TerminalColorScheme, App.Themes?.SuggestedTerminalScheme);
         surface.CursorStyle  = Enum.TryParse<TerminalCursorStyle>(App.Settings.TerminalCursorStyle, ignoreCase: true, out var style)
             ? style
             : TerminalCursorStyle.Underline;
     }
 
-    /// <summary>The connection's own "colorScheme" setting if it names a built-in scheme, otherwise the app-wide one.</summary>
-    internal static TerminalColorScheme ResolveColorScheme(ConnectionProfile? profile, string? appScheme) =>
-        profile is not null
-        && profile.Settings.TryGetValue("colorScheme", out var value)
-        && value.ValueKind == System.Text.Json.JsonValueKind.String
-        && TerminalColorScheme.Exists(value.GetString())
-            ? TerminalColorScheme.Find(value.GetString())
-            : TerminalColorScheme.Find(appScheme);
+    /// <summary>
+    /// The scheme a terminal shows: the connection's own "colorScheme" setting if it names a built-in scheme,
+    /// otherwise the app-wide one, otherwise the theme's suggestion (issue #456), otherwise the default. A
+    /// name that isn't a built-in scheme counts as no choice.
+    /// </summary>
+    internal static TerminalColorScheme ResolveColorScheme(ConnectionProfile? profile, string? appScheme, string? themeScheme = null)
+    {
+        if (profile is not null
+            && profile.Settings.TryGetValue("colorScheme", out var value)
+            && value.ValueKind == System.Text.Json.JsonValueKind.String
+            && TerminalColorScheme.Exists(value.GetString()))
+            return TerminalColorScheme.Find(value.GetString());
+
+        return TerminalColorScheme.Exists(appScheme) ? TerminalColorScheme.Find(appScheme)
+            : TerminalColorScheme.Find(themeScheme); // the default for null or an unknown name
+    }
 
     private static Control BuildFramebufferSurface() => new FramebufferSurface
     {

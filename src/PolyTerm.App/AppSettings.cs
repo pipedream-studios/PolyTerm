@@ -46,7 +46,7 @@ internal sealed class AppSettings
     [JsonPropertyName("terminalFontSize")]
     public double TerminalFontSize { get; set; } = 14;
 
-    /// <summary>Terminal colour scheme name (<c>TerminalColorScheme.BuiltIn</c>); null means the default scheme. A connection's own "colorScheme" setting overrides it.</summary>
+    /// <summary>Terminal colour scheme name (<c>TerminalColorScheme.BuiltIn</c>); null means none chosen, so a terminal takes the theme's suggestion, else the default scheme. A connection's own "colorScheme" setting overrides it.</summary>
     [JsonPropertyName("terminalColorScheme")]
     public string? TerminalColorScheme { get; set; }
 

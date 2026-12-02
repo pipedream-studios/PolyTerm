@@ -123,6 +123,12 @@ internal static class ThemeLoader
                 if (scheme is null)
                     logger.LogWarning("Theme {Source}: the {Variant} variant's suggestedTerminalScheme isn't a short string; ignored.",
                         source, name);
+                else if (!PolyTerm.App.Surfaces.Terminal.TerminalColorScheme.Exists(scheme))
+                {
+                    logger.LogWarning("Theme {Source}: the {Variant} variant's suggestedTerminalScheme \"{Scheme}\" isn't a terminal colour scheme; ignored.",
+                        source, name, scheme);
+                    scheme = null;
+                }
             }
             return new ThemeVariantDefinition(colors, iconColors, scheme);
         }
