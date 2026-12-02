@@ -153,6 +153,54 @@ public sealed class ToolbarEditStripTests : IDisposable
         AutomationProperties.GetName(tile).Should().Be(Edit().Current[2].Title);
     }
 
+    [AvaloniaFact]
+    public void TheTiles_FollowShowLabelsAndIconSize_AsTheLiveButtonsDo()
+    {
+        var editor = Edit();
+        var strip = new ToolbarEditStrip(editor);
+        Show(strip);
+        var tile = () => Tiles(strip).Single(t => AutomationProperties.GetAutomationId(t) == "ToolbarTile.action.macros.manage");
+        var icon = () => tile().GetVisualDescendants().OfType<IconPresenter>().Single();
+        // The icon's glyph is a TextBlock too, so the label is the one that says the action's name.
+        var label = () => tile().GetVisualDescendants().OfType<TextBlock>().Single(t => t.Text == AutomationProperties.GetName(tile()));
+        icon().Size.Should().Be(22);
+        label().IsVisible.Should().BeTrue();
+
+        editor.IconSize = ToolbarIconSize.Large;
+        editor.ShowLabels = false;
+        Dispatcher.UIThread.RunJobs();
+
+        icon().Size.Should().Be(30);
+        label().IsVisible.Should().BeFalse();
+        ((Border)tile()).MinWidth.Should().Be(0, "a tile with no label needn't be as wide");
+
+        editor.IconSize = ToolbarIconSize.Small;
+        editor.ShowLabels = true;
+        Dispatcher.UIThread.RunJobs();
+
+        icon().Size.Should().Be(16);
+        label().IsVisible.Should().BeTrue();
+        ((Border)tile()).MinWidth.Should().Be(64);
+    }
+
+    [AvaloniaFact]
+    public void TheSeparatorAndSpacerTiles_AreTheSameWhateverTheLook()
+    {
+        var editor = Edit();
+        var strip = new ToolbarEditStrip(editor);
+        Show(strip);
+        var widths = () => Tiles(strip)
+            .Where(t => AutomationProperties.GetAutomationId(t) is "ToolbarTile.separator" or "ToolbarTile.spacer")
+            .Select(t => ((Border)t).Width).ToArray();
+        var before = widths();
+
+        editor.IconSize = ToolbarIconSize.Large;
+        editor.ShowLabels = false;
+        Dispatcher.UIThread.RunJobs();
+
+        widths().Should().Equal(before);
+    }
+
     // ---- drops on the strip ----
 
     [AvaloniaFact]
@@ -348,6 +396,49 @@ public sealed class ToolbarEditStripTests : IDisposable
         editor.Remove(Array.IndexOf(Items, Spacer));
 
         tile().Opacity.Should().Be(1);
+        palette.Close();
+    }
+
+    [AvaloniaFact]
+    public void ThePalette_ShowsHowTheToolbarLooks_AndChangingItChangesTheEditor()
+    {
+        var editor = Edit();
+        editor.ShowLabels = false;
+        editor.IconSize = ToolbarIconSize.Large;
+        var palette = new ToolbarPaletteWindow(editor);
+        ShowPalette(palette);
+        var labels = palette.GetVisualDescendants().OfType<CheckBox>().Single();
+        var size = palette.GetVisualDescendants().OfType<ComboBox>().Single();
+
+        labels.IsChecked.Should().BeFalse();
+        size.SelectedIndex.Should().Be((int)ToolbarIconSize.Large);
+
+        labels.IsChecked = true;
+        size.SelectedIndex = (int)ToolbarIconSize.Small;
+
+        editor.ShowLabels.Should().BeTrue();
+        editor.IconSize.Should().Be(ToolbarIconSize.Small);
+        palette.Close();
+    }
+
+    [AvaloniaFact]
+    public void ResetToDefault_PutsTheDefaultsBack_IncludingTheBoxes()
+    {
+        var editor = Edit(["action.app.exit"]);
+        editor.ShowLabels = false;
+        editor.IconSize = ToolbarIconSize.Large;
+        var palette = new ToolbarPaletteWindow(editor);
+        ShowPalette(palette);
+        var labels = palette.GetVisualDescendants().OfType<CheckBox>().Single();
+        var size = palette.GetVisualDescendants().OfType<ComboBox>().Single();
+
+        palette.GetVisualDescendants().OfType<Button>().Single(b => b.Content as string == "Reset to _default")
+            .RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+        Dispatcher.UIThread.RunJobs();
+
+        editor.IsDefault.Should().BeTrue();
+        labels.IsChecked.Should().BeTrue();
+        size.SelectedIndex.Should().Be((int)ToolbarOptions.Default.IconSize);
         palette.Close();
     }
 

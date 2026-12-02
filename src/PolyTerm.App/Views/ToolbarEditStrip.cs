@@ -40,7 +40,7 @@ internal sealed class ToolbarEditStrip : Border
         };
         // A tile's place on the toolbar is asked for when a drag starts, as tiles move.
         _tiles.ItemTemplate = new FuncDataTemplate<ToolbarEntry>((entry, _) =>
-            ToolbarDrag.CreateTile(entry, tile => tile.GetVisualParent() is Control c ? _tiles.IndexFromContainer(c) : -1));
+            ToolbarDrag.CreateTile(entry, tile => tile.GetVisualParent() is Control c ? _tiles.IndexFromContainer(c) : -1, look: editor));
         _marker = new Border
         {
             Width = 3, HorizontalAlignment = HorizontalAlignment.Left, IsHitTestVisible = false, IsVisible = false,

@@ -1,3 +1,4 @@
+using System.ComponentModel;
 using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
@@ -39,9 +40,12 @@ internal static class ToolbarDrag
     /// spacer a gap. In the palette (no <paramref name="indexOf"/>) a separator and the spacer are labelled tiles.
     /// </summary>
     /// <param name="canDrag">Asked when a drag would start; a tile that can't be dragged now (the spacer, if there is one) stays put.</param>
-    internal static Control CreateTile(ToolbarEntry entry, Func<Control, int>? indexOf, Func<bool>? canDrag = null)
+    /// <param name="look">On the toolbar, the editor whose labels and icon size the tile follows, as the live buttons do (<see cref="ToolbarOptions"/>).</param>
+    internal static Control CreateTile(ToolbarEntry entry, Func<Control, int>? indexOf, Func<bool>? canDrag = null, ToolbarEditor? look = null)
     {
         var onToolbar = indexOf is not null;
+        var icon = new IconPresenter { IconId = entry.IconId, FallbackText = entry.Glyph, Size = 22, HorizontalAlignment = HorizontalAlignment.Center };
+        var label = new TextBlock { Text = entry.Title, FontSize = 10, HorizontalAlignment = HorizontalAlignment.Center, Margin = new Thickness(0, 2, 0, 0) };
         var tile = new Border
         {
             Padding = new Thickness(9, 5),
@@ -51,15 +55,25 @@ internal static class ToolbarDrag
             BorderBrush = Brushes.Transparent,
             Background = Brushes.Transparent,
             Cursor = new Cursor(StandardCursorType.Hand),
-            Child = new StackPanel
-            {
-                Children =
-                {
-                    new IconPresenter { IconId = entry.IconId, FallbackText = entry.Glyph, Size = 22, HorizontalAlignment = HorizontalAlignment.Center },
-                    new TextBlock { Text = entry.Title, FontSize = 10, HorizontalAlignment = HorizontalAlignment.Center, Margin = new Thickness(0, 2, 0, 0) },
-                },
-            },
+            Child = new StackPanel { Children = { icon, label } },
         };
+        if (onToolbar && look is not null && !entry.IsSeparator && !entry.IsSpacer)
+        {
+            // The same sizes the live toolbar uses for Small, Normal and Large, and no label also drops the minimum width.
+            void Apply()
+            {
+                icon.Size = look.IconSize switch { ToolbarIconSize.Small => 16, ToolbarIconSize.Large => 30, _ => 22 };
+                label.IsVisible = look.ShowLabels;
+                tile.MinWidth = look.ShowLabels ? 64 : 0;
+            }
+            void OnChanged(object? sender, PropertyChangedEventArgs e)
+            {
+                if (e.PropertyName is nameof(ToolbarEditor.ShowLabels) or nameof(ToolbarEditor.IconSize)) Apply();
+            }
+            Apply();
+            tile.AttachedToVisualTree += (_, _) => { look.PropertyChanged += OnChanged; Apply(); };
+            tile.DetachedFromVisualTree += (_, _) => look.PropertyChanged -= OnChanged;
+        }
         if (onToolbar && entry.IsSeparator)
         {
             var line = new Border { Width = 1, Margin = new Thickness(0, 6), HorizontalAlignment = HorizontalAlignment.Center };

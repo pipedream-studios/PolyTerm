@@ -162,14 +162,14 @@ public sealed partial class MainWindow : Window
     private static bool IsToolbarSaved(string toolbar) =>
         App.Toolbars.IsCustomised(toolbar) || !App.Toolbars.GetOptions(toolbar).IsDefault;
 
-    private async void CustomiseToolbar_Click(object? sender, RoutedEventArgs e) =>
-        await CustomiseToolbarAsync(ToolbarLayoutStore.Main, ToolbarLayout.DefaultMain);
-
-    /// <summary>Opens the Customise toolbar dialog for a toolbar (issues #454 and #457). OK saves what it shows, and the toolbar follows at once.</summary>
+    /// <summary>
+    /// Opens the Customise toolbar dialog for the SFTP browser's toolbar (issues #454 and #457). OK saves what it
+    /// shows, and the toolbar follows at once. The main toolbar is edited by dragging, see
+    /// <see cref="CustomiseToolbar_Click"/>.
+    /// </summary>
     private async Task CustomiseToolbarAsync(string toolbar, IReadOnlyList<string> builtIn)
     {
-        // The main toolbar can't be edited by two things at once.
-        if (_actions is null || (toolbar == ToolbarLayoutStore.Main && Toolbar.IsEditing)) return;
+        if (_actions is null) return;
         var store = App.Toolbars;
         var editor = new ToolbarEditor(_actions, store.Get(toolbar, builtIn), store.GetOptions(toolbar), builtIn, toolbar);
         if (!await new CustomiseToolbarWindow(editor).ShowDialog<bool>(this)) return;
@@ -177,11 +177,11 @@ public sealed partial class MainWindow : Window
     }
 
     /// <summary>
-    /// Edits the main toolbar by dragging on it (issue #473): its buttons become tiles, and a small window offers
-    /// the other actions to drag onto it. Done saves what the toolbar then shows, and the toolbar follows at once;
-    /// Cancel leaves it as it was.
+    /// Customises the main toolbar by dragging on it (issue #473): its buttons become tiles, and a small window
+    /// offers the other actions to drag onto it, and the toolbar's look. Done saves what the toolbar then shows, and
+    /// the toolbar follows at once; Cancel leaves it as it was.
     /// </summary>
-    private async void EditToolbarByDragging_Click(object? sender, RoutedEventArgs e)
+    private async void CustomiseToolbar_Click(object? sender, RoutedEventArgs e)
     {
         if (_actions is null || Toolbar.IsEditing) return;
         var toolbar = ToolbarLayoutStore.Main;

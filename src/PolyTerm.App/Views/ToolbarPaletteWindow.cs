@@ -17,6 +17,8 @@ namespace PolyTerm.App.Views;
 /// </summary>
 internal sealed class ToolbarPaletteWindow : Window
 {
+    private static readonly string[] SizeNames = ["Small", "Normal", "Large"];
+
     private readonly ToolbarEditor _editor;
 
     /// <summary>True when Done was chosen, false for Cancel or closing the window.</summary>
@@ -27,9 +29,9 @@ internal sealed class ToolbarPaletteWindow : Window
         _editor = editor;
         Title = "Edit Toolbar";
         Width = 560;
-        Height = 380;
-        MinWidth = 360;
-        MinHeight = 260;
+        Height = 440;
+        MinWidth = 520;
+        MinHeight = 340;
         ShowInTaskbar = false;
         WindowStartupLocation = WindowStartupLocation.CenterOwner;
 
@@ -61,6 +63,39 @@ internal sealed class ToolbarPaletteWindow : Window
             Margin = new Thickness(0, 10, 0, 0), Children = { done, cancel },
         };
 
+        // How the toolbar looks, as the Customise dialog has it: the tiles on the toolbar follow these at once.
+        var labels = new CheckBox { Content = editor.ShowLabelsText, IsChecked = editor.ShowLabels };
+        labels.IsCheckedChanged += (_, _) => editor.ShowLabels = labels.IsChecked == true;
+        var size = new ComboBox { ItemsSource = SizeNames, SelectedIndex = (int)editor.IconSize, MinWidth = 110 };
+        AutomationProperties.SetName(size, "Icon size");
+        size.SelectionChanged += (_, _) =>
+        {
+            if (size.SelectedIndex >= 0) editor.IconSize = (ToolbarIconSize)size.SelectedIndex;
+        };
+        var reset = new Button { Content = "Reset to _default" };
+        ToolTip.SetTip(reset, "Show the built-in buttons and look. Nothing is saved until you choose Done.");
+        reset.Click += (_, _) => editor.ResetToDefault();
+        // Reset changes the editor, so the boxes follow it.
+        editor.PropertyChanged += (_, e) =>
+        {
+            if (e.PropertyName == nameof(ToolbarEditor.ShowLabels)) labels.IsChecked = editor.ShowLabels;
+            else if (e.PropertyName == nameof(ToolbarEditor.IconSize)) size.SelectedIndex = (int)editor.IconSize;
+        };
+        var look = new StackPanel
+        {
+            Orientation = Orientation.Horizontal, Spacing = 16, Margin = new Thickness(0, 12, 0, 0),
+            Children =
+            {
+                labels,
+                new StackPanel
+                {
+                    Orientation = Orientation.Horizontal, Spacing = 8,
+                    Children = { new TextBlock { Text = "Icon size:", VerticalAlignment = VerticalAlignment.Center }, size },
+                },
+                reset,
+            },
+        };
+
         var hint = new TextBlock
         {
             TextWrapping = TextWrapping.Wrap,
@@ -70,6 +105,7 @@ internal sealed class ToolbarPaletteWindow : Window
 
         DockPanel.SetDock(hint, Dock.Top);
         DockPanel.SetDock(buttons, Dock.Bottom);
+        DockPanel.SetDock(look, Dock.Bottom);
         DockPanel.SetDock(layoutTiles, Dock.Bottom);
         DockPanel.SetDock(layoutHeading, Dock.Bottom);
         Content = new DockPanel
@@ -79,7 +115,7 @@ internal sealed class ToolbarPaletteWindow : Window
             // anywhere on it comes off the toolbar.
             Children =
             {
-                hint, buttons, layoutTiles, layoutHeading,
+                hint, buttons, look, layoutTiles, layoutHeading,
                 new ScrollViewer { Margin = new Thickness(0, 10, 0, 0), Content = available },
             },
         };
