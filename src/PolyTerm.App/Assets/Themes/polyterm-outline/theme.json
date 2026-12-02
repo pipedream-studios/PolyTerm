@@ -1,0 +1,10 @@
+{
+  "formatVersion": 1,
+  "id": "polyterm-outline",
+  "name": "PolyTerm Outline",
+  "icons": "lucide",
+  "variants": {
+    "dark": {},
+    "light": {}
+  }
+}

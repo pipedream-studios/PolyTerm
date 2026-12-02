@@ -19,11 +19,8 @@ doesn't change.
 Both are in `src/PolyTerm.App/Assets/IconSets/`, and both have every icon (a test checks this).
 
 **Classic stays the default for a new install**, because it is the look users know. That may be
-revisited, but changing it takes a decision. A look the user selects is saved and used from then
-on; selecting comes with themes
-([#452](https://github.com/pipedream-studios/PolyTerm/issues/452)).
-
-To try the other set before then, start PolyTerm with `POLYTERM_ICON_SET=lucide`.
+revisited, but changing it takes a decision. Users pick a [theme](themes.md), which brings its
+icons with it: **PolyTerm Outline** is PolyTerm's own colours with the `lucide` icons.
 
 ## IDs
 
@@ -71,8 +68,8 @@ A set is a JSON file. It is data only: path data and text, with no SVG, images o
 | `tabIcons` | No | `true` (default) or `false`: whether session tabs show the protocol's icon |
 | `icons` | Yes | Icons by ID. Each has either `paths` (SVG path data) or `glyph` (text) |
 
-Colour is never part of a set: an icon takes the foreground colour from the theme. Unknown fields
-are ignored.
+Colour is never part of a set: an icon takes the foreground colour, unless the theme gives it one of
+its own ([`iconColors`](themes.md#icon-colours)). Unknown fields are ignored.
 
 **Fallback:** an icon missing from the set in use comes from `classic`. An ID that no set has shows
 a fallback glyph, which for a protocol is its descriptor's emoji. So a set doesn't have to be

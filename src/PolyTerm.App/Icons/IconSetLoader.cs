@@ -34,7 +34,8 @@ internal static class IconSetLoader
     {
         try
         {
-            using var document = JsonDocument.Parse(ReadCapped(stream), new JsonDocumentOptions { MaxDepth = 8 });
+            var bytes = DataFile.ReadCapped(stream, MaxFileBytes);
+            using var document = JsonDocument.Parse(bytes, new JsonDocumentOptions { MaxDepth = 8 });
             return Read(document.RootElement);
         }
         catch (Exception ex)
@@ -43,16 +44,6 @@ internal static class IconSetLoader
             logger.LogWarning("Icon set {Source} was rejected: {Reason}", source, ex.Message);
             return null;
         }
-    }
-
-    private static ReadOnlyMemory<byte> ReadCapped(Stream stream)
-    {
-        var buffer = new byte[MaxFileBytes + 1];
-        var length = stream.ReadAtLeast(buffer, buffer.Length, throwOnEndOfStream: false);
-        if (length > MaxFileBytes) throw Reject($"it is larger than {MaxFileBytes} bytes");
-        // A byte order mark, which some editors write, isn't JSON.
-        var start = buffer.AsSpan(0, length).StartsWith((ReadOnlySpan<byte>)[0xEF, 0xBB, 0xBF]) ? 3 : 0;
-        return buffer.AsMemory(start, length - start);
     }
 
     private static IconSet Read(JsonElement root)

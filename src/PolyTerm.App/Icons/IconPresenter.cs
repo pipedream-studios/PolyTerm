@@ -10,11 +10,16 @@ namespace PolyTerm.App.Icons;
 /// <summary>
 /// Shows an icon by its stable ID, from the icon set in use (issue #450). It takes its colour from the
 /// inherited foreground, so it follows the theme and a button's disabled state, and redraws when the set
-/// changes. An ID no set has shows <see cref="FallbackText"/>.
+/// changes. A theme may give an icon a colour of its own (issue #452), which then replaces the foreground,
+/// including one set on this control. An ID no set has shows <see cref="FallbackText"/>.
 /// </summary>
 public sealed class IconPresenter : Decorator
 {
     private const string NoFallback = "?";
+    private const string OwnColourPrefix = "PolyTerm.IconColor.";
+
+    /// <summary>How faded an icon with a colour of its own is while disabled, as on the toolbar.</summary>
+    private const double DisabledOpacity = 0.35;
 
     /// <summary>A glyph's font size as a share of <see cref="Size"/>: emoji fill their font size and more.</summary>
     private const double GlyphScale = 0.9;
@@ -39,7 +44,12 @@ public sealed class IconPresenter : Decorator
     public static readonly StyledProperty<IBrush?> ForegroundProperty =
         TextElement.ForegroundProperty.AddOwner<IconPresenter>();
 
+    /// <summary>The theme's colour for this icon, bound to the theme resource that holds it.</summary>
+    private static readonly StyledProperty<IBrush?> OwnBrushProperty =
+        AvaloniaProperty.Register<IconPresenter, IBrush?>("OwnBrush");
+
     private bool _following;
+    private IDisposable? _ownBrushBinding;
 
     /// <summary>The icon's stable ID, such as <c>action.connection.new</c> or <c>protocol.ssh</c>.</summary>
     public string? IconId { get => GetValue(IconIdProperty); set => SetValue(IconIdProperty, value); }
@@ -59,12 +69,19 @@ public sealed class IconPresenter : Decorator
     /// <summary>The icon's colour, inherited from the control it sits in unless set here.</summary>
     public IBrush? Foreground { get => GetValue(ForegroundProperty); set => SetValue(ForegroundProperty, value); }
 
+    /// <summary>
+    /// The theme resource that holds an icon's own colour. Only the variants of a theme that colours the icon
+    /// define it, so switching theme, or between Dark and Light, changes the colour by itself.
+    /// </summary>
+    internal static string OwnColourKey(string iconId) => OwnColourPrefix + iconId;
+
     /// <inheritdoc />
     protected override void OnAttachedToVisualTree(VisualTreeAttachmentEventArgs e)
     {
         base.OnAttachedToVisualTree(e);
         IconLibrary.Changed += OnSetChanged;
         _following = true;
+        BindOwnBrush();
         Rebuild();
     }
 
@@ -74,6 +91,8 @@ public sealed class IconPresenter : Decorator
         // The event is static: staying subscribed would keep this control alive for good.
         IconLibrary.Changed -= OnSetChanged;
         _following = false;
+        _ownBrushBinding?.Dispose();
+        _ownBrushBinding = null;
         base.OnDetachedFromVisualTree(e);
     }
 
@@ -83,14 +102,26 @@ public sealed class IconPresenter : Decorator
         base.OnPropertyChanged(change);
         // Off screen there's nothing to keep current; attaching rebuilds.
         if (!_following) return;
+        if (change.Property == IconIdProperty)
+            BindOwnBrush();
         if (change.Property == IconIdProperty || change.Property == FallbackTextProperty || change.Property == SizeProperty
             || change.Property == IsTabIconProperty)
             Rebuild();
-        else if (change.Property == ForegroundProperty)
+        else if (change.Property == ForegroundProperty || change.Property == OwnBrushProperty)
             Recolour();
+        else if (change.Property == IsEffectivelyEnabledProperty || change.Property == OpacityProperty)
+            Fade();
     }
 
     private void OnSetChanged(object? sender, EventArgs e) => Rebuild();
+
+    private void BindOwnBrush()
+    {
+        _ownBrushBinding?.Dispose();
+        _ownBrushBinding = string.IsNullOrEmpty(IconId)
+            ? null
+            : Bind(OwnBrushProperty, this.GetResourceObservable(OwnColourKey(IconId), r => r as IBrush));
+    }
 
     private void Rebuild()
     {
@@ -108,6 +139,7 @@ public sealed class IconPresenter : Decorator
                 HorizontalAlignment = HorizontalAlignment.Center,
                 VerticalAlignment = VerticalAlignment.Center,
             };
+            Recolour();
             return;
         }
 
@@ -127,14 +159,38 @@ public sealed class IconPresenter : Decorator
         Recolour();
     }
 
-    /// <summary>Gives the paths the current foreground. Shapes don't inherit it as text does.</summary>
+    /// <summary>
+    /// Draws the icon in its own colour if the theme gives it one, else in the foreground. Shapes don't
+    /// inherit the foreground as text does, so they get it from here; a colour emoji keeps its own colours.
+    /// </summary>
     private void Recolour()
     {
-        if (Child is not Viewbox { Child: Canvas canvas }) return;
-        foreach (var path in canvas.Children.OfType<Shape>())
+        var own = GetValue(OwnBrushProperty);
+        if (Child is TextBlock glyph)
         {
-            if (path.Tag is IconDrawMode.Fill) path.Fill = Foreground;
-            else path.Stroke = Foreground;
+            if (own is null) glyph.ClearValue(TextBlock.ForegroundProperty);
+            else glyph.Foreground = own;
         }
+        else if (Child is Viewbox { Child: Canvas canvas })
+        {
+            var brush = own ?? Foreground;
+            foreach (var path in canvas.Children.OfType<Shape>())
+            {
+                if (path.Tag is IconDrawMode.Fill) path.Fill = brush;
+                else path.Stroke = brush;
+            }
+        }
+        Fade();
+    }
+
+    /// <summary>
+    /// A disabled button greys its foreground, which an icon with its own colour ignores, so that icon is
+    /// faded instead. Where a style already fades the whole control, as on the toolbar, that is enough.
+    /// </summary>
+    private void Fade()
+    {
+        if (Child is null) return;
+        var fade = GetValue(OwnBrushProperty) is not null && !IsEffectivelyEnabled && Opacity >= 1;
+        Child.Opacity = fade ? DisabledOpacity : 1;
     }
 }

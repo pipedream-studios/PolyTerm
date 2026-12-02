@@ -1,0 +1,54 @@
+{
+  "formatVersion": 1,
+  "id": "nord",
+  "name": "Nord",
+  "icons": "lucide",
+  "variants": {
+    "dark": {
+      "suggestedTerminalScheme": "Nord",
+      "colors": {
+        "Fluent.Accent": "#5E81AC",
+        "Fluent.WindowBackground": "#2E3440",
+        "Fluent.PanelBackground": "#2E3440",
+        "Fluent.ChromeBackground": "#3B4252",
+        "Fluent.Divider": "#4C566A",
+        "Fluent.TextMuted": "#D8DEE9",
+
+        "PolyTerm.Status.Danger.Background": "#40BF616A",
+        "PolyTerm.Status.Danger.Border": "#88BF616A",
+        "PolyTerm.Status.Danger.Text": "#F0B6BC",
+        "PolyTerm.Status.Warning.Background": "#33EBCB8B",
+        "PolyTerm.Status.Warning.Border": "#88EBCB8B",
+        "PolyTerm.Status.Warning.Text": "#EBCB8B",
+        "PolyTerm.Status.Success.Background": "#33A3BE8C",
+        "PolyTerm.Status.Success.Text": "#B5D19C",
+        "PolyTerm.Status.Success.Indicator": "#A3BE8C",
+        "PolyTerm.Status.Info.Background": "#3381A1C1",
+
+        "PolyTerm.Recording.Active": "#D9848C",
+        "PolyTerm.Recording.Paused": "#EBCB8B",
+
+        "PolyTerm.Broadcast.Background": "#4C566A",
+        "PolyTerm.Broadcast.Label": "#ECEFF4",
+
+        "PolyTerm.Toolbar.HoverBackground": "#434C5E",
+        "PolyTerm.Toolbar.Checked.Background": "#665E81AC",
+        "PolyTerm.Toolbar.Checked.Border": "#88C0D0",
+
+        "PolyTerm.Button.Destructive.Background": "#A5444E",
+        "PolyTerm.Button.Destructive.Foreground": "#FFFFFF",
+
+        "PolyTerm.Text.Disabled": "#7B88A1",
+
+        "PolyTerm.TabColor.Red": "#E99BA2",
+        "PolyTerm.TabColor.Orange": "#E5A48F",
+        "PolyTerm.TabColor.Yellow": "#EBCB8B",
+        "PolyTerm.TabColor.Green": "#A3BE8C",
+        "PolyTerm.TabColor.Teal": "#8FBCBB",
+        "PolyTerm.TabColor.Blue": "#91B3D5",
+        "PolyTerm.TabColor.Purple": "#CBAFD0",
+        "PolyTerm.TabColor.Pink": "#EBA6CF"
+      }
+    }
+  }
+}
