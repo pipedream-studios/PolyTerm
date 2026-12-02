@@ -201,6 +201,24 @@ public sealed class ToolbarEditStripTests : IDisposable
         widths().Should().Equal(before);
     }
 
+    [AvaloniaFact]
+    public void TheStrip_GetsShorter_WithSmallIconsAndNoLabels_SoTheLinesDontHoldItUp()
+    {
+        var editor = Edit();
+        var strip = new ToolbarEditStrip(editor);
+        // In a vertical stack the strip is as tall as its tiles, as it is on the toolbar, and not as tall as the window.
+        Show(new StackPanel { Children = { strip } });
+        var height = () => strip.GetVisualDescendants().OfType<Grid>().First().Bounds.Height;
+        var normal = height();
+
+        editor.IconSize = ToolbarIconSize.Small;
+        editor.ShowLabels = false;
+        Dispatcher.UIThread.RunJobs();
+
+        height().Should().BeLessThan(normal);
+        height().Should().BeLessThan(40, "16 point icons with their padding, and not a fixed height for the lines");
+    }
+
     // ---- drops on the strip ----
 
     [AvaloniaFact]

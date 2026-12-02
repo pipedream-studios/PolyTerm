@@ -57,10 +57,13 @@ internal sealed class ToolbarPaletteWindow : Window
         done.Click += (_, _) => { Accepted = true; Close(); };
         var cancel = new Button { Content = "Cancel", IsCancel = true, MinWidth = 80 };
         cancel.Click += (_, _) => Close();
+        var reset = new Button { Content = "Reset to _default" };
+        ToolTip.SetTip(reset, "Show the built-in buttons and look. Nothing is saved until you choose Done.");
+        reset.Click += (_, _) => editor.ResetToDefault();
         var buttons = new StackPanel
         {
             Orientation = Orientation.Horizontal, Spacing = 8, HorizontalAlignment = HorizontalAlignment.Right,
-            Margin = new Thickness(0, 10, 0, 0), Children = { done, cancel },
+            Margin = new Thickness(0, 10, 0, 0), Children = { done, cancel, reset },
         };
 
         // How the toolbar looks, as the Customise dialog has it: the tiles on the toolbar follow these at once.
@@ -72,9 +75,6 @@ internal sealed class ToolbarPaletteWindow : Window
         {
             if (size.SelectedIndex >= 0) editor.IconSize = (ToolbarIconSize)size.SelectedIndex;
         };
-        var reset = new Button { Content = "Reset to _default" };
-        ToolTip.SetTip(reset, "Show the built-in buttons and look. Nothing is saved until you choose Done.");
-        reset.Click += (_, _) => editor.ResetToDefault();
         // Reset changes the editor, so the boxes follow it.
         editor.PropertyChanged += (_, e) =>
         {
@@ -92,7 +92,6 @@ internal sealed class ToolbarPaletteWindow : Window
                     Orientation = Orientation.Horizontal, Spacing = 8,
                     Children = { new TextBlock { Text = "Icon size:", VerticalAlignment = VerticalAlignment.Center }, size },
                 },
-                reset,
             },
         };
 

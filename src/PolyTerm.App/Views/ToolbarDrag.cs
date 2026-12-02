@@ -57,12 +57,26 @@ internal static class ToolbarDrag
             Cursor = new Cursor(StandardCursorType.Hand),
             Child = new StackPanel { Children = { icon, label } },
         };
-        if (onToolbar && look is not null && !entry.IsSeparator && !entry.IsSpacer)
+        // The spacer's mark is a glyph that follows the icon size, so it doesn't hold the bar up when icons are small.
+        var spacerMark = onToolbar && entry.IsSpacer
+            ? new TextBlock
+            {
+                Text = entry.Glyph, FontSize = 18, Opacity = 0.6,
+                HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center,
+            }
+            : null;
+        if (onToolbar && look is not null && !entry.IsSeparator)
         {
             // The same sizes the live toolbar uses for Small, Normal and Large, and no label also drops the minimum width.
             void Apply()
             {
-                icon.Size = look.IconSize switch { ToolbarIconSize.Small => 16, ToolbarIconSize.Large => 30, _ => 22 };
+                var size = look.IconSize switch { ToolbarIconSize.Small => 16, ToolbarIconSize.Large => 30, _ => 22 };
+                if (spacerMark is not null)
+                {
+                    spacerMark.FontSize = size * 0.8;
+                    return;
+                }
+                icon.Size = size;
                 label.IsVisible = look.ShowLabels;
                 tile.MinWidth = look.ShowLabels ? 64 : 0;
             }
@@ -87,11 +101,7 @@ internal static class ToolbarDrag
         {
             tile.MinWidth = 0;
             tile.Width = 44;
-            tile.Child = new TextBlock
-            {
-                Text = entry.Glyph, FontSize = 18, Opacity = 0.6,
-                HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center,
-            };
+            tile.Child = spacerMark;
         }
 
         AutomationProperties.SetAutomationId(tile, $"ToolbarTile.{entry.Id}");

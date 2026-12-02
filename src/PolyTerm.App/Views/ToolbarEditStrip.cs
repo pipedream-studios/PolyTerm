@@ -46,7 +46,7 @@ internal sealed class ToolbarEditStrip : Border
             Width = 3, HorizontalAlignment = HorizontalAlignment.Left, IsHitTestVisible = false, IsVisible = false,
         };
         _marker.Bind(BackgroundProperty, _marker.GetResourceObservable("SystemControlHighlightAccentBrush"));
-        _content = new Grid { MinWidth = 160, MinHeight = 50, HorizontalAlignment = HorizontalAlignment.Left, Children = { _groups, _tiles, _marker } };
+        _content = new Grid { MinWidth = 160, HorizontalAlignment = HorizontalAlignment.Left, Children = { _groups, _tiles, _marker } };
 
         Margin = new Thickness(4);
         Background = Brushes.Transparent;
@@ -124,6 +124,9 @@ internal sealed class ToolbarEditStrip : Border
     private void UpdateGroups()
     {
         var current = _editor.Current;
+        // The strip is as tall as its tiles, so small icons with no labels make a short bar. Only an empty strip needs a height, to drop onto.
+        var minHeight = current.Count == 0 ? 50 : 0;
+        if (_content.MinHeight != minHeight) _content.MinHeight = minHeight;
         var spacer = -1;
         for (var i = 0; i < current.Count && spacer < 0; i++) if (current[i].IsSpacer) spacer = i;
 
