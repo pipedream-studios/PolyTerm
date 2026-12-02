@@ -52,8 +52,11 @@ public sealed partial class TerminalAppearanceWindow : Window
         FontCombo.SelectedIndex = IndexOf(saved);
         SizeBox.Value           = (decimal)App.Settings.TerminalFontSize;
 
-        SchemeCombo.ItemsSource  = TerminalColorScheme.BuiltIn.Select(s => s.Name).ToList();
-        SchemeCombo.SelectedItem = TerminalColorScheme.Find(App.Settings.TerminalColorScheme).Name;
+        SchemeCombo.ItemsSource  = new[] { MatchTheme }.Concat(TerminalColorScheme.BuiltIn.Select(s => s.Name)).ToList();
+        // No saved scheme (or one that no longer exists) is no choice: the theme's suggestion applies.
+        SchemeCombo.SelectedItem = TerminalColorScheme.Exists(App.Settings.TerminalColorScheme)
+            ? TerminalColorScheme.Find(App.Settings.TerminalColorScheme).Name
+            : MatchTheme;
 
         CursorCombo.ItemsSource  = Enum.GetNames<TerminalCursorStyle>();
         CursorCombo.SelectedItem = Enum.TryParse<TerminalCursorStyle>(App.Settings.TerminalCursorStyle, true, out var cursor)
@@ -66,7 +69,17 @@ public sealed partial class TerminalAppearanceWindow : Window
 
     internal string? SelectedFamily => (FontCombo.SelectedItem as FontChoice)?.Family;
 
-    internal string SelectedScheme => SchemeCombo.SelectedItem as string ?? TerminalColorScheme.DefaultName;
+    /// <summary>The first entry of the scheme list: no scheme chosen, so new terminals take the theme's suggestion (issue #456).</summary>
+    internal const string MatchTheme = "Match theme";
+
+    /// <summary>The list's selection: <see cref="MatchTheme"/> or the name of a built-in scheme.</summary>
+    internal string SelectedScheme => SchemeCombo.SelectedItem as string ?? MatchTheme;
+
+    /// <summary>
+    /// What Save stores: null for <see cref="MatchTheme"/>, otherwise the scheme's name. The default scheme is
+    /// stored by name too, so choosing it wins over a theme's suggestion.
+    /// </summary>
+    internal string? SchemeToSave => SelectedScheme == MatchTheme ? null : SelectedScheme;
 
     internal string SelectedCursor => CursorCombo.SelectedItem as string ?? nameof(TerminalCursorStyle.Underline);
 
@@ -106,7 +119,9 @@ public sealed partial class TerminalAppearanceWindow : Window
     {
         if (PreviewPanel is null || SchemeCombo is null || CursorCombo is null) return; // events can fire during InitializeComponent
 
-        var scheme = TerminalColorScheme.Find(SelectedScheme);
+        var scheme = SelectedScheme == MatchTheme
+            ? SessionSurfaceTemplateSelector.ResolveColorScheme(null, null, App.Themes?.SuggestedTerminalScheme)
+            : TerminalColorScheme.Find(SelectedScheme);
         var family = TerminalFonts.Resolve(SelectedFamily);
         var size   = (double)(SizeBox.Value ?? 14);
         IBrush Ansi(int i) => new SolidColorBrush(scheme.Ansi[i]);
@@ -152,8 +167,7 @@ public sealed partial class TerminalAppearanceWindow : Window
 
     private void Save_Click(object? sender, RoutedEventArgs e)
     {
-        var scheme = SelectedScheme == TerminalColorScheme.DefaultName ? null : SelectedScheme;
-        App.SetTerminalAppearance(SelectedFamily, (double)(SizeBox.Value ?? 14), scheme, SelectedCursor);
+        App.SetTerminalAppearance(SelectedFamily, (double)(SizeBox.Value ?? 14), SchemeToSave, SelectedCursor);
         Close();
     }
 

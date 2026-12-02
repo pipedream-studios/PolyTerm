@@ -73,15 +73,35 @@ public sealed class TerminalAppearanceWindowTests : IDisposable
     }
 
     [AvaloniaFact]
-    public void NoSavedScheme_SelectsTheDefaultScheme_AndListsEveryBuiltIn()
+    public void NoSavedScheme_SelectsMatchTheme_AndListsEveryBuiltInAfterIt()
     {
         App.Settings.TerminalColorScheme = null;
 
         var window = new TerminalAppearanceWindow();
 
-        window.SelectedScheme.Should().Be(TerminalColorScheme.DefaultName);
+        window.SelectedScheme.Should().Be(TerminalAppearanceWindow.MatchTheme);
+        window.SchemeToSave.Should().BeNull();
         window.FindControl<ComboBox>("SchemeCombo")!.Items.Cast<string>()
-            .Should().Equal(TerminalColorScheme.BuiltIn.Select(s => s.Name));
+            .Should().Equal(new[] { TerminalAppearanceWindow.MatchTheme }.Concat(TerminalColorScheme.BuiltIn.Select(s => s.Name)));
+    }
+
+    [AvaloniaFact]
+    public void AnUnknownSavedScheme_CountsAsNoChoice()
+    {
+        App.Settings.TerminalColorScheme = "Not A Scheme";
+
+        new TerminalAppearanceWindow().SelectedScheme.Should().Be(TerminalAppearanceWindow.MatchTheme);
+    }
+
+    [AvaloniaFact]
+    public void TheDefaultScheme_IsSavedByName_SoItCanBeChosenOverATheme()
+    {
+        App.Settings.TerminalColorScheme = null;
+        var window = new TerminalAppearanceWindow();
+
+        window.FindControl<ComboBox>("SchemeCombo")!.SelectedItem = TerminalColorScheme.DefaultName;
+
+        window.SchemeToSave.Should().Be(TerminalColorScheme.DefaultName);
     }
 
     [AvaloniaFact]

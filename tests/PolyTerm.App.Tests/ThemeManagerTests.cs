@@ -272,6 +272,38 @@ public sealed class ThemeManagerTests : IDisposable
     }
 
     [AvaloniaFact]
+    public void SuggestedTerminalScheme_IsTheOneOfTheVariantOnShow()
+    {
+        var manager = Manager(ThemeTestHost.Theme(
+            dark: """ "suggestedTerminalScheme": "Nord" """, light: """ "suggestedTerminalScheme": "Tango Light" """));
+
+        manager.Apply("polyterm", "Dark");
+        manager.SuggestedTerminalScheme.Should().BeNull("the default theme suggests none");
+
+        manager.Apply("mine", "Dark");
+        manager.SuggestedTerminalScheme.Should().Be("Nord");
+        manager.Apply("mine", "Light");
+        manager.SuggestedTerminalScheme.Should().Be("Tango Light");
+
+        _systemIsDark = true;
+        manager.Apply("mine", ThemeManager.FollowSystem);
+        manager.SuggestedTerminalScheme.Should().Be("Nord");
+        _systemIsDark = false;
+        manager.SuggestedTerminalScheme.Should().Be("Tango Light", "it follows the system as that changes");
+    }
+
+    [AvaloniaFact]
+    public void SuggestedTerminalScheme_OfAOneVariantTheme_IsThatVariantsWhateverTheChoice()
+    {
+        var manager = Manager();
+
+        manager.Apply("nord", "Light");
+        manager.SuggestedTerminalScheme.Should().Be("Nord");
+        manager.Apply("solarized-light", "Dark");
+        manager.SuggestedTerminalScheme.Should().Be("Solarized Light");
+    }
+
+    [AvaloniaFact]
     public void WithNoThemesAtAll_ThereIsStillADefault()
     {
         var manager = new ThemeManager(ThemeTestHost.FluentApp(), [], () => true);

@@ -174,6 +174,26 @@ public sealed class TabAndConnectionAppearanceTests
         SessionSurfaceTemplateSelector.ResolveColorScheme(null, null).Name.Should().Be(TerminalColorScheme.DefaultName);
     }
 
+    [Fact]
+    public void ResolveColorScheme_WithNoSchemeChosen_TakesTheThemesSuggestion()
+    {
+        SessionSurfaceTemplateSelector.ResolveColorScheme(null, null, "Nord").Name.Should().Be("Nord");
+        SessionSurfaceTemplateSelector.ResolveColorScheme(Profile(), null, "Nord").Name.Should().Be("Nord");
+        SessionSurfaceTemplateSelector.ResolveColorScheme(Profile(("colorScheme", "Not A Scheme")), "Not A Scheme", "Nord")
+            .Name.Should().Be("Nord", "a name that isn't a scheme is no choice");
+        SessionSurfaceTemplateSelector.ResolveColorScheme(null, null, "Not A Scheme").Name.Should().Be(TerminalColorScheme.DefaultName);
+    }
+
+    [Fact]
+    public void ResolveColorScheme_AChosenScheme_IsNeverChangedByATheme()
+    {
+        SessionSurfaceTemplateSelector.ResolveColorScheme(null, "Dracula", "Nord").Name.Should().Be("Dracula");
+        SessionSurfaceTemplateSelector.ResolveColorScheme(null, TerminalColorScheme.DefaultName, "Nord").Name
+            .Should().Be(TerminalColorScheme.DefaultName, "the default scheme chosen by name still wins");
+        SessionSurfaceTemplateSelector.ResolveColorScheme(Profile(("colorScheme", "Solarized Light")), "Dracula", "Nord")
+            .Name.Should().Be("Solarized Light");
+    }
+
     // ─── Connection editor ────────────────────────────────────────────────
 
     private static (NewConnectionViewModel Vm, Func<ConnectionProfile?> Saved) MakeEditor(ConnectionProfile? existing = null)

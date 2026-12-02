@@ -56,6 +56,21 @@ internal sealed class ThemeManager
     /// <summary>The user's choice: <see cref="Dark"/>, <see cref="Light"/> or <see cref="FollowSystem"/>.</summary>
     public string Appearance { get; private set; } = FollowSystem;
 
+    /// <summary>
+    /// The terminal colour scheme the variant on show suggests (issue #456), or null if it names none. It is for
+    /// terminals that have no scheme chosen; the loader has already checked that the name is a built-in scheme.
+    /// </summary>
+    public string? SuggestedTerminalScheme
+    {
+        get
+        {
+            var dark = Current.HasBothVariants
+                ? Appearance switch { Dark => true, Light => false, _ => _systemIsDark() }
+                : Current.Dark is not null;
+            return (dark ? Current.Dark : Current.Light)?.SuggestedTerminalScheme;
+        }
+    }
+
     /// <summary>Raised after <see cref="Apply"/>, so menus can show what is chosen.</summary>
     public event EventHandler? Changed;
 

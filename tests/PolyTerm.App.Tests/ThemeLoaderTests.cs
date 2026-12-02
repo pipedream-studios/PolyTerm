@@ -126,6 +126,16 @@ public sealed class ThemeLoaderTests
     }
 
     [AvaloniaFact]
+    public void ASuggestedSchemeThatIsntABuiltInOne_IsIgnoredWithALogLine()
+    {
+        var theme = Load(Theme(dark: """ "suggestedTerminalScheme": "No Such Scheme" """, light: """ "suggestedTerminalScheme": "dracula" """), _log)!;
+
+        theme.Dark!.SuggestedTerminalScheme.Should().BeNull();
+        theme.Light!.SuggestedTerminalScheme.Should().Be("dracula", "scheme names match without regard to case");
+        _log.Warnings.Should().ContainSingle().Which.Should().Contain("No Such Scheme");
+    }
+
+    [AvaloniaFact]
     public void ASectionOfTheWrongKindIsIgnored()
     {
         var theme = Load(Theme(dark: """ "colors": [], "iconColors": "red", "suggestedTerminalScheme": 4 """), _log)!;
