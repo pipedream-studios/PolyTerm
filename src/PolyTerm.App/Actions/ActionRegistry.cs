@@ -49,9 +49,13 @@ public sealed class ActionRegistry
             ColorKey = RecordingActiveColor,
         };
         // One button for the start of a recording and its pauses. It looks like whichever of Record, Pause and
-        // Resume applies, and runs that one. Stopping stays a separate action.
+        // Resume applies, and runs that one. Stopping stays a separate action. The built-in layout already has
+        // Record, Pause and Resume take each other's place, so the dialog doesn't offer this as a second Record.
         _recordToggle = new("action.recording.toggle", "Record", "Start Recording…", "⏺",
-            () => RecordingStep().Execute());
+            () => RecordingStep().Execute())
+        {
+            OfferedOnToolbar = false,
+        };
         _broadcast = new("action.broadcast.toggle", "Broadcast", "Toggle Broadcast Mode", "📢", handlers.ToggleBroadcast)
         {
             PaletteTitle = "Toggle Broadcast Mode", Category = "Session",

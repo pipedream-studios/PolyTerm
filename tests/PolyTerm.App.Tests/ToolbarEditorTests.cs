@@ -46,7 +46,8 @@ public sealed class ToolbarEditorTests : IDisposable
 
         editor.Available.Select(e => e.Id).Should().NotContain(
             ["action.mcp.policyPrompt", "action.mcp.policyAllow", "action.mcp.policyDeny", "action.mcp.rateLimit",
-             "action.theme.dark", "action.theme.light", "action.theme.system", "action.tab.close"]);
+             "action.theme.dark", "action.theme.light", "action.theme.system", "action.tab.close",
+             "action.recording.toggle"]);
         _registry.PaletteCommands().Select(c => c.Title).Should().Contain("MCP Approval Policy: Allow");
     }
 
