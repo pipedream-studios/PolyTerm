@@ -18,12 +18,15 @@ public sealed record ToolbarEntry(string Id, string Title, string Detail)
 /// <remarks>
 /// Items the registry doesn't know (from a newer build) stay in <see cref="Current"/>, marked as such, so saving
 /// doesn't lose them and they can still be moved or removed. A new action an update adds is in
-/// <see cref="Available"/>, and nothing puts it on a saved layout.
+/// <see cref="Available"/>, and nothing puts it on a saved layout. Actions that aren't
+/// <see cref="UiAction.OfferedOnToolbar"/> are never in <see cref="Available"/>, but one a saved layout names
+/// stays on the toolbar until it is removed, and then isn't offered back.
 /// </remarks>
 public sealed partial class ToolbarEditor : ObservableObject
 {
     private readonly IReadOnlyList<string> _builtIn;
     private readonly List<ToolbarEntry> _all;
+    private readonly HashSet<string> _offered;
 
     /// <summary>The toolbar's items, in order.</summary>
     public ObservableCollection<ToolbarEntry> Current { get; } = [];
@@ -44,6 +47,7 @@ public sealed partial class ToolbarEditor : ObservableObject
     {
         _builtIn = builtIn;
         _all = registry.Actions.Select(a => new ToolbarEntry(a.Id, a.Label, a.Id)).ToList();
+        _offered = registry.Actions.Where(a => a.OfferedOnToolbar).Select(a => a.Id).ToHashSet(StringComparer.Ordinal);
         Load(items, options);
     }
 
@@ -81,7 +85,7 @@ public sealed partial class ToolbarEditor : ObservableObject
         var entry = Current[index];
         Current.RemoveAt(index);
         if (entry.IsSpacer) OnPropertyChanged(nameof(CanAddSpacer));
-        if (_all.Find(a => a.Id == entry.Id) is { } known && !Current.Any(e => e.Id == entry.Id))
+        if (_all.Find(a => a.Id == entry.Id) is { } known && _offered.Contains(known.Id) && !Current.Any(e => e.Id == entry.Id))
             Available.Insert(Available.Count(a => _all.IndexOf(a) < _all.IndexOf(known)), known);
     }
 
@@ -125,7 +129,7 @@ public sealed partial class ToolbarEditor : ObservableObject
 
         Available.Clear();
         foreach (var entry in _all)
-            if (!items.Contains(entry.Id)) Available.Add(entry);
+            if (_offered.Contains(entry.Id) && !items.Contains(entry.Id)) Available.Add(entry);
 
         ShowLabels = options.ShowLabels;
         IconSize   = options.IconSize;

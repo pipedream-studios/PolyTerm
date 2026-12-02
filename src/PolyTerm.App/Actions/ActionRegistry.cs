@@ -64,15 +64,15 @@ public sealed class ActionRegistry
         // These pick between a theme's two variants, so a theme with one has no use for them.
         _themeDark = new("action.theme.dark", "Dark", "Theme: Dark", "🌙", handlers.ThemeDark)
         {
-            PaletteTitle = "Theme: Dark", Category = "Theme", PaletteOnlyWhenEnabled = true,
+            PaletteTitle = "Theme: Dark", Category = "Theme", PaletteOnlyWhenEnabled = true, OfferedOnToolbar = false,
         };
         _themeLight = new("action.theme.light", "Light", "Theme: Light", "🔆", handlers.ThemeLight)
         {
-            PaletteTitle = "Theme: Light", Category = "Theme", PaletteOnlyWhenEnabled = true,
+            PaletteTitle = "Theme: Light", Category = "Theme", PaletteOnlyWhenEnabled = true, OfferedOnToolbar = false,
         };
         _themeSystem = new("action.theme.system", "System", "Theme: System", "🌗", handlers.ThemeSystem)
         {
-            PaletteTitle = "Theme: System", Category = "Theme", PaletteOnlyWhenEnabled = true,
+            PaletteTitle = "Theme: System", Category = "Theme", PaletteOnlyWhenEnabled = true, OfferedOnToolbar = false,
         };
 
         Actions =
@@ -117,19 +117,19 @@ public sealed class ActionRegistry
             _themeSystem,
             new("action.mcp.policyPrompt", "MCP Prompt", "MCP Approval Policy: Prompt", "❓", handlers.McpPolicyPrompt)
             {
-                PaletteTitle = "MCP Approval Policy: Prompt", Category = "MCP",
+                PaletteTitle = "MCP Approval Policy: Prompt", Category = "MCP", OfferedOnToolbar = false,
             },
             new("action.mcp.policyAllow", "MCP Allow", "MCP Approval Policy: Allow", "✅", handlers.McpPolicyAllow)
             {
-                PaletteTitle = "MCP Approval Policy: Allow", Category = "MCP",
+                PaletteTitle = "MCP Approval Policy: Allow", Category = "MCP", OfferedOnToolbar = false,
             },
             new("action.mcp.policyDeny", "MCP Deny", "MCP Approval Policy: Deny", "⛔", handlers.McpPolicyDeny)
             {
-                PaletteTitle = "MCP Approval Policy: Deny", Category = "MCP",
+                PaletteTitle = "MCP Approval Policy: Deny", Category = "MCP", OfferedOnToolbar = false,
             },
             new("action.mcp.rateLimit", "Rate Limit", "MCP Rate Limit…", "⏱", handlers.McpRateLimit)
             {
-                PaletteTitle = "MCP Rate Limit…", Category = "MCP",
+                PaletteTitle = "MCP Rate Limit…", Category = "MCP", OfferedOnToolbar = false,
             },
             new("action.tree.toggle", "Tree", "Toggle Connection Tree", "🌳", handlers.ToggleConnectionTree)
             {

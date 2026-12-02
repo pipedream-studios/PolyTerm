@@ -32,8 +32,35 @@ public sealed class ToolbarEditorTests : IDisposable
         editor.ToItems().Should().Equal(Built);
         editor.Current.Select(e => e.Title).Should().Equal("New", "Separator", "Macros", "Spacer", "Exit");
         editor.Available.Select(e => e.Id).Should().Equal(
-            _registry.Actions.Select(a => a.Id).Except(Built.Where(i => i.StartsWith("action.", StringComparison.Ordinal))));
+            Offered.Except(Built.Where(i => i.StartsWith("action.", StringComparison.Ordinal))));
         editor.Available.Should().NotContain(e => e.Id == "action.connection.new");
+    }
+
+    /// <summary>The actions the dialog offers: all but the ones marked <see cref="UiAction.OfferedOnToolbar"/> = false.</summary>
+    private IEnumerable<string> Offered => _registry.Actions.Where(a => a.OfferedOnToolbar).Select(a => a.Id);
+
+    [Fact]
+    public void SettingsLikeTheMcpPolicyAndTheThemeChoice_AreNotOffered_ButStayInThePalette()
+    {
+        var editor = Edit([]);
+
+        editor.Available.Select(e => e.Id).Should().NotContain(
+            ["action.mcp.policyPrompt", "action.mcp.policyAllow", "action.mcp.policyDeny", "action.mcp.rateLimit",
+             "action.theme.dark", "action.theme.light", "action.theme.system"]);
+        _registry.PaletteCommands().Select(c => c.Title).Should().Contain("MCP Approval Policy: Allow");
+    }
+
+    [Fact]
+    public void AnActionThatIsNotOffered_ButIsOnASavedLayout_StaysUntilRemoved_AndIsNotOfferedBack()
+    {
+        var editor = Edit(["action.mcp.policyAllow", "action.app.exit"]);
+
+        editor.Current[0].Title.Should().Be("MCP Allow");
+        editor.ToItems().Should().Equal("action.mcp.policyAllow", "action.app.exit");
+
+        editor.Remove(0);
+
+        editor.Available.Should().NotContain(e => e.Id == "action.mcp.policyAllow");
     }
 
     [Fact]
@@ -192,13 +219,13 @@ public sealed class ToolbarEditorTests : IDisposable
     }
 
     [Fact]
-    public void EveryAction_CanBeOnTheToolbarAtOnce_AndDrawsOnce()
+    public void EveryOfferedAction_CanBeOnTheToolbarAtOnce_AndDrawsOnce()
     {
         var editor = Edit([]);
         foreach (var entry in editor.Available.ToList()) editor.Add(entry);
 
         editor.Available.Should().BeEmpty();
         using var layout = ToolbarLayout.Build(_registry, editor.ToItems());
-        layout.Left.OfType<UiAction>().Select(a => a.Id).Should().BeEquivalentTo(_registry.Actions.Select(a => a.Id));
+        layout.Left.OfType<UiAction>().Select(a => a.Id).Should().BeEquivalentTo(Offered);
     }
 }

@@ -41,7 +41,10 @@ written back as they were.
 
 **View → Customise Toolbar…**, or right-click the toolbar, opens a dialog with:
 
-- **Available**: every action that isn't on the toolbar, including ones an update added.
+- **Available**: the actions that aren't on the toolbar, including ones an update added. Settings that make
+  little sense as a button are left out (`UiAction.OfferedOnToolbar` = false): the MCP approval policies and
+  rate limit, which have no on state and are too easy to click by accident, and the Dark, Light and System
+  theme choices. They stay in the command palette, and a layout in `settings.json` that names one still shows it.
 - **On the toolbar, left to right**: the items, with **Move up** and **Move down**, **Add separator** and
   **Add spacer** (a toolbar has one). An item this build doesn't know (from a newer build) is listed under its
   ID and stays until you remove it.
