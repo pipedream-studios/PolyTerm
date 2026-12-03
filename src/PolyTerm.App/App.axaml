@@ -5,6 +5,14 @@
 
   <Application.Styles>
     <FluentTheme />
+
+    <!-- Fluent leaves a text box's text at the top of the box. When the text and padding are
+         shorter than the 32 px minimum height, the spare space all goes below it and the text sits
+         high (issue #481). Centre it in single-line boxes; a multi-line box still starts at the top.
+         This style stays after the Fluent entry: ThemeManager swaps Fluent in place. -->
+    <Style Selector="TextBox[AcceptsReturn=False]">
+      <Setter Property="VerticalContentAlignment" Value="Center" />
+    </Style>
   </Application.Styles>
 
   <Application.Resources>
