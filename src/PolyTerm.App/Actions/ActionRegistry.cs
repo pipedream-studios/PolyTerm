@@ -17,7 +17,7 @@ public sealed class ActionRegistry
     private readonly MainViewModel _viewModel;
     private readonly Dictionary<string, UiAction> _byId;
     private readonly UiAction _sftp, _recordStart, _recordPause, _recordResume, _recordStop, _recordToggle,
-        _broadcast, _ctrlAltDelete, _themeDark, _themeLight, _themeSystem;
+        _broadcast, _tree, _ctrlAltDelete, _themeDark, _themeLight, _themeSystem;
     private readonly UiAction _sftpUp, _sftpRefresh, _sftpNewFolder, _sftpEdit, _sftpRename, _sftpPermissions,
         _sftpDelete, _sftpDownload, _sftpUpload;
     private SessionTabViewModel? _tab;
@@ -71,6 +71,10 @@ public sealed class ActionRegistry
         _broadcast = new("action.broadcast.toggle", "Broadcast", "Toggle Broadcast Mode", "📢", handlers.ToggleBroadcast)
         {
             PaletteTitle = "Toggle Broadcast Mode", Category = "Session",
+        };
+        _tree = new("action.tree.toggle", "Tree", "Toggle Connection Tree", "🌳", handlers.ToggleConnectionTree)
+        {
+            PaletteTitle = "Toggle Connection Tree", Category = "View",
         };
         _ctrlAltDelete = new("action.session.ctrlAltDelete", "Ctrl+Alt+Del", "Send Ctrl+Alt+Delete", "⌨",
             handlers.SendCtrlAltDelete)
@@ -208,10 +212,7 @@ public sealed class ActionRegistry
             {
                 PaletteTitle = "MCP Rate Limit…", Category = "MCP", OfferedOnToolbar = false,
             },
-            new("action.tree.toggle", "Tree", "Toggle Connection Tree", "🌳", handlers.ToggleConnectionTree)
-            {
-                PaletteTitle = "Toggle Connection Tree", Category = "View",
-            },
+            _tree,
             _broadcast,
             new("action.tab.close", "Close Tab", "Close Active Tab", "✖", handlers.CloseActiveTab)
             {
@@ -264,7 +265,8 @@ public sealed class ActionRegistry
     {
         if (e.PropertyName == nameof(MainViewModel.ActiveTab))
             WatchActiveTab();
-        else if (e.PropertyName != nameof(MainViewModel.BroadcastEnabled))
+        else if (e.PropertyName is not (nameof(MainViewModel.BroadcastEnabled)
+                 or nameof(MainViewModel.ConnectionTreeVisible)))
             return;
         UpdateState();
     }
@@ -322,6 +324,8 @@ public sealed class ActionRegistry
     {
         _sftp.IsEnabled = _tab?.CanOpenSftp == true;
         _sftp.ToolTip   = _tab?.SftpToolTip ?? SftpDefaultToolTip;
+        // An action that toggles something shows when it's on (issue #483): SFTP for the active tab's panel.
+        _sftp.IsChecked = _tab?.SftpPanelOpen == true;
 
         _recordStart.IsEnabled  = _tab is not null;
         _recordStart.IsVisible  = _tab?.IsRecording != true;
@@ -338,6 +342,7 @@ public sealed class ActionRegistry
         _recordToggle.ColorKey  = step.ColorKey;
 
         _broadcast.IsChecked = _viewModel.BroadcastEnabled;
+        _tree.IsChecked      = _viewModel.ConnectionTreeVisible;
 
         _ctrlAltDelete.IsEnabled = _tab?.CanSendCtrlAltDelete == true;
 
