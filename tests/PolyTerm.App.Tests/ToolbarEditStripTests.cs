@@ -489,7 +489,7 @@ public sealed class ToolbarEditStripTests : IDisposable
         palette.Title.Should().Be("Edit SFTP Toolbar");
         palette.GetVisualDescendants().OfType<CheckBox>().Single().Content.Should().Be("Show _labels beside the icons");
         TileIds(palette).Should().Contain([Sep, Spacer]);
-        palette.GetVisualDescendants().OfType<TextBlock>().Should().Contain(t => t.Text == "Lines and the path box");
+        palette.GetVisualDescendants().OfType<TextBlock>().Select(t => t.Text).Should().Contain(["Actions", "Layout"]);
         AutomationProperties.GetName(Tile(palette, Spacer)).Should().Be("Path box", "the spacer is offered as the path box");
         palette.Close();
     }

@@ -109,13 +109,16 @@ internal sealed class ToolbarPaletteWindow : Window
             TextWrapping = TextWrapping.Wrap,
             Text = "Drag a tile onto the toolbar to add it. Drag the buttons on the toolbar to move them, or drag one back here to take it off. Nothing changes until you choose Done.",
         };
-        var layoutHeading = new TextBlock { Text = editor.LayoutHeading, FontWeight = FontWeight.SemiBold, Margin = new Thickness(0, 10, 0, 4) };
+        // Two groups of tiles (decided 2026-12-03): actions, which are buttons that do something, and the layout
+        // tiles (a separator, and the spacer or, on the SFTP toolbar, the path box), which arrange them.
+        var actionsHeading = new TextBlock { Text = "Actions", FontWeight = FontWeight.SemiBold, Margin = new Thickness(0, 12, 0, 4) };
+        var layoutHeading = new TextBlock { Text = "Layout", FontWeight = FontWeight.SemiBold, Margin = new Thickness(0, 10, 0, 4) };
 
         // The actions' tiles take what height is left, with room for two rows so there is space to drop onto,
         // and the whole window takes drops: a tile of the toolbar dropped anywhere on it comes off the toolbar.
         var tiles = new ScrollViewer
         {
-            Margin = new Thickness(0, 10, 0, 0), MinHeight = 110,
+            MinHeight = 110,
             Content = new Panel { Children = { available, allOn } },
         };
         // The look row and the buttons set the width, so the buttons end where the row above them does; the hint
@@ -123,7 +126,7 @@ internal sealed class ToolbarPaletteWindow : Window
         Content = new PaletteLayout(tiles, [look, buttons])
         {
             Margin = new Thickness(16),
-            Children = { hint, tiles, layoutHeading, layoutTiles, look, buttons },
+            Children = { hint, actionsHeading, tiles, layoutHeading, layoutTiles, look, buttons },
         };
 
         DragDrop.SetAllowDrop(this, true);

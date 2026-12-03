@@ -517,7 +517,6 @@ public sealed class SftpToolbarTests : IDisposable
         editor.ShowLabelsText.Should().Contain("beside");
         editor.Current.Single(e => e.IsSpacer).Title.Should().Be("Path box", "on this toolbar the spacer is offered as the path box");
         editor.SpacerEntry.Title.Should().Be("Path box");
-        editor.LayoutHeading.Should().Be("Lines and the path box");
     }
 
     [Fact]

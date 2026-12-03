@@ -48,9 +48,10 @@ The SFTP browser's toolbar is edited the same way, from its own right-click menu
 - **On the toolbar:** the buttons turn into tiles with the same icon and label, the size the buttons are. They
   can't run anything while you edit. A dashed outline goes round each group (what is before the spacer, and what
   is after it), and the spacer is the gap between the two outlines.
-- **In the small "Edit Toolbar" window:** a tile for each action that isn't on the toolbar, one for a separator,
-  and one for the spacer (faded while the toolbar has one, since a toolbar has one). Settings that make little
-  sense as a button are left out, as [listed below](#what-isnt-offered).
+- **In the small "Edit Toolbar" window:** under **Actions**, a tile for each action that isn't on the toolbar
+  (settings that make little sense as a button are left out, as [listed below](#what-isnt-offered)). Under
+  **Layout**, the tiles that arrange the buttons rather than run anything: a separator, and the spacer (faded while
+  the toolbar has one, since a toolbar has one).
 - **Add** by dragging a tile from the window onto the toolbar: a blue line shows where it will go.
   **Move** by dragging a tile along the toolbar. **Remove** by dragging a tile of the toolbar back onto the window.
 - **Show labels** and **Icon size** (small, normal or large) are in the window, and the tiles on the toolbar
