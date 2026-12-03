@@ -18,7 +18,10 @@ public interface ICredentialProvider
     /// <summary>Resolves a reference to its actual secret material. Caller owns disposing the result.</summary>
     Task<CredentialMaterial> ResolveAsync(CredentialReference reference, CancellationToken ct = default);
 
-    /// <summary>Lists available items (metadata only, no secrets) for the credential picker UI.</summary>
+    /// <summary>
+    /// Lists available items (metadata only, no secrets) for the credential picker UI. Items in the store's trash
+    /// may be included with <see cref="CredentialSummary.InTrash"/> set; callers offering items to pick leave them out.
+    /// </summary>
     Task<IReadOnlyList<CredentialSummary>> BrowseAsync(CancellationToken ct = default);
 }
 

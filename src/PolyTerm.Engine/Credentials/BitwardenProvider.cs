@@ -58,6 +58,9 @@ internal sealed class BitwardenProvider : ICredentialProvider, ICredentialBrowse
     /// says whether it's personal (and in which folder) or shared (which organization and collections), issue #285.
     /// SSH Key items (issue #283) come back as <see cref="CredentialKind.SshKey"/> with their fingerprint and no
     /// username; one with no <c>sshKey</c> data at all is skipped.
+    /// Items in the trash come back with <see cref="CredentialSummary.InTrash"/> set, for the edit dialog to mark a binding
+    /// to one; the picker leaves them out (issue #485). They don't count towards <see cref="BrowseNotice"/>, which is
+    /// about items the picker would have shown.
     /// </summary>
     public async Task<IReadOnlyList<CredentialSummary>> BrowseAsync(CancellationToken ct = default)
     {
@@ -78,7 +81,7 @@ internal sealed class BitwardenProvider : ICredentialProvider, ICredentialBrowse
             {
                 if (!TryGetItemKey(cipher, sync, out var itemKey))
                 {
-                    withoutOrganizationKey++;
+                    if (!cipher.InTrash) withoutOrganizationKey++;
                     continue;
                 }
 
@@ -91,6 +94,7 @@ internal sealed class BitwardenProvider : ICredentialProvider, ICredentialBrowse
                     Location       = locations.Describe(cipher),
                     Kind           = isSshKey ? CredentialKind.SshKey : CredentialKind.Password,
                     KeyFingerprint = isSshKey ? DecryptField(cipher.SshKey!.KeyFingerprint, itemKey) : null,
+                    InTrash        = cipher.InTrash,
                 });
             }
             catch (Exception ex) when (IsDecryptionFailure(ex))
@@ -113,7 +117,7 @@ internal sealed class BitwardenProvider : ICredentialProvider, ICredentialBrowse
     /// for an SSH Key item (issue #283) its decrypted private key as <see cref="CredentialMaterial.PrivateKey"/> with no
     /// <see cref="CredentialMaterial.Secret"/> (Bitwarden stores these keys without a passphrase).
     /// </summary>
-    /// <exception cref="InvalidOperationException">Not currently logged in, the item doesn't exist, it has no password (or private key) to supply, it belongs to an organization whose key isn't available, or it couldn't be decrypted.</exception>
+    /// <exception cref="InvalidOperationException">Not currently logged in, the item doesn't exist or is in the trash (issue #485), it has no password (or private key) to supply, it belongs to an organization whose key isn't available, or it couldn't be decrypted.</exception>
     public async Task<CredentialMaterial> ResolveAsync(CredentialReference reference, CancellationToken ct = default)
     {
         if (_client.CheckStatus() != BitwardenAuthStatus.Unlocked)
@@ -122,6 +126,8 @@ internal sealed class BitwardenProvider : ICredentialProvider, ICredentialBrowse
         var sync = await _client.SyncAsync(ct).ConfigureAwait(false);
         var cipher = sync.Ciphers.FirstOrDefault(c => c.Id == reference.ItemRef)
             ?? throw new InvalidOperationException($"Bitwarden item '{reference.ItemRef}' not found.");
+        if (cipher.InTrash)
+            throw new InvalidOperationException($"Bitwarden item '{reference.ItemRef}' is in the trash: restore it, or pick another item for this connection.");
 
         var isSshKey = cipher.Type == SshKeyCipherType;
         if (isSshKey && cipher.SshKey?.PrivateKey is null)

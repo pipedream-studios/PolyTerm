@@ -145,6 +145,11 @@ connections. SSH Key items need a server that supports them: Bitwarden cloud doe
 1.32.5 (on 1.32.x it may need `ssh-key-vault-item` in `EXPERIMENTAL_CLIENT_FEATURE_FLAGS` before Bitwarden
 clients let you create one).
 
+`/api/sync` also returns items in the vault's trash, with `deletedDate` set (issue #485). `BitwardenProvider`
+lists them with `CredentialSummary.InTrash` set, so Edit Connection can mark a connection bound to one
+"(in trash)", but the credential picker never offers them, and resolving one fails with a message saying
+the item is in the trash rather than sending its stale contents.
+
 ## Host keys
 
 SSH host keys and RDP server certificates. A second, independent SQLite-backed store — `HostKeyStore` (`PolyTerm.Engine/Storage/HostKeyStore.cs`),
