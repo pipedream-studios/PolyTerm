@@ -43,7 +43,8 @@ internal sealed class ToolbarPaletteWindow : Window
         };
         AutomationProperties.SetName(available, "Actions that aren't on the toolbar");
 
-        // A toolbar has one spacer, so its tile fades while the toolbar has one, and can't be dragged.
+        // A toolbar has one spacer (on the SFTP toolbar, one path box), so its tile fades while the toolbar has
+        // one, and can't be dragged.
         var spacerTile = ToolbarDrag.CreateTile(editor.SpacerEntry, null, () => editor.CanAddSpacer);
         void ShowSpacerTile() => spacerTile.Opacity = editor.CanAddSpacer ? 1 : 0.35;
         editor.PropertyChanged += (_, e) =>
@@ -100,7 +101,7 @@ internal sealed class ToolbarPaletteWindow : Window
             TextWrapping = TextWrapping.Wrap,
             Text = "Drag a tile onto the toolbar to add it. Drag the buttons on the toolbar to move them, or drag one back here to take it off. Nothing changes until you choose Done.",
         };
-        var layoutHeading = new TextBlock { Text = "Lines and spacing", FontWeight = FontWeight.SemiBold, Margin = new Thickness(0, 10, 0, 4) };
+        var layoutHeading = new TextBlock { Text = editor.LayoutHeading, FontWeight = FontWeight.SemiBold, Margin = new Thickness(0, 10, 0, 4) };
 
         DockPanel.SetDock(hint, Dock.Top);
         DockPanel.SetDock(buttons, Dock.Bottom);

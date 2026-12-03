@@ -50,6 +50,9 @@ public sealed partial class ToolbarEditor : ObservableObject
     /// <summary>The edit window's title.</summary>
     public string Title { get; }
 
+    /// <summary>The edit window's heading over the separator and the spacer (the path box, on the SFTP toolbar).</summary>
+    public string LayoutHeading { get; }
+
     /// <summary>The label of the Show labels box, which says where the text sits.</summary>
     public string ShowLabelsText { get; }
 
@@ -80,10 +83,12 @@ public sealed partial class ToolbarEditor : ObservableObject
         _offered = registry.Actions.Where(a => a.OfferedOnToolbar && a.Toolbar == toolbar).Select(a => a.Id)
             .ToHashSet(StringComparer.Ordinal);
         var sftp = IsSftp;
+        // On the SFTP toolbar the spacer is the path box (issue #475): it is offered, added and removed as that.
         _spacer = sftp
-            ? new ToolbarEntry(ToolbarLayout.Spacer, "Spacer", "The path box fills it, and everything after it is right-aligned") { Glyph = SpacerGlyph }
+            ? new ToolbarEntry(ToolbarLayout.Spacer, "Path box", "Where you type a path to go to. It takes the room the buttons leave, and what comes after it is right-aligned.") { Glyph = PathBoxGlyph }
             : DefaultSpacer;
         Title = sftp ? "Edit SFTP Toolbar" : "Edit Toolbar";
+        LayoutHeading = sftp ? "Lines and the path box" : "Lines and spacing";
         ShowLabelsText = sftp ? "Show _labels beside the icons" : "Show _labels under the icons";
         Load(items, options);
     }
@@ -165,6 +170,9 @@ public sealed partial class ToolbarEditor : ObservableObject
     public int MoveDown(int index) => Move(index, index + 1);
 
     private const string SpacerGlyph = "⇹";
+
+    /// <summary>A box, for the path box's tile.</summary>
+    private const string PathBoxGlyph = "▭";
 
     private static ToolbarEntry DefaultSpacer { get; } =
         new(ToolbarLayout.Spacer, "Spacer", "Everything after it is right-aligned") { Glyph = SpacerGlyph };

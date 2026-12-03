@@ -339,13 +339,30 @@ public sealed class SftpToolbarTests : IDisposable
     }
 
     [AvaloniaFact]
-    public async Task WithNoSpacer_EveryButtonIsOnTheLeft_AndThePathBoxTakesTheRest()
+    public async Task WithNoSpacer_EveryButtonIsOnTheLeft_AndThereIsNoPathBox()
     {
         var (window, view) = ShowPanel(await OpenBrowser(), items: ["action.sftp.up", "action.sftp.refresh"]);
 
         Buttons(view, "LeftItems").Select(Name).Should().Equal("Up", "Refresh");
         Buttons(view, "RightItems").Should().BeEmpty();
-        view.FindControl<TextBox>("PathBox")!.Bounds.Width.Should().BeGreaterThan(500);
+        view.FindControl<TextBox>("PathBox")!.IsVisible.Should().BeFalse("on this toolbar the spacer is the path box");
+
+        SftpBrowserView.SetToolbar(window, Context(["action.sftp.up", ToolbarLayout.Spacer], null));
+        Dispatcher.UIThread.RunJobs();
+
+        view.FindControl<TextBox>("PathBox")!.IsVisible.Should().BeTrue("putting the spacer back puts the path box back");
+        window.Close();
+    }
+
+    [AvaloniaFact]
+    public async Task EndEdit_LeavesThePathBoxOff_IfTheLayoutHasNone()
+    {
+        var (window, view) = ShowPanel(await OpenBrowser(), items: ["action.sftp.up"]);
+
+        view.BeginEdit(Editor(["action.sftp.up"]));
+        view.EndEdit();
+
+        view.FindControl<TextBox>("PathBox")!.IsVisible.Should().BeFalse();
         window.Close();
     }
 
@@ -498,7 +515,9 @@ public sealed class SftpToolbarTests : IDisposable
         editor.IsSftp.Should().BeTrue();
         editor.Title.Should().Be("Edit SFTP Toolbar");
         editor.ShowLabelsText.Should().Contain("beside");
-        editor.Current.Single(e => e.IsSpacer).Detail.Should().Contain("path box");
+        editor.Current.Single(e => e.IsSpacer).Title.Should().Be("Path box", "on this toolbar the spacer is offered as the path box");
+        editor.SpacerEntry.Title.Should().Be("Path box");
+        editor.LayoutHeading.Should().Be("Lines and the path box");
     }
 
     [Fact]

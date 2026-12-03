@@ -154,7 +154,7 @@ internal static class ToolbarDrag
             tile.Bind(Border.BorderBrushProperty, tile.GetResourceObservable("SystemControlForegroundBaseMediumLowBrush"));
             tile.Child = new TextBlock
             {
-                Text = $"{entry.Glyph}  Path box", Opacity = 0.6, FontSize = 12,
+                Text = $"{entry.Glyph}  {entry.Title}", Opacity = 0.6, FontSize = 12,
                 VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(8, 0),
             };
             return tile;
@@ -227,9 +227,13 @@ internal static class ToolbarDrag
             item.Set(Format, entry.Id);
             var transfer = new DataTransfer();
             transfer.Add(item);
-            tile.Opacity = 0.4;
+            // The tile's content fades while it is dragged, not the tile: the palette fades the spacer's tile
+            // itself while the toolbar has one, and a drop that adds the spacer does that before the drag ends.
+            var faded = (Control?)tile.Child ?? tile;
+            var opacity = faded.Opacity;
+            faded.Opacity = opacity * 0.4;
             try { await DragDrop.DoDragDropAsync(args, transfer, DragDropEffects.Move); }
-            finally { tile.Opacity = 1; Current = null; }
+            finally { faded.Opacity = opacity; Current = null; }
         };
     }
 }

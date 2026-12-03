@@ -436,7 +436,7 @@ public sealed class ToolbarEditStripTests : IDisposable
         content.Bounds.Width.Should().BeApproximately(strip.Bounds.Width, 1, "it takes the bar's width");
         path.Bounds.Width.Should().BeGreaterThan(ToolbarDrag.SftpPathBoxMinWidth + 50, "the path box takes the room the buttons leave");
         rightEdge.Should().BeApproximately(content.Bounds.Width, 2, "what follows the spacer sits on the right");
-        AutomationProperties.GetName(path).Should().Be("Spacer");
+        AutomationProperties.GetName(path).Should().Be("Path box");
     }
 
     [AvaloniaFact]
@@ -489,6 +489,28 @@ public sealed class ToolbarEditStripTests : IDisposable
         palette.Title.Should().Be("Edit SFTP Toolbar");
         palette.GetVisualDescendants().OfType<CheckBox>().Single().Content.Should().Be("Show _labels beside the icons");
         TileIds(palette).Should().Contain([Sep, Spacer]);
+        palette.GetVisualDescendants().OfType<TextBlock>().Should().Contain(t => t.Text == "Lines and the path box");
+        AutomationProperties.GetName(Tile(palette, Spacer)).Should().Be("Path box", "the spacer is offered as the path box");
+        palette.Close();
+    }
+
+    [AvaloniaFact]
+    public void ThePathBox_DraggedOffTheSftpToolbar_IsOfferedAgain_AndFadesOnceItIsBack()
+    {
+        var editor = EditSftp();
+        var palette = new ToolbarPaletteWindow(editor);
+        ShowPalette(palette);
+        var spacer = Array.IndexOf([.. ToolbarLayout.DefaultSftp], Spacer);
+        Tile(palette, Spacer).Opacity.Should().BeLessThan(1, "the toolbar has its path box");
+
+        palette.Drop(new ToolbarDrag.Source(editor.Current[spacer], spacer));
+        Dispatcher.UIThread.RunJobs();
+
+        editor.ToItems().Should().NotContain(Spacer);
+        Tile(palette, Spacer).Opacity.Should().Be(1, "it can be dragged back on");
+
+        editor.AddSpacerAt(0);
+        Tile(palette, Spacer).Opacity.Should().BeLessThan(1);
         palette.Close();
     }
 

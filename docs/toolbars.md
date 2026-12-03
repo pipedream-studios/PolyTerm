@@ -136,8 +136,10 @@ own entry in `settings.json` and its own actions:
 - **Built-in layout** (`ToolbarLayout.DefaultSftp`): Up, Refresh, the path box, then Edit, Rename, Permissions,
   Delete, + Folder, Download and Upload. It looks as it always has: Up and Refresh show an icon, Download and
   Upload an icon and text, and the rest text.
-- **The path box** is always there, and the `spacer` marks its place: buttons before it sit to its left, and
-  buttons after it to its right. With no spacer, every button is on the left and the path box takes the rest.
+- **The path box is this toolbar's `spacer`** ([#475](https://github.com/pipedream-studios/PolyTerm/issues/475)):
+  buttons before it sit to its left, and buttons after it to its right, and it takes the room between them. With
+  no spacer there is no path box, and every button is on the left. The item is still saved as `spacer`, so
+  layouts saved before keep working.
 - **Show labels** off gives every button its icon alone. Icons are 13, 16 or 22 points (small, normal, large),
   and 16 is how they have always been drawn.
 - **The actions** act on the active tab's SFTP browser, so they are off while its panel is closed or the tab has
@@ -148,6 +150,7 @@ own entry in `settings.json` and its own actions:
 - **Editing by dragging** ([#475](https://github.com/pipedream-studios/PolyTerm/issues/475)) works as
   [above](#customise-toolbar), on the panel you right-clicked, in an "Edit SFTP Toolbar" window. The tiles are
   laid out as the bar is: they look like its buttons (the icon beside the label, and each action's own mix of icon
-  and text), and the spacer is a **Path box** tile that fills the room between the two groups. With no spacer the
-  tiles sit on the left, and the room after them is where the path box goes. Other panels keep their buttons, and
-  follow on Done.
+  and text), and the path box is a tile that fills the room between the two groups. The window offers a
+  **Path box** tile where the main toolbar's has a Spacer: drag the path box off the toolbar to take it away, and
+  drag it back from the window to put it in. Its tile in the window fades while the toolbar has one. Other panels
+  keep their buttons, and follow on Done.

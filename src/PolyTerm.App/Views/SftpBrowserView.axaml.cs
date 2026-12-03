@@ -33,12 +33,24 @@ public sealed partial class SftpBrowserView : UserControl
         DataContextChanged += OnDataContextChanged;
     }
 
-    /// <summary>Puts the layout's buttons either side of the path box, as <see cref="ToolbarOptions"/> say they look.</summary>
+    /// <summary>
+    /// Puts the layout's buttons either side of the path box, as <see cref="ToolbarOptions"/> say they look. The
+    /// layout's spacer is the path box: with none, there is no path box (issue #475).
+    /// </summary>
     private void ShowToolbar(ToolbarContext? toolbar)
     {
         _toolbar = toolbar;
         LeftItems.ItemsSource = toolbar is null ? null : Items(toolbar.Layout.Left, toolbar.Options);
         RightItems.ItemsSource = toolbar is null ? null : Items(toolbar.Layout.Right, toolbar.Options);
+        ShowBar();
+    }
+
+    /// <summary>Shows the buttons, and the path box if the layout has one, unless the strip stands in for them.</summary>
+    private void ShowBar()
+    {
+        var live = _strip is null;
+        LeftItems.IsVisible = RightItems.IsVisible = live;
+        PathBox.IsVisible = live && _toolbar?.Layout.HasSpacer != false;
     }
 
     private static List<object> Items(IReadOnlyList<object> items, ToolbarOptions options) =>
@@ -58,7 +70,7 @@ public sealed partial class SftpBrowserView : UserControl
     {
         EndEdit();
         _strip = new ToolbarEditStrip(editor);
-        LeftItems.IsVisible = RightItems.IsVisible = PathBox.IsVisible = false;
+        ShowBar();
         // The bar fills its last child, so the strip takes the whole bar.
         Bar.Children.Add(_strip);
     }
@@ -69,7 +81,7 @@ public sealed partial class SftpBrowserView : UserControl
         if (_strip is null) return;
         Bar.Children.Remove(_strip);
         _strip = null;
-        LeftItems.IsVisible = RightItems.IsVisible = PathBox.IsVisible = true;
+        ShowBar();
     }
 
     /// <summary>The right-click menu applies while there is a toolbar and it isn't being edited here already.</summary>
