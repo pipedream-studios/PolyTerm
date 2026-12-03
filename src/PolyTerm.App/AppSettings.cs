@@ -4,7 +4,7 @@ using System.Text.Json.Serialization;
 namespace PolyTerm.App;
 
 /// <summary>User-level app settings, persisted as JSON in a per-OS app-data directory.</summary>
-internal sealed class AppSettings
+internal sealed class AppSettings : IJsonOnDeserialized
 {
     /// <summary>The ID of the theme in use (View → Theme). An ID no theme has falls back to the default one.</summary>
     [JsonPropertyName("theme")]
@@ -84,9 +84,24 @@ internal sealed class AppSettings
     [JsonPropertyName("vaultProvider")]
     public string VaultProvider { get; set; } = "None";
 
-    /// <summary>Local TCP port KeePassRPC's JSON-RPC endpoint listens on. Only used when <see cref="VaultProvider"/> is "KeePass".</summary>
+    /// <summary>Local TCP port KeePassRPC's WebSocket endpoint listens on: its default, 12546, unless KeePassRPC was set up otherwise. Only used when <see cref="VaultProvider"/> is "KeePass".</summary>
     [JsonPropertyName("keePassRpcPort")]
-    public int KeePassRpcPort { get; set; } = 19455;
+    public int KeePassRpcPort { get; set; } = DefaultKeePassRpcPort;
+
+    /// <summary>KeePassRPC's default port.</summary>
+    internal const int DefaultKeePassRpcPort = 12546;
+
+    /// <summary>
+    /// What this setting defaulted to until issue #495: KeePassHttp's port, an older plugin PolyTerm doesn't speak.
+    /// Settings are saved whole, so most saved files hold it without anyone having chosen it.
+    /// </summary>
+    internal const int OldDefaultKeePassRpcPort = 19455;
+
+    /// <summary>Reads a saved <see cref="OldDefaultKeePassRpcPort"/> as KeePassRPC's own (issue #495). Only on load: a port typed in Vault Provider is kept.</summary>
+    void IJsonOnDeserialized.OnDeserialized()
+    {
+        if (KeePassRpcPort == OldDefaultKeePassRpcPort) KeePassRpcPort = DefaultKeePassRpcPort;
+    }
 
     /// <summary>
     /// Base URL of the Bitwarden/Vaultwarden vault server itself — talked to directly via its own
