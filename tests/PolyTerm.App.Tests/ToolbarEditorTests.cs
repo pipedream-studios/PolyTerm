@@ -5,7 +5,7 @@ using Xunit;
 
 namespace PolyTerm.App.Tests;
 
-/// <summary>Covers <see cref="ToolbarEditor"/> (issue #454): what the Customise toolbar dialog edits, with no window.</summary>
+/// <summary>Covers <see cref="ToolbarEditor"/> (issue #454): what editing a toolbar changes, with no window.</summary>
 public sealed class ToolbarEditorTests : IDisposable
 {
     private const string Sep = ToolbarLayout.Separator;
@@ -34,6 +34,7 @@ public sealed class ToolbarEditorTests : IDisposable
 
         entry.IconId.Should().Be(action.IconId).And.NotBeNullOrEmpty();
         entry.Glyph.Should().Be(action.Glyph).And.NotBeNullOrEmpty();
+        entry.Compact.Should().Be(action.Compact);
         editor.Current[1].Should().Be(ToolbarEditor.SeparatorEntry);
         editor.Current[1].Glyph.Should().NotBeNullOrEmpty();
         editor.SpacerEntry.Glyph.Should().NotBeNullOrEmpty();
@@ -145,7 +146,7 @@ public sealed class ToolbarEditorTests : IDisposable
         editor.Available.Should().NotContain(e => e.Id == "action.connection.new");
     }
 
-    /// <summary>The actions the main toolbar's dialog offers: its own, but not the ones marked <see cref="UiAction.OfferedOnToolbar"/> = false.</summary>
+    /// <summary>The actions Customise offers for the main toolbar: its own, but not the ones marked <see cref="UiAction.OfferedOnToolbar"/> = false.</summary>
     private IEnumerable<string> Offered =>
         _registry.Actions.Where(a => a.OfferedOnToolbar && a.Toolbar == ToolbarLayoutStore.Main).Select(a => a.Id);
 

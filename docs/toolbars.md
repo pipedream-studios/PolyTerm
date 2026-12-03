@@ -42,13 +42,16 @@ written back as they were.
 
 **View → Customise Toolbar…**, or right-click the toolbar and choose **Customise toolbar…**
 ([#473](https://github.com/pipedream-studios/PolyTerm/issues/473)), edits the main toolbar on the toolbar itself.
+The SFTP browser's toolbar is edited the same way, from its own right-click menu
+([#475](https://github.com/pipedream-studios/PolyTerm/issues/475), see [SFTP toolbar](#sftp-toolbar)).
 
 - **On the toolbar:** the buttons turn into tiles with the same icon and label, the size the buttons are. They
   can't run anything while you edit. A dashed outline goes round each group (what is before the spacer, and what
   is after it), and the spacer is the gap between the two outlines.
-- **In the small "Edit Toolbar" window:** a tile for each action that isn't on the toolbar, one for a separator,
-  and one for the spacer (faded while the toolbar has one, since a toolbar has one). Settings that make little
-  sense as a button are left out, as [listed under the dialog](#the-customise-dialog).
+- **In the small "Edit Toolbar" window:** under **Actions**, a tile for each action that isn't on the toolbar
+  (settings that make little sense as a button are left out, as [listed below](#what-isnt-offered)). Under
+  **Layout**, the tiles that arrange the buttons rather than run anything: a separator, and the spacer (faded while
+  the toolbar has one, since a toolbar has one).
 - **Add** by dragging a tile from the window onto the toolbar: a blue line shows where it will go.
   **Move** by dragging a tile along the toolbar. **Remove** by dragging a tile of the toolbar back onto the window.
 - **Show labels** and **Icon size** (small, normal or large) are in the window, and the tiles on the toolbar
@@ -65,30 +68,22 @@ If the result is the built-in layout, Done saves no list of items, so the toolba
 one. If it is the built-in layout with the default look, it saves nothing at all. **Reset to default** in the
 toolbar's right-click menu does that without opening the editor.
 
-## The Customise dialog
+One toolbar is edited at a time: **Customise toolbar…** does nothing while another edit is open, and the right-click
+menu of a toolbar being edited is off until Done or Cancel.
 
-The SFTP browser's toolbar is still edited in a dialog
-([#454](https://github.com/pipedream-studios/PolyTerm/issues/454);
-[#475](https://github.com/pipedream-studios/PolyTerm/issues/475) moves it to dragging too). It has:
+The Customise dialog with two lists that came before
+([#454](https://github.com/pipedream-studios/PolyTerm/issues/454)) is gone. It was replaced for the main toolbar in
+[#473](https://github.com/pipedream-studios/PolyTerm/issues/473) and for the SFTP toolbar in
+[#475](https://github.com/pipedream-studios/PolyTerm/issues/475).
 
-- **Available**: the actions that aren't on the toolbar, including ones an update added. Settings that make
-  little sense as a button are left out (`UiAction.OfferedOnToolbar` = false): the MCP approval policies and
-  rate limit, which have no on state and are too easy to click by accident, and the Dark, Light and System
-  theme choices, Close Tab (every tab has its own close button), and the single Record button that turns into
-  Pause and Resume (`action.recording.toggle`; the built-in Record, Pause and Resume already take each other's place). They stay in the command palette, and a layout in `settings.json` that names one still shows it.
-- **On the toolbar, left to right**: the items, with **Move up** and **Move down**, **Add separator** and
-  **Add spacer** (a toolbar has one). An item this build doesn't know (from a newer build) is listed under its
-  ID and stays until you remove it.
-- **Show labels** and **Icon size**.
-- **Reset to default**, which shows the built-in layout and look in the dialog. Nothing is saved until **OK**,
-  and **Cancel** leaves everything as it was.
+### What isn't offered
 
-The keyboard works throughout: Tab between the lists and buttons, Alt+Right adds the selected action,
-Delete or Alt+Left removes the selected item, Alt+Up and Alt+Down move it.
-
-OK saves the layout and the toolbar changes at once. If the result is the built-in layout, it saves no list
-of items, so the toolbar keeps following the built-in one. If it is the built-in layout with the default look,
-it saves nothing at all. **Reset to default** in the toolbar's right-click menu does that without the dialog.
+The window offers the actions that aren't on the toolbar, including ones an update added. Settings that make
+little sense as a button are left out (`UiAction.OfferedOnToolbar` = false): the MCP approval policies and rate
+limit, which have no on state and are too easy to click by accident, the Dark, Light and System theme choices,
+Close Tab (every tab has its own close button), and the single Record button that turns into Pause and Resume
+(`action.recording.toggle`; the built-in Record, Pause and Resume already take each other's place). They stay in
+the command palette, and a layout in `settings.json` that names one still shows it.
 
 ## Items
 
@@ -142,12 +137,21 @@ own entry in `settings.json` and its own actions:
 - **Built-in layout** (`ToolbarLayout.DefaultSftp`): Up, Refresh, the path box, then Edit, Rename, Permissions,
   Delete, + Folder, Download and Upload. It looks as it always has: Up and Refresh show an icon, Download and
   Upload an icon and text, and the rest text.
-- **The path box** is always there, and the `spacer` marks its place: buttons before it sit to its left, and
-  buttons after it to its right. With no spacer, every button is on the left and the path box takes the rest.
+- **The path box is this toolbar's `spacer`** ([#475](https://github.com/pipedream-studios/PolyTerm/issues/475)):
+  buttons before it sit to its left, and buttons after it to its right, and it takes the room between them. With
+  no spacer there is no path box, and every button is on the left. The item is still saved as `spacer`, so
+  layouts saved before keep working.
 - **Show labels** off gives every button its icon alone. Icons are 13, 16 or 22 points (small, normal, large),
   and 16 is how they have always been drawn.
 - **The actions** act on the active tab's SFTP browser, so they are off while its panel is closed or the tab has
   none. The command palette lists them (as "SFTP: …") only while the panel is open. The main toolbar's Customise doesn't offer them, and this
-  toolbar's dialog offers only these.
+  toolbar's Customise offers only these.
 - **Customise** with a right-click on the toolbar: **Customise toolbar…** and **Reset to default**. They
   change every SFTP panel at once.
+- **Editing by dragging** ([#475](https://github.com/pipedream-studios/PolyTerm/issues/475)) works as
+  [above](#customise-toolbar), on the panel you right-clicked, in an "Edit SFTP Toolbar" window. The tiles are
+  laid out as the bar is: they look like its buttons (the icon beside the label, and each action's own mix of icon
+  and text), and the path box is a tile that fills the room between the two groups. The window offers a
+  **Path box** tile where the main toolbar's has a Spacer: drag the path box off the toolbar to take it away, and
+  drag it back from the window to put it in. Its tile in the window fades while the toolbar has one. Other panels
+  keep their buttons, and follow on Done.

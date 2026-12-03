@@ -4,8 +4,8 @@ using CommunityToolkit.Mvvm.ComponentModel;
 namespace PolyTerm.App.Actions;
 
 /// <summary>
-/// One line in the Customise toolbar dialog, and one tile when the toolbar is edited by dragging: an action, a
-/// separator, the spacer, or an item this build doesn't know.
+/// One tile when a toolbar is edited by dragging: an action, a separator, the spacer, or an item this build doesn't
+/// know.
 /// </summary>
 public sealed record ToolbarEntry(string Id, string Title, string Detail)
 {
@@ -15,14 +15,17 @@ public sealed record ToolbarEntry(string Id, string Title, string Detail)
     /// <summary>What a tile shows if no icon set has <see cref="IconId"/>.</summary>
     public string? Glyph { get; init; }
 
+    /// <summary>Which of the icon and text a button shows on the SFTP toolbar, as <see cref="UiAction.Compact"/> says.</summary>
+    public CompactButton Compact { get; init; }
+
     public bool IsSeparator => Id == ToolbarLayout.Separator;
     public bool IsSpacer => Id == ToolbarLayout.Spacer;
 }
 
 /// <summary>
-/// What the Customise toolbar dialog edits (issue #454): the toolbar's items as a <see cref="Current"/> list, the
-/// actions that aren't on it as an <see cref="Available"/> list, and how it looks. Nothing here is saved; the
-/// dialog hands <see cref="ToItems"/> and <see cref="Options"/> to <see cref="ToolbarLayoutStore"/> on OK.
+/// What editing a toolbar changes (issues #454, #473 and #475): the toolbar's items as a <see cref="Current"/> list,
+/// the actions that aren't on it as an <see cref="Available"/> list, and how it looks. Nothing here is saved; the
+/// main window hands <see cref="ToItems"/> and <see cref="Options"/> to <see cref="ToolbarLayoutStore"/> on Done.
 /// </summary>
 /// <remarks>
 /// Items the registry doesn't know (from a newer build) stay in <see cref="Current"/>, marked as such, so saving
@@ -38,7 +41,13 @@ public sealed partial class ToolbarEditor : ObservableObject
     private readonly HashSet<string> _offered;
     private readonly ToolbarEntry _spacer;
 
-    /// <summary>The dialog's title.</summary>
+    /// <summary>Which toolbar this edits: <see cref="ToolbarLayoutStore.Main"/> or <see cref="ToolbarLayoutStore.Sftp"/>.</summary>
+    public string Toolbar { get; }
+
+    /// <summary>Whether this edits the SFTP browser's toolbar, whose buttons sit either side of the path box.</summary>
+    public bool IsSftp => Toolbar == ToolbarLayoutStore.Sftp;
+
+    /// <summary>The edit window's title.</summary>
     public string Title { get; }
 
     /// <summary>The label of the Show labels box, which says where the text sits.</summary>
@@ -64,14 +73,18 @@ public sealed partial class ToolbarEditor : ObservableObject
         string toolbar = ToolbarLayoutStore.Main)
     {
         _builtIn = builtIn;
-        _all = registry.Actions.Select(a => new ToolbarEntry(a.Id, a.Label, a.Id) { IconId = a.IconId, Glyph = a.Glyph }).ToList();
+        Toolbar = toolbar;
+        _all = registry.Actions
+            .Select(a => new ToolbarEntry(a.Id, a.Label, a.Id) { IconId = a.IconId, Glyph = a.Glyph, Compact = a.Compact })
+            .ToList();
         _offered = registry.Actions.Where(a => a.OfferedOnToolbar && a.Toolbar == toolbar).Select(a => a.Id)
             .ToHashSet(StringComparer.Ordinal);
-        var sftp = toolbar == ToolbarLayoutStore.Sftp;
+        var sftp = IsSftp;
+        // On the SFTP toolbar the spacer is the path box (issue #475): it is offered, added and removed as that.
         _spacer = sftp
-            ? new ToolbarEntry(ToolbarLayout.Spacer, "Spacer", "The path box fills it, and everything after it is right-aligned") { Glyph = SpacerGlyph }
+            ? new ToolbarEntry(ToolbarLayout.Spacer, "Path box", "Where you type a path to go to. It takes the room the buttons leave, and what comes after it is right-aligned.") { Glyph = PathBoxGlyph }
             : DefaultSpacer;
-        Title = sftp ? "Customise SFTP Toolbar" : "Customise Toolbar";
+        Title = sftp ? "Edit SFTP Toolbar" : "Edit Toolbar";
         ShowLabelsText = sftp ? "Show _labels beside the icons" : "Show _labels under the icons";
         Load(items, options);
     }
@@ -85,7 +98,7 @@ public sealed partial class ToolbarEditor : ObservableObject
     /// <summary>Whether the toolbar is as it is when nothing is saved: the built-in items and the default look.</summary>
     public bool IsDefault => Options.IsDefault && ToItems().SequenceEqual(_builtIn);
 
-    /// <summary>Goes back to the built-in items and the default look, here only: nothing is saved until the dialog is accepted.</summary>
+    /// <summary>Goes back to the built-in items and the default look, here only: nothing is saved until the edit is accepted.</summary>
     public void ResetToDefault() => Load(_builtIn, ToolbarOptions.Default);
 
     /// <summary>
@@ -153,6 +166,9 @@ public sealed partial class ToolbarEditor : ObservableObject
     public int MoveDown(int index) => Move(index, index + 1);
 
     private const string SpacerGlyph = "⇹";
+
+    /// <summary>A box, for the path box's tile.</summary>
+    private const string PathBoxGlyph = "▭";
 
     private static ToolbarEntry DefaultSpacer { get; } =
         new(ToolbarLayout.Spacer, "Spacer", "Everything after it is right-aligned") { Glyph = SpacerGlyph };

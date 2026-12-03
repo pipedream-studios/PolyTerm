@@ -33,24 +33,65 @@ public sealed partial class SftpBrowserView : UserControl
         DataContextChanged += OnDataContextChanged;
     }
 
-    /// <summary>Puts the layout's buttons either side of the path box, as <see cref="ToolbarOptions"/> say they look.</summary>
+    /// <summary>
+    /// Puts the layout's buttons either side of the path box, as <see cref="ToolbarOptions"/> say they look. The
+    /// layout's spacer is the path box: with none, there is no path box (issue #475).
+    /// </summary>
     private void ShowToolbar(ToolbarContext? toolbar)
     {
         _toolbar = toolbar;
         LeftItems.ItemsSource = toolbar is null ? null : Items(toolbar.Layout.Left, toolbar.Options);
         RightItems.ItemsSource = toolbar is null ? null : Items(toolbar.Layout.Right, toolbar.Options);
+        ShowBar();
+    }
+
+    /// <summary>Shows the buttons, and the path box if the layout has one, unless the strip stands in for them.</summary>
+    private void ShowBar()
+    {
+        var live = _strip is null;
+        LeftItems.IsVisible = RightItems.IsVisible = live;
+        PathBox.IsVisible = live && _toolbar?.Layout.HasSpacer != false;
     }
 
     private static List<object> Items(IReadOnlyList<object> items, ToolbarOptions options) =>
         items.Select(item => item is UiAction action ? SftpToolbarButton.For(action, options) : item).ToList();
 
-    private void ToolbarMenu_Opening(object? sender, System.ComponentModel.CancelEventArgs e)
+    private ToolbarEditStrip? _strip;
+
+    /// <summary>Whether this panel's toolbar is being edited by dragging (<see cref="BeginEdit"/>).</summary>
+    internal bool IsEditing => _strip is not null;
+
+    /// <summary>
+    /// Swaps the buttons and the path box for tiles that edit <paramref name="editor"/> (issue #475), laid out as
+    /// the bar is. The buttons stay as they were, and can't be clicked while the tiles stand in for them.
+    /// <see cref="EndEdit"/> brings them back.
+    /// </summary>
+    internal void BeginEdit(ToolbarEditor editor)
     {
-        CustomiseMenuItem.IsEnabled = _toolbar is not null;
-        ResetMenuItem.IsEnabled = _toolbar is { CanReset: true };
+        EndEdit();
+        _strip = new ToolbarEditStrip(editor);
+        ShowBar();
+        // The bar fills its last child, so the strip takes the whole bar.
+        Bar.Children.Add(_strip);
     }
 
-    private void CustomiseToolbar_Click(object? sender, RoutedEventArgs e) => _toolbar?.Customise();
+    /// <summary>Puts the buttons and the path box back. Saving the result is up to the caller, and the buttons follow it when the layout changes.</summary>
+    internal void EndEdit()
+    {
+        if (_strip is null) return;
+        Bar.Children.Remove(_strip);
+        _strip = null;
+        ShowBar();
+    }
+
+    /// <summary>The right-click menu applies while there is a toolbar and it isn't being edited here already.</summary>
+    private void ToolbarMenu_Opening(object? sender, System.ComponentModel.CancelEventArgs e)
+    {
+        CustomiseMenuItem.IsEnabled = _toolbar is not null && !IsEditing;
+        ResetMenuItem.IsEnabled = _toolbar is { CanReset: true } && !IsEditing;
+    }
+
+    private void CustomiseToolbar_Click(object? sender, RoutedEventArgs e) => _toolbar?.Customise(this);
 
     private void ResetToolbar_Click(object? sender, RoutedEventArgs e) => _toolbar?.Reset();
 

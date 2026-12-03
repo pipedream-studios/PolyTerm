@@ -37,8 +37,8 @@ public sealed class ToolbarLayout : IDisposable
     ];
 
     /// <summary>
-    /// The SFTP browser's built-in layout (issue #457). Its path box always has the room the <see cref="Spacer"/>
-    /// leaves: with no spacer, it takes what the left-aligned buttons leave over.
+    /// The SFTP browser's built-in layout (issue #457). On this toolbar the <see cref="Spacer"/> is the path box,
+    /// which takes the room the buttons leave. With no spacer there is no path box (issue #475).
     /// </summary>
     public static IReadOnlyList<string> DefaultSftp { get; } =
     [
@@ -56,10 +56,14 @@ public sealed class ToolbarLayout : IDisposable
     /// <summary>What the right-aligned group shows, in order: everything that came after the first <see cref="Spacer"/>.</summary>
     public IReadOnlyList<object> Right { get; }
 
-    private ToolbarLayout(List<object> left, List<object> right)
+    /// <summary>Whether the items have a <see cref="Spacer"/>. On the SFTP toolbar that is whether it has a path box.</summary>
+    public bool HasSpacer { get; }
+
+    private ToolbarLayout(List<object> left, List<object> right, bool hasSpacer)
     {
         Left  = left;
         Right = right;
+        HasSpacer = hasSpacer;
     }
 
     /// <summary>
@@ -92,7 +96,7 @@ public sealed class ToolbarLayout : IDisposable
                 target.Add(action);
         }
 
-        var layout = new ToolbarLayout(left, right);
+        var layout = new ToolbarLayout(left, right, spaced);
         layout.Follow(left);
         layout.Follow(right);
         return layout;

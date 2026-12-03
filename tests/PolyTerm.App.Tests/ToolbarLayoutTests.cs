@@ -39,6 +39,16 @@ public sealed class ToolbarLayoutTests : IDisposable
 
     private ToolbarLayout Build(params string[] items) => ToolbarLayout.Build(_registry, items);
 
+    [Fact]
+    public void HasSpacer_SaysWhetherTheItemsHaveOne()
+    {
+        using var with = Build("action.app.exit", Spacer, Spacer);
+        using var without = Build("action.app.exit", Sep);
+
+        with.HasSpacer.Should().BeTrue();
+        without.HasSpacer.Should().BeFalse();
+    }
+
     /// <summary>An action's ID, or "sep" / "(sep)" for a separator that shows / is hidden.</summary>
     private static string[] Describe(IEnumerable<object> items) => items
         .Select(i => i switch
