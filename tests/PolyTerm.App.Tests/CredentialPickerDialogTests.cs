@@ -144,6 +144,19 @@ public sealed class CredentialPickerDialogTests
         VisibleItems(window).Should().ContainSingle().Which.ItemRef.Should().Be("key");
     }
 
+    /// <summary>Issue #485: an entry in the vault's trash is never offered, of either kind.</summary>
+    [AvaloniaFact]
+    public async Task TrashedEntries_AreNeverListed()
+    {
+        var trashedPassword = new CredentialSummary { ProviderId = "p", ItemRef = "old-pw", DisplayName = "server", InTrash = true };
+        var trashedKey = new CredentialSummary { ProviderId = "p", ItemRef = "old-key", DisplayName = "deploy key", Kind = CredentialKind.SshKey, InTrash = true };
+
+        var window = new CredentialPickerDialog([MakeProvider(PasswordItem, trashedPassword, KeyItem, trashedKey).Object], includeSshKeys: true);
+        await Dispatcher.UIThread.InvokeAsync(() => { });
+
+        VisibleItems(window).Select(i => i.ItemRef).Should().BeEquivalentTo(["pw", "key"]);
+    }
+
     /// <summary>Issue #384: a provider that left items out says so under the list; the notice goes when the next provider has none.</summary>
     [AvaloniaFact]
     public async Task BrowseNotice_IsShown_AndClearedWhenSwitchingToAProviderWithoutOne()

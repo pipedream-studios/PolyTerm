@@ -497,13 +497,19 @@ public sealed partial class NewConnectionViewModel : ViewModelBase
         CredentialUsername = null;
     }
 
-    /// <summary>E.g. <c>Bitwarden: prod-server (root)</c>, or <c>Bitwarden: deploy key (SSH key)</c> so a bound key is distinguishable from a password (issue #283).</summary>
-    private static string BuildCredentialLabel(string providerDisplayName, CredentialSummary summary) =>
-        summary.Kind == CredentialKind.SshKey
+    /// <summary>
+    /// E.g. <c>Bitwarden: prod-server (root)</c>, or <c>Bitwarden: deploy key (SSH key)</c> so a bound key is distinguishable
+    /// from a password (issue #283). An entry in the store's trash gets <c> (in trash)</c> on the end (issue #485).
+    /// </summary>
+    private static string BuildCredentialLabel(string providerDisplayName, CredentialSummary summary)
+    {
+        var label = summary.Kind == CredentialKind.SshKey
             ? $"{providerDisplayName}: {summary.DisplayName} (SSH key)"
             : string.IsNullOrEmpty(summary.Username)
                 ? $"{providerDisplayName}: {summary.DisplayName}"
                 : $"{providerDisplayName}: {summary.DisplayName} ({summary.Username})";
+        return summary.InTrash ? label + " (in trash)" : label;
+    }
 
     /// <summary>
     /// On load, resolves an already-saved profile's vault-bound credential (<see cref="CredentialReference.ProviderId"/>

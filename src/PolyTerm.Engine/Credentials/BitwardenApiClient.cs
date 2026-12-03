@@ -37,10 +37,13 @@ internal sealed record BitwardenSyncCollection(string Id, string OrganizationId,
 /// directly. It's null for items no recent client has re-saved (issue #200).
 /// <see cref="FolderId"/> and <see cref="CollectionIds"/> say where the item lives (issue #285); null/empty when it's in none.
 /// <see cref="SshKey"/> is set only for an SSH Key item (type 5) whose <c>sshKey</c> object is present (issue #283).
+/// <see cref="InTrash"/> is true when the item has a <c>deletedDate</c>: <c>/api/sync</c> returns trashed items too, so
+/// clients can show the Trash view (issue #485).
 /// </summary>
 internal sealed record BitwardenSyncCipher(
     string Id, int Type, string? OrganizationId, string? Name, string? Username, string? Password, string? Key = null,
-    string? FolderId = null, IReadOnlyList<string>? CollectionIds = null, BitwardenSyncSshKey? SshKey = null);
+    string? FolderId = null, IReadOnlyList<string>? CollectionIds = null, BitwardenSyncSshKey? SshKey = null,
+    bool InTrash = false);
 
 /// <summary>An SSH Key item's <c>sshKey</c> object, fields still as raw EncStrings. Bitwarden stores the private key in OpenSSH format, without a passphrase (issue #283).</summary>
 internal sealed record BitwardenSyncSshKey(string? PrivateKey, string? PublicKey, string? KeyFingerprint);
@@ -586,7 +589,9 @@ public sealed class BitwardenApiClient : IDisposable
                     foreach (var cid in cids.EnumerateArray())
                         if (cid.ValueKind == JsonValueKind.String) collectionIds.Add(cid.GetString()!);
                 }
-                ciphers.Add(new BitwardenSyncCipher(id, type, orgId, name, username, password, itemKey, folderId, collectionIds, sshKey));
+                // A live item has "deletedDate": null; a trashed one has the date it was trashed.
+                var inTrash = GetOptionalString(cipher, "deletedDate") is not null;
+                ciphers.Add(new BitwardenSyncCipher(id, type, orgId, name, username, password, itemKey, folderId, collectionIds, sshKey, inTrash));
             }
         }
 

@@ -271,6 +271,32 @@ public sealed class NewConnectionViewModelCredentialTests
         vm.SelectedCredentialKind.Should().Be(CredentialKind.SshKey);
     }
 
+    /// <summary>Issue #485: a binding to an item in the vault's trash is named, and marked as trashed, so it can be told apart from a live item of the same name.</summary>
+    [AvaloniaFact]
+    public async Task OpeningExistingProfile_BoundToATrashedItem_MarksItInTheLabel()
+    {
+        var provider = new Mock<ICredentialProvider>();
+        provider.Setup(p => p.ProviderId).Returns("bitwarden");
+        provider.Setup(p => p.DisplayName).Returns("Bitwarden");
+        provider.Setup(p => p.BrowseAsync(It.IsAny<CancellationToken>())).ReturnsAsync(
+            (IReadOnlyList<CredentialSummary>)
+            [
+                new CredentialSummary { ProviderId = "bitwarden", ItemRef = "old", DisplayName = "deploy key", InTrash = true },
+                new CredentialSummary { ProviderId = "bitwarden", ItemRef = "new", DisplayName = "deploy key", Kind = CredentialKind.SshKey },
+            ]);
+
+        var existing = new ConnectionProfile
+        {
+            Name = "prod", ProtocolId = "ssh",
+            Credential = new CredentialReference("bitwarden", "old"),
+        };
+
+        var (vm, _) = MakeViewModel([provider.Object], existing);
+        await Task.Delay(50); // let the constructor's fire-and-forget resolution complete
+
+        vm.SelectedCredentialLabel.Should().Be("Bitwarden: deploy key (in trash)");
+    }
+
     [AvaloniaFact]
     public async Task BrowseCredentialCommand_LeavesATypedUsernameAlone()
     {

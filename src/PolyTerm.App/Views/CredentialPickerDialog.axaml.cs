@@ -78,7 +78,8 @@ public sealed partial class CredentialPickerDialog : Window
             }
 
             var items = await provider.BrowseAsync().ConfigureAwait(true);
-            _allItems = _includeSshKeys ? items : items.Where(i => i.Kind != CredentialKind.SshKey).ToList();
+            // Trashed items are listed only for the edit dialog's label; never offer one (issue #485).
+            _allItems = items.Where(i => !i.InTrash && (_includeSshKeys || i.Kind != CredentialKind.SshKey)).ToList();
 
             NoticeText.Text = (provider as ICredentialBrowseNotice)?.BrowseNotice;
             NoticeText.IsVisible = !string.IsNullOrEmpty(NoticeText.Text);

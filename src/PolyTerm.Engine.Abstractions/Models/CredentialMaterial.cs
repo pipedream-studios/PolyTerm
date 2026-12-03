@@ -34,6 +34,12 @@ public sealed class CredentialSummary
     /// <summary>The public key's fingerprint (e.g. <c>SHA256:…</c>) for a <see cref="CredentialKind.SshKey"/> entry, shown in the picker in place of a username. Null otherwise, or when the provider doesn't say.</summary>
     public string? KeyFingerprint { get; init; }
 
+    /// <summary>
+    /// The entry is in the store's trash (issue #485). Listed only so the edit dialog can name and mark an existing
+    /// binding to it: the picker doesn't offer it, and resolving it fails.
+    /// </summary>
+    public bool InTrash { get; init; }
+
     /// <summary>Convenience for UI bindings: <see cref="Kind"/> is <see cref="CredentialKind.SshKey"/>.</summary>
     public bool IsSshKey => Kind == CredentialKind.SshKey;
 }

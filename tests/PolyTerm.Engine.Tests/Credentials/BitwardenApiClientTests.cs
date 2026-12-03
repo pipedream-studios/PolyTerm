@@ -660,6 +660,82 @@ public sealed class BitwardenApiClientTests
             .WithInnerException<CryptographicException>();
     }
 
+    // ---- Items in the trash, issue #485 ----
+
+    /// <summary>
+    /// <c>/api/sync</c> returns trashed items too, with <c>deletedDate</c> set. Browse flags them (the picker hides them; the
+    /// edit dialog marks a binding to one), and resolving one fails rather than sending a stale password.
+    /// </summary>
+    [Fact]
+    public async Task TrashedItems_AreFlaggedInBrowse_AndCannotBeResolved()
+    {
+        var (userKey, keyEncString) = BuildUserKeyEncString();
+
+        using var server = new FakeVaultwardenServer();
+        server.TokenResponseBody = $$"""{"access_token":"a","refresh_token":"r","Key":"{{keyEncString}}"}""";
+        server.SyncResponseBody = $$"""
+            {
+              "profile": { "organizations": [] },
+              "ciphers": [
+                { "id": "old", "type": 1, "name": "{{EncryptForTest("test-key", userKey)}}", "deletedDate": "2026-12-01T10:00:00.000000Z",
+                  "login": { "username": null, "password": "{{EncryptForTest("key-pasted-as-password", userKey)}}" } },
+                { "id": "live", "type": 1, "name": "{{EncryptForTest("Live Server", userKey)}}", "deletedDate": null,
+                  "login": { "username": "{{EncryptForTest("root", userKey)}}", "password": "{{EncryptForTest("pw", userKey)}}" } }
+              ]
+            }
+            """;
+
+        using var client = MakeClient(server.BaseUrl);
+        (await client.LoginAsync(Email, MasterPassword, null, TestContext.Current.CancellationToken)).Success.Should().BeTrue();
+        var provider = MakeProvider(client);
+
+        var items = await provider.BrowseAsync(TestContext.Current.CancellationToken);
+
+        items.Should().BeEquivalentTo(new[]
+        {
+            new { ItemRef = "old", DisplayName = "test-key", InTrash = true },
+            new { ItemRef = "live", DisplayName = "Live Server", InTrash = false },
+        });
+
+        var resolve = () => provider.ResolveAsync(new CredentialReference { ProviderId = BitwardenProvider.Id, ItemRef = "old" });
+        (await resolve.Should().ThrowAsync<InvalidOperationException>())
+            .WithMessage("Bitwarden item 'old' is in the trash: restore it, or pick another item for this connection.");
+
+        using var resolved = await provider.ResolveAsync(
+            new CredentialReference { ProviderId = BitwardenProvider.Id, ItemRef = "live" }, TestContext.Current.CancellationToken);
+        Encoding.UTF8.GetString(resolved.Secret!).Should().Be("pw");
+    }
+
+    /// <summary>A trashed organization item wouldn't be shown anyway, so it doesn't count as one hidden for want of a key (issue #384's notice).</summary>
+    [Fact]
+    public async Task TrashedOrganizationItem_WithoutItsOrganizationKey_IsNotCountedInTheBrowseNotice()
+    {
+        var (userKey, keyEncString) = BuildUserKeyEncString();
+        var org = OrganizationVault.Create(userKey);
+
+        using var server = new FakeVaultwardenServer();
+        server.TokenResponseBody = $$"""{"access_token":"a","refresh_token":"r","Key":"{{keyEncString}}"}""";
+        server.SyncResponseBody = $$"""
+            {
+              "profile": { "organizations": [ { "id": "org-1", "key": "{{org.WrappedOrgKey}}" } ] },
+              "ciphers": [
+                { "id": "personal", "type": 1, "name": "{{org.PersonalName}}" },
+                { "id": "shared", "type": 1, "organizationId": "org-1", "name": "{{org.SharedName}}", "deletedDate": "2026-12-01T10:00:00Z",
+                  "login": { "username": null, "password": "{{org.SharedPassword}}" } }
+              ]
+            }
+            """;
+
+        using var client = MakeClient(server.BaseUrl);
+        (await client.LoginAsync(Email, MasterPassword, null, TestContext.Current.CancellationToken)).Success.Should().BeTrue();
+        var provider = MakeProvider(client);
+
+        var items = await provider.BrowseAsync(TestContext.Current.CancellationToken);
+
+        items.Should().ContainSingle().Which.ItemRef.Should().Be("personal");
+        provider.BrowseNotice.Should().BeNull();
+    }
+
     // ---- SSH Key items (cipher type 5), issue #283 ----
 
     private const string TestPrivateKey = "-----BEGIN OPENSSH PRIVATE KEY-----\nnot-a-real-key\n-----END OPENSSH PRIVATE KEY-----\n";
