@@ -222,6 +222,42 @@ public sealed class ActionRegistryTests : IDisposable
     }
 
     [Fact]
+    public void Tree_IsCheckedWhileTheConnectionTreeIsShown()
+    {
+        var tree = Action("action.tree.toggle");
+        tree.IsChecked.Should().BeTrue(); // the tree is shown at start
+
+        _viewModel.ConnectionTreeVisible = false;
+        tree.IsChecked.Should().BeFalse();
+
+        _viewModel.ConnectionTreeVisible = true;
+        tree.IsChecked.Should().BeTrue();
+    }
+
+    [Fact]
+    public void Sftp_IsCheckedWhileTheActiveTabsPanelIsOpen_AndFollowsTheActiveTab()
+    {
+        var sftp = Action("action.sftp.toggle");
+        sftp.IsChecked.Should().BeFalse(); // no tab
+
+        var first = OpenTab(sftp: true);
+        sftp.IsChecked.Should().BeFalse();
+
+        first.ToggleSftpPanel();
+        sftp.IsChecked.Should().BeTrue();
+
+        // A second tab has its own panel, closed.
+        OpenTab(sftp: true);
+        sftp.IsChecked.Should().BeFalse();
+
+        _viewModel.ActiveTab = first;
+        sftp.IsChecked.Should().BeTrue();
+
+        first.ToggleSftpPanel();
+        sftp.IsChecked.Should().BeFalse();
+    }
+
+    [Fact]
     public void StateChanges_RaisePropertyChanged()
     {
         var changed = new List<string?>();
