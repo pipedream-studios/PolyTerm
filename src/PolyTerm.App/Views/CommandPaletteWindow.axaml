@@ -30,6 +30,13 @@
              ItemsSource="{Binding FilteredCommands}"
              SelectedItem="{Binding SelectedCommand}"
              DoubleTapped="CommandList_DoubleTapped">
+      <ListBox.Styles>
+        <!-- Fluent pads list rows 9 px above and 12 px below, which puts each row's text about
+             1.5 px above the middle of its highlight (issue #481). Pad them evenly instead. -->
+        <Style Selector="ListBoxItem">
+          <Setter Property="Padding" Value="12,10" />
+        </Style>
+      </ListBox.Styles>
       <ListBox.ItemTemplate>
         <DataTemplate x:DataType="cp:PaletteCommand">
           <Grid ColumnDefinitions="Auto,*,Auto" Margin="2">

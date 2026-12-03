@@ -66,10 +66,12 @@
           <ItemsPanelTemplate><StackPanel Orientation="Horizontal" /></ItemsPanelTemplate>
         </ItemsControl.ItemsPanel>
       </ItemsControl>
+      <!-- The same height as the toolbar's buttons (28, above), not Fluent's 32 (#481). -->
       <TextBox x:Name="PathBox"
                Text="{Binding CurrentPath}"
                FontFamily="Consolas,Courier New,monospace"
                FontSize="12"
+               Height="28" MinHeight="28" Padding="10,4,6,4"
                KeyDown="PathBox_KeyDown" />
     </DockPanel>
 
