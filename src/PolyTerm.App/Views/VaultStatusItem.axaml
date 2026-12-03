@@ -1,0 +1,48 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vault="using:PolyTerm.App.Vault"
+             xmlns:icons="using:PolyTerm.App.Icons"
+             x:Class="PolyTerm.App.Views.VaultStatusItem"
+             x:DataType="vault:VaultStatusMonitor"
+             IsVisible="{Binding HasStatus, FallbackValue=False}">
+
+  <!-- The status bar's vault item (issue #487): the active vault's state, coloured by the theme's status tokens.
+       Click runs the action that fits the state; right-click lists every action. -->
+  <UserControl.Styles>
+    <Style Selector="Button#ItemButton">
+      <Setter Property="Background" Value="Transparent" />
+      <Setter Property="BorderThickness" Value="0" />
+      <Setter Property="Padding" Value="4,0" />
+      <Setter Property="MinHeight" Value="0" />
+      <Setter Property="Foreground" Value="{DynamicResource SystemControlForegroundBaseMediumBrush}" />
+    </Style>
+    <Style Selector="Button#ItemButton.success">
+      <Setter Property="Foreground" Value="{DynamicResource PolyTerm.Status.Success.Text}" />
+    </Style>
+    <Style Selector="Button#ItemButton.warning">
+      <Setter Property="Foreground" Value="{DynamicResource PolyTerm.Status.Warning.Text}" />
+    </Style>
+    <Style Selector="Button#ItemButton.danger">
+      <Setter Property="Foreground" Value="{DynamicResource PolyTerm.Status.Danger.Text}" />
+    </Style>
+  </UserControl.Styles>
+
+  <Button x:Name="ItemButton" Click="Item_Click"
+          Classes.success="{Binding Status.IsSuccess, FallbackValue=False}"
+          Classes.warning="{Binding Status.IsWarning, FallbackValue=False}"
+          Classes.danger="{Binding Status.IsDanger, FallbackValue=False}"
+          ToolTip.Tip="{Binding Status.Tooltip, FallbackValue=''}"
+          AutomationProperties.Name="{Binding Status.AccessibleName, FallbackValue=''}"
+          AutomationProperties.AutomationId="VaultStatus">
+    <Button.ContextMenu>
+      <ContextMenu x:Name="ItemMenu" Opening="ItemMenu_Opening" />
+    </Button.ContextMenu>
+    <StackPanel Orientation="Horizontal" Spacing="4">
+      <icons:IconPresenter x:Name="ItemIcon" Size="12" VerticalAlignment="Center"
+                           IconId="{Binding Status.IconId, FallbackValue=''}" />
+      <TextBlock x:Name="ItemText" FontSize="12" VerticalAlignment="Center"
+                 Text="{Binding Status.Text, FallbackValue=''}" />
+    </StackPanel>
+  </Button>
+
+</UserControl>

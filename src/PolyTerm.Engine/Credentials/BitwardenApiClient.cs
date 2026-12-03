@@ -120,6 +120,33 @@ public sealed class BitwardenApiClient : IDisposable
 
     public Task<BitwardenAuthStatus> CheckStatusAsync(CancellationToken ct = default) => Task.FromResult(CheckStatus());
 
+    /// <summary>
+    /// Raised when <see cref="CheckStatus"/> starts returning something else: after a login, an unlock, an
+    /// auto-unlock, <see cref="Lock"/> or <see cref="LogOut"/> (issue #487). Raised on the thread that made the
+    /// change, which can be a pool thread.
+    /// </summary>
+    public event EventHandler? StatusChanged;
+
+    /// <summary>The account logged in this run, whether or not the vault is locked now; null when logged out.</summary>
+    public string? AccountEmail => _loggedInEmail;
+
+    /// <summary>The vault server this client talks to.</summary>
+    public string BaseUrl => _options.BaseUrl;
+
+    private BitwardenAuthStatus _reportedStatus = BitwardenAuthStatus.Unauthenticated;
+
+    /// <summary>Raises <see cref="StatusChanged"/> if the status differs from the one last reported.</summary>
+    private void ReportStatus()
+    {
+        var status = CheckStatus();
+        lock (_sessionLock)
+        {
+            if (status == _reportedStatus) return;
+            _reportedStatus = status;
+        }
+        StatusChanged?.Invoke(this, EventArgs.Empty);
+    }
+
     /// <summary>Logs in with an account email + master password, optionally with a 2FA code if the account requires one (see <see cref="BitwardenAuthResult.TwoFactorRequired"/>).</summary>
     public Task<BitwardenAuthResult> LoginAsync(string email, string masterPassword, string? twoFactorCode, CancellationToken ct = default) =>
         LoginCoreAsync(email, masterPassword, twoFactorCode, ct);
@@ -141,9 +168,31 @@ public sealed class BitwardenApiClient : IDisposable
     /// </summary>
     public void LogOut()
     {
+        lock (_sessionLock)
+        {
+            _loggedInEmail = null;
+            ClearKeys();
+        }
+        ReportStatus();
+    }
+
+    /// <summary>
+    /// Locks the vault for the rest of this run (issue #487): clears the keys and tokens but keeps the account,
+    /// so the status becomes <see cref="BitwardenAuthStatus.Locked"/> and <see cref="UnlockAsync"/> needs only the
+    /// master password. Like <see cref="LogOut"/>, it leaves a remembered device alone, so the next start-up can
+    /// still unlock automatically.
+    /// </summary>
+    public void Lock()
+    {
+        lock (_sessionLock) ClearKeys();
+        ReportStatus();
+    }
+
+    /// <summary>Clears everything that lets the vault be read. Call while holding <see cref="_sessionLock"/>.</summary>
+    private void ClearKeys()
+    {
         _accessToken = null;
         _refreshToken = null;
-        _loggedInEmail = null;
         _userKey = null;
         _rsaPrivateKey?.Dispose();
         _rsaPrivateKey = null;
@@ -212,6 +261,7 @@ public sealed class BitwardenApiClient : IDisposable
             _rsaPrivateKey = null;
             _orgKeyCache.Clear();
         }
+        ReportStatus();
 
         // Re-persist if the server rotated the refresh token, so the next restart uses the live one.
         if (refreshed.Value.RefreshToken is not null && refreshed.Value.RefreshToken != remembered.RefreshToken)
@@ -446,6 +496,7 @@ public sealed class BitwardenApiClient : IDisposable
             _orgKeyCache.Clear();
             _pendingTwoFactorProvider = null;
         }
+        ReportStatus();
 
         return new BitwardenAuthResult(true, null);
     }

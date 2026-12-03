@@ -134,8 +134,8 @@ public sealed partial class MainViewModel : ViewModelBase
     public void ShowCopiedNotice(int characterCount) => ShowStatusNotice(
         characterCount == 1 ? "Copied 1 character to clipboard" : $"Copied {characterCount:N0} characters to clipboard");
 
-    // A newer notice replaces the old one and gets the full duration.
-    private void ShowStatusNotice(string notice)
+    /// <summary>Shows <paramref name="notice"/> in the status bar for a few seconds. A newer notice replaces the old one and gets the full duration. UI thread only.</summary>
+    internal void ShowStatusNotice(string notice)
     {
         _noticeTimer?.Stop();
         StatusNotice = notice;
@@ -191,8 +191,13 @@ public sealed partial class MainViewModel : ViewModelBase
 
     public ConnectionTreeViewModel ConnectionTree { get; }
 
-    public MainViewModel(ISessionManager sessions, ConnectionTreeViewModel tree, McpBridge.McpConnectionReporter? mcp = null)
+    /// <summary>The status bar's vault item (issue #487); null where nothing provides one, such as most tests.</summary>
+    public Vault.VaultStatusMonitor? Vault { get; }
+
+    public MainViewModel(ISessionManager sessions, ConnectionTreeViewModel tree, McpBridge.McpConnectionReporter? mcp = null,
+        Vault.VaultStatusMonitor? vault = null)
     {
+        Vault = vault;
         if (mcp is not null)
         {
             mcp.BeginConnecting = name => BeginConnecting($"Connecting to {name}");
@@ -211,14 +216,20 @@ public sealed partial class MainViewModel : ViewModelBase
         _ = ConnectionTree.LoadCommand.ExecuteAsync(null);
     }
 
+    // A failed connection may have needed the vault, so the vault item checks it again (issue #487).
     private void OnConnectionError(object? sender, string message) =>
-        Avalonia.Threading.Dispatcher.UIThread.Post(() => ConnectionError = message);
+        Avalonia.Threading.Dispatcher.UIThread.Post(() =>
+        {
+            ConnectionError = message;
+            _ = Vault?.OnConnectionFailedAsync();
+        });
 
     private void OnMcpConnectionFailed(object? sender, string message) =>
         Avalonia.Threading.Dispatcher.UIThread.Post(() =>
         {
             ConnectionError = message;
             _keepConnectionError = true;
+            _ = Vault?.OnConnectionFailedAsync();
         });
 
     /// <summary>

@@ -14,6 +14,7 @@ using PolyTerm.App.Import;
 using PolyTerm.App.Macros;
 using PolyTerm.App.Surfaces.Terminal;
 using PolyTerm.App.Themes;
+using PolyTerm.App.Vault;
 using PolyTerm.App.ViewModels;
 using PolyTerm.Engine;
 using PolyTerm.Engine.Credentials;
@@ -95,6 +96,11 @@ public sealed partial class MainWindow : Window
 
         FitToScreen();
         _awaitingFrameSize = FrameSize is null;
+
+        // The vault item's first KeePass check, then one each time the window gains focus, at most every 30 s
+        // (issue #487). Both are no-ops unless KeePass is the active provider.
+        _ = (DataContext as MainViewModel)?.Vault?.StartAsync();
+        Activated += (_, _) => _ = (DataContext as MainViewModel)?.Vault?.OnWindowActivatedAsync();
     }
 
     /// <summary>
@@ -820,7 +826,52 @@ public sealed partial class MainWindow : Window
         CopyOnSelectMenuItem.IsChecked = App.Settings.TerminalCopyOnSelect;
     }
 
-    private void VaultSettings_Click(object? sender, RoutedEventArgs e) => new VaultSettingsWindow().ShowDialog(this);
+    private async void VaultSettings_Click(object? sender, RoutedEventArgs e) => await RunVaultActionAsync(VaultAction.OpenVaultProvider);
+
+    private async void VaultStatus_ActionRequested(object? sender, VaultAction action) => await RunVaultActionAsync(action);
+
+    /// <summary>
+    /// Runs one of the vault item's actions (issue #487), then has the item read the vault again: Bitwarden reports
+    /// its own changes, but KeePass is only known by checking. Never throws, since its callers are async void.
+    /// </summary>
+    internal async Task RunVaultActionAsync(VaultAction action)
+    {
+        var vm = DataContext as MainViewModel;
+        var monitor = vm?.Vault;
+        try
+        {
+            switch (action)
+            {
+                case VaultAction.BitwardenUnlock or VaultAction.BitwardenLogIn when monitor?.Bitwarden is { } bitwarden:
+                    await new BitwardenLoginDialog(bitwarden, bitwarden.CheckStatus()).ShowDialog<bool>(this).ConfigureAwait(true);
+                    break;
+                case VaultAction.BitwardenLock when monitor?.Bitwarden is { } bitwarden:
+                    bitwarden.Lock();
+                    break;
+                case VaultAction.KeePassPair:
+                    await new KeePassPairingDialog(
+                            monitor?.KeePassPort ?? App.Settings.KeePassRpcPort,
+                            App.Services.GetRequiredService<Engine.Storage.KeePassPairingStore>(),
+                            App.Services.GetRequiredService<ILogger<KeePassRpcClient>>())
+                        .ShowDialog<bool>(this).ConfigureAwait(true);
+                    break;
+                case VaultAction.KeePassForgetPairing:
+                    await App.Services.GetRequiredService<Engine.Storage.KeePassPairingStore>().RemoveAsync().ConfigureAwait(true);
+                    vm?.ShowStatusNotice("KeePass pairing forgotten. Pair again to use KeePass.");
+                    break;
+                case VaultAction.OpenVaultProvider:
+                    await new VaultSettingsWindow().ShowDialog(this).ConfigureAwait(true);
+                    break;
+            }
+
+            if (monitor is not null) await monitor.RefreshAsync().ConfigureAwait(true);
+        }
+        catch (Exception ex)
+        {
+            App.Services.GetService<ILogger<MainWindow>>()?.LogWarning(ex, "Vault action {Action} failed.", action);
+            vm?.ShowStatusNotice($"{VaultStatusDescriber.Label(action).TrimEnd('…')} failed: {ex.Message}");
+        }
+    }
 
     /// <summary>
     /// Opens <see cref="BitwardenLoginDialog"/> directly from the menu bar, without going through the
