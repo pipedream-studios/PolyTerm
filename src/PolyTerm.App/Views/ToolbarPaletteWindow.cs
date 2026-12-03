@@ -28,10 +28,12 @@ internal sealed class ToolbarPaletteWindow : Window
     {
         _editor = editor;
         Title = editor.Title;
-        Width = 560;
-        Height = 440;
-        MinWidth = 520;
-        MinHeight = 340;
+        // The window opens as big as its controls need (PaletteLayout), and keeps that size once open, so it
+        // doesn't jump as tiles come and go while you drag. It can be resized after that.
+        SizeToContent = SizeToContent.WidthAndHeight;
+        Opened += (_, _) => SizeToContent = SizeToContent.Manual;
+        MinWidth = 360;
+        MinHeight = 260;
         ShowInTaskbar = false;
         WindowStartupLocation = WindowStartupLocation.CenterOwner;
 
@@ -42,6 +44,12 @@ internal sealed class ToolbarPaletteWindow : Window
             ItemTemplate = new FuncDataTemplate<ToolbarEntry>((entry, _) => ToolbarDrag.CreateTile(entry, null)),
         };
         AutomationProperties.SetName(available, "Actions that aren't on the toolbar");
+        var allOn = new TextBlock
+        {
+            Text = "Every action is on the toolbar.", Opacity = 0.6, TextWrapping = TextWrapping.Wrap,
+            IsVisible = editor.Available.Count == 0,
+        };
+        editor.Available.CollectionChanged += (_, _) => allOn.IsVisible = editor.Available.Count == 0;
 
         // A toolbar has one spacer (on the SFTP toolbar, one path box), so its tile fades while the toolbar has
         // one, and can't be dragged.
@@ -103,21 +111,19 @@ internal sealed class ToolbarPaletteWindow : Window
         };
         var layoutHeading = new TextBlock { Text = editor.LayoutHeading, FontWeight = FontWeight.SemiBold, Margin = new Thickness(0, 10, 0, 4) };
 
-        DockPanel.SetDock(hint, Dock.Top);
-        DockPanel.SetDock(buttons, Dock.Bottom);
-        DockPanel.SetDock(look, Dock.Bottom);
-        DockPanel.SetDock(layoutTiles, Dock.Bottom);
-        DockPanel.SetDock(layoutHeading, Dock.Bottom);
-        Content = new DockPanel
+        // The actions' tiles take what height is left, with room for two rows so there is space to drop onto,
+        // and the whole window takes drops: a tile of the toolbar dropped anywhere on it comes off the toolbar.
+        var tiles = new ScrollViewer
+        {
+            Margin = new Thickness(0, 10, 0, 0), MinHeight = 110,
+            Content = new Panel { Children = { available, allOn } },
+        };
+        // The look row and the buttons set the width, so the buttons end where the row above them does; the hint
+        // and the tiles wrap to it.
+        Content = new PaletteLayout(tiles, [look, buttons])
         {
             Margin = new Thickness(16),
-            // The tiles take what is left, and the whole window takes drops: a tile of the toolbar dropped
-            // anywhere on it comes off the toolbar.
-            Children =
-            {
-                hint, buttons, look, layoutTiles, layoutHeading,
-                new ScrollViewer { Margin = new Thickness(0, 10, 0, 0), Content = available },
-            },
+            Children = { hint, tiles, layoutHeading, layoutTiles, look, buttons },
         };
 
         DragDrop.SetAllowDrop(this, true);
@@ -129,6 +135,59 @@ internal sealed class ToolbarPaletteWindow : Window
             Drop(source);
             e.Handled = true;
         });
+    }
+
+    /// <summary>
+    /// Lays the window out top to bottom. While the window sizes to its content, it is as wide as the widest of
+    /// <paramref name="sizers"/>, and everything else wraps to that width; once it has a size, everything takes
+    /// that width. <paramref name="fill"/> takes the height the others leave (up to a cap while sizing to content,
+    /// after which it scrolls).
+    /// </summary>
+    internal sealed class PaletteLayout(Control fill, IReadOnlyList<Control> sizers) : Panel
+    {
+        /// <summary>The most the tiles take while the window sizes itself: the rest scrolls.</summary>
+        private const double MaxFillHeight = 320;
+
+        protected override Size MeasureOverride(Size availableSize)
+        {
+            // While sizing to content the window offers up to the screen's width, not an endless one.
+            var sizing = TopLevel.GetTopLevel(this) is not Window { SizeToContent: SizeToContent.Manual };
+            var width = availableSize.Width;
+            if (sizing || double.IsInfinity(width))
+            {
+                width = 0;
+                foreach (var sizer in sizers)
+                {
+                    sizer.Measure(Size.Infinity);
+                    width = Math.Max(width, sizer.DesiredSize.Width);
+                }
+            }
+            double height = 0;
+            foreach (var child in Children)
+            {
+                if (child == fill) continue;
+                child.Measure(new Size(width, double.PositiveInfinity));
+                height += child.DesiredSize.Height;
+            }
+            var spare = sizing || double.IsInfinity(availableSize.Height)
+                ? MaxFillHeight
+                : Math.Max(0, availableSize.Height - height);
+            fill.Measure(new Size(width, spare));
+            return new Size(width, height + fill.DesiredSize.Height);
+        }
+
+        protected override Size ArrangeOverride(Size finalSize)
+        {
+            var others = Children.Where(c => c != fill).Sum(c => c.DesiredSize.Height);
+            double y = 0;
+            foreach (var child in Children)
+            {
+                var height = child == fill ? Math.Max(0, finalSize.Height - others) : child.DesiredSize.Height;
+                child.Arrange(new Rect(0, y, finalSize.Width, height));
+                y += height;
+            }
+            return finalSize;
+        }
     }
 
     /// <summary>Does what dropping <paramref name="source"/> on the palette does: a tile of the toolbar comes off it. A tile of the palette stays where it is.</summary>

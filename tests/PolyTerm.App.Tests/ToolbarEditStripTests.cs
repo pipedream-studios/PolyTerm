@@ -495,6 +495,36 @@ public sealed class ToolbarEditStripTests : IDisposable
     }
 
     [AvaloniaFact]
+    public void ThePalette_IsAsWideAsItsControls_AndTheButtonsEndWhereTheRowAboveThemDoes()
+    {
+        var palette = new ToolbarPaletteWindow(EditSftp());
+        ShowPalette(palette);
+        var size = palette.GetVisualDescendants().OfType<ComboBox>().Single();
+        var reset = palette.GetVisualDescendants().OfType<Button>().Single(b => b.Content as string == "Reset to _default");
+        double Right(Control c) => c.TranslatePoint(new Avalonia.Point(c.Bounds.Width, 0), palette)!.Value.X;
+
+        Right(reset).Should().BeApproximately(Right(size), 1, "the buttons line up with the look row, with no space past it");
+        palette.ClientSize.Width.Should().BeApproximately(Right(size) + 16, 1, "the window is as wide as that row and its margin");
+        palette.SizeToContent.Should().Be(SizeToContent.Manual, "it keeps its size once open, so it doesn't jump while dragging");
+        palette.Close();
+    }
+
+    [AvaloniaFact]
+    public void ThePalette_SaysSoWhenEveryActionIsOnTheToolbar()
+    {
+        var editor = EditSftp();
+        var palette = new ToolbarPaletteWindow(editor);
+        ShowPalette(palette);
+        TextBlock AllOn() => palette.GetVisualDescendants().OfType<TextBlock>().Single(t => t.Text == "Every action is on the toolbar.");
+        AllOn().IsVisible.Should().BeTrue("the built-in SFTP layout has every action");
+
+        palette.Drop(new ToolbarDrag.Source(editor.Current[0], 0));
+
+        AllOn().IsVisible.Should().BeFalse();
+        palette.Close();
+    }
+
+    [AvaloniaFact]
     public void ThePathBox_DraggedOffTheSftpToolbar_IsOfferedAgain_AndFadesOnceItIsBack()
     {
         var editor = EditSftp();
