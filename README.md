@@ -254,6 +254,7 @@ notarized, so the first launch needs System Settings → Privacy & Security → 
 | [`docs/keepass.md`](docs/keepass.md) | Setting up KeePass and KeePassRPC so PolyTerm can pair with them |
 | [`docs/icon-sets.md`](docs/icon-sets.md) | The icon set format, its limits, and updating the Lucide set |
 | [`docs/toolbars.md`](docs/toolbars.md) | The saved toolbar layout format and its rules |
+| [`docs/status-bar.md`](docs/status-bar.md) | What the status bar shows, and the credential vault item |
 | [`docs/testing.md`](docs/testing.md) | Testing strategy and what's verified vs. still open |
 
 ## Contributing

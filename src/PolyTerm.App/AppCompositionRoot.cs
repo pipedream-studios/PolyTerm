@@ -5,6 +5,7 @@ using Microsoft.Extensions.Logging;
 using PolyTerm.App.McpBridge;
 using PolyTerm.App.McpBridge.Approval;
 using PolyTerm.App.Serial;
+using PolyTerm.App.Vault;
 using PolyTerm.App.ViewModels;
 using PolyTerm.Engine;
 using PolyTerm.Engine.Credentials;
@@ -77,6 +78,19 @@ internal static class AppCompositionRoot
         // tree (issue #33). Same explicit Start()/Stop() lifecycle convention as McpBridgeService above.
         services.AddSingleton<ComPortWatcherService>();
         services.AddSingleton<IComPortWatcher>(sp => sp.GetRequiredService<ComPortWatcherService>());
+
+        // The status bar's vault item (issue #487). Which provider and port this run uses is fixed here, at
+        // start-up, like the providers registered above; a change in settings shows as a pending restart.
+        var activeVault = App.Settings.VaultProvider;
+        var keePassPort = App.Settings.KeePassRpcPort;
+        services.AddSingleton(sp => new VaultStatusMonitor(
+            activeVault,
+            () => App.Settings.VaultProvider,
+            sp.GetService<BitwardenApiClient>(),
+            ct => sp.GetRequiredService<KeePassStatusChecker>().CheckAsync(keePassPort, ct),
+            keePassPort,
+            () => DateTimeOffset.Now,
+            action => Avalonia.Threading.Dispatcher.UIThread.Post(action)));
 
         // ViewModels
         services.AddTransient<MainViewModel>();

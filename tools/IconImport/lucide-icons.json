@@ -44,6 +44,10 @@
     "sftp.folder": "folder",
     "sftp.file": "file",
 
+    "vault.unlocked": "lock-keyhole-open",
+    "vault.locked": "lock-keyhole",
+    "vault.problem": "shield-alert",
+
     "action.sftp.up": "arrow-up",
     "action.sftp.refresh": "refresh-cw",
     "action.sftp.newFolder": "folder-plus",

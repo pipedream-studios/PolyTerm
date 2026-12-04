@@ -7,6 +7,7 @@ using System.Text.Json;
 using AwesomeAssertions;
 using Microsoft.Extensions.Logging.Abstractions;
 using PolyTerm.Engine.Credentials;
+using PolyTerm.Engine.Storage;
 using Xunit;
 
 namespace PolyTerm.Engine.Tests.Credentials;
@@ -214,6 +215,104 @@ public sealed class KeePassRpcClientTests
 }
 
 /// <summary>
+/// <see cref="KeePassStatusChecker"/> against the same fake KeePassRPC (issue #487): each state the status bar's
+/// vault item can show for KeePass. In this file because the fake is file-scoped.
+/// </summary>
+public sealed class KeePassStatusCheckerTests : IDisposable
+{
+    private const string PairingCode = "TESTCODE1234";
+    private readonly string _dbPath = Path.Combine(Path.GetTempPath(), $"polyterm-test-{Guid.NewGuid():N}.db");
+    private readonly KeePassPairingStore _store;
+    private readonly KeePassStatusChecker _checker;
+
+    public KeePassStatusCheckerTests()
+    {
+        _store = new KeePassPairingStore(_dbPath, NullLogger<KeePassPairingStore>.Instance);
+        _checker = new KeePassStatusChecker(_store, NullLogger<KeePassRpcClient>.Instance);
+    }
+
+    public void Dispose()
+    {
+        Microsoft.Data.Sqlite.SqliteConnection.ClearAllPools();
+        try { File.Delete(_dbPath); } catch (IOException) { }
+    }
+
+    /// <summary>Pairs with the fake server on <paramref name="port"/> and saves the pairing, as the pairing dialog does.</summary>
+    private async Task PairAsync(int port)
+    {
+        await using var client = new KeePassRpcClient(port, NullLogger<KeePassRpcClient>.Instance);
+        await client.ConnectAsync(TestContext.Current.CancellationToken);
+        var pending = await client.BeginPairingAsync("PolyTerm", "PolyTerm", "test client", TestContext.Current.CancellationToken);
+        var result = await client.CompletePairingAsync(pending, PairingCode, TestContext.Current.CancellationToken);
+        await _store.SaveAsync(new KeePassPairingRecord("PolyTerm", result.SharedKeyHex!, DateTimeOffset.UtcNow), TestContext.Current.CancellationToken);
+    }
+
+    [Fact]
+    public async Task NotPaired_WhenNoPairingIsSaved_WithoutConnecting()
+    {
+        var status = await _checker.CheckAsync(FreeTcpPort(), TestContext.Current.CancellationToken);
+
+        status.State.Should().Be(KeePassConnectionState.NotPaired);
+    }
+
+    [Fact]
+    public async Task NotRunning_WhenNothingListensOnThePort()
+    {
+        await _store.SaveAsync(new KeePassPairingRecord("PolyTerm", "00", DateTimeOffset.UtcNow), TestContext.Current.CancellationToken);
+        var port = FreeTcpPort();
+
+        var status = await _checker.CheckAsync(port, TestContext.Current.CancellationToken);
+
+        status.State.Should().Be(KeePassConnectionState.NotRunning);
+        status.Port.Should().Be(port);
+        status.Error.Should().NotBeNullOrEmpty();
+    }
+
+    [Fact]
+    public async Task PairingRejected_WhenTheSavedKeyNoLongerMatches()
+    {
+        using var server = new FakeKeePassRpcServer(PairingCode);
+        await PairAsync(server.Port);
+        await _store.SaveAsync(new KeePassPairingRecord("PolyTerm", new string('a', 64), DateTimeOffset.UtcNow), TestContext.Current.CancellationToken);
+
+        var status = await _checker.CheckAsync(server.Port, TestContext.Current.CancellationToken);
+
+        status.State.Should().Be(KeePassConnectionState.PairingRejected);
+    }
+
+    [Fact]
+    public async Task DatabaseLocked_WhenKeePassHasNoOpenDatabase()
+    {
+        using var server = new FakeKeePassRpcServer(PairingCode) { DatabaseName = "" };
+        await PairAsync(server.Port);
+
+        var status = await _checker.CheckAsync(server.Port, TestContext.Current.CancellationToken);
+
+        status.State.Should().Be(KeePassConnectionState.DatabaseLocked);
+    }
+
+    [Fact]
+    public async Task Connected_WithTheOpenDatabasesName()
+    {
+        using var server = new FakeKeePassRpcServer(PairingCode) { DatabaseName = "Work" };
+        await PairAsync(server.Port);
+
+        var status = await _checker.CheckAsync(server.Port, TestContext.Current.CancellationToken);
+
+        status.Should().Be(new KeePassStatus(KeePassConnectionState.Connected, server.Port, "Work"));
+    }
+
+    private static int FreeTcpPort()
+    {
+        var listener = new System.Net.Sockets.TcpListener(IPAddress.Loopback, 0);
+        listener.Start();
+        var port = ((IPEndPoint)listener.LocalEndpoint).Port;
+        listener.Stop();
+        return port;
+    }
+}
+
+/// <summary>
 /// Independent fake KeePassRPC server for <see cref="KeePassRpcClientTests"/> — real WebSocket transport
 /// via <see cref="HttpListener"/>'s upgrade support, real SRP-6/Rijndael+SHA1-MAC crypto (reusing
 /// <see cref="KeePassRpcClient"/>'s protocol-constant primitives via <c>InternalsVisibleTo</c>, not a
@@ -238,6 +337,9 @@ file sealed class FakeKeePassRpcServer : IDisposable
     public string? PairedClientId { get; private set; }
     public string? PairedSharedKeyHex { get; private set; }
     public List<(string Uuid, string Title, string Username, string? Password)> Entries { get; } = [];
+
+    /// <summary>What <c>GetDatabaseName</c> answers: "" is how KeePassRPC says no database is open, or it's locked.</summary>
+    public string DatabaseName { get; set; } = "Passwords";
 
     public FakeKeePassRpcServer(string pairingCode)
     {
@@ -460,6 +562,7 @@ file sealed class FakeKeePassRpcServer : IDisposable
         object? result = method switch
         {
             "GetRoot" => new { title = "Root", uniqueID = RootGroupUuid, path = "Root" },
+            "GetDatabaseName" => DatabaseName,
             "GetChildGroups" => Array.Empty<object>(),
             "GetAllChildEntries" => Entries.Select(e => new
             {

@@ -30,6 +30,7 @@ public static class EngineServiceCollectionExtensions
         // this deliberately avoids repeating for KeePass.
         services.AddSingleton(sp =>
             new KeePassPairingStore(dbPath, sp.GetRequiredService<Microsoft.Extensions.Logging.ILogger<KeePassPairingStore>>()));
+        services.AddSingleton<KeePassStatusChecker>();
 
         services.AddSingleton<IHostKeyPolicy, TofuHostKeyPolicy>();
         services.AddSingleton<IProtocolRegistry, ProtocolRegistry>();

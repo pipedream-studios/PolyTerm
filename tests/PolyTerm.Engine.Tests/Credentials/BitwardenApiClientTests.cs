@@ -113,6 +113,60 @@ public sealed class BitwardenApiClientTests
     }
 
     [Fact]
+    public async Task Lock_KeepsTheAccount_SoUnlockNeedsOnlyTheMasterPassword()
+    {
+        var (_, keyEncString) = BuildUserKeyEncString();
+        using var server = new FakeVaultwardenServer();
+        server.TokenResponseBody = $$"""{"access_token":"fake-access-token","refresh_token":"fake-refresh-token","Key":"{{keyEncString}}"}""";
+        using var client = MakeClient(server.BaseUrl);
+        (await client.LoginAsync(Email, MasterPassword, null, TestContext.Current.CancellationToken)).Success.Should().BeTrue();
+
+        client.Lock();
+
+        client.CheckStatus().Should().Be(BitwardenAuthStatus.Locked);
+        client.AccountEmail.Should().Be(Email);
+        (await client.UnlockAsync(MasterPassword, null, TestContext.Current.CancellationToken)).Success.Should().BeTrue();
+        client.CheckStatus().Should().Be(BitwardenAuthStatus.Unlocked);
+    }
+
+    [Fact]
+    public async Task StatusChanged_IsRaisedOncePerChange_ByLogin_Lock_Unlock_AndLogOut()
+    {
+        var (_, keyEncString) = BuildUserKeyEncString();
+        using var server = new FakeVaultwardenServer();
+        server.TokenResponseBody = $$"""{"access_token":"fake-access-token","refresh_token":"fake-refresh-token","Key":"{{keyEncString}}"}""";
+        using var client = MakeClient(server.BaseUrl);
+        var seen = new List<BitwardenAuthStatus>();
+        client.StatusChanged += (_, _) => seen.Add(client.CheckStatus());
+
+        (await client.LoginAsync(Email, MasterPassword, null, TestContext.Current.CancellationToken)).Success.Should().BeTrue();
+        (await client.LoginAsync(Email, MasterPassword, null, TestContext.Current.CancellationToken)).Success.Should().BeTrue();
+        client.Lock();
+        client.Lock();
+        (await client.UnlockAsync(MasterPassword, null, TestContext.Current.CancellationToken)).Success.Should().BeTrue();
+        client.LogOut();
+
+        seen.Should().Equal(
+            [BitwardenAuthStatus.Unlocked, BitwardenAuthStatus.Locked, BitwardenAuthStatus.Unlocked, BitwardenAuthStatus.Unauthenticated],
+            "logging in again while unlocked, or locking twice, changes nothing");
+    }
+
+    [Fact]
+    public async Task StatusChanged_IsNotRaised_ByAFailedLogin()
+    {
+        using var server = new FakeVaultwardenServer();
+        server.TokenStatusCode = (int)HttpStatusCode.BadRequest;
+        server.TokenResponseBody = """{"error":"invalid_grant","error_description":"Username or password is incorrect. Try again"}""";
+        using var client = MakeClient(server.BaseUrl);
+        var raised = 0;
+        client.StatusChanged += (_, _) => raised++;
+
+        (await client.LoginAsync(Email, "wrong password", null, TestContext.Current.CancellationToken)).Success.Should().BeFalse();
+
+        raised.Should().Be(0);
+    }
+
+    [Fact]
     public async Task SyncAsync_DecryptsCipherFields_ForPersonalItems()
     {
         var (userKey, keyEncString) = BuildUserKeyEncString();
@@ -209,10 +263,13 @@ public sealed class BitwardenApiClientTests
             // A SECOND, independent BitwardenApiClient instance - proves this is a real keychain
             // round-trip restoring a brand-new object's state, not just reading back the same instance.
             using var freshClient = MakeClient(server.BaseUrl);
+            var raised = 0;
+            freshClient.StatusChanged += (_, _) => raised++;
             var restored = await freshClient.TryAutoUnlockAsync(email, TestContext.Current.CancellationToken);
 
             restored.Should().BeTrue();
             freshClient.CheckStatus().Should().Be(BitwardenAuthStatus.Unlocked);
+            raised.Should().Be(1, "the status bar's vault item follows the automatic unlock at start-up (issue #487)");
             var field = EncryptForTest("hunter2", userKey);
             freshClient.DecryptWithUserKey(field).Should().Be("hunter2",
                 "the restored user key should be able to decrypt a field the same way the original login's key could");

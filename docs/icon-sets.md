@@ -30,6 +30,7 @@ icons with it: **PolyTerm Outline** is PolyTerm's own colours with the `lucide` 
 | `protocol.<id>` | Protocols, in the connection tree and on tabs (`IProtocolDescriptor.IconId`) |
 | `tree.folder`, `tree.adhoc` | The connection tree: folders, and detected COM ports |
 | `sftp.folder`, `sftp.file` | The SFTP browser's rows. Its toolbar buttons are actions (`action.sftp.*`) |
+| `vault.unlocked`, `vault.locked`, `vault.problem` | The status bar's vault item (see [the status bar](status-bar.md)) |
 
 IDs are a public contract: add to them, but don't rename one that has shipped.
 

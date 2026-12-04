@@ -48,6 +48,10 @@
     "sftp.folder":                  { "glyph": "📁" },
     "sftp.file":                    { "glyph": "📄" },
 
+    "vault.unlocked":               { "glyph": "🔓" },
+    "vault.locked":                 { "glyph": "🔒" },
+    "vault.problem":                { "glyph": "⚠️" },
+
     "action.sftp.up":               { "glyph": "↑" },
     "action.sftp.refresh":          { "glyph": "⟳" },
     "action.sftp.newFolder":        { "glyph": "📁" },

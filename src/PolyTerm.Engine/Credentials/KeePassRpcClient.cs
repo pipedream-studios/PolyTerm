@@ -256,6 +256,18 @@ public sealed class KeePassRpcClient : IAsyncDisposable
         return string.Equals(expectedSr, sr, StringComparison.OrdinalIgnoreCase);
     }
 
+    /// <summary>
+    /// The name of KeePass's active database, or "" when it isn't open: none is open, or it's locked. KeePassRPC's
+    /// <c>GetDatabaseName</c> answers from <c>PwDatabase.IsOpen</c>, and KeePass closes a database to lock it (from
+    /// KeePassRPC's source; not yet checked against a running KeePass). Must be called after a successful
+    /// <see cref="AuthenticateAsync"/>.
+    /// </summary>
+    public async Task<string> GetDatabaseNameAsync(string sharedKeyHex, CancellationToken ct = default)
+    {
+        var name = await CallJsonRpcAsync(sharedKeyHex, "GetDatabaseName", [], ct).ConfigureAwait(false);
+        return name.ValueKind == JsonValueKind.String ? name.GetString() ?? "" : "";
+    }
+
     /// <summary>Recursively walks every group from the database root and returns every entry found. Must be called after a successful <see cref="AuthenticateAsync"/>.</summary>
     public async Task<IReadOnlyList<KeePassLoginEntry>> BrowseAllEntriesAsync(string sharedKeyHex, CancellationToken ct = default)
     {

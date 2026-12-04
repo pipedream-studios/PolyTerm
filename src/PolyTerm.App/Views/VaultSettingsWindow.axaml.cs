@@ -313,37 +313,27 @@ public sealed partial class VaultSettingsWindow : Window, IDisposable
     }
 
     /// <summary>
-    /// Checks the real pairing/reachability state via <see cref="KeePassRpcClient"/> — reachable via
-    /// <c>App.Services</c> now that <see cref="KeePassProvider"/>'s real transport lives in a public
-    /// engine-layer class, unlike the old bare-HTTP stub this used to re-implement by hand.
+    /// Checks the port typed in the window with <see cref="KeePassStatusChecker"/>, the same check the status
+    /// bar's vault item uses (issue #487).
     /// </summary>
     private async Task<(bool Ok, string Message)> CheckKeePassAsync()
     {
         if (!int.TryParse(KeePassPortBox.Text, out var port) || port <= 0)
             return (false, "Enter a valid port number first.");
 
-        var pairingStore = App.Services?.GetService<KeePassPairingStore>();
-        if (pairingStore is null)
+        var checker = App.Services?.GetService<KeePassStatusChecker>();
+        if (checker is null)
             return (false, "KeePass pairing isn't available in this running instance.");
 
-        var pairing = await pairingStore.FindAsync().ConfigureAwait(false);
-        if (pairing is null)
-            return (false, "Not paired yet — use Pair with KeePass…");
-
-        var clientLogger = App.Services?.GetService<ILogger<KeePassRpcClient>>() ?? NullLogger<KeePassRpcClient>.Instance;
-        try
+        var status = await checker.CheckAsync(port).ConfigureAwait(false);
+        return status.State switch
         {
-            await using var client = new KeePassRpcClient(port, clientLogger);
-            await client.ConnectAsync().ConfigureAwait(false);
-            var authorised = await client.AuthenticateAsync(pairing.ClientId, pairing.SharedKeyHex).ConfigureAwait(false);
-            return authorised
-                ? (true, "Paired and reachable.")
-                : (false, "Paired, but KeePass rejected re-authentication — the pairing may have been revoked. Try Pair with KeePass… again.");
-        }
-        catch (Exception ex)
-        {
-            return (false, $"Not reachable — is KeePass running with the RPC plugin on port {port}? ({ex.Message})");
-        }
+            KeePassConnectionState.Connected => (true, $"Paired and reachable, with the database {status.DatabaseName} open."),
+            KeePassConnectionState.DatabaseLocked => (false, "Paired and reachable, but no database is open in KeePass, or it's locked."),
+            KeePassConnectionState.NotPaired => (false, "Not paired yet — use Pair with KeePass…"),
+            KeePassConnectionState.PairingRejected => (false, "Paired, but KeePass rejected re-authentication — the pairing may have been revoked. Try Pair with KeePass… again."),
+            _ => (false, $"Not reachable — is KeePass running with the RPC plugin on port {port}? ({status.Error})"),
+        };
     }
 
     /// <summary>
