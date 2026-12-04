@@ -129,6 +129,29 @@ public sealed class BitwardenApiClientTests
         client.CheckStatus().Should().Be(BitwardenAuthStatus.Unlocked);
     }
 
+    /// <summary>A connect can offer Unlock or Log In from what resolving says (issue #490); the message is the one MCP and the CLI show.</summary>
+    [Fact]
+    public async Task Resolve_SaysWhetherTheVaultIsLockedOrLoggedOut()
+    {
+        var (_, keyEncString) = BuildUserKeyEncString();
+        using var server = new FakeVaultwardenServer();
+        server.TokenResponseBody = $$"""{"access_token":"fake-access-token","refresh_token":"fake-refresh-token","Key":"{{keyEncString}}"}""";
+        using var client = MakeClient(server.BaseUrl);
+        var provider = MakeProvider(client);
+        var reference = new CredentialReference { ProviderId = BitwardenProvider.Id, ItemRef = "any" };
+
+        var loggedOut = await provider.Invoking(p => p.ResolveAsync(reference, TestContext.Current.CancellationToken))
+            .Should().ThrowAsync<VaultUnavailableException>();
+        loggedOut.Which.Problem.Should().Be(VaultProblem.BitwardenLoggedOut);
+        loggedOut.Which.Message.Should().Be("Bitwarden vault is not unlocked.");
+
+        (await client.LoginAsync(Email, MasterPassword, null, TestContext.Current.CancellationToken)).Success.Should().BeTrue();
+        client.Lock();
+
+        (await provider.Invoking(p => p.ResolveAsync(reference, TestContext.Current.CancellationToken))
+            .Should().ThrowAsync<VaultUnavailableException>()).Which.Problem.Should().Be(VaultProblem.BitwardenLocked);
+    }
+
     [Fact]
     public async Task StatusChanged_IsRaisedOncePerChange_ByLogin_Lock_Unlock_AndLogOut()
     {

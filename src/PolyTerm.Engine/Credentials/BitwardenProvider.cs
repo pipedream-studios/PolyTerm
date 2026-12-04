@@ -117,11 +117,15 @@ internal sealed class BitwardenProvider : ICredentialProvider, ICredentialBrowse
     /// for an SSH Key item (issue #283) its decrypted private key as <see cref="CredentialMaterial.PrivateKey"/> with no
     /// <see cref="CredentialMaterial.Secret"/> (Bitwarden stores these keys without a passphrase).
     /// </summary>
-    /// <exception cref="InvalidOperationException">Not currently logged in, the item doesn't exist or is in the trash (issue #485), it has no password (or private key) to supply, it belongs to an organization whose key isn't available, or it couldn't be decrypted.</exception>
+    /// <exception cref="VaultUnavailableException">The vault is locked, or not logged in (issue #490).</exception>
+    /// <exception cref="InvalidOperationException">The item doesn't exist or is in the trash (issue #485), it has no password (or private key) to supply, it belongs to an organization whose key isn't available, or it couldn't be decrypted.</exception>
     public async Task<CredentialMaterial> ResolveAsync(CredentialReference reference, CancellationToken ct = default)
     {
-        if (_client.CheckStatus() != BitwardenAuthStatus.Unlocked)
-            throw new InvalidOperationException("Bitwarden vault is not unlocked.");
+        var status = _client.CheckStatus();
+        if (status != BitwardenAuthStatus.Unlocked)
+            throw new VaultUnavailableException(
+                status == BitwardenAuthStatus.Locked ? VaultProblem.BitwardenLocked : VaultProblem.BitwardenLoggedOut,
+                "Bitwarden vault is not unlocked.");
 
         var sync = await _client.SyncAsync(ct).ConfigureAwait(false);
         var cipher = sync.Ciphers.FirstOrDefault(c => c.Id == reference.ItemRef)
