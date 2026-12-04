@@ -1,4 +1,5 @@
 using Avalonia.Controls;
+using Avalonia.Input.Platform;
 using Avalonia.Interactivity;
 using Microsoft.Extensions.Logging;
 using PolyTerm.Engine.Credentials;
@@ -45,10 +46,26 @@ public sealed partial class KeePassPairingDialog : Window, IAsyncDisposable
     private async Task StartPairingAsync()
     {
         StatusText.Text = "Connecting to KeePass…";
+        ErrorText.IsVisible = false;
+        OriginHelpPanel.IsVisible = false;
+        RetryButton.IsVisible = false;
+        ConfirmButton.IsVisible = true;
+        ConfirmButton.IsEnabled = true;
         try
         {
             _client = new KeePassRpcClient(_port, _clientLogger);
-            await _client.ConnectAsync().ConfigureAwait(true);
+            try
+            {
+                await _client.ConnectAsync().ConfigureAwait(true);
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException)
+            {
+                // Refused outright: nothing is listening, so KeePass or its KeePassRPC plugin isn't running (or uses another port).
+                ShowStartFailure("Could not reach KeePass.",
+                    $"Nothing answered on port {_port}. Start KeePass with the KeePassRPC plugin, check that KeePassRPC uses port {_port} " +
+                    "(Tools → KeePassRPC (Kee) Options in KeePass), then click Try Again.");
+                return;
+            }
 
             StatusText.Text = "Requesting pairing — check KeePass for a popup asking to authorise this connection…";
             _pending = await _client.BeginPairingAsync(ClientId, "PolyTerm", "PolyTerm remote connections manager").ConfigureAwait(true);
@@ -57,13 +74,44 @@ public sealed partial class KeePassPairingDialog : Window, IAsyncDisposable
             CodePanel.IsVisible = true;
             CodeBox.Focus();
         }
+        catch (KeePassOriginNotPermittedException)
+        {
+            ShowStartFailure("KeePass refused PolyTerm's connection.", null);
+            ConfigFileText.Text = ConfigFileStep;
+            ConfigItemBox.Text = KeePassRpcClient.PermittedOriginsConfigItem;
+            OriginHelpPanel.IsVisible = true;
+        }
         catch (Exception ex)
         {
-            StatusText.Text = "Could not start pairing.";
-            ShowError($"{ex.Message} Make sure KeePass is running with the KeePassRPC plugin on port {_port}, and that " +
-                      $"\"{KeePassRpcClient.OriginHeaderValue}\" has been added to Allowed Origins under Tools → KeePassRPC Options.");
-            ConfirmButton.IsEnabled = false;
+            ShowStartFailure("Could not start pairing.", $"{ex.Message} Click Try Again to start over.");
         }
+    }
+
+    /// <summary>Where KeePass keeps the config file to edit (keepass.info's configuration help; the Linux path is its XDG default).</summary>
+    internal static string ConfigFileStep => OperatingSystem.IsWindows()
+        ? @"2. Open KeePass.config.xml in a text editor. For an installed KeePass it's in %APPDATA%\KeePass; for a portable one, it's next to KeePass.exe. If it isn't there yet, start and close KeePass once."
+        : "2. Open ~/.config/KeePass/KeePass.config.xml in a text editor. If it isn't there yet, start and close KeePass once.";
+
+    private void ShowStartFailure(string status, string? error)
+    {
+        StatusText.Text = status;
+        if (error is not null) ShowError(error);
+        ConfirmButton.IsVisible = false;
+        RetryButton.IsVisible = true;
+    }
+
+    private async void Retry_Click(object? sender, RoutedEventArgs e)
+    {
+        await DisposeAsync().ConfigureAwait(true);
+        _pending = null;
+        await StartPairingAsync().ConfigureAwait(true);
+    }
+
+    private async void CopyConfigItem_Click(object? sender, RoutedEventArgs e)
+    {
+        if (string.IsNullOrEmpty(ConfigItemBox.Text) || GetTopLevel(this)?.Clipboard is not { } clipboard) return;
+        await clipboard.SetTextAsync(ConfigItemBox.Text).ConfigureAwait(true);
+        CopyConfigItemButton.Content = "Copied";
     }
 
     private async void Confirm_Click(object? sender, RoutedEventArgs e)

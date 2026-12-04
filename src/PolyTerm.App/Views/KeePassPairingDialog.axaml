@@ -2,7 +2,7 @@
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         x:Class="PolyTerm.App.Views.KeePassPairingDialog"
         Title="Pair with KeePass"
-        Width="380" SizeToContent="Height"
+        Width="460" SizeToContent="Height"
         CanResize="False"
         ShowInTaskbar="False"
         WindowStartupLocation="CenterOwner">
@@ -17,8 +17,27 @@
     <TextBlock x:Name="ErrorText" TextWrapping="Wrap" FontSize="12"
                Foreground="{DynamicResource PolyTerm.Status.Danger.Text}" IsVisible="False" />
 
+    <!-- Issue #497: KeePassRPC serves browser extensions only until its permitted origins include PolyTerm. -->
+    <StackPanel x:Name="OriginHelpPanel" Spacing="6" IsVisible="False">
+      <TextBlock TextWrapping="Wrap" FontSize="12"
+                 Text="KeePassRPC only accepts browser extensions until KeePass's settings allow PolyTerm. KeePassRPC's options window has no setting for this, so:" />
+      <TextBlock TextWrapping="Wrap" FontSize="12"
+                 Text="1. Close KeePass. It saves its settings when it closes, so changes made while it's open are lost." />
+      <TextBlock x:Name="ConfigFileText" TextWrapping="Wrap" FontSize="12" />
+      <TextBlock TextWrapping="Wrap" FontSize="12"
+                 Text="3. Paste this inside its &lt;Custom&gt; element. If there's no &lt;Custom&gt;, add &lt;Custom&gt;&lt;/Custom&gt; just inside &lt;Configuration&gt; first." />
+      <TextBox x:Name="ConfigItemBox" IsReadOnly="True" TextWrapping="Wrap" FontSize="11"
+               FontFamily="{DynamicResource TerminalFontFamily}" />
+      <Button x:Name="CopyConfigItemButton" Content="Copy" HorizontalAlignment="Left" Click="CopyConfigItem_Click" />
+      <TextBlock TextWrapping="Wrap" FontSize="12"
+                 Text="4. Save the file, start KeePass again, then click Try Again." />
+      <TextBlock TextWrapping="Wrap" FontSize="11" Opacity="0.75"
+                 Text="The list keeps KeePassRPC's browser origins, so the Kee browser extension still connects. Don't add spaces or quotes to it." />
+    </StackPanel>
+
     <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Spacing="8" Margin="0,6,0,0">
       <Button x:Name="CancelButton" Content="Cancel" Click="Cancel_Click" IsCancel="True" />
+      <Button x:Name="RetryButton" Content="Try Again" Click="Retry_Click" IsVisible="False" />
       <Button x:Name="ConfirmButton" Content="Confirm" IsDefault="True" Click="Confirm_Click" />
     </StackPanel>
   </StackPanel>

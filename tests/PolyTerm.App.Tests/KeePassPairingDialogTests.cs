@@ -108,6 +108,67 @@ public sealed class KeePassPairingDialogTests
         resultTask.Result.Should().BeFalse();
     }
 
+    [AvaloniaFact]
+    public async Task WhenKeePassRefusesPolyTermsOrigin_TheSetUpStepsAndConfigItemAreShown_AndTryAgainPairsOnceItIsPermitted()
+    {
+        using var server = new FakeKeePassPairingServer(PairingCode) { RejectOrigin = true };
+        var pairingStore = new KeePassPairingStore(TempDbPath(), NullLogger<KeePassPairingStore>.Instance);
+
+        var owner = new Window();
+        owner.Show();
+        var dialog = new KeePassPairingDialog(server.Port, pairingStore, NullLogger<KeePassRpcClient>.Instance);
+        _ = dialog.ShowDialog<bool>(owner);
+
+        var helpPanel = dialog.FindControl<StackPanel>("OriginHelpPanel")!;
+        await WaitUntilAsync(() => helpPanel.IsVisible);
+
+        helpPanel.IsVisible.Should().BeTrue($"status was: {dialog.FindControl<TextBlock>("StatusText")!.Text}");
+        dialog.FindControl<TextBox>("ConfigItemBox")!.Text.Should().Be(KeePassRpcClient.PermittedOriginsConfigItem);
+        dialog.FindControl<TextBlock>("ConfigFileText")!.Text.Should().Contain("KeePass.config.xml");
+        dialog.FindControl<Button>("RetryButton")!.IsVisible.Should().BeTrue();
+        dialog.FindControl<Button>("ConfirmButton")!.IsVisible.Should().BeFalse("there's no code to confirm until KeePass answers");
+
+        // The user edits KeePass's config and restarts it; Try Again then gets as far as asking for the code.
+        server.RejectOrigin = false;
+        dialog.FindControl<Button>("RetryButton")!.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+
+        var codePanel = dialog.FindControl<StackPanel>("CodePanel")!;
+        await WaitUntilAsync(() => codePanel.IsVisible);
+        codePanel.IsVisible.Should().BeTrue();
+        helpPanel.IsVisible.Should().BeFalse();
+        dialog.FindControl<Button>("ConfirmButton")!.IsVisible.Should().BeTrue();
+
+        dialog.Close(false);
+    }
+
+    [AvaloniaFact]
+    public async Task WhenNothingIsListening_SaysKeePassCouldNotBeReached_WithoutTheOriginSteps()
+    {
+        var pairingStore = new KeePassPairingStore(TempDbPath(), NullLogger<KeePassPairingStore>.Instance);
+        var owner = new Window();
+        owner.Show();
+        var port = GetFreeTcpPort();
+        var dialog = new KeePassPairingDialog(port, pairingStore, NullLogger<KeePassRpcClient>.Instance);
+        _ = dialog.ShowDialog<bool>(owner);
+
+        var retry = dialog.FindControl<Button>("RetryButton")!;
+        await WaitUntilAsync(() => retry.IsVisible);
+
+        retry.IsVisible.Should().BeTrue();
+        dialog.FindControl<TextBlock>("StatusText")!.Text.Should().Be("Could not reach KeePass.");
+        dialog.FindControl<TextBlock>("ErrorText")!.Text.Should().Contain($"port {port}");
+        dialog.FindControl<StackPanel>("OriginHelpPanel")!.IsVisible.Should().BeFalse("KeePass isn't running, so its settings aren't the problem");
+
+        dialog.Close(false);
+    }
+
+    private static async Task WaitUntilAsync(Func<bool> condition)
+    {
+        var deadline = DateTime.UtcNow + TimeSpan.FromSeconds(5);
+        while (!condition() && DateTime.UtcNow < deadline)
+            await Task.Delay(20);
+    }
+
     private static string TempDbPath() => Path.Combine(Path.GetTempPath(), $"polyterm-test-{Guid.NewGuid():N}.db");
 
     private static int GetFreeTcpPort()
@@ -133,6 +194,9 @@ file sealed class FakeKeePassPairingServer : IDisposable
     public int Port { get; }
     public string? PairedSharedKeyHex { get; private set; }
 
+    /// <summary>Behave like a KeePassRPC whose permitted origins don't include PolyTerm's (issue #497).</summary>
+    public bool RejectOrigin { get; set; }
+
     public FakeKeePassPairingServer(string pairingCode)
     {
         _pairingCode = pairingCode;
@@ -155,16 +219,28 @@ file sealed class FakeKeePassPairingServer : IDisposable
             }
 
             if (!ctx.Request.IsWebSocketRequest) { ctx.Response.StatusCode = 400; ctx.Response.Close(); continue; }
+
+            // Like KeePassRPC (issue #497): any origin gets a socket; one it doesn't permit has its first message answered by closing it.
             var origin = ctx.Request.Headers["Origin"];
-            if (string.IsNullOrEmpty(origin) || !origin.StartsWith("polyterm://", StringComparison.Ordinal))
-            {
-                ctx.Response.StatusCode = 403;
-                ctx.Response.Close();
-                continue;
-            }
+            var permitted = !RejectOrigin && !string.IsNullOrEmpty(origin) && origin.StartsWith("polyterm://", StringComparison.Ordinal);
 
             var wsCtx = await ctx.AcceptWebSocketAsync(null).ConfigureAwait(false);
-            _ = Task.Run(() => HandleConnectionAsync(wsCtx.WebSocket));
+            _ = permitted
+                ? Task.Run(() => HandleConnectionAsync(wsCtx.WebSocket))
+                : Task.Run(() => CloseOnFirstMessageAsync(wsCtx.WebSocket));
+        }
+    }
+
+    private async Task CloseOnFirstMessageAsync(WebSocket ws)
+    {
+        try
+        {
+            await ReceiveTextAsync(ws, _cts.Token).ConfigureAwait(false);
+            await ws.CloseOutputAsync(WebSocketCloseStatus.NormalClosure, null, _cts.Token).ConfigureAwait(false);
+        }
+        catch (Exception ex) when (ex is WebSocketException or OperationCanceledException or ObjectDisposedException)
+        {
+            // The client hung up first; nothing to do.
         }
     }
 

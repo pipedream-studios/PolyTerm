@@ -10,7 +10,17 @@ using Microsoft.Extensions.Logging;
 namespace PolyTerm.Engine.Credentials;
 
 /// <summary>Thrown for any KeePassRPC-level failure (protocol error, MAC mismatch, unexpected message shape).</summary>
-public sealed class KeePassRpcException(string message) : Exception(message);
+public class KeePassRpcException(string message) : Exception(message);
+
+/// <summary>
+/// KeePass accepted the WebSocket and then closed it in reply to the first pairing message without answering: what
+/// KeePassRPC does when PolyTerm's <see cref="KeePassRpcClient.OriginHeaderValue"/> isn't in its permitted origins
+/// (issue #497). The fix is <see cref="KeePassRpcClient.PermittedOriginsConfigItem"/> in KeePass's config file.
+/// </summary>
+public sealed class KeePassOriginNotPermittedException(string message) : KeePassRpcException(message);
+
+/// <summary>KeePass closed the connection while PolyTerm was waiting for its reply.</summary>
+internal sealed class KeePassConnectionClosedException(string message) : KeePassRpcException(message);
 
 /// <summary>Outcome of <see cref="KeePassRpcClient.CompletePairingAsync"/>.</summary>
 public sealed record KeePassPairingResult(bool Success, string? SharedKeyHex, string? ErrorMessage);
@@ -26,17 +36,42 @@ public sealed record KeePassLoginEntry(string Uuid, string Title, string? Userna
 /// (<c>SRP.cs</c>, <c>KeePassRPCClient.cs</c>, <c>KeyChallengeResponse.cs</c>), not reverse-engineered —
 /// see issue #120's plan for the exact files read.
 ///
-/// <b>Setup requirement</b>: KeePassRPC only accepts WebSocket connections whose <c>Origin</c> header
-/// starts with one of its permitted-origins list, which defaults to browser-extension URI schemes only
-/// (<c>chrome-extension://</c> etc. — see <c>KeePassRPCExt.DeterminePermittedOrigins</c>). A desktop
-/// client like PolyTerm has no such origin by default, so pairing will silently fail (KeePassRPC just
-/// never registers the connection) unless the user adds <see cref="OriginHeaderValue"/> to
-/// "Allowed Origins" in KeePass's Tools → KeePassRPC Options first.
+/// <b>Setup requirement</b> (issue #497): KeePassRPC only serves WebSockets whose <c>Origin</c> starts with one of
+/// its permitted origins, which by default are browser-extension schemes only (<see cref="KeePassRpcDefaultOrigins"/>;
+/// <c>KeePassRPCExt.DeterminePermittedOrigins</c>). It accepts the socket from any origin, then closes it in reply to
+/// the first message. KeePassRPC has no setting for this in its options window: the list is the hidden KeePass config
+/// item <see cref="PermittedOriginsConfigKey"/>, which replaces the defaults. That is the way Kee's own staff document
+/// for other clients (Kee forum, "Configuring KeePassRPC permitted websocket origins", 2020). PolyTerm doesn't send a
+/// browser-extension origin instead: Kee doesn't endorse it (decided 2026-12-04, issue #497).
 /// </summary>
 public sealed class KeePassRpcClient : IAsyncDisposable
 {
-    /// <summary>Origin header PolyTerm sends — must be added to KeePassRPC's "Allowed Origins" option before pairing will work.</summary>
+    /// <summary>The Origin PolyTerm sends. KeePassRPC must permit <see cref="PermittedOriginPrefix"/> before pairing works.</summary>
     public const string OriginHeaderValue = "polyterm://app";
+
+    /// <summary>What to add to KeePassRPC's permitted origins (it matches origins by prefix).</summary>
+    public const string PermittedOriginPrefix = "polyterm://";
+
+    /// <summary>KeePass's custom config key that holds KeePassRPC's permitted origins: one comma-separated value.</summary>
+    public const string PermittedOriginsConfigKey = "KeePassRPC.webSocket.permittedOrigins";
+
+    /// <summary>KeePassRPC 2.0.2's permitted origins when <see cref="PermittedOriginsConfigKey"/> isn't set: browser extensions only.</summary>
+    public static readonly IReadOnlyList<string> KeePassRpcDefaultOrigins =
+        ["resource://gre-resources", "ms-browser-extension://", "safari-web-extension://", "moz-extension://", "chrome-extension://"];
+
+    /// <summary>
+    /// The item to add inside <c>&lt;Custom&gt;</c> in KeePass's config file (<c>/Configuration/Custom/Item</c>) so
+    /// KeePassRPC permits PolyTerm. It keeps <see cref="KeePassRpcDefaultOrigins"/>, since setting the key replaces them
+    /// and the Kee browser extension would stop connecting. No spaces or quotes: KeePassRPC splits the value on commas
+    /// and doesn't trim, so either would break the first or last origin.
+    /// </summary>
+    public static string PermittedOriginsConfigItem =>
+        $"""
+         <Item>
+           <Key>{PermittedOriginsConfigKey}</Key>
+           <Value>{string.Join(",", KeePassRpcDefaultOrigins.Append(PermittedOriginPrefix))}</Value>
+         </Item>
+         """;
 
     // KeePassRPC's SRP-6 group parameters are fixed constants, not the standard RFC 5054 group, and k
     // is a fixed constant too (not H(N,g) as in real SRP-6a) - see SRP.cs's constructor. Both sides
@@ -112,7 +147,16 @@ public sealed class KeePassRpcClient : IAsyncDisposable
             Srp = new KprpcSrpParams { I = clientId, A = ToKprpcHex(publicA), Stage = "identifyToServer", SecurityLevel = 2 },
         }, ct).ConfigureAwait(false);
 
-        var response = await ReceiveAsync(ct).ConfigureAwait(false);
+        KprpcMessage response;
+        try
+        {
+            response = await ReceiveAsync(ct).ConfigureAwait(false);
+        }
+        catch (KeePassConnectionClosedException)
+        {
+            // KeePassRPC accepted the socket, then closed it instead of answering: its origin check (issue #497).
+            throw new KeePassOriginNotPermittedException("KeePass closed the connection without answering: KeePassRPC isn't set up to accept PolyTerm.");
+        }
         ThrowIfError(response);
 
         if (response.Srp is not { Stage: "identifyToClient" } srp || string.IsNullOrEmpty(srp.Salt) || string.IsNullOrEmpty(srp.B))
@@ -437,9 +481,16 @@ public sealed class KeePassRpcClient : IAsyncDisposable
         WebSocketReceiveResult result;
         do
         {
-            result = await _ws!.ReceiveAsync(buffer, ct).ConfigureAwait(false);
+            try
+            {
+                result = await _ws!.ReceiveAsync(buffer, ct).ConfigureAwait(false);
+            }
+            catch (WebSocketException ex) when (ex.WebSocketErrorCode == WebSocketError.ConnectionClosedPrematurely)
+            {
+                throw new KeePassConnectionClosedException("KeePass closed the connection unexpectedly.");
+            }
             if (result.MessageType == WebSocketMessageType.Close)
-                throw new KeePassRpcException("KeePass closed the connection unexpectedly.");
+                throw new KeePassConnectionClosedException("KeePass closed the connection unexpectedly.");
             ms.Write(buffer, 0, result.Count);
         } while (!result.EndOfMessage);
 

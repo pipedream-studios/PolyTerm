@@ -155,14 +155,48 @@ public sealed class KeePassRpcClientTests
     }
 
     [Fact]
-    public async Task ConnectAsync_Throws_WhenTheServerRejectsTheOrigin()
+    public async Task BeginPairingAsync_ThrowsOriginNotPermitted_WhenKeePassClosesTheConnectionInsteadOfAnswering()
     {
+        // Real KeePassRPC (issue #497): the socket opens from any origin; the first message from one it doesn't permit is answered by closing it.
         using var server = new FakeKeePassRpcServer(PairingCode) { RejectOrigin = true };
         await using var client = new KeePassRpcClient(server.Port, NullLogger<KeePassRpcClient>.Instance);
+        await client.ConnectAsync(TestContext.Current.CancellationToken);
 
-        var act = async () => await client.ConnectAsync();
+        var act = async () => await client.BeginPairingAsync("PolyTerm", "PolyTerm", "test", TestContext.Current.CancellationToken);
 
-        await act.Should().ThrowAsync<Exception>("a real KeePassRPC install rejects unrecognised Origins the same way, before ever upgrading the connection");
+        await act.Should().ThrowAsync<KeePassOriginNotPermittedException>();
+    }
+
+    [Fact]
+    public async Task ConnectAsync_Throws_WhenNothingIsListening()
+    {
+        await using var client = new KeePassRpcClient(GetFreeTcpPort(), NullLogger<KeePassRpcClient>.Instance);
+
+        var act = async () => await client.ConnectAsync(TestContext.Current.CancellationToken);
+
+        await act.Should().ThrowAsync<WebSocketException>();
+    }
+
+    [Fact]
+    public void PermittedOriginsConfigItem_KeepsTheBrowserOrigins_AndAddsPolyTerm_WithoutSpacesOrQuotes()
+    {
+        var item = System.Xml.Linq.XElement.Parse(KeePassRpcClient.PermittedOriginsConfigItem);
+
+        item.Name.LocalName.Should().Be("Item");
+        item.Element("Key")!.Value.Should().Be("KeePassRPC.webSocket.permittedOrigins");
+        var value = item.Element("Value")!.Value;
+        value.Should().Be("resource://gre-resources,ms-browser-extension://,safari-web-extension://,moz-extension://,chrome-extension://,polyterm://",
+            "KeePassRPC splits the value on commas without trimming, and setting it replaces its browser defaults");
+        KeePassRpcClient.OriginHeaderValue.Should().StartWith(KeePassRpcClient.PermittedOriginPrefix, "KeePassRPC matches origins by prefix");
+    }
+
+    private static int GetFreeTcpPort()
+    {
+        var listener = new System.Net.Sockets.TcpListener(IPAddress.Loopback, 0);
+        listener.Start();
+        var port = ((IPEndPoint)listener.LocalEndpoint).Port;
+        listener.Stop();
+        return port;
     }
 }
 
@@ -218,16 +252,28 @@ file sealed class FakeKeePassRpcServer : IDisposable
                 continue;
             }
 
+            // Like KeePassRPC (KeePassRPCServer.InitSocket, KeePassRPCExt.MessageRPCClientConnection): any origin gets a
+            // socket, but one it doesn't permit is never registered, so its first message is answered by closing it.
             var origin = ctx.Request.Headers["Origin"];
-            if (RejectOrigin || string.IsNullOrEmpty(origin) || !origin.StartsWith("polyterm://", StringComparison.Ordinal))
-            {
-                ctx.Response.StatusCode = 403;
-                ctx.Response.Close();
-                continue;
-            }
+            var permitted = !RejectOrigin && !string.IsNullOrEmpty(origin) && origin.StartsWith("polyterm://", StringComparison.Ordinal);
 
             var wsCtx = await ctx.AcceptWebSocketAsync(null).ConfigureAwait(false);
-            _ = Task.Run(() => HandleConnectionAsync(wsCtx.WebSocket));
+            _ = permitted
+                ? Task.Run(() => HandleConnectionAsync(wsCtx.WebSocket))
+                : Task.Run(() => CloseOnFirstMessageAsync(wsCtx.WebSocket));
+        }
+    }
+
+    private async Task CloseOnFirstMessageAsync(WebSocket ws)
+    {
+        try
+        {
+            await ReceiveTextAsync(ws, _cts.Token).ConfigureAwait(false);
+            await ws.CloseOutputAsync(WebSocketCloseStatus.NormalClosure, null, _cts.Token).ConfigureAwait(false);
+        }
+        catch (Exception ex) when (ex is WebSocketException or OperationCanceledException or ObjectDisposedException)
+        {
+            // The client hung up first; nothing to do.
         }
     }
 
