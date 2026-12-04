@@ -251,6 +251,7 @@ notarized, so the first launch needs System Settings → Privacy & Security → 
 | [`docs/architecture.md`](docs/architecture.md) | How the layers fit together, project-by-project |
 | [`docs/protocols.md`](docs/protocols.md) | How to add a new protocol module |
 | [`docs/storage.md`](docs/storage.md) | Profile/settings/credential storage model |
+| [`docs/keepass.md`](docs/keepass.md) | Setting up KeePass and KeePassRPC so PolyTerm can pair with them |
 | [`docs/icon-sets.md`](docs/icon-sets.md) | The icon set format, its limits, and updating the Lucide set |
 | [`docs/toolbars.md`](docs/toolbars.md) | The saved toolbar layout format and its rules |
 | [`docs/testing.md`](docs/testing.md) | Testing strategy and what's verified vs. still open |

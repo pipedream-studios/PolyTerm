@@ -10,7 +10,17 @@ using Microsoft.Extensions.Logging;
 namespace PolyTerm.Engine.Credentials;
 
 /// <summary>Thrown for any KeePassRPC-level failure (protocol error, MAC mismatch, unexpected message shape).</summary>
-public sealed class KeePassRpcException(string message) : Exception(message);
+public class KeePassRpcException(string message) : Exception(message);
+
+/// <summary>
+/// KeePass accepted the WebSocket and then closed it in reply to the first pairing message without answering: what
+/// KeePassRPC does when PolyTerm's <see cref="KeePassRpcClient.OriginHeaderValue"/> isn't in its permitted origins
+/// (issue #497). The fix is <see cref="KeePassRpcClient.PermittedOriginsConfigItem"/> in KeePass's config file.
+/// </summary>
+public sealed class KeePassOriginNotPermittedException(string message) : KeePassRpcException(message);
+
+/// <summary>KeePass closed the connection while PolyTerm was waiting for its reply.</summary>
+internal sealed class KeePassConnectionClosedException(string message) : KeePassRpcException(message);
 
 /// <summary>Outcome of <see cref="KeePassRpcClient.CompletePairingAsync"/>.</summary>
 public sealed record KeePassPairingResult(bool Success, string? SharedKeyHex, string? ErrorMessage);
@@ -26,17 +36,42 @@ public sealed record KeePassLoginEntry(string Uuid, string Title, string? Userna
 /// (<c>SRP.cs</c>, <c>KeePassRPCClient.cs</c>, <c>KeyChallengeResponse.cs</c>), not reverse-engineered —
 /// see issue #120's plan for the exact files read.
 ///
-/// <b>Setup requirement</b>: KeePassRPC only accepts WebSocket connections whose <c>Origin</c> header
-/// starts with one of its permitted-origins list, which defaults to browser-extension URI schemes only
-/// (<c>chrome-extension://</c> etc. — see <c>KeePassRPCExt.DeterminePermittedOrigins</c>). A desktop
-/// client like PolyTerm has no such origin by default, so pairing will silently fail (KeePassRPC just
-/// never registers the connection) unless the user adds <see cref="OriginHeaderValue"/> to
-/// "Allowed Origins" in KeePass's Tools → KeePassRPC Options first.
+/// <b>Setup requirement</b> (issue #497): KeePassRPC only serves WebSockets whose <c>Origin</c> starts with one of
+/// its permitted origins, which by default are browser-extension schemes only (<see cref="KeePassRpcDefaultOrigins"/>;
+/// <c>KeePassRPCExt.DeterminePermittedOrigins</c>). It accepts the socket from any origin, then closes it in reply to
+/// the first message. KeePassRPC has no setting for this in its options window: the list is the hidden KeePass config
+/// item <see cref="PermittedOriginsConfigKey"/>, which replaces the defaults. That is the way Kee's own staff document
+/// for other clients (Kee forum, "Configuring KeePassRPC permitted websocket origins", 2020). PolyTerm doesn't send a
+/// browser-extension origin instead: Kee doesn't endorse it (decided 2026-12-04, issue #497).
 /// </summary>
 public sealed class KeePassRpcClient : IAsyncDisposable
 {
-    /// <summary>Origin header PolyTerm sends — must be added to KeePassRPC's "Allowed Origins" option before pairing will work.</summary>
+    /// <summary>The Origin PolyTerm sends. KeePassRPC must permit <see cref="PermittedOriginPrefix"/> before pairing works.</summary>
     public const string OriginHeaderValue = "polyterm://app";
+
+    /// <summary>What to add to KeePassRPC's permitted origins (it matches origins by prefix).</summary>
+    public const string PermittedOriginPrefix = "polyterm://";
+
+    /// <summary>KeePass's custom config key that holds KeePassRPC's permitted origins: one comma-separated value.</summary>
+    public const string PermittedOriginsConfigKey = "KeePassRPC.webSocket.permittedOrigins";
+
+    /// <summary>KeePassRPC 2.0.2's permitted origins when <see cref="PermittedOriginsConfigKey"/> isn't set: browser extensions only.</summary>
+    public static readonly IReadOnlyList<string> KeePassRpcDefaultOrigins =
+        ["resource://gre-resources", "ms-browser-extension://", "safari-web-extension://", "moz-extension://", "chrome-extension://"];
+
+    /// <summary>
+    /// The item to add inside <c>&lt;Custom&gt;</c> in KeePass's config file (<c>/Configuration/Custom/Item</c>) so
+    /// KeePassRPC permits PolyTerm. It keeps <see cref="KeePassRpcDefaultOrigins"/>, since setting the key replaces them
+    /// and the Kee browser extension would stop connecting. No spaces or quotes: KeePassRPC splits the value on commas
+    /// and doesn't trim, so either would break the first or last origin.
+    /// </summary>
+    public static string PermittedOriginsConfigItem =>
+        $"""
+         <Item>
+           <Key>{PermittedOriginsConfigKey}</Key>
+           <Value>{string.Join(",", KeePassRpcDefaultOrigins.Append(PermittedOriginPrefix))}</Value>
+         </Item>
+         """;
 
     // KeePassRPC's SRP-6 group parameters are fixed constants, not the standard RFC 5054 group, and k
     // is a fixed constant too (not H(N,g) as in real SRP-6a) - see SRP.cs's constructor. Both sides
@@ -45,6 +80,14 @@ public sealed class KeePassRpcClient : IAsyncDisposable
         "d4c7f8a2b32c11b8fba9581ec4ba4f1b04215642ef7355e37c0fc0443ef756ea2c6b8eeb755a1c723027663caa265ef785b8ff6a9b35227a52d86633dbdfca43");
     internal static readonly BigInteger G = 2;
     internal static readonly BigInteger K = ParseKprpcHex("b7867f1299da8cc24ab93e08986ebc4d6a478ad0");
+
+    /// <summary>
+    /// The security level PolyTerm asks for: 2, "medium", as Kee does. KeePassRPC checks the <c>securityLevel</c> of
+    /// <b>every</b> setup message, SRP and key alike, against its minimum (KeePass config
+    /// <c>KeePassRPC.SecurityLevelClientMinimum</c>, default 2; <c>KeePassRPCClient.KPRPCReceiveSetup</c>), and
+    /// answers <c>AUTH_CLIENT_SECURITY_LEVEL_TOO_LOW</c> to one that leaves it out.
+    /// </summary>
+    internal const int ClientSecurityLevel = 2;
 
     // Subset of KeePassRPC's featuresOffered - just enough to satisfy its version-mismatch tolerance
     // check (ClientSupportsRequiredFeatures) and to identify as a non-Kee client (KPRPC_GENERAL_CLIENTS
@@ -109,10 +152,19 @@ public sealed class KeePassRpcClient : IAsyncDisposable
             ClientDisplayName = displayName,
             ClientDisplayDescription = description,
             ClientTypeId = clientId,
-            Srp = new KprpcSrpParams { I = clientId, A = ToKprpcHex(publicA), Stage = "identifyToServer", SecurityLevel = 2 },
+            Srp = new KprpcSrpParams { I = clientId, A = ToKprpcHex(publicA), Stage = "identifyToServer", SecurityLevel = ClientSecurityLevel },
         }, ct).ConfigureAwait(false);
 
-        var response = await ReceiveAsync(ct).ConfigureAwait(false);
+        KprpcMessage response;
+        try
+        {
+            response = await ReceiveAsync(ct).ConfigureAwait(false);
+        }
+        catch (KeePassConnectionClosedException)
+        {
+            // KeePassRPC accepted the socket, then closed it instead of answering: its origin check (issue #497).
+            throw new KeePassOriginNotPermittedException("KeePass closed the connection without answering: KeePassRPC isn't set up to accept PolyTerm.");
+        }
         ThrowIfError(response);
 
         if (response.Srp is not { Stage: "identifyToClient" } srp || string.IsNullOrEmpty(srp.Salt) || string.IsNullOrEmpty(srp.B))
@@ -142,12 +194,17 @@ public sealed class KeePassRpcClient : IAsyncDisposable
         {
             Protocol = "setup",
             Version = 0,
-            Srp = new KprpcSrpParams { M = m, Stage = "proofToServer" },
+            Srp = new KprpcSrpParams { M = m, Stage = "proofToServer", SecurityLevel = ClientSecurityLevel },
         }, ct).ConfigureAwait(false);
 
         var response = await ReceiveAsync(ct).ConfigureAwait(false);
         if (response.Error is not null)
-            return new KeePassPairingResult(false, null, DescribeError(response.Error));
+        {
+            // KeePassRPC's SRP.Authenticate: a proof that doesn't match means the code typed wasn't the one KeePass showed.
+            return new KeePassPairingResult(false, null, response.Error.Code == "AUTH_FAILED"
+                ? "The code was probably wrong: KeePass didn't accept it. Type it again exactly as KeePass shows it."
+                : DescribeError(response.Error));
+        }
 
         if (response.Srp is not { Stage: "proofToClient" } srp || string.IsNullOrEmpty(srp.M2))
             return new KeePassPairingResult(false, null, "Unexpected response from KeePass while finishing pairing.");
@@ -167,7 +224,7 @@ public sealed class KeePassRpcClient : IAsyncDisposable
             Protocol = "setup",
             Version = 0,
             Features = OfferedFeatures,
-            Key = new KprpcKeyParams { Username = clientId, SecurityLevel = 2 },
+            Key = new KprpcKeyParams { Username = clientId, SecurityLevel = ClientSecurityLevel },
         }, ct).ConfigureAwait(false);
 
         var challenge = await ReceiveAsync(ct).ConfigureAwait(false);
@@ -185,7 +242,7 @@ public sealed class KeePassRpcClient : IAsyncDisposable
         {
             Protocol = "setup",
             Version = 0,
-            Key = new KprpcKeyParams { Cc = cc, Cr = cr },
+            Key = new KprpcKeyParams { Cc = cc, Cr = cr, SecurityLevel = ClientSecurityLevel },
         }, ct).ConfigureAwait(false);
 
         var proof = await ReceiveAsync(ct).ConfigureAwait(false);
@@ -202,11 +259,29 @@ public sealed class KeePassRpcClient : IAsyncDisposable
     /// <summary>Recursively walks every group from the database root and returns every entry found. Must be called after a successful <see cref="AuthenticateAsync"/>.</summary>
     public async Task<IReadOnlyList<KeePassLoginEntry>> BrowseAllEntriesAsync(string sharedKeyHex, CancellationToken ct = default)
     {
-        var root = await CallJsonRpcAsync(sharedKeyHex, "GetRoot", [], ct).ConfigureAwait(false);
-        var rootUuid = root.GetProperty("UniqueID").GetString()
-            ?? throw new KeePassRpcException("KeePass returned a root group with no UniqueID.");
-
         var entries = new List<KeePassLoginEntry>();
+        await foreach (var e in WalkEntriesAsync(sharedKeyHex, ct).ConfigureAwait(false))
+            entries.Add(new KeePassLoginEntry(e.Uuid, e.Title, e.Username));
+        return entries;
+    }
+
+    // KeePassRPC writes its JSON with Jayrock, which camel-cases member names (CustomTypeDescriptor.ChooseName), so
+    // Group.UniqueID arrives as "uniqueID", and exports enums as their names, so a FormField's type is "FFTpassword".
+    private const string UniqueIdName = "uniqueID";
+    private const string TitleName = "title";
+    private const string UsernameValueName = "usernameValue";
+    private const string FormFieldListName = "formFieldList";
+
+    /// <summary>One entry from <c>GetAllChildEntries</c>, with what PolyTerm uses from it.</summary>
+    private sealed record WalkedEntry(string Uuid, string Title, string? Username, string? Password);
+
+    /// <summary>Walks every group from the database root (KeePassRPC has no get-entry-by-UUID method) and yields every entry.</summary>
+    private async IAsyncEnumerable<WalkedEntry> WalkEntriesAsync(string sharedKeyHex, [System.Runtime.CompilerServices.EnumeratorCancellation] CancellationToken ct)
+    {
+        var root = await CallJsonRpcAsync(sharedKeyHex, "GetRoot", [], ct).ConfigureAwait(false);
+        var rootUuid = (root.ValueKind == JsonValueKind.Object && root.TryGetProperty(UniqueIdName, out var r) ? r.GetString() : null)
+            ?? throw new KeePassRpcException("KeePass returned no root group. Is a database open in KeePass?");
+
         var groupUuids = new Queue<string>();
         groupUuids.Enqueue(rootUuid);
         var visited = new HashSet<string>();
@@ -217,69 +292,68 @@ public sealed class KeePassRpcClient : IAsyncDisposable
             if (!visited.Add(uuid)) continue;
 
             var childGroups = await CallJsonRpcAsync(sharedKeyHex, "GetChildGroups", [uuid], ct).ConfigureAwait(false);
-            foreach (var g in childGroups.EnumerateArray())
-                if (g.TryGetProperty("UniqueID", out var childUuid) && childUuid.GetString() is { Length: > 0 } cu)
-                    groupUuids.Enqueue(cu);
+            if (childGroups.ValueKind == JsonValueKind.Array)
+                foreach (var g in childGroups.EnumerateArray())
+                    if (g.TryGetProperty(UniqueIdName, out var childUuid) && childUuid.GetString() is { Length: > 0 } cu)
+                        groupUuids.Enqueue(cu);
 
             var childEntries = await CallJsonRpcAsync(sharedKeyHex, "GetAllChildEntries", [uuid], ct).ConfigureAwait(false);
+            if (childEntries.ValueKind != JsonValueKind.Array) continue;
             foreach (var e in childEntries.EnumerateArray())
             {
-                var entryUuid = e.GetProperty("UniqueID").GetString();
-                if (string.IsNullOrEmpty(entryUuid)) continue;
-                var title = e.TryGetProperty("Title", out var t) ? t.GetString() ?? "" : "";
-                var username = e.TryGetProperty("UsernameValue", out var u) ? u.GetString() : null;
-                entries.Add(new KeePassLoginEntry(entryUuid, title, username));
+                if (!e.TryGetProperty(UniqueIdName, out var idEl) || idEl.GetString() is not { Length: > 0 } entryUuid) continue;
+                var title = e.TryGetProperty(TitleName, out var t) ? t.GetString() ?? "" : "";
+                var (username, password) = ReadLoginFields(e);
+                yield return new WalkedEntry(entryUuid, title, username, password);
+            }
+        }
+    }
+
+    /// <summary>
+    /// The KeePass username and password of an entry. With full details (<c>GetAllChildEntries</c>), KeePassRPC leaves
+    /// <c>usernameValue</c> empty and puts both in <c>formFieldList</c>: the fields it names "KeePass username" (type
+    /// <c>FFTusername</c>) and "KeePass password" (<c>FFTpassword</c>), with placeholders resolved
+    /// (<c>KeePassRPCService.DTOV1.GetEntryFromPwEntry</c>). A field is matched by that display name first, then by type.
+    /// </summary>
+    private static (string? Username, string? Password) ReadLoginFields(JsonElement entry)
+    {
+        string? username = null, password = null, firstUsernameType = null, firstPasswordType = null;
+        if (entry.TryGetProperty(FormFieldListName, out var fields) && fields.ValueKind == JsonValueKind.Array)
+        {
+            foreach (var field in fields.EnumerateArray())
+            {
+                var value = field.TryGetProperty("value", out var v) && v.ValueKind == JsonValueKind.String ? v.GetString() : null;
+                var displayName = field.TryGetProperty("displayName", out var d) && d.ValueKind == JsonValueKind.String ? d.GetString() : null;
+                var type = field.TryGetProperty("type", out var ty) ? ty : default;
+                if (displayName == "KeePass username") username ??= value;
+                else if (displayName == "KeePass password") password ??= value;
+                if (IsFieldType(type, "FFTusername", 1)) firstUsernameType ??= value;
+                else if (IsFieldType(type, "FFTpassword", 3)) firstPasswordType ??= value;
             }
         }
 
-        return entries;
+        username ??= firstUsernameType;
+        password ??= firstPasswordType;
+        if (string.IsNullOrEmpty(username) && entry.TryGetProperty(UsernameValueName, out var u) && u.ValueKind == JsonValueKind.String)
+            username = u.GetString();
+        return (string.IsNullOrEmpty(username) ? null : username, password);
     }
+
+    // FormFieldType { FFTradio, FFTusername, FFTtext, FFTpassword, FFTselect, FFTcheckbox }: Jayrock sends the name; a number is accepted too.
+    private static bool IsFieldType(JsonElement type, string name, int number) =>
+        type.ValueKind switch
+        {
+            JsonValueKind.String => type.GetString() == name,
+            JsonValueKind.Number => type.GetInt32() == number,
+            _ => false,
+        };
 
     /// <summary>Finds a single entry by UUID (re-walking the group tree, since KeePassRPC has no get-entry-by-UUID method) and extracts its username/password from its form fields.</summary>
     public async Task<(string? Username, string? Password)?> ResolveEntryAsync(string sharedKeyHex, string uuid, CancellationToken ct = default)
     {
-        var root = await CallJsonRpcAsync(sharedKeyHex, "GetRoot", [], ct).ConfigureAwait(false);
-        var rootUuid = root.GetProperty("UniqueID").GetString()
-            ?? throw new KeePassRpcException("KeePass returned a root group with no UniqueID.");
-
-        var groupUuids = new Queue<string>();
-        groupUuids.Enqueue(rootUuid);
-        var visited = new HashSet<string>();
-
-        while (groupUuids.Count > 0)
-        {
-            var groupUuid = groupUuids.Dequeue();
-            if (!visited.Add(groupUuid)) continue;
-
-            var childGroups = await CallJsonRpcAsync(sharedKeyHex, "GetChildGroups", [groupUuid], ct).ConfigureAwait(false);
-            foreach (var g in childGroups.EnumerateArray())
-                if (g.TryGetProperty("UniqueID", out var childUuid) && childUuid.GetString() is { Length: > 0 } cu)
-                    groupUuids.Enqueue(cu);
-
-            var childEntries = await CallJsonRpcAsync(sharedKeyHex, "GetAllChildEntries", [groupUuid], ct).ConfigureAwait(false);
-            foreach (var e in childEntries.EnumerateArray())
-            {
-                if (e.GetProperty("UniqueID").GetString() != uuid) continue;
-
-                var username = e.TryGetProperty("UsernameValue", out var u) ? u.GetString() : null;
-                string? password = null;
-                if (e.TryGetProperty("FormFieldList", out var fields) && fields.ValueKind == JsonValueKind.Array)
-                {
-                    foreach (var field in fields.EnumerateArray())
-                    {
-                        // FormFieldType.FFTpassword = 3 (FFTradio=0, FFTusername=1, FFTtext=2, FFTpassword=3, ...)
-                        if (field.TryGetProperty("Type", out var type) && type.ValueKind == JsonValueKind.Number && type.GetInt32() == 3
-                            && field.TryGetProperty("Value", out var val))
-                        {
-                            password = val.GetString();
-                            break;
-                        }
-                    }
-                }
-                return (username, password);
-            }
-        }
-
+        await foreach (var e in WalkEntriesAsync(sharedKeyHex, ct).ConfigureAwait(false))
+            if (e.Uuid == uuid)
+                return (e.Username, e.Password);
         return null;
     }
 
@@ -437,9 +511,16 @@ public sealed class KeePassRpcClient : IAsyncDisposable
         WebSocketReceiveResult result;
         do
         {
-            result = await _ws!.ReceiveAsync(buffer, ct).ConfigureAwait(false);
+            try
+            {
+                result = await _ws!.ReceiveAsync(buffer, ct).ConfigureAwait(false);
+            }
+            catch (WebSocketException ex) when (ex.WebSocketErrorCode == WebSocketError.ConnectionClosedPrematurely)
+            {
+                throw new KeePassConnectionClosedException("KeePass closed the connection unexpectedly.");
+            }
             if (result.MessageType == WebSocketMessageType.Close)
-                throw new KeePassRpcException("KeePass closed the connection unexpectedly.");
+                throw new KeePassConnectionClosedException("KeePass closed the connection unexpectedly.");
             ms.Write(buffer, 0, result.Count);
         } while (!result.EndOfMessage);
 
@@ -455,9 +536,11 @@ public sealed class KeePassRpcClient : IAsyncDisposable
     }
 
     private static string DescribeError(KprpcError error) =>
-        error.MessageParams is { Length: > 0 }
-            ? $"KeePass rejected the request (code {error.Code}): {string.Join(", ", error.MessageParams)}"
-            : $"KeePass rejected the request (code {error.Code}).";
+        error.Code == "AUTH_CLIENT_SECURITY_LEVEL_TOO_LOW"
+            ? $"KeePass requires a higher security level than PolyTerm's ({ClientSecurityLevel}, medium): KeePassRPC's minimum is set to {error.MessageParams?.FirstOrDefault() ?? "something higher"}."
+            : error.MessageParams is { Length: > 0 }
+                ? $"KeePass rejected the request ({error.Code}): {string.Join(", ", error.MessageParams)}"
+                : $"KeePass rejected the request ({error.Code}).";
 
     public ValueTask DisposeAsync()
     {
@@ -521,7 +604,28 @@ public sealed class KeePassRpcClient : IAsyncDisposable
 
     private sealed class KprpcError
     {
-        public int Code { get; set; }
+        /// <summary>
+        /// KeePassRPC's <c>ErrorCode</c> name, such as <c>AUTH_FAILED</c>. KeePassRPC writes its JSON with Jayrock, which
+        /// exports an enum as its name (<c>ExportContext</c> falls back to <c>StringExporter</c>), not its number. A number
+        /// is read as its digits, in case another version sends one.
+        /// </summary>
+        [JsonConverter(typeof(KprpcErrorCodeConverter))]
+        public string? Code { get; set; }
         public string[]? MessageParams { get; set; }
+    }
+
+    private sealed class KprpcErrorCodeConverter : JsonConverter<string?>
+    {
+        public override string? Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options) =>
+            reader.TokenType switch
+            {
+                JsonTokenType.String => reader.GetString(),
+                JsonTokenType.Number => reader.GetInt64().ToString(CultureInfo.InvariantCulture),
+                JsonTokenType.Null => null,
+                _ => throw new JsonException($"Unexpected KeePassRPC error code token: {reader.TokenType}."),
+            };
+
+        public override void Write(Utf8JsonWriter writer, string? value, JsonSerializerOptions options) =>
+            writer.WriteStringValue(value);
     }
 }

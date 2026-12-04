@@ -1,4 +1,5 @@
 using Avalonia.Controls;
+using Avalonia.Input.Platform;
 using Avalonia.Interactivity;
 using Microsoft.Extensions.Logging;
 using PolyTerm.Engine.Credentials;
@@ -45,10 +46,26 @@ public sealed partial class KeePassPairingDialog : Window, IAsyncDisposable
     private async Task StartPairingAsync()
     {
         StatusText.Text = "Connecting to KeePass…";
+        ErrorText.IsVisible = false;
+        OriginHelpPanel.IsVisible = false;
+        RetryButton.IsVisible = false;
+        ConfirmButton.IsVisible = true;
+        ConfirmButton.IsEnabled = true;
         try
         {
             _client = new KeePassRpcClient(_port, _clientLogger);
-            await _client.ConnectAsync().ConfigureAwait(true);
+            try
+            {
+                await _client.ConnectAsync().ConfigureAwait(true);
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException)
+            {
+                // Refused outright: nothing is listening, so KeePass or its KeePassRPC plugin isn't running (or uses another port).
+                ShowStartFailure("Could not reach KeePass.",
+                    $"Nothing answered on port {_port}. Start KeePass with the KeePassRPC plugin, check that KeePassRPC uses port {_port} " +
+                    "(Tools → KeePassRPC (Kee) Options in KeePass), then click Try Again.");
+                return;
+            }
 
             StatusText.Text = "Requesting pairing — check KeePass for a popup asking to authorise this connection…";
             _pending = await _client.BeginPairingAsync(ClientId, "PolyTerm", "PolyTerm remote connections manager").ConfigureAwait(true);
@@ -57,13 +74,103 @@ public sealed partial class KeePassPairingDialog : Window, IAsyncDisposable
             CodePanel.IsVisible = true;
             CodeBox.Focus();
         }
+        catch (KeePassOriginNotPermittedException)
+        {
+            ShowStartFailure("KeePass refused PolyTerm's connection.", null);
+            ConfigFileText.Text = ConfigFileStep;
+            ConfigPathBox.Text = ConfigFilePath;
+            ConfigItemBox.Text = KeePassRpcClient.PermittedOriginsConfigItem;
+            OriginHelpPanel.IsVisible = true;
+        }
         catch (Exception ex)
         {
-            StatusText.Text = "Could not start pairing.";
-            ShowError($"{ex.Message} Make sure KeePass is running with the KeePassRPC plugin on port {_port}, and that " +
-                      $"\"{KeePassRpcClient.OriginHeaderValue}\" has been added to Allowed Origins under Tools → KeePassRPC Options.");
-            ConfirmButton.IsEnabled = false;
+            ShowStartFailure("Could not start pairing.", $"{ex.Message} Click Try Again to start over.");
         }
+    }
+
+    /// <summary>Step 2's text. <see cref="ConfigFilePath"/> is shown below it, selectable, with a button to open it.</summary>
+    internal static string ConfigFileStep => OperatingSystem.IsWindows()
+        ? "2. Open KeePass's settings file in a text editor. For an installed KeePass it's the file below; for a portable one, it's KeePass.config.xml next to KeePass.exe. If it isn't there yet, start and close KeePass once."
+        : "2. Open KeePass's settings file, below, in a text editor. If it isn't there yet, start and close KeePass once.";
+
+    /// <summary>
+    /// The config file of an installed KeePass, in full (keepass.info's configuration help): <c>%APPDATA%\KeePass</c> on
+    /// Windows, the XDG config folder elsewhere.
+    /// </summary>
+    internal static string ConfigFilePath
+    {
+        get
+        {
+            if (OperatingSystem.IsWindows())
+                return Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "KeePass", "KeePass.config.xml");
+            var xdg = Environment.GetEnvironmentVariable("XDG_CONFIG_HOME");
+            var configHome = string.IsNullOrEmpty(xdg)
+                ? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".config")
+                : xdg;
+            return Path.Combine(configHome, "KeePass", "KeePass.config.xml");
+        }
+    }
+
+    /// <summary>
+    /// How to open <paramref name="path"/> in a text editor. Windows: the file type's "edit" command if it has one,
+    /// otherwise Notepad, since <c>.xml</c> often opens in a browser (it does on the Windows test VM: Edge, with no "edit"
+    /// command). macOS: <c>open -t</c>, the default text editor. Linux: <c>xdg-open</c>.
+    /// </summary>
+    internal static System.Diagnostics.ProcessStartInfo TextEditorStartInfo(string path)
+    {
+        if (OperatingSystem.IsWindows())
+        {
+            var shell = new System.Diagnostics.ProcessStartInfo(path) { UseShellExecute = true };
+            if (shell.Verbs.Contains("edit", StringComparer.OrdinalIgnoreCase))
+            {
+                shell.Verb = "edit";
+                return shell;
+            }
+            return new System.Diagnostics.ProcessStartInfo("notepad.exe") { ArgumentList = { path } };
+        }
+        return OperatingSystem.IsMacOS()
+            ? new System.Diagnostics.ProcessStartInfo("open") { ArgumentList = { "-t", path } }
+            : new System.Diagnostics.ProcessStartInfo("xdg-open") { ArgumentList = { path } };
+    }
+
+    private void OpenConfigFile_Click(object? sender, RoutedEventArgs e)
+    {
+        var path = ConfigFilePath;
+        if (!File.Exists(path))
+        {
+            ShowError($"{path} isn't there yet. Start KeePass once and close it, then open it again. A portable KeePass keeps it next to KeePass.exe instead.");
+            return;
+        }
+        try
+        {
+            System.Diagnostics.Process.Start(TextEditorStartInfo(path))?.Dispose();
+        }
+        catch (Exception ex) when (ex is System.ComponentModel.Win32Exception or InvalidOperationException)
+        {
+            ShowError($"Couldn't open a text editor ({ex.Message}). Open {path} by hand.");
+        }
+    }
+
+    private void ShowStartFailure(string status, string? error)
+    {
+        StatusText.Text = status;
+        if (error is not null) ShowError(error);
+        ConfirmButton.IsVisible = false;
+        RetryButton.IsVisible = true;
+    }
+
+    private async void Retry_Click(object? sender, RoutedEventArgs e)
+    {
+        await DisposeAsync().ConfigureAwait(true);
+        _pending = null;
+        await StartPairingAsync().ConfigureAwait(true);
+    }
+
+    private async void CopyConfigItem_Click(object? sender, RoutedEventArgs e)
+    {
+        if (string.IsNullOrEmpty(ConfigItemBox.Text) || GetTopLevel(this)?.Clipboard is not { } clipboard) return;
+        await clipboard.SetTextAsync(ConfigItemBox.Text).ConfigureAwait(true);
+        CopyConfigItemButton.Content = "Copied";
     }
 
     private async void Confirm_Click(object? sender, RoutedEventArgs e)
