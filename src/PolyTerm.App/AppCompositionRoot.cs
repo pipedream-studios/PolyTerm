@@ -93,6 +93,13 @@ internal static class AppCompositionRoot
             action => Avalonia.Threading.Dispatcher.UIThread.Post(action),
             sp.GetRequiredService<ILogger<VaultStatusMonitor>>()));
 
+        // The status bar's keyring item (issue #489): only Linux's keyring has problems worth showing.
+        services.AddSingleton(sp => new KeyringStatusMonitor(
+            RuntimeInformation.IsOSPlatform(OSPlatform.Linux) ? new LinuxKeyring() : null,
+            () => DateTimeOffset.Now,
+            action => Avalonia.Threading.Dispatcher.UIThread.Post(action),
+            sp.GetRequiredService<ILogger<KeyringStatusMonitor>>()));
+
         // ViewModels
         services.AddTransient<MainViewModel>();
         services.AddTransient<ConnectionTreeViewModel>();

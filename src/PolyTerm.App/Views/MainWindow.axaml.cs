@@ -101,6 +101,10 @@ public sealed partial class MainWindow : Window
         // (issue #487). Both are no-ops unless KeePass is the active provider.
         _ = (DataContext as MainViewModel)?.Vault?.StartAsync();
         Activated += (_, _) => _ = (DataContext as MainViewModel)?.Vault?.OnWindowActivatedAsync();
+
+        // The keyring item's checks (issue #489): no-ops except on Linux, and cheap enough to run on every focus.
+        _ = (DataContext as MainViewModel)?.Keyring?.StartAsync();
+        Activated += (_, _) => _ = (DataContext as MainViewModel)?.Keyring?.OnWindowActivatedAsync();
     }
 
     /// <summary>
@@ -829,6 +833,40 @@ public sealed partial class MainWindow : Window
     private async void VaultSettings_Click(object? sender, RoutedEventArgs e) => await RunVaultActionAsync(VaultAction.OpenVaultProvider);
 
     private async void VaultStatus_ActionRequested(object? sender, VaultAction action) => await RunVaultActionAsync(action);
+
+    private async void KeyringStatus_ActionRequested(object? sender, VaultAction action) => await RunKeyringActionAsync(action);
+
+    /// <summary>
+    /// Runs one of the keyring item's actions (issue #489), then checks the keyring again. Never throws, since its
+    /// caller is async void.
+    /// </summary>
+    internal async Task RunKeyringActionAsync(VaultAction action)
+    {
+        var vm = DataContext as MainViewModel;
+        var monitor = vm?.Keyring;
+        try
+        {
+            switch (action)
+            {
+                case VaultAction.KeyringUnlock when monitor?.Keyring is { } keyring:
+                    // The keyring shows its own prompt; nothing to say if it was cancelled, the item still shows Locked.
+                    if (await keyring.UnlockAsync().ConfigureAwait(true)) vm?.ShowStatusNotice("Keyring unlocked");
+                    break;
+                case VaultAction.KeyringHelp when monitor?.State is { } state:
+                    var checkAgain = await new ConfirmDialog("Linux Keyring", KeyringStatusDescriber.Help(state),
+                        "Check Again", destructive: false).ShowDialog<bool>(this).ConfigureAwait(true);
+                    if (!checkAgain) return;
+                    break;
+            }
+
+            if (monitor is not null) await monitor.RefreshAsync().ConfigureAwait(true);
+        }
+        catch (Exception ex)
+        {
+            App.Services.GetService<ILogger<MainWindow>>()?.LogWarning(ex, "Keyring action {Action} failed.", action);
+            vm?.ShowStatusNotice($"{VaultStatusDescriber.Label(action).TrimEnd('…')} failed: {ex.Message}");
+        }
+    }
 
     /// <summary>
     /// Runs one of the vault item's actions (issue #487), then has the item read the vault again: Bitwarden reports

@@ -143,8 +143,9 @@
 
     <!-- Status bar: active connection count, then connection progress (every connect path reports
          here via MainViewModel.BeginConnecting). At the far right, the vault item (issue #487), then the
-         active tab's title left of it, with short-lived notices such as "Copied 12 characters to clipboard"
-         left of that. docs/status-bar.md describes it all. -->
+         keyring item left of it while the Linux keyring has a problem (issue #489), then the active tab's
+         title, with short-lived notices such as "Copied 12 characters to clipboard" left of that.
+         docs/status-bar.md describes it all. -->
     <Border DockPanel.Dock="Bottom" BorderThickness="0,1,0,0"
             BorderBrush="{DynamicResource SystemControlBackgroundBaseMediumBrush}"
             Padding="8,2">
@@ -164,6 +165,10 @@
         <views:VaultStatusItem x:Name="VaultStatus" DockPanel.Dock="Right" Margin="12,0,0,0"
                                VerticalAlignment="Center" DataContext="{Binding Vault}"
                                ActionRequested="VaultStatus_ActionRequested" />
+        <views:VaultStatusItem x:Name="KeyringStatus" DockPanel.Dock="Right" Margin="12,0,0,0"
+                               VerticalAlignment="Center" DataContext="{Binding Keyring}"
+                               ItemAutomationId="KeyringStatus"
+                               ActionRequested="KeyringStatus_ActionRequested" />
         <TextBlock DockPanel.Dock="Right" Text="{Binding ActiveTab.Title, FallbackValue=''}" FontSize="12"
                    Margin="16,0,0,0" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"
                    Foreground="{DynamicResource SystemControlForegroundBaseMediumBrush}" />

@@ -194,10 +194,14 @@ public sealed partial class MainViewModel : ViewModelBase
     /// <summary>The status bar's vault item (issue #487); null where nothing provides one, such as most tests.</summary>
     public Vault.VaultStatusMonitor? Vault { get; }
 
+    /// <summary>The status bar's keyring item (issue #489); null where nothing provides one, such as most tests.</summary>
+    public Vault.KeyringStatusMonitor? Keyring { get; }
+
     public MainViewModel(ISessionManager sessions, ConnectionTreeViewModel tree, McpBridge.McpConnectionReporter? mcp = null,
-        Vault.VaultStatusMonitor? vault = null)
+        Vault.VaultStatusMonitor? vault = null, Vault.KeyringStatusMonitor? keyring = null)
     {
         Vault = vault;
+        Keyring = keyring;
         // The vault's own changes, such as auto-unlock at start-up or KeePass stopping, show as notices (issue #488).
         vault?.AttachNotices(ShowStatusNotice);
         if (mcp is not null)
@@ -218,12 +222,13 @@ public sealed partial class MainViewModel : ViewModelBase
         _ = ConnectionTree.LoadCommand.ExecuteAsync(null);
     }
 
-    // A failed connection may have needed the vault, so the vault item checks it again (issue #487).
+    // A failed connection may have needed the vault or the keyring, so their items check again (issues #487, #489).
     private void OnConnectionError(object? sender, string message) =>
         Avalonia.Threading.Dispatcher.UIThread.Post(() =>
         {
             ConnectionError = message;
             _ = Vault?.OnConnectionFailedAsync();
+            _ = Keyring?.OnConnectionFailedAsync();
         });
 
     private void OnMcpConnectionFailed(object? sender, string message) =>
@@ -232,6 +237,7 @@ public sealed partial class MainViewModel : ViewModelBase
             ConnectionError = message;
             _keepConnectionError = true;
             _ = Vault?.OnConnectionFailedAsync();
+            _ = Keyring?.OnConnectionFailedAsync();
         });
 
     /// <summary>

@@ -3,11 +3,12 @@
              xmlns:vault="using:PolyTerm.App.Vault"
              xmlns:icons="using:PolyTerm.App.Icons"
              x:Class="PolyTerm.App.Views.VaultStatusItem"
-             x:DataType="vault:VaultStatusMonitor"
+             x:DataType="vault:IVaultStatusSource"
              IsVisible="{Binding HasStatus, FallbackValue=False}">
 
-  <!-- The status bar's vault item (issue #487): the active vault's state, coloured by the theme's status tokens.
-       Click runs the action that fits the state; right-click lists every action. -->
+  <!-- A status bar vault item: the active vault's state (issue #487), or the Linux keyring's when it has a problem
+       (issue #489), coloured by the theme's status tokens. Click runs the action that fits the state; right-click
+       lists every action. -->
   <UserControl.Styles>
     <Style Selector="Button#ItemButton">
       <Setter Property="Background" Value="Transparent" />

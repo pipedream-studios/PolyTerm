@@ -1,14 +1,15 @@
 # The status bar
 
 The strip along the bottom of the main window (`Views/MainWindow.axaml`, bound to `MainViewModel`).
-Only the vault item can be clicked.
+Only the vault and keyring items can be clicked.
 
 | Where | What | When |
 | --- | --- | --- |
 | Left | A green dot and "No active connections" / "1 active connection" / "N active connections" | Always. The dot only shows while something is connected |
 | Left, after that | An indeterminate progress bar and text such as "Connecting to …" | While a connection is being made (every connect path reports through `BeginConnecting`) |
 | Right edge | The [vault item](#the-vault-item): the credential vault's state | While KeePass or Bitwarden is the vault provider, or a change of provider is waiting for a restart |
-| Left of the vault item | The active tab's title, greyed | While a tab is open |
+| Left of the vault item | The [keyring item](#the-keyring-item): what's wrong with the Linux keyring | On Linux, while the keyring has a problem |
+| Left of those | The active tab's title, greyed | While a tab is open |
 | Left of the title | A short-lived notice in the accent colour, such as "Copied 12 characters to clipboard" | A few seconds after the event (`ShowStatusNotice`) |
 
 The connection error banner (`ConnectionErrorBanner`) sits just above the status bar, but isn't part
@@ -28,8 +29,8 @@ vault chosen in **View → Vault Provider…**, and acts on it.
   tokens, for the icon and the text. The icons are `vault.unlocked`, `vault.locked` and
   `vault.problem` from the [icon set](icon-sets.md).
 
-It's hidden when no external vault is chosen. The OS keychain, which is always on, doesn't show
-here.
+It's hidden when no external vault is chosen. The OS keychain, which is always on, has its own
+[keyring item](#the-keyring-item), shown only when it has a problem.
 
 ### Bitwarden
 
@@ -115,6 +116,45 @@ so, in the neutral colour, and a click opens Vault Provider:
 | To KeePass or Bitwarden | KeePass: restart to use / Bitwarden: restart to use |
 | From KeePass or Bitwarden to none | KeePass: restart to turn off / Bitwarden: restart to turn off |
 
+## The keyring item
+
+Added in [#489](https://github.com/pipedream-studios/PolyTerm/issues/489), part of
+[#486](https://github.com/pipedream-studios/PolyTerm/issues/486). PolyTerm always saves passwords in
+the OS keychain as well as in any external vault. On Linux that's the keyring (the Secret Service,
+through `secret-tool`), which can be missing or locked. This item shows when it is, and is hidden
+otherwise. It sits left of the vault item, so both can show at once (decided 2026-12-04).
+
+It looks and works like the vault item: click, right-click menu, tooltip and colours. Screen readers
+get "Linux keyring, *state*. Click: *action*".
+
+| Problem | Text | Colour | Click | Menu |
+| --- | --- | --- | --- | --- |
+| `secret-tool` isn't on the PATH | Keyring: secret-tool missing | Danger | What to Do… | What to Do…, Refresh Status |
+| Nothing provides the Secret Service, or there's no session bus | Keyring: Not available | Danger | What to Do… | What to Do…, Refresh Status |
+| No default keyring (the first save asks to create one) | Keyring: Not set up | Warning | What to Do… | What to Do…, Refresh Status |
+| The default keyring is locked | Keyring: Locked | Warning | Unlock Keyring… | Unlock Keyring…, Refresh Status |
+
+- **What to Do…** explains the problem and how to fix it, with **Check Again**.
+- **Unlock Keyring…** asks the keyring to show its own unlock prompt (GNOME's "Unlock Login
+  Keyring"), and says "Keyring unlocked" when it is. Cancelling the prompt leaves the item as it was.
+- **Not checked:** a keyring service that isn't running yet but can be started by D-Bus counts as
+  fine. The first `secret-tool` call starts it, and the next check sees its state; it isn't
+  started just to look at it.
+
+**How it's checked.** A few calls on the session bus, which never raise a prompt: whether
+`org.freedesktop.secrets` is running or can be started, `ReadAlias("default")` for the default
+keyring, and that keyring's `Locked` and `Label`. It runs at start-up, every time the window gains
+focus (closing a dialog that failed to save a password gives it focus back), after a connection fails,
+and after an action from the item. Checked on `polyterm-linux` (Ubuntu 24.04, GNOME Keyring) on
+2026-12-04, in every state above.
+
+**macOS and Windows** show nothing (checked 2026-12-04): macOS asks to unlock a locked login keychain
+itself, and Windows' Credential Manager has no lock.
+
+**Don't call `Prompt.Dismiss`.** On GNOME Keyring 46 it made the keyring daemon abort. If PolyTerm
+stops waiting for an unlock prompt, it closes its D-Bus connection instead, and the prompt stays for
+the user to answer.
+
 ## Code
 
 | Part | Where |
@@ -123,5 +163,8 @@ so, in the neutral colour, and a click opens Vault Provider:
 | Following changes, when KeePass is checked, and which changes give a notice | `Vault/VaultStatusMonitor.cs` |
 | How the automatic unlock went | `PolyTerm.Engine/Credentials/BitwardenApiClient.cs` (`TryAutoUnlockAsync`, `BitwardenAutoUnlockResult`) |
 | The KeePass check | `PolyTerm.Engine/Credentials/KeePassStatusChecker.cs`, shared with Vault Provider's status line |
-| The item | `Views/VaultStatusItem.axaml` |
-| Running an action | `MainWindow.RunVaultActionAsync` |
+| What each keyring problem shows, and the What to Do… text | `Vault/KeyringStatus.cs` (`KeyringStatusDescriber`) |
+| The keyring check and unlock, over D-Bus (Tmds.DBus.Protocol) | `Vault/LinuxKeyring.cs` |
+| When the keyring is checked | `Vault/KeyringStatusMonitor.cs` |
+| Both items | `Views/VaultStatusItem.axaml`, bound to an `IVaultStatusSource` |
+| Running an action | `MainWindow.RunVaultActionAsync`, `MainWindow.RunKeyringActionAsync` |
