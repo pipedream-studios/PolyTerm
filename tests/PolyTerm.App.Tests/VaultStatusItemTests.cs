@@ -22,7 +22,7 @@ public sealed class VaultStatusItemTests
         return monitor;
     }
 
-    private static (Window Window, VaultStatusItem Item, Button Button, List<VaultAction> Requested) Show(VaultStatusMonitor? monitor)
+    private static (Window Window, VaultStatusItem Item, Button Button, List<VaultAction> Requested) Show(IVaultStatusSource? monitor)
     {
         var item = new VaultStatusItem { DataContext = monitor };
         var requested = new List<VaultAction>();
@@ -84,5 +84,32 @@ public sealed class VaultStatusItemTests
         var (window2, item2, _, _) = Show(null);
         item2.IsVisible.Should().BeFalse();
         window2.Close();
+    }
+
+    private sealed class LockedKeyring : IKeyringService
+    {
+        public Task<KeyringState> CheckAsync(CancellationToken ct = default) =>
+            Task.FromResult(new KeyringState(KeyringProblem.Locked, "Login"));
+
+        public Task<bool> UnlockAsync(CancellationToken ct = default) => Task.FromResult(true);
+    }
+
+    [AvaloniaFact]
+    public async Task ShowsTheKeyring_WithItsOwnAutomationId_AndAsksForUnlock()
+    {
+        using var monitor = new KeyringStatusMonitor(new LockedKeyring(), () => DateTimeOffset.Now, action => action());
+        await monitor.StartAsync();
+        var (window, item, button, requested) = Show(monitor);
+        item.ItemAutomationId = "KeyringStatus";
+
+        item.IsVisible.Should().BeTrue();
+        item.FindControl<TextBlock>("ItemText")!.Text.Should().Be("Keyring: Locked");
+        button.Classes.Should().Contain("warning");
+        AutomationProperties.GetAutomationId(button).Should().Be("KeyringStatus");
+        AutomationProperties.GetName(button).Should().Be("Linux keyring, Keyring: Locked. Click: Unlock Keyring…");
+
+        button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        requested.Should().Equal(VaultAction.KeyringUnlock);
+        window.Close();
     }
 }

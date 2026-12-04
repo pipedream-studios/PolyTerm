@@ -1,3 +1,4 @@
+using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Interactivity;
 using PolyTerm.App.Vault;
@@ -5,8 +6,9 @@ using PolyTerm.App.Vault;
 namespace PolyTerm.App.Views;
 
 /// <summary>
-/// The status bar's vault item (issue #487). It only shows and offers; <see cref="ActionRequested"/> asks the window
-/// to run an action, because the actions open dialogs over it.
+/// A status bar vault item: the vault's (issue #487) or the Linux keyring's (issue #489), whichever
+/// <see cref="IVaultStatusSource"/> it's given. It only shows and offers; <see cref="ActionRequested"/> asks the
+/// window to run an action, because the actions open dialogs over it.
 /// </summary>
 public sealed partial class VaultStatusItem : UserControl
 {
@@ -15,7 +17,14 @@ public sealed partial class VaultStatusItem : UserControl
     /// <summary>Raised when a click or a menu entry asks for an action.</summary>
     public event EventHandler<VaultAction>? ActionRequested;
 
-    private VaultStatus? Status => (DataContext as VaultStatusMonitor)?.Status;
+    private VaultStatus? Status => (DataContext as IVaultStatusSource)?.Status;
+
+    /// <summary>The automation ID of the item's button: "VaultStatus" unless set, so each item can have its own.</summary>
+    public string ItemAutomationId
+    {
+        get => AutomationProperties.GetAutomationId(ItemButton) ?? "";
+        set => AutomationProperties.SetAutomationId(ItemButton, value);
+    }
 
     private void Item_Click(object? sender, RoutedEventArgs e)
     {

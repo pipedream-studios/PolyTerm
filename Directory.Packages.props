@@ -94,6 +94,9 @@
          release train lags the main Avalonia repo and has no 12.1.0 build yet. -->
     <PackageVersion Include="Avalonia.Controls.WebView" Version="12.1.2" />
     <PackageVersion Include="CommunityToolkit.Mvvm" Version="8.4.2" />
+    <!-- The Linux keyring check (issue #489) talks to the Secret Service over D-Bus with this. It's the
+         library Avalonia.FreeDesktop already brings in, so keep it at the version Avalonia uses. -->
+    <PackageVersion Include="Tmds.DBus.Protocol" Version="0.94.1" />
   </ItemGroup>
 
   <!-- CLI -->

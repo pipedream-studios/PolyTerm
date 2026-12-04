@@ -12,7 +12,10 @@ public enum VaultSeverity
     Danger,
 }
 
-/// <summary>Something the vault item can do: its click runs one, its menu lists several (issue #487).</summary>
+/// <summary>
+/// Something a vault item can do: its click runs one, its menu lists several (issue #487). The keyring item
+/// (issue #489) uses the Keyring actions and Refresh.
+/// </summary>
 public enum VaultAction
 {
     BitwardenUnlock,
@@ -22,29 +25,42 @@ public enum VaultAction
     KeePassForgetPairing,
     Refresh,
     OpenVaultProvider,
+    KeyringUnlock,
+    KeyringHelp,
 }
 
-/// <summary>What the status bar's vault item shows, and what it offers (issue #487).</summary>
+/// <summary>What a status bar vault item shows, and what it offers (issues #487 and #489).</summary>
 /// <param name="Text">The short state, such as "Bitwarden: Locked".</param>
 /// <param name="Severity">The colour.</param>
 /// <param name="IconId">The icon, from the active icon set.</param>
 /// <param name="Tooltip">The detail: server or port, account or database, and when it was last checked.</param>
 /// <param name="PrimaryAction">What a click does.</param>
 /// <param name="MenuActions">What the right-click menu lists, in order.</param>
+/// <param name="Subject">What the item is about, for screen readers.</param>
 public sealed record VaultStatus(
     string Text,
     VaultSeverity Severity,
     string IconId,
     string Tooltip,
     VaultAction PrimaryAction,
-    IReadOnlyList<VaultAction> MenuActions)
+    IReadOnlyList<VaultAction> MenuActions,
+    string Subject = "Credential vault")
 {
     public bool IsSuccess => Severity == VaultSeverity.Success;
     public bool IsWarning => Severity == VaultSeverity.Warning;
     public bool IsDanger => Severity == VaultSeverity.Danger;
 
     /// <summary>For screen readers: the state, and what a click does.</summary>
-    public string AccessibleName => $"Credential vault, {Text}. Click: {VaultStatusDescriber.Label(PrimaryAction)}";
+    public string AccessibleName => $"{Subject}, {Text}. Click: {VaultStatusDescriber.Label(PrimaryAction)}";
+}
+
+/// <summary>What a status bar vault item binds to: the vault's monitor, or the keyring's (issue #489).</summary>
+public interface IVaultStatusSource : System.ComponentModel.INotifyPropertyChanged
+{
+    /// <summary>What the item shows; null hides it.</summary>
+    VaultStatus? Status { get; }
+
+    bool HasStatus { get; }
 }
 
 /// <summary>What the vault item needs to know to describe the vault.</summary>
@@ -86,6 +102,8 @@ public static class VaultStatusDescriber
         VaultAction.KeePassForgetPairing => "Forget Pairing",
         VaultAction.Refresh              => "Refresh Status",
         VaultAction.OpenVaultProvider    => "Vault Provider…",
+        VaultAction.KeyringUnlock        => "Unlock Keyring…",
+        VaultAction.KeyringHelp          => "What to Do…",
         _ => action.ToString(),
     };
 

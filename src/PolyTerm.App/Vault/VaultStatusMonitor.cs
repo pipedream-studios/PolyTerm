@@ -16,7 +16,7 @@ namespace PolyTerm.App.Vault;
 ///
 /// Call everything on the UI thread; <see cref="Status"/> changes there too.
 /// </summary>
-public sealed partial class VaultStatusMonitor : ObservableObject, IDisposable
+public sealed partial class VaultStatusMonitor : ObservableObject, IVaultStatusSource, IDisposable
 {
     /// <summary>The least time between two KeePass checks started by the window gaining focus.</summary>
     public static readonly TimeSpan FocusCheckInterval = TimeSpan.FromSeconds(30);
