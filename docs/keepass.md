@@ -6,7 +6,8 @@ password of the entry a connection uses. It never writes to the database.
 
 ## What you need
 
-- **KeePass 2** with the **KeePassRPC** plugin (`KeePassRPC.plgx` in KeePass's `Plugins` folder).
+- **KeePass 2** with the **KeePassRPC** plugin (`KeePassRPC.plgx` from
+  [KeePassRPC's releases](https://github.com/kee-org/keepassrpc/releases), in KeePass's `Plugins` folder).
   PolyTerm was tested with KeePass 2.62 and KeePassRPC 2.0.2 on Windows.
 - **KeePassRPC's port.** KeePassRPC listens on `localhost:12546` unless it was set otherwise in
   KeePass under **Tools → KeePassRPC (Kee) Options**. PolyTerm's port setting is in
@@ -19,7 +20,8 @@ KeePassRPC only accepts connections from browser extensions until KeePass's sett
 clients. Without this, pairing fails with "KeePass refused PolyTerm's connection". KeePassRPC's options
 window has no setting for it: the list of accepted clients is a hidden KeePass setting,
 `KeePassRPC.webSocket.permittedOrigins`. This is the way Kee's staff document for clients other than
-their browser extension (Kee forum, "Configuring KeePassRPC permitted websocket origins").
+their browser extension, in the Kee forum post
+[Configuring KeePassRPC permitted websocket origins](https://forum.kee.pm/t/configuring-keepassrpc-permitted-websocket-origins/3041).
 
 1. **Close KeePass.** It saves its settings when it closes, so changes made while it's open are lost.
 2. **Open `KeePass.config.xml` in a text editor.**
