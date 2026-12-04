@@ -201,6 +201,45 @@ public static class VaultStatusDescriber
         return status with { Tooltip = Finish(lines, input.KeePass is null ? null : input.CheckedAt) };
     }
 
+    /// <summary>
+    /// The status-bar notice for how Bitwarden's start-up auto-unlock went (issue #488), or null when there's
+    /// nothing to say: no saved login to try, or the user unlocked it first.
+    /// </summary>
+    public static string? AutoUnlockNotice(BitwardenAutoUnlockResult result) => result switch
+    {
+        BitwardenAutoUnlockResult.Unlocked => "Bitwarden unlocked automatically",
+        BitwardenAutoUnlockResult.ServerUnavailable => "Bitwarden couldn't unlock automatically: the vault server isn't available",
+        BitwardenAutoUnlockResult.Refused => "Bitwarden couldn't unlock automatically: the saved login has expired. Log in again.",
+        BitwardenAutoUnlockResult.Unreadable => "Bitwarden couldn't unlock automatically: the saved login is unreadable. Log in again.",
+        _ => null,
+    };
+
+    /// <summary>
+    /// The status-bar notice for a KeePass change an automatic check found (issue #488), or null when the state
+    /// didn't change. Changes to or from <see cref="KeePassConnectionState.NotPaired"/> get none: pairing is
+    /// PolyTerm's own setting, so only the user changes it.
+    /// </summary>
+    public static string? KeePassChangeNotice(KeePassConnectionState before, KeePassConnectionState after)
+    {
+        if (before == after || before == KeePassConnectionState.NotPaired || after == KeePassConnectionState.NotPaired)
+            return null;
+
+        return after switch
+        {
+            KeePassConnectionState.NotRunning => "KeePass stopped responding",
+            KeePassConnectionState.PairingRejected => "KeePass rejected PolyTerm's pairing. Pair again to use KeePass.",
+            KeePassConnectionState.DatabaseLocked => before == KeePassConnectionState.NotRunning
+                ? "KeePass is responding again, but its database is locked"
+                : "KeePass database locked",
+            _ => before switch
+            {
+                KeePassConnectionState.NotRunning => "KeePass is responding again",
+                KeePassConnectionState.DatabaseLocked => "KeePass database unlocked",
+                _ => "KeePass connected",
+            },
+        };
+    }
+
     private static string Finish(List<string> lines, DateTimeOffset? checkedAt)
     {
         if (checkedAt is { } at)

@@ -17,6 +17,23 @@ public enum BitwardenAuthStatus
     Unlocked,
 }
 
+/// <summary>What <see cref="BitwardenApiClient.TryAutoUnlockAsync"/> did (issue #488: each outcome but two gets a status-bar notice).</summary>
+public enum BitwardenAutoUnlockResult
+{
+    /// <summary>No remembered device to restore, or no OS keychain to read it from. Nothing was tried.</summary>
+    NothingToTry,
+    /// <summary>The remembered session was restored: the vault is unlocked.</summary>
+    Unlocked,
+    /// <summary>The vault was unlocked another way while this ran; that session was kept.</summary>
+    AlreadyUnlocked,
+    /// <summary>The vault server couldn't be reached, or had an error (5xx), when refreshing the remembered login. Trying later may work.</summary>
+    ServerUnavailable,
+    /// <summary>The server refused the remembered login (expired or revoked), or answered with something unreadable. Logging in again is needed.</summary>
+    Refused,
+    /// <summary>The remembered entry in the OS keychain is corrupt.</summary>
+    Unreadable,
+}
+
 /// <summary>Outcome of a login or unlock attempt.</summary>
 public sealed record BitwardenAuthResult(bool Success, string? ErrorMessage, bool TwoFactorRequired = false);
 
@@ -202,58 +219,63 @@ public sealed class BitwardenApiClient : IDisposable
     /// <summary>
     /// Attempts to silently restore a session from an OS-keychain-persisted "Remember this device" entry
     /// (issue: Bitwarden login persistence) - no master password, no prompt. Safe to call unconditionally
-    /// at startup: returns false (never throws) for every failure mode - no entry ever written, a corrupt
-    /// blob, a revoked/expired refresh token, no network, or a keychain that can't be used (including
-    /// Linux without <c>secret-tool</c> installed). Also returns false, changing nothing, if the vault is
-    /// already unlocked: reading the keychain can wait on an access prompt (macOS) and the token refresh
-    /// on the network, and a password login finished meanwhile must not be replaced.
+    /// at startup: never throws, and says what happened (issue #488). <see cref="BitwardenAutoUnlockResult.NothingToTry"/>
+    /// when no entry was ever written or the keychain can't be used (including Linux without <c>secret-tool</c>
+    /// installed); a failure kind for a corrupt entry, a revoked/expired refresh token or no network. Changes
+    /// nothing and returns <see cref="BitwardenAutoUnlockResult.AlreadyUnlocked"/> if the vault is already
+    /// unlocked: reading the keychain can wait on an access prompt (macOS) and the token refresh on the network,
+    /// and a password login finished meanwhile must not be replaced.
     /// </summary>
-    public async Task<bool> TryAutoUnlockAsync(string email, CancellationToken ct = default)
+    public async Task<BitwardenAutoUnlockResult> TryAutoUnlockAsync(string email, CancellationToken ct = default)
     {
-        RememberedBitwardenDevice? remembered;
+        CredentialMaterial material;
         try
         {
             var reference = new CredentialReference(OsKeychainProvider.Id, $"{BuildKeychainTarget(email)}|{email}");
-            using var material = await _keychain.ResolveAsync(reference, ct).ConfigureAwait(false);
-            if (material.Secret is null) return false;
-            remembered = JsonSerializer.Deserialize<RememberedBitwardenDevice>(material.Secret);
+            material = await _keychain.ResolveAsync(reference, ct).ConfigureAwait(false);
         }
-        catch (Exception ex) when (ex is PlatformNotSupportedException or NotSupportedException or InvalidOperationException or JsonException)
+        catch (Exception ex) when (ex is PlatformNotSupportedException or NotSupportedException or InvalidOperationException)
         {
             _logger.LogDebug(ex, "No remembered Bitwarden device to restore for {Email}.", email);
-            return false;
-        }
-        if (remembered is null) return false;
-        if (_userKey is not null)
-        {
-            _logger.LogDebug("The vault was unlocked while auto-unlock read the keychain; keeping that session.");
-            return false; // before the refresh, so the remembered token isn't used for nothing
+            return BitwardenAutoUnlockResult.NothingToTry;
         }
 
-        var refreshed = await RefreshAccessTokenAsync(remembered.RefreshToken, ct).ConfigureAwait(false);
-        if (refreshed is null) return false;
-
+        RememberedBitwardenDevice? remembered;
         byte[] userKey;
         try
         {
+            using (material)
+            {
+                if (material.Secret is null) return BitwardenAutoUnlockResult.NothingToTry;
+                remembered = JsonSerializer.Deserialize<RememberedBitwardenDevice>(material.Secret);
+            }
+            if (remembered is null) throw new JsonException("The entry is empty.");
             userKey = Convert.FromBase64String(remembered.UserKeyBase64);
         }
-        catch (FormatException ex)
+        catch (Exception ex) when (ex is JsonException or FormatException or ArgumentNullException)
         {
-            _logger.LogWarning(ex, "Remembered Bitwarden device entry for {Email} has a corrupt key; ignoring it.", email);
-            return false;
+            _logger.LogWarning(ex, "Remembered Bitwarden device entry for {Email} is corrupt; ignoring it.", email);
+            return BitwardenAutoUnlockResult.Unreadable;
         }
+        if (_userKey is not null)
+        {
+            _logger.LogDebug("The vault was unlocked while auto-unlock read the keychain; keeping that session.");
+            return BitwardenAutoUnlockResult.AlreadyUnlocked; // before the refresh, so the remembered token isn't used for nothing
+        }
+
+        var (refreshed, failure) = await RefreshAccessTokenAsync(remembered.RefreshToken, ct).ConfigureAwait(false);
+        if (refreshed is null) return failure;
 
         lock (_sessionLock)
         {
             if (_userKey is not null)
             {
                 _logger.LogDebug("The vault was unlocked while auto-unlock refreshed its token; keeping that session.");
-                return false;
+                return BitwardenAutoUnlockResult.AlreadyUnlocked;
             }
 
-            _accessToken = refreshed.Value.AccessToken;
-            _refreshToken = refreshed.Value.RefreshToken ?? remembered.RefreshToken;
+            _accessToken = refreshed.AccessToken;
+            _refreshToken = refreshed.RefreshToken ?? remembered.RefreshToken;
             _userKey = userKey;
             _loggedInEmail = email;
             // The next sync restores the RSA private key (see RestorePrivateKey).
@@ -264,10 +286,10 @@ public sealed class BitwardenApiClient : IDisposable
         ReportStatus();
 
         // Re-persist if the server rotated the refresh token, so the next restart uses the live one.
-        if (refreshed.Value.RefreshToken is not null && refreshed.Value.RefreshToken != remembered.RefreshToken)
+        if (refreshed.RefreshToken is not null && refreshed.RefreshToken != remembered.RefreshToken)
             await RememberThisDeviceAsync(ct).ConfigureAwait(false);
 
-        return true;
+        return BitwardenAutoUnlockResult.Unlocked;
     }
 
     /// <summary>
@@ -321,12 +343,13 @@ public sealed class BitwardenApiClient : IDisposable
     /// <summary>
     /// Exchanges a refresh token for a fresh access token via the OAuth refresh grant - the only way to
     /// get a live access token without re-deriving the master key, used by <see cref="TryAutoUnlockAsync"/>.
-    /// Returns null (never throws) on any non-2xx response, network failure, or unparseable body - a
-    /// revoked/expired refresh token is exactly as unremarkable as "no persisted device" from the
-    /// caller's perspective.
+    /// Never throws: on failure, returns no tokens and why (issue #488): <see cref="BitwardenAutoUnlockResult.ServerUnavailable"/>
+    /// for a network failure or a server error, <see cref="BitwardenAutoUnlockResult.Refused"/> for any other
+    /// non-2xx response (a revoked/expired refresh token) or an unparseable body.
     /// </summary>
-    private async Task<(string AccessToken, string? RefreshToken)?> RefreshAccessTokenAsync(string refreshToken, CancellationToken ct)
+    private async Task<(RefreshedTokens? Tokens, BitwardenAutoUnlockResult Failure)> RefreshAccessTokenAsync(string refreshToken, CancellationToken ct)
     {
+        const BitwardenAutoUnlockResult refused = BitwardenAutoUnlockResult.Refused;
         var form = new Dictionary<string, string>
         {
             ["grant_type"] = "refresh_token",
@@ -346,13 +369,13 @@ public sealed class BitwardenApiClient : IDisposable
         catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException)
         {
             _logger.LogDebug(ex, "Could not reach the vault server to refresh the access token.");
-            return null;
+            return (null, BitwardenAutoUnlockResult.ServerUnavailable);
         }
 
         if (!resp.IsSuccessStatusCode)
         {
             _logger.LogDebug("Refresh token grant failed with {StatusCode}.", resp.StatusCode);
-            return null;
+            return (null, (int)resp.StatusCode >= 500 ? BitwardenAutoUnlockResult.ServerUnavailable : refused);
         }
 
         try
@@ -360,16 +383,25 @@ public sealed class BitwardenApiClient : IDisposable
             var body = await resp.Content.ReadAsStringAsync(ct).ConfigureAwait(false);
             using var doc = JsonDocument.Parse(body);
             var root = doc.RootElement;
-            if (!root.TryGetProperty("access_token", out var tokenProp)) return null;
+            if (!root.TryGetProperty("access_token", out var tokenProp) || tokenProp.GetString() is not { } accessToken)
+                return (null, refused);
             var newRefreshToken = root.TryGetProperty("refresh_token", out var r) ? r.GetString() : null;
-            return (tokenProp.GetString()!, newRefreshToken);
+            return (new RefreshedTokens(accessToken, newRefreshToken), refused);
         }
         catch (JsonException ex)
         {
             _logger.LogDebug(ex, "Refresh token grant returned an unparseable response.");
-            return null;
+            return (null, refused);
+        }
+        catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException)
+        {
+            _logger.LogDebug(ex, "The vault server stopped answering while refreshing the access token.");
+            return (null, BitwardenAutoUnlockResult.ServerUnavailable);
         }
     }
+
+    /// <summary>What a successful refresh grant returns; <see cref="RefreshToken"/> is null unless the server rotated it.</summary>
+    private sealed record RefreshedTokens(string AccessToken, string? RefreshToken);
 
     /// <summary>Stable, per-account-and-server OS keychain target - scoping by both means switching either just orphans the old entry rather than colliding with or overwriting it.</summary>
     private string BuildKeychainTarget(string email) =>
