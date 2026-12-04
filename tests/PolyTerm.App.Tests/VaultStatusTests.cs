@@ -214,11 +214,157 @@ public sealed class VaultStatusTests
         using var monitor = KeePassMonitor(keePass);
 
         var first = monitor.StartAsync();
-        var second = monitor.RefreshAsync();
+        var second = monitor.OnConnectionFailedAsync();
         keePass.Gate.SetResult();
         await Task.WhenAll(first, second);
 
         keePass.Checks.Should().Be(1);
+    }
+
+    [Fact]
+    public async Task Monitor_Refresh_WhileACheckIsRunning_ChecksAgainAfterIt()
+    {
+        // The running check may have started before the user's action, so its result could predate it.
+        var keePass = new FakeKeePass { Gate = new TaskCompletionSource() };
+        using var monitor = KeePassMonitor(keePass);
+
+        var first = monitor.StartAsync();
+        var refresh = monitor.RefreshAsync();
+        keePass.Gate.SetResult();
+        await Task.WhenAll(first, refresh);
+
+        keePass.Checks.Should().Be(2);
+    }
+
+    // ----- the monitor: notices for changes the user didn't make (issue #488) -----
+
+    private static KeePassStatus KeePassIn(KeePassConnectionState state) => new(state, 12546, "Work");
+
+    [Fact]
+    public async Task Notices_KeePassStoppingAndComingBack_EachGiveOneNotice_FromAutomaticChecks()
+    {
+        var keePass = new FakeKeePass();
+        using var monitor = KeePassMonitor(keePass);
+        var notices = new List<string>();
+        monitor.AttachNotices(notices.Add);
+        await monitor.StartAsync();
+        notices.Should().BeEmpty("the first check only says where things start");
+
+        keePass.Result = KeePassIn(KeePassConnectionState.NotRunning);
+        await monitor.OnConnectionFailedAsync();
+        await monitor.OnConnectionFailedAsync();
+        _clock += TimeSpan.FromMinutes(1);
+        await monitor.OnWindowActivatedAsync();
+        notices.Should().Equal(["KeePass stopped responding"], "one notice per change, not one per check");
+
+        keePass.Result = KeePassIn(KeePassConnectionState.Connected);
+        _clock += TimeSpan.FromMinutes(1);
+        await monitor.OnWindowActivatedAsync();
+        notices.Should().Equal("KeePass stopped responding", "KeePass is responding again");
+    }
+
+    [Fact]
+    public async Task Notices_None_ForWhatARefreshFinds()
+    {
+        // Refresh runs after the user's own actions (pairing, forgetting, the Vault Provider window) and for
+        // Refresh Status: the item already shows the result.
+        var keePass = new FakeKeePass();
+        using var monitor = KeePassMonitor(keePass);
+        var notices = new List<string>();
+        monitor.AttachNotices(notices.Add);
+        await monitor.StartAsync();
+
+        keePass.Result = KeePassIn(KeePassConnectionState.DatabaseLocked);
+        await monitor.RefreshAsync();
+        monitor.Status!.Text.Should().Be("KeePass: Locked");
+
+        keePass.Result = KeePassIn(KeePassConnectionState.Connected);
+        await monitor.RefreshAsync();
+
+        notices.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task Notices_AutomaticCheckAfterARefresh_ComparesWithWhatTheRefreshFound()
+    {
+        var keePass = new FakeKeePass();
+        using var monitor = KeePassMonitor(keePass);
+        var notices = new List<string>();
+        monitor.AttachNotices(notices.Add);
+        await monitor.StartAsync();
+
+        keePass.Result = KeePassIn(KeePassConnectionState.DatabaseLocked);
+        await monitor.RefreshAsync();
+        await monitor.OnConnectionFailedAsync();
+        notices.Should().BeEmpty("nothing changed since the refresh");
+
+        keePass.Result = KeePassIn(KeePassConnectionState.Connected);
+        await monitor.OnConnectionFailedAsync();
+        notices.Should().Equal("KeePass database unlocked");
+    }
+
+    [Fact]
+    public async Task Notices_RaisedBeforeTheStatusBarIsAttached_AreShownWhenItIs()
+    {
+        var keePass = new FakeKeePass();
+        using var monitor = KeePassMonitor(keePass);
+        await monitor.StartAsync();
+        keePass.Result = KeePassIn(KeePassConnectionState.NotRunning);
+        await monitor.OnConnectionFailedAsync();
+
+        var notices = new List<string>();
+        monitor.AttachNotices(notices.Add);
+        monitor.AttachNotices(notices.Add);
+
+        notices.Should().Equal("KeePass stopped responding");
+    }
+
+    [Theory]
+    [InlineData(KeePassConnectionState.Connected, KeePassConnectionState.NotRunning, "KeePass stopped responding")]
+    [InlineData(KeePassConnectionState.DatabaseLocked, KeePassConnectionState.NotRunning, "KeePass stopped responding")]
+    [InlineData(KeePassConnectionState.NotRunning, KeePassConnectionState.Connected, "KeePass is responding again")]
+    [InlineData(KeePassConnectionState.NotRunning, KeePassConnectionState.DatabaseLocked, "KeePass is responding again, but its database is locked")]
+    [InlineData(KeePassConnectionState.Connected, KeePassConnectionState.DatabaseLocked, "KeePass database locked")]
+    [InlineData(KeePassConnectionState.DatabaseLocked, KeePassConnectionState.Connected, "KeePass database unlocked")]
+    [InlineData(KeePassConnectionState.Connected, KeePassConnectionState.PairingRejected, "KeePass rejected PolyTerm's pairing. Pair again to use KeePass.")]
+    [InlineData(KeePassConnectionState.PairingRejected, KeePassConnectionState.Connected, "KeePass connected")]
+    [InlineData(KeePassConnectionState.Connected, KeePassConnectionState.Connected, null)]
+    [InlineData(KeePassConnectionState.NotRunning, KeePassConnectionState.NotRunning, null)]
+    [InlineData(KeePassConnectionState.NotPaired, KeePassConnectionState.Connected, null)]
+    [InlineData(KeePassConnectionState.Connected, KeePassConnectionState.NotPaired, null)]
+    public void KeePassChangeNotice_SaysWhatChanged_AndNothingForPairingOrNoChange(
+        KeePassConnectionState before, KeePassConnectionState after, string? notice) =>
+        VaultStatusDescriber.KeePassChangeNotice(before, after).Should().Be(notice);
+
+    [Theory]
+    [InlineData(BitwardenAutoUnlockResult.Unlocked, "Bitwarden unlocked automatically")]
+    [InlineData(BitwardenAutoUnlockResult.ServerUnavailable, "Bitwarden couldn't unlock automatically: the vault server isn't available")]
+    [InlineData(BitwardenAutoUnlockResult.Refused, "Bitwarden couldn't unlock automatically: the saved login has expired. Log in again.")]
+    [InlineData(BitwardenAutoUnlockResult.Unreadable, "Bitwarden couldn't unlock automatically: the saved login is unreadable. Log in again.")]
+    [InlineData(BitwardenAutoUnlockResult.NothingToTry, null)]
+    [InlineData(BitwardenAutoUnlockResult.AlreadyUnlocked, null)]
+    public async Task Notices_AutoUnlock_SaysHowItWent_UnlessThereWasNothingToTry(BitwardenAutoUnlockResult result, string? notice)
+    {
+        using var monitor = new VaultStatusMonitor("Bitwarden", () => "Bitwarden", null, null, 0, () => _clock, action => action());
+        var notices = new List<string>();
+        monitor.AttachNotices(notices.Add);
+
+        await monitor.ReportAutoUnlockAsync(Task.FromResult(result));
+
+        if (notice is null) notices.Should().BeEmpty();
+        else notices.Should().Equal(notice);
+    }
+
+    [Fact]
+    public async Task Notices_AutoUnlockThatThrows_SaysWhy()
+    {
+        using var monitor = new VaultStatusMonitor("Bitwarden", () => "Bitwarden", null, null, 0, () => _clock, action => action());
+        var notices = new List<string>();
+        monitor.AttachNotices(notices.Add);
+
+        await monitor.ReportAutoUnlockAsync(Task.FromException<BitwardenAutoUnlockResult>(new InvalidOperationException("keychain broke")));
+
+        notices.Should().Equal("Bitwarden couldn't unlock automatically: keychain broke");
     }
 
     [Fact]

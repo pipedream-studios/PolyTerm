@@ -50,12 +50,13 @@ public sealed partial class App : Application
 
             // Bitwarden login persistence: fire-and-forget, never blocks startup - TryAutoUnlockAsync
             // itself never throws (missing keychain entry, revoked refresh token, unsupported platform
-            // all just return false), and is a no-op with zero network calls when there's no persisted
+            // all just report what happened), and is a no-op with zero network calls when there's no persisted
             // "Remember this device" entry to try in the first place. BitwardenApiClient is only
             // registered when Bitwarden is the active saved provider (see AppCompositionRoot), so
-            // GetService (not GetRequiredService) is deliberate here.
+            // GetService (not GetRequiredService) is deliberate here. The vault item says how it went in the
+            // status bar (issue #488), keeping the notice until the window is up.
             if (Services.GetService<BitwardenApiClient>() is { } bitwarden && Settings.BitwardenLastEmail is { Length: > 0 } lastEmail)
-                _ = bitwarden.TryAutoUnlockAsync(lastEmail);
+                _ = Services.GetRequiredService<Vault.VaultStatusMonitor>().ReportAutoUnlockAsync(bitwarden.TryAutoUnlockAsync(lastEmail));
 
             // Start the MCP named-pipe server so polyterm-mcp.exe can connect
             Services.GetRequiredService<McpBridgeService>().Start();

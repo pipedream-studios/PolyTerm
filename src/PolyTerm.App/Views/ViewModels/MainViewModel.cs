@@ -198,6 +198,8 @@ public sealed partial class MainViewModel : ViewModelBase
         Vault.VaultStatusMonitor? vault = null)
     {
         Vault = vault;
+        // The vault's own changes, such as auto-unlock at start-up or KeePass stopping, show as notices (issue #488).
+        vault?.AttachNotices(ShowStatusNotice);
         if (mcp is not null)
         {
             mcp.BeginConnecting = name => BeginConnecting($"Connecting to {name}");

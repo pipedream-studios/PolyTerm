@@ -90,7 +90,8 @@ internal static class AppCompositionRoot
             ct => sp.GetRequiredService<KeePassStatusChecker>().CheckAsync(keePassPort, ct),
             keePassPort,
             () => DateTimeOffset.Now,
-            action => Avalonia.Threading.Dispatcher.UIThread.Post(action)));
+            action => Avalonia.Threading.Dispatcher.UIThread.Post(action),
+            sp.GetRequiredService<ILogger<VaultStatusMonitor>>()));
 
         // ViewModels
         services.AddTransient<MainViewModel>();

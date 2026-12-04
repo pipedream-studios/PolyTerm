@@ -267,7 +267,7 @@ public sealed class BitwardenApiClientTests
             freshClient.StatusChanged += (_, _) => raised++;
             var restored = await freshClient.TryAutoUnlockAsync(email, TestContext.Current.CancellationToken);
 
-            restored.Should().BeTrue();
+            restored.Should().Be(BitwardenAutoUnlockResult.Unlocked);
             freshClient.CheckStatus().Should().Be(BitwardenAuthStatus.Unlocked);
             raised.Should().Be(1, "the status bar's vault item follows the automatic unlock at start-up (issue #487)");
             var field = EncryptForTest("hunter2", userKey);
@@ -298,9 +298,9 @@ public sealed class BitwardenApiClientTests
             (await client.RememberThisDeviceAsync(TestContext.Current.CancellationToken)).Should().BeTrue();
 
             using var freshClient = MakeClient(server.BaseUrl);
-            (await freshClient.TryAutoUnlockAsync(email, TestContext.Current.CancellationToken)).Should().BeTrue();
+            (await freshClient.TryAutoUnlockAsync(email, TestContext.Current.CancellationToken)).Should().Be(BitwardenAutoUnlockResult.Unlocked);
 
-            var target = $"PolyTerm/Bitwarden/{server.BaseUrl.TrimEnd('/')}/{email.Trim().ToLowerInvariant()}";
+            var target =$"PolyTerm/Bitwarden/{server.BaseUrl.TrimEnd('/')}/{email.Trim().ToLowerInvariant()}";
             var keychain = new OsKeychainProvider(NullLogger<OsKeychainProvider>.Instance);
             using var stored = await keychain.ResolveAsync(
                 new CredentialReference(OsKeychainProvider.Id, $"{target}|{email}"), TestContext.Current.CancellationToken);
@@ -313,8 +313,13 @@ public sealed class BitwardenApiClientTests
         }
     }
 
-    [Fact]
-    public async Task TryAutoUnlockAsync_WhenTheRefreshGrantFails_ReturnsFalse_WithoutThrowing()
+    /// <summary>Issue #488: a refused login and a server error get different notices, so they're told apart.</summary>
+    [Theory]
+    [InlineData(400, BitwardenAutoUnlockResult.Refused)]
+    [InlineData(401, BitwardenAutoUnlockResult.Refused)]
+    [InlineData(500, BitwardenAutoUnlockResult.ServerUnavailable)]
+    [InlineData(503, BitwardenAutoUnlockResult.ServerUnavailable)]
+    public async Task TryAutoUnlockAsync_WhenTheRefreshGrantFails_SaysWhy_WithoutThrowing(int statusCode, BitwardenAutoUnlockResult expected)
     {
         Assert.SkipUnless(OsKeychainProviderTests.CanRun, PersistenceSkipReason);
 
@@ -329,13 +334,13 @@ public sealed class BitwardenApiClientTests
             (await client.LoginAsync(email, MasterPassword, null, TestContext.Current.CancellationToken)).Success.Should().BeTrue();
             (await client.RememberThisDeviceAsync(TestContext.Current.CancellationToken)).Should().BeTrue();
 
-            server.RefreshStatusCode = 400;
+            server.RefreshStatusCode = statusCode;
             server.RefreshResponseBody = """{"error":"invalid_grant"}""";
 
             using var freshClient = MakeClient(server.BaseUrl);
             var restored = await freshClient.TryAutoUnlockAsync(email, TestContext.Current.CancellationToken);
 
-            restored.Should().BeFalse("a revoked/expired refresh token should fail gracefully, not throw");
+            restored.Should().Be(expected, "a failed refresh should fail gracefully, not throw");
             freshClient.CheckStatus().Should().Be(BitwardenAuthStatus.Unauthenticated);
         }
         finally
@@ -345,7 +350,59 @@ public sealed class BitwardenApiClientTests
     }
 
     [Fact]
-    public async Task TryAutoUnlockAsync_WithNoRememberedDevice_ReturnsFalse_WithoutThrowing()
+    public async Task TryAutoUnlockAsync_WhenTheServerIsGone_SaysItIsUnavailable()
+    {
+        Assert.SkipUnless(OsKeychainProviderTests.CanRun, PersistenceSkipReason);
+
+        var email = UniqueEmail();
+        var (_, keyEncString) = BuildUserKeyEncString(email);
+        var server = new FakeVaultwardenServer();
+        server.TokenResponseBody = $$"""{"access_token":"fake-access-token","refresh_token":"fake-refresh-token","Key":"{{keyEncString}}"}""";
+
+        using var client = MakeClient(server.BaseUrl);
+        try
+        {
+            (await client.LoginAsync(email, MasterPassword, null, TestContext.Current.CancellationToken)).Success.Should().BeTrue();
+            (await client.RememberThisDeviceAsync(TestContext.Current.CancellationToken)).Should().BeTrue();
+            server.Dispose();
+
+            using var freshClient = MakeClient(server.BaseUrl);
+            (await freshClient.TryAutoUnlockAsync(email, TestContext.Current.CancellationToken))
+                .Should().Be(BitwardenAutoUnlockResult.ServerUnavailable);
+            freshClient.CheckStatus().Should().Be(BitwardenAuthStatus.Unauthenticated);
+        }
+        finally
+        {
+            server.Dispose();
+            await client.ForgetDeviceAsync(email, TestContext.Current.CancellationToken);
+        }
+    }
+
+    [Fact]
+    public async Task TryAutoUnlockAsync_WhenTheRememberedEntryIsCorrupt_SaysItIsUnreadable_WithoutAskingTheServer()
+    {
+        Assert.SkipUnless(OsKeychainProviderTests.CanRun, PersistenceSkipReason);
+
+        var email = UniqueEmail();
+        using var server = new FakeVaultwardenServer();
+        using var client = MakeClient(server.BaseUrl);
+        var target = $"PolyTerm/Bitwarden/{server.BaseUrl.TrimEnd('/')}/{email.Trim().ToLowerInvariant()}";
+        var keychain = new OsKeychainProvider(NullLogger<OsKeychainProvider>.Instance);
+        await keychain.WriteAsync(target, email, "not json", TestContext.Current.CancellationToken);
+        try
+        {
+            (await client.TryAutoUnlockAsync(email, TestContext.Current.CancellationToken))
+                .Should().Be(BitwardenAutoUnlockResult.Unreadable);
+            server.RefreshRequested.IsCompleted.Should().BeFalse();
+        }
+        finally
+        {
+            await client.ForgetDeviceAsync(email, TestContext.Current.CancellationToken);
+        }
+    }
+
+    [Fact]
+    public async Task TryAutoUnlockAsync_WithNoRememberedDevice_HasNothingToTry_WithoutThrowing()
     {
         Assert.SkipUnless(OsKeychainProviderTests.CanRun, PersistenceSkipReason);
 
@@ -354,11 +411,11 @@ public sealed class BitwardenApiClientTests
 
         var restored = await client.TryAutoUnlockAsync(UniqueEmail(), TestContext.Current.CancellationToken);
 
-        restored.Should().BeFalse();
+        restored.Should().Be(BitwardenAutoUnlockResult.NothingToTry);
     }
 
     [Fact]
-    public async Task ForgetDeviceAsync_ThenTryAutoUnlockAsync_ReturnsFalse()
+    public async Task ForgetDeviceAsync_ThenTryAutoUnlockAsync_HasNothingToTry()
     {
         Assert.SkipUnless(OsKeychainProviderTests.CanRun, PersistenceSkipReason);
 
@@ -374,7 +431,8 @@ public sealed class BitwardenApiClientTests
         await client.ForgetDeviceAsync(email, TestContext.Current.CancellationToken);
 
         using var freshClient = MakeClient(server.BaseUrl);
-        (await freshClient.TryAutoUnlockAsync(email, TestContext.Current.CancellationToken)).Should().BeFalse("the device was just forgotten - nothing should be left to restore");
+        (await freshClient.TryAutoUnlockAsync(email, TestContext.Current.CancellationToken))
+            .Should().Be(BitwardenAutoUnlockResult.NothingToTry, "the device was just forgotten - nothing should be left to restore");
     }
 
     /// <summary>Issue #384: only the user key and refresh token are remembered, so organization items used to be missing after auto-unlock.</summary>
@@ -398,7 +456,7 @@ public sealed class BitwardenApiClientTests
             (await client.RememberThisDeviceAsync(TestContext.Current.CancellationToken)).Should().BeTrue();
 
             using var freshClient = MakeClient(server.BaseUrl);
-            (await freshClient.TryAutoUnlockAsync(email, TestContext.Current.CancellationToken)).Should().BeTrue();
+            (await freshClient.TryAutoUnlockAsync(email, TestContext.Current.CancellationToken)).Should().Be(BitwardenAutoUnlockResult.Unlocked);
 
             await AssertOrganizationItemWorksAsync(MakeProvider(freshClient));
         }
@@ -547,7 +605,8 @@ public sealed class BitwardenApiClientTests
             (await freshClient.LoginAsync(email, MasterPassword, null, TestContext.Current.CancellationToken)).Success.Should().BeTrue();
             releaseRefresh.SetResult();
 
-            (await autoUnlock).Should().BeFalse("the vault was already unlocked by the time auto-unlock could finish");
+            (await autoUnlock).Should().Be(BitwardenAutoUnlockResult.AlreadyUnlocked,
+                "the vault was already unlocked by the time auto-unlock could finish");
             var items = await MakeProvider(freshClient).BrowseAsync(TestContext.Current.CancellationToken);
             items.Should().ContainSingle("the password login's organization key should still be there")
                 .Which.DisplayName.Should().Be("Shared"); // this sync has no privateKey, so the key is the login's
@@ -574,7 +633,7 @@ public sealed class BitwardenApiClientTests
             (await client.LoginAsync(email, MasterPassword, null, TestContext.Current.CancellationToken)).Success.Should().BeTrue();
             (await client.RememberThisDeviceAsync(TestContext.Current.CancellationToken)).Should().BeTrue();
 
-            (await client.TryAutoUnlockAsync(email, TestContext.Current.CancellationToken)).Should().BeFalse();
+            (await client.TryAutoUnlockAsync(email, TestContext.Current.CancellationToken)).Should().Be(BitwardenAutoUnlockResult.AlreadyUnlocked);
 
             server.RefreshRequested.IsCompleted.Should().BeFalse("a rotated token would otherwise be spent for nothing");
         }
@@ -598,7 +657,7 @@ public sealed class BitwardenApiClientTests
         LinuxSecretService.ExecutableOverride.Value = $"polyterm-no-such-tool-{Guid.NewGuid():N}";
 
         (await client.RememberThisDeviceAsync(TestContext.Current.CancellationToken)).Should().BeFalse();
-        (await client.TryAutoUnlockAsync(Email, TestContext.Current.CancellationToken)).Should().BeFalse();
+        (await client.TryAutoUnlockAsync(Email, TestContext.Current.CancellationToken)).Should().Be(BitwardenAutoUnlockResult.NothingToTry);
         var forget = () => client.ForgetDeviceAsync(Email, TestContext.Current.CancellationToken);
         await forget.Should().ThrowAsync<InvalidOperationException>("it can't tell whether an entry is still stored");
     }
@@ -1168,8 +1227,13 @@ file sealed class FakeVaultwardenServer : IDisposable
         return port;
     }
 
+    private bool _disposed;
+
+    /// <summary>Stops the server. Safe to call twice, so a test can take the server away part-way through.</summary>
     public void Dispose()
     {
+        if (_disposed) return;
+        _disposed = true;
         _cts.Cancel();
         _listener.Stop();
         try { _acceptLoop.Wait(TimeSpan.FromSeconds(2)); } catch { /* best-effort */ }

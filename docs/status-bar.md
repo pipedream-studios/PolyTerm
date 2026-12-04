@@ -72,6 +72,39 @@ keeps focus. **Refresh Status** checks at once.
 database is open; KeePass closes a database to lock it. That's from KeePassRPC's source, and hasn't
 yet been checked against a running KeePass.
 
+### Notices
+
+When the vault changes without the user doing it, the status bar's short-lived notice says so
+([#488](https://github.com/pipedream-studios/PolyTerm/issues/488)). Each change gives one notice,
+not one per check. Changes the user makes (from the item, a dialog, or Refresh Status) give none:
+the item already shows them.
+
+**Bitwarden's automatic unlock at start-up.** It starts before the window opens, so its notice can
+wait for the window. Nothing is said when there's no remembered device to try, or when the user
+unlocked first.
+
+| What happened | Notice |
+| --- | --- |
+| Unlocked | Bitwarden unlocked automatically |
+| The server couldn't be reached, or had an error | Bitwarden couldn't unlock automatically: the vault server isn't available |
+| The server refused the remembered login (expired or revoked) | Bitwarden couldn't unlock automatically: the saved login has expired. Log in again. |
+| The remembered entry in the OS keychain is corrupt | Bitwarden couldn't unlock automatically: the saved login is unreadable. Log in again. |
+
+**KeePass.** Checks after a failed connection or when the window gains focus compare with the
+check before; the first check at start-up and checks after the user's own actions only set what
+later checks compare with. Changes to or from "Not paired" give no notice, since only the user
+pairs or forgets.
+
+| Change | Notice |
+| --- | --- |
+| Anything to Not running | KeePass stopped responding |
+| Not running to Connected | KeePass is responding again |
+| Not running to Locked | KeePass is responding again, but its database is locked |
+| Connected to Locked | KeePass database locked |
+| Locked to Connected | KeePass database unlocked |
+| Anything to Pairing rejected | KeePass rejected PolyTerm's pairing. Pair again to use KeePass. |
+| Pairing rejected to Connected | KeePass connected |
+
 ### Waiting for a restart
 
 The provider chosen in Vault Provider takes effect at the next start-up. Until then the item says
@@ -86,8 +119,9 @@ so, in the neutral colour, and a click opens Vault Provider:
 
 | Part | Where |
 | --- | --- |
-| What each state shows and offers | `Vault/VaultStatus.cs` (`VaultStatusDescriber`, pure, tested state by state) |
-| Following changes, and when KeePass is checked | `Vault/VaultStatusMonitor.cs` |
+| What each state shows and offers, and each notice's text | `Vault/VaultStatus.cs` (`VaultStatusDescriber`, pure, tested state by state) |
+| Following changes, when KeePass is checked, and which changes give a notice | `Vault/VaultStatusMonitor.cs` |
+| How the automatic unlock went | `PolyTerm.Engine/Credentials/BitwardenApiClient.cs` (`TryAutoUnlockAsync`, `BitwardenAutoUnlockResult`) |
 | The KeePass check | `PolyTerm.Engine/Credentials/KeePassStatusChecker.cs`, shared with Vault Provider's status line |
 | The item | `Views/VaultStatusItem.axaml` |
 | Running an action | `MainWindow.RunVaultActionAsync` |

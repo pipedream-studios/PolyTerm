@@ -64,7 +64,7 @@ public sealed class MainViewModelStatusBarTests
         public ValueTask DisposeAsync() => ValueTask.CompletedTask;
     }
 
-    private static MainViewModel MakeViewModel()
+    private static MainViewModel MakeViewModel(Vault.VaultStatusMonitor? vault = null)
     {
         var store = new Mock<IProfileStore>();
         store.Setup(s => s.GetAllAsync(It.IsAny<CancellationToken>())).ReturnsAsync(Array.Empty<ConnectionProfile>());
@@ -72,7 +72,20 @@ public sealed class MainViewModelStatusBarTests
         var registry = new Mock<IProtocolRegistry>();
         registry.Setup(r => r.Find(It.IsAny<string>())).Returns((IProtocolDescriptor?)null);
         var tree = new ConnectionTreeViewModel(store.Object, sessions.Object, registry.Object, new FakeComPortWatcher());
-        return new MainViewModel(sessions.Object, tree);
+        return new MainViewModel(sessions.Object, tree, vault: vault);
+    }
+
+    /// <summary>Issue #488: Bitwarden's auto-unlock starts before the window, so its notice can come first.</summary>
+    [AvaloniaFact]
+    public async Task VaultNotice_RaisedBeforeTheWindow_ShowsInTheStatusBar()
+    {
+        using var vault = new Vault.VaultStatusMonitor("Bitwarden", () => "Bitwarden", null, null, 0,
+            () => DateTimeOffset.Now, action => action());
+        await vault.ReportAutoUnlockAsync(Task.FromResult(PolyTerm.Engine.Credentials.BitwardenAutoUnlockResult.Unlocked));
+
+        var vm = MakeViewModel(vault);
+
+        vm.StatusNotice.Should().Be("Bitwarden unlocked automatically");
     }
 
     [AvaloniaFact]
