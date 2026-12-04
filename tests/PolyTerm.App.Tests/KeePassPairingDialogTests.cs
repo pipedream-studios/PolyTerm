@@ -125,7 +125,11 @@ public sealed class KeePassPairingDialogTests
 
         helpPanel.IsVisible.Should().BeTrue($"status was: {dialog.FindControl<TextBlock>("StatusText")!.Text}");
         dialog.FindControl<TextBox>("ConfigItemBox")!.Text.Should().Be(KeePassRpcClient.PermittedOriginsConfigItem);
-        dialog.FindControl<TextBlock>("ConfigFileText")!.Text.Should().Contain("KeePass.config.xml");
+        dialog.FindControl<TextBlock>("ConfigFileText")!.Text.Should().Contain("settings file");
+        var pathBox = dialog.FindControl<TextBox>("ConfigPathBox")!;
+        pathBox.Text.Should().Be(KeePassPairingDialog.ConfigFilePath, "the full path is shown where it can be selected and copied");
+        pathBox.IsReadOnly.Should().BeTrue();
+        dialog.FindControl<Button>("OpenConfigFileButton")!.IsVisible.Should().BeTrue();
         dialog.FindControl<Button>("RetryButton")!.IsVisible.Should().BeTrue();
         dialog.FindControl<Button>("ConfirmButton")!.IsVisible.Should().BeFalse("there's no code to confirm until KeePass answers");
 
@@ -161,6 +165,38 @@ public sealed class KeePassPairingDialogTests
         dialog.FindControl<StackPanel>("OriginHelpPanel")!.IsVisible.Should().BeFalse("KeePass isn't running, so its settings aren't the problem");
 
         dialog.Close(false);
+    }
+
+    [Fact]
+    public void ConfigFilePath_IsKeePassConfigXml_InKeePassOwnFolder()
+    {
+        var path = KeePassPairingDialog.ConfigFilePath;
+
+        Path.GetFileName(path).Should().Be("KeePass.config.xml");
+        Path.GetFileName(Path.GetDirectoryName(path)).Should().Be("KeePass");
+        Path.IsPathFullyQualified(path).Should().BeTrue("it's shown to be copied and opened, so no %APPDATA% or ~");
+    }
+
+    [Fact]
+    public void TextEditorStartInfo_OpensAnEditor_NotWhateverOpensXmlFiles()
+    {
+        var info = KeePassPairingDialog.TextEditorStartInfo("/tmp/KeePass.config.xml");
+
+        if (OperatingSystem.IsWindows())
+        {
+            // The file type's "edit" command if it has one, otherwise Notepad: .xml often opens in a browser.
+            (info.Verb == "edit" || info.FileName == "notepad.exe").Should().BeTrue();
+        }
+        else if (OperatingSystem.IsMacOS())
+        {
+            info.FileName.Should().Be("open");
+            info.ArgumentList.Should().Equal("-t", "/tmp/KeePass.config.xml");
+        }
+        else
+        {
+            info.FileName.Should().Be("xdg-open");
+            info.ArgumentList.Should().Equal("/tmp/KeePass.config.xml");
+        }
     }
 
     private static async Task WaitUntilAsync(Func<bool> condition)

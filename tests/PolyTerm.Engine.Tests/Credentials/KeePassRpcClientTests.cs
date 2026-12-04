@@ -453,19 +453,25 @@ file sealed class FakeKeePassRpcServer : IDisposable
         var id = reqRoot.GetProperty("id").GetInt32();
         var method = reqRoot.GetProperty("method").GetString();
 
-        object result = method switch
+        // As KeePassRPC 2.0.2 sends them: Jayrock camel-cases member names and writes enums as names. A full-details
+        // entry (GetAllChildEntries) has no usernameValue; the username and password are in formFieldList, as the
+        // fields KeePassRPC names "KeePass username" and "KeePass password", and an empty field is left out
+        // (KeePassRPCService.DTOV1.GetEntryFromPwEntry).
+        object? result = method switch
         {
-            "GetRoot" => new { UniqueID = RootGroupUuid },
+            "GetRoot" => new { title = "Root", uniqueID = RootGroupUuid, path = "Root" },
             "GetChildGroups" => Array.Empty<object>(),
             "GetAllChildEntries" => Entries.Select(e => new
             {
-                UniqueID = e.Uuid,
-                Title = e.Title,
-                UsernameValue = e.Username,
-                UsernameName = "username",
-                FormFieldList = e.Password is not null
-                    ? new object[] { new { Type = 3, Value = e.Password } } // FFTpassword = 3
-                    : Array.Empty<object>(),
+                URLs = Array.Empty<string>(),
+                title = e.Title,
+                uniqueID = e.Uuid,
+                usernameValue = (string?)null,
+                formFieldList = new[]
+                {
+                    string.IsNullOrEmpty(e.Username) ? null : new { name = "username", displayName = "KeePass username", value = e.Username, type = "FFTusername", id = "", page = 1 },
+                    string.IsNullOrEmpty(e.Password) ? null : new { name = "password", displayName = "KeePass password", value = e.Password, type = "FFTpassword", id = "", page = 1 },
+                }.Where(f => f is not null).ToArray(),
             }).ToArray(),
             _ => throw new InvalidOperationException($"Fake server has no handler for method '{method}'."),
         };

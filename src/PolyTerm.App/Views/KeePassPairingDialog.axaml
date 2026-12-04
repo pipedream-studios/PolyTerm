@@ -24,6 +24,9 @@
       <TextBlock TextWrapping="Wrap" FontSize="12"
                  Text="1. Close KeePass. It saves its settings when it closes, so changes made while it's open are lost." />
       <TextBlock x:Name="ConfigFileText" TextWrapping="Wrap" FontSize="12" />
+      <TextBox x:Name="ConfigPathBox" IsReadOnly="True" TextWrapping="Wrap" FontSize="11"
+               FontFamily="{DynamicResource TerminalFontFamily}" />
+      <Button x:Name="OpenConfigFileButton" Content="Open in Text Editor" HorizontalAlignment="Left" Click="OpenConfigFile_Click" />
       <TextBlock TextWrapping="Wrap" FontSize="12"
                  Text="3. Paste this inside its &lt;Custom&gt; element. If there's no &lt;Custom&gt;, add &lt;Custom&gt;&lt;/Custom&gt; just inside &lt;Configuration&gt; first." />
       <TextBox x:Name="ConfigItemBox" IsReadOnly="True" TextWrapping="Wrap" FontSize="11"

@@ -78,6 +78,7 @@ public sealed partial class KeePassPairingDialog : Window, IAsyncDisposable
         {
             ShowStartFailure("KeePass refused PolyTerm's connection.", null);
             ConfigFileText.Text = ConfigFileStep;
+            ConfigPathBox.Text = ConfigFilePath;
             ConfigItemBox.Text = KeePassRpcClient.PermittedOriginsConfigItem;
             OriginHelpPanel.IsVisible = true;
         }
@@ -87,10 +88,68 @@ public sealed partial class KeePassPairingDialog : Window, IAsyncDisposable
         }
     }
 
-    /// <summary>Where KeePass keeps the config file to edit (keepass.info's configuration help; the Linux path is its XDG default).</summary>
+    /// <summary>Step 2's text. <see cref="ConfigFilePath"/> is shown below it, selectable, with a button to open it.</summary>
     internal static string ConfigFileStep => OperatingSystem.IsWindows()
-        ? @"2. Open KeePass.config.xml in a text editor. For an installed KeePass it's in %APPDATA%\KeePass; for a portable one, it's next to KeePass.exe. If it isn't there yet, start and close KeePass once."
-        : "2. Open ~/.config/KeePass/KeePass.config.xml in a text editor. If it isn't there yet, start and close KeePass once.";
+        ? "2. Open KeePass's settings file in a text editor. For an installed KeePass it's the file below; for a portable one, it's KeePass.config.xml next to KeePass.exe. If it isn't there yet, start and close KeePass once."
+        : "2. Open KeePass's settings file, below, in a text editor. If it isn't there yet, start and close KeePass once.";
+
+    /// <summary>
+    /// The config file of an installed KeePass, in full (keepass.info's configuration help): <c>%APPDATA%\KeePass</c> on
+    /// Windows, the XDG config folder elsewhere.
+    /// </summary>
+    internal static string ConfigFilePath
+    {
+        get
+        {
+            if (OperatingSystem.IsWindows())
+                return Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "KeePass", "KeePass.config.xml");
+            var xdg = Environment.GetEnvironmentVariable("XDG_CONFIG_HOME");
+            var configHome = string.IsNullOrEmpty(xdg)
+                ? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".config")
+                : xdg;
+            return Path.Combine(configHome, "KeePass", "KeePass.config.xml");
+        }
+    }
+
+    /// <summary>
+    /// How to open <paramref name="path"/> in a text editor. Windows: the file type's "edit" command if it has one,
+    /// otherwise Notepad, since <c>.xml</c> often opens in a browser (it does on the Windows test VM: Edge, with no "edit"
+    /// command). macOS: <c>open -t</c>, the default text editor. Linux: <c>xdg-open</c>.
+    /// </summary>
+    internal static System.Diagnostics.ProcessStartInfo TextEditorStartInfo(string path)
+    {
+        if (OperatingSystem.IsWindows())
+        {
+            var shell = new System.Diagnostics.ProcessStartInfo(path) { UseShellExecute = true };
+            if (shell.Verbs.Contains("edit", StringComparer.OrdinalIgnoreCase))
+            {
+                shell.Verb = "edit";
+                return shell;
+            }
+            return new System.Diagnostics.ProcessStartInfo("notepad.exe") { ArgumentList = { path } };
+        }
+        return OperatingSystem.IsMacOS()
+            ? new System.Diagnostics.ProcessStartInfo("open") { ArgumentList = { "-t", path } }
+            : new System.Diagnostics.ProcessStartInfo("xdg-open") { ArgumentList = { path } };
+    }
+
+    private void OpenConfigFile_Click(object? sender, RoutedEventArgs e)
+    {
+        var path = ConfigFilePath;
+        if (!File.Exists(path))
+        {
+            ShowError($"{path} isn't there yet. Start KeePass once and close it, then open it again. A portable KeePass keeps it next to KeePass.exe instead.");
+            return;
+        }
+        try
+        {
+            System.Diagnostics.Process.Start(TextEditorStartInfo(path))?.Dispose();
+        }
+        catch (Exception ex) when (ex is System.ComponentModel.Win32Exception or InvalidOperationException)
+        {
+            ShowError($"Couldn't open a text editor ({ex.Message}). Open {path} by hand.");
+        }
+    }
 
     private void ShowStartFailure(string status, string? error)
     {

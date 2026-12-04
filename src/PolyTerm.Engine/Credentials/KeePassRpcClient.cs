@@ -259,11 +259,29 @@ public sealed class KeePassRpcClient : IAsyncDisposable
     /// <summary>Recursively walks every group from the database root and returns every entry found. Must be called after a successful <see cref="AuthenticateAsync"/>.</summary>
     public async Task<IReadOnlyList<KeePassLoginEntry>> BrowseAllEntriesAsync(string sharedKeyHex, CancellationToken ct = default)
     {
-        var root = await CallJsonRpcAsync(sharedKeyHex, "GetRoot", [], ct).ConfigureAwait(false);
-        var rootUuid = root.GetProperty("UniqueID").GetString()
-            ?? throw new KeePassRpcException("KeePass returned a root group with no UniqueID.");
-
         var entries = new List<KeePassLoginEntry>();
+        await foreach (var e in WalkEntriesAsync(sharedKeyHex, ct).ConfigureAwait(false))
+            entries.Add(new KeePassLoginEntry(e.Uuid, e.Title, e.Username));
+        return entries;
+    }
+
+    // KeePassRPC writes its JSON with Jayrock, which camel-cases member names (CustomTypeDescriptor.ChooseName), so
+    // Group.UniqueID arrives as "uniqueID", and exports enums as their names, so a FormField's type is "FFTpassword".
+    private const string UniqueIdName = "uniqueID";
+    private const string TitleName = "title";
+    private const string UsernameValueName = "usernameValue";
+    private const string FormFieldListName = "formFieldList";
+
+    /// <summary>One entry from <c>GetAllChildEntries</c>, with what PolyTerm uses from it.</summary>
+    private sealed record WalkedEntry(string Uuid, string Title, string? Username, string? Password);
+
+    /// <summary>Walks every group from the database root (KeePassRPC has no get-entry-by-UUID method) and yields every entry.</summary>
+    private async IAsyncEnumerable<WalkedEntry> WalkEntriesAsync(string sharedKeyHex, [System.Runtime.CompilerServices.EnumeratorCancellation] CancellationToken ct)
+    {
+        var root = await CallJsonRpcAsync(sharedKeyHex, "GetRoot", [], ct).ConfigureAwait(false);
+        var rootUuid = (root.ValueKind == JsonValueKind.Object && root.TryGetProperty(UniqueIdName, out var r) ? r.GetString() : null)
+            ?? throw new KeePassRpcException("KeePass returned no root group. Is a database open in KeePass?");
+
         var groupUuids = new Queue<string>();
         groupUuids.Enqueue(rootUuid);
         var visited = new HashSet<string>();
@@ -274,69 +292,68 @@ public sealed class KeePassRpcClient : IAsyncDisposable
             if (!visited.Add(uuid)) continue;
 
             var childGroups = await CallJsonRpcAsync(sharedKeyHex, "GetChildGroups", [uuid], ct).ConfigureAwait(false);
-            foreach (var g in childGroups.EnumerateArray())
-                if (g.TryGetProperty("UniqueID", out var childUuid) && childUuid.GetString() is { Length: > 0 } cu)
-                    groupUuids.Enqueue(cu);
+            if (childGroups.ValueKind == JsonValueKind.Array)
+                foreach (var g in childGroups.EnumerateArray())
+                    if (g.TryGetProperty(UniqueIdName, out var childUuid) && childUuid.GetString() is { Length: > 0 } cu)
+                        groupUuids.Enqueue(cu);
 
             var childEntries = await CallJsonRpcAsync(sharedKeyHex, "GetAllChildEntries", [uuid], ct).ConfigureAwait(false);
+            if (childEntries.ValueKind != JsonValueKind.Array) continue;
             foreach (var e in childEntries.EnumerateArray())
             {
-                var entryUuid = e.GetProperty("UniqueID").GetString();
-                if (string.IsNullOrEmpty(entryUuid)) continue;
-                var title = e.TryGetProperty("Title", out var t) ? t.GetString() ?? "" : "";
-                var username = e.TryGetProperty("UsernameValue", out var u) ? u.GetString() : null;
-                entries.Add(new KeePassLoginEntry(entryUuid, title, username));
+                if (!e.TryGetProperty(UniqueIdName, out var idEl) || idEl.GetString() is not { Length: > 0 } entryUuid) continue;
+                var title = e.TryGetProperty(TitleName, out var t) ? t.GetString() ?? "" : "";
+                var (username, password) = ReadLoginFields(e);
+                yield return new WalkedEntry(entryUuid, title, username, password);
+            }
+        }
+    }
+
+    /// <summary>
+    /// The KeePass username and password of an entry. With full details (<c>GetAllChildEntries</c>), KeePassRPC leaves
+    /// <c>usernameValue</c> empty and puts both in <c>formFieldList</c>: the fields it names "KeePass username" (type
+    /// <c>FFTusername</c>) and "KeePass password" (<c>FFTpassword</c>), with placeholders resolved
+    /// (<c>KeePassRPCService.DTOV1.GetEntryFromPwEntry</c>). A field is matched by that display name first, then by type.
+    /// </summary>
+    private static (string? Username, string? Password) ReadLoginFields(JsonElement entry)
+    {
+        string? username = null, password = null, firstUsernameType = null, firstPasswordType = null;
+        if (entry.TryGetProperty(FormFieldListName, out var fields) && fields.ValueKind == JsonValueKind.Array)
+        {
+            foreach (var field in fields.EnumerateArray())
+            {
+                var value = field.TryGetProperty("value", out var v) && v.ValueKind == JsonValueKind.String ? v.GetString() : null;
+                var displayName = field.TryGetProperty("displayName", out var d) && d.ValueKind == JsonValueKind.String ? d.GetString() : null;
+                var type = field.TryGetProperty("type", out var ty) ? ty : default;
+                if (displayName == "KeePass username") username ??= value;
+                else if (displayName == "KeePass password") password ??= value;
+                if (IsFieldType(type, "FFTusername", 1)) firstUsernameType ??= value;
+                else if (IsFieldType(type, "FFTpassword", 3)) firstPasswordType ??= value;
             }
         }
 
-        return entries;
+        username ??= firstUsernameType;
+        password ??= firstPasswordType;
+        if (string.IsNullOrEmpty(username) && entry.TryGetProperty(UsernameValueName, out var u) && u.ValueKind == JsonValueKind.String)
+            username = u.GetString();
+        return (string.IsNullOrEmpty(username) ? null : username, password);
     }
+
+    // FormFieldType { FFTradio, FFTusername, FFTtext, FFTpassword, FFTselect, FFTcheckbox }: Jayrock sends the name; a number is accepted too.
+    private static bool IsFieldType(JsonElement type, string name, int number) =>
+        type.ValueKind switch
+        {
+            JsonValueKind.String => type.GetString() == name,
+            JsonValueKind.Number => type.GetInt32() == number,
+            _ => false,
+        };
 
     /// <summary>Finds a single entry by UUID (re-walking the group tree, since KeePassRPC has no get-entry-by-UUID method) and extracts its username/password from its form fields.</summary>
     public async Task<(string? Username, string? Password)?> ResolveEntryAsync(string sharedKeyHex, string uuid, CancellationToken ct = default)
     {
-        var root = await CallJsonRpcAsync(sharedKeyHex, "GetRoot", [], ct).ConfigureAwait(false);
-        var rootUuid = root.GetProperty("UniqueID").GetString()
-            ?? throw new KeePassRpcException("KeePass returned a root group with no UniqueID.");
-
-        var groupUuids = new Queue<string>();
-        groupUuids.Enqueue(rootUuid);
-        var visited = new HashSet<string>();
-
-        while (groupUuids.Count > 0)
-        {
-            var groupUuid = groupUuids.Dequeue();
-            if (!visited.Add(groupUuid)) continue;
-
-            var childGroups = await CallJsonRpcAsync(sharedKeyHex, "GetChildGroups", [groupUuid], ct).ConfigureAwait(false);
-            foreach (var g in childGroups.EnumerateArray())
-                if (g.TryGetProperty("UniqueID", out var childUuid) && childUuid.GetString() is { Length: > 0 } cu)
-                    groupUuids.Enqueue(cu);
-
-            var childEntries = await CallJsonRpcAsync(sharedKeyHex, "GetAllChildEntries", [groupUuid], ct).ConfigureAwait(false);
-            foreach (var e in childEntries.EnumerateArray())
-            {
-                if (e.GetProperty("UniqueID").GetString() != uuid) continue;
-
-                var username = e.TryGetProperty("UsernameValue", out var u) ? u.GetString() : null;
-                string? password = null;
-                if (e.TryGetProperty("FormFieldList", out var fields) && fields.ValueKind == JsonValueKind.Array)
-                {
-                    foreach (var field in fields.EnumerateArray())
-                    {
-                        // FormFieldType.FFTpassword = 3 (FFTradio=0, FFTusername=1, FFTtext=2, FFTpassword=3, ...)
-                        if (field.TryGetProperty("Type", out var type) && type.ValueKind == JsonValueKind.Number && type.GetInt32() == 3
-                            && field.TryGetProperty("Value", out var val))
-                        {
-                            password = val.GetString();
-                            break;
-                        }
-                    }
-                }
-                return (username, password);
-            }
-        }
-
+        await foreach (var e in WalkEntriesAsync(sharedKeyHex, ct).ConfigureAwait(false))
+            if (e.Uuid == uuid)
+                return (e.Username, e.Password);
         return null;
     }
 
