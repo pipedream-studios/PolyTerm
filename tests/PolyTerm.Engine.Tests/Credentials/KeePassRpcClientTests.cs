@@ -57,8 +57,21 @@ public sealed class KeePassRpcClientTests
 
         result.Success.Should().BeFalse();
         result.SharedKeyHex.Should().BeNull();
-        result.ErrorMessage.Should().NotBeNullOrEmpty();
+        result.ErrorMessage.Should().StartWith("The code was probably wrong", "KeePassRPC answers a wrong code with AUTH_FAILED, sent as the enum's name");
         server.PairedClientId.Should().BeNull("a failed proof must not leave the server thinking pairing succeeded");
+    }
+
+    [Fact]
+    public async Task Pairing_ExplainsTheSecurityLevel_WhenKeePassRequiresAHigherOne()
+    {
+        // KeePassRPC checks every setup message's securityLevel against KeePassRPC.SecurityLevelClientMinimum.
+        using var server = new FakeKeePassRpcServer(PairingCode) { MinimumSecurityLevel = 3 };
+        await using var client = new KeePassRpcClient(server.Port, NullLogger<KeePassRpcClient>.Instance);
+        await client.ConnectAsync(TestContext.Current.CancellationToken);
+
+        var act = async () => await client.BeginPairingAsync("PolyTerm", "PolyTerm", "test client", TestContext.Current.CancellationToken);
+
+        (await act.Should().ThrowAsync<KeePassRpcException>()).Which.Message.Should().Contain("higher security level").And.Contain("set to 3");
     }
 
     [Fact]
@@ -220,6 +233,8 @@ file sealed class FakeKeePassRpcServer : IDisposable
 
     public int Port { get; }
     public bool RejectOrigin { get; set; }
+    /// <summary>KeePassRPC's <c>KeePassRPC.SecurityLevelClientMinimum</c>: 2 unless the user raised it.</summary>
+    public int MinimumSecurityLevel { get; set; } = 2;
     public string? PairedClientId { get; private set; }
     public string? PairedSharedKeyHex { get; private set; }
     public List<(string Uuid, string Title, string Username, string? Password)> Entries { get; } = [];
@@ -303,6 +318,19 @@ file sealed class FakeKeePassRpcServer : IDisposable
 
                 if (protocol != "setup") continue;
 
+                // Like KeePassRPCClient.KPRPCReceiveSetup: every setup message, SRP or key, must carry a securityLevel
+                // at least KeePassRPC's minimum, or it's answered with AUTH_CLIENT_SECURITY_LEVEL_TOO_LOW.
+                var parameters = root.TryGetProperty("srp", out var srpParams) && srpParams.ValueKind == JsonValueKind.Object
+                    ? srpParams
+                    : root.TryGetProperty("key", out var keyParams) && keyParams.ValueKind == JsonValueKind.Object ? keyParams : default;
+                var level = parameters.ValueKind == JsonValueKind.Object && parameters.TryGetProperty("securityLevel", out var levelEl)
+                    && levelEl.ValueKind == JsonValueKind.Number ? levelEl.GetInt32() : 0;
+                if (level < MinimumSecurityLevel)
+                {
+                    await SendErrorAsync(ws, "AUTH_CLIENT_SECURITY_LEVEL_TOO_LOW", [MinimumSecurityLevel.ToString(System.Globalization.CultureInfo.InvariantCulture)]).ConfigureAwait(false);
+                    continue;
+                }
+
                 if (root.TryGetProperty("srp", out var srp) && srp.ValueKind == JsonValueKind.Object
                     && srp.TryGetProperty("stage", out var stageEl))
                 {
@@ -317,7 +345,8 @@ file sealed class FakeKeePassRpcServer : IDisposable
                         var x = KeePassRpcClient.HashToBigInteger(salt + _pairingCode);
                         v = BigInteger.ModPow(KeePassRpcClient.G, x, KeePassRpcClient.N);
                         bPriv = KeePassRpcClient.RandomBigInteger(32);
-                        bPub = (KeePassRpcClient.K * v + BigInteger.ModPow(KeePassRpcClient.G, bPriv, KeePassRpcClient.N)) % KeePassRpcClient.N;
+                        // Not reduced mod N, as in KeePassRPC's SRP.Setup.
+                        bPub = KeePassRpcClient.K * v + BigInteger.ModPow(KeePassRpcClient.G, bPriv, KeePassRpcClient.N);
                         bstr = KeePassRpcClient.ToKprpcHex(bPub);
 
                         await SendTextAsync(ws, JsonSerializer.Serialize(new
@@ -337,11 +366,7 @@ file sealed class FakeKeePassRpcServer : IDisposable
 
                         if (expectedM != mClient)
                         {
-                            await SendTextAsync(ws, JsonSerializer.Serialize(new
-                            {
-                                protocol = "setup", version = 0,
-                                error = new { code = 1, messageParams = s_keysDoNotMatch },
-                            }), _cts.Token).ConfigureAwait(false);
+                            await SendErrorAsync(ws, "AUTH_FAILED", s_keysDoNotMatch).ConfigureAwait(false);
                             continue;
                         }
 
@@ -363,11 +388,7 @@ file sealed class FakeKeePassRpcServer : IDisposable
                         var username = userEl.GetString();
                         if (username != PairedClientId || PairedSharedKeyHex is null)
                         {
-                            await SendTextAsync(ws, JsonSerializer.Serialize(new
-                            {
-                                protocol = "setup", version = 0,
-                                error = new { code = 2, messageParams = s_storedKeyNotFound },
-                            }), _cts.Token).ConfigureAwait(false);
+                            await SendErrorAsync(ws, "AUTH_FAILED", s_storedKeyNotFound).ConfigureAwait(false);
                             continue;
                         }
 
@@ -385,11 +406,7 @@ file sealed class FakeKeePassRpcServer : IDisposable
                         var expectedCr = KeePassRpcClient.HashHex("1" + PairedSharedKeyHex + pendingSc + cc);
                         if (expectedCr != cr)
                         {
-                            await SendTextAsync(ws, JsonSerializer.Serialize(new
-                            {
-                                protocol = "setup", version = 0,
-                                error = new { code = 3, messageParams = s_keysDoNotMatch },
-                            }), _cts.Token).ConfigureAwait(false);
+                            await SendErrorAsync(ws, "AUTH_FAILED", s_keysDoNotMatch).ConfigureAwait(false);
                             continue;
                         }
 
@@ -461,6 +478,14 @@ file sealed class FakeKeePassRpcServer : IDisposable
             jsonrpc = new { message = responseContainer.Message, iv = responseContainer.Iv, hmac = responseContainer.Hmac },
         }), ct).ConfigureAwait(false);
     }
+
+    // KeePassRPC writes its error code as the ErrorCode enum's name (Jayrock exports enums as strings), not a number.
+    private Task SendErrorAsync(WebSocket ws, string code, string[] messageParams) =>
+        SendTextAsync(ws, JsonSerializer.Serialize(new
+        {
+            protocol = "setup", version = 0,
+            error = new { code, messageParams },
+        }), _cts.Token);
 
     private static async Task SendTextAsync(WebSocket ws, string json, CancellationToken ct)
     {

@@ -81,6 +81,14 @@ public sealed class KeePassRpcClient : IAsyncDisposable
     internal static readonly BigInteger G = 2;
     internal static readonly BigInteger K = ParseKprpcHex("b7867f1299da8cc24ab93e08986ebc4d6a478ad0");
 
+    /// <summary>
+    /// The security level PolyTerm asks for: 2, "medium", as Kee does. KeePassRPC checks the <c>securityLevel</c> of
+    /// <b>every</b> setup message, SRP and key alike, against its minimum (KeePass config
+    /// <c>KeePassRPC.SecurityLevelClientMinimum</c>, default 2; <c>KeePassRPCClient.KPRPCReceiveSetup</c>), and
+    /// answers <c>AUTH_CLIENT_SECURITY_LEVEL_TOO_LOW</c> to one that leaves it out.
+    /// </summary>
+    internal const int ClientSecurityLevel = 2;
+
     // Subset of KeePassRPC's featuresOffered - just enough to satisfy its version-mismatch tolerance
     // check (ClientSupportsRequiredFeatures) and to identify as a non-Kee client (KPRPC_GENERAL_CLIENTS
     // exists specifically so third-party clients aren't rejected for not being Kee/KeeFox).
@@ -144,7 +152,7 @@ public sealed class KeePassRpcClient : IAsyncDisposable
             ClientDisplayName = displayName,
             ClientDisplayDescription = description,
             ClientTypeId = clientId,
-            Srp = new KprpcSrpParams { I = clientId, A = ToKprpcHex(publicA), Stage = "identifyToServer", SecurityLevel = 2 },
+            Srp = new KprpcSrpParams { I = clientId, A = ToKprpcHex(publicA), Stage = "identifyToServer", SecurityLevel = ClientSecurityLevel },
         }, ct).ConfigureAwait(false);
 
         KprpcMessage response;
@@ -186,12 +194,17 @@ public sealed class KeePassRpcClient : IAsyncDisposable
         {
             Protocol = "setup",
             Version = 0,
-            Srp = new KprpcSrpParams { M = m, Stage = "proofToServer" },
+            Srp = new KprpcSrpParams { M = m, Stage = "proofToServer", SecurityLevel = ClientSecurityLevel },
         }, ct).ConfigureAwait(false);
 
         var response = await ReceiveAsync(ct).ConfigureAwait(false);
         if (response.Error is not null)
-            return new KeePassPairingResult(false, null, DescribeError(response.Error));
+        {
+            // KeePassRPC's SRP.Authenticate: a proof that doesn't match means the code typed wasn't the one KeePass showed.
+            return new KeePassPairingResult(false, null, response.Error.Code == "AUTH_FAILED"
+                ? "The code was probably wrong: KeePass didn't accept it. Type it again exactly as KeePass shows it."
+                : DescribeError(response.Error));
+        }
 
         if (response.Srp is not { Stage: "proofToClient" } srp || string.IsNullOrEmpty(srp.M2))
             return new KeePassPairingResult(false, null, "Unexpected response from KeePass while finishing pairing.");
@@ -211,7 +224,7 @@ public sealed class KeePassRpcClient : IAsyncDisposable
             Protocol = "setup",
             Version = 0,
             Features = OfferedFeatures,
-            Key = new KprpcKeyParams { Username = clientId, SecurityLevel = 2 },
+            Key = new KprpcKeyParams { Username = clientId, SecurityLevel = ClientSecurityLevel },
         }, ct).ConfigureAwait(false);
 
         var challenge = await ReceiveAsync(ct).ConfigureAwait(false);
@@ -229,7 +242,7 @@ public sealed class KeePassRpcClient : IAsyncDisposable
         {
             Protocol = "setup",
             Version = 0,
-            Key = new KprpcKeyParams { Cc = cc, Cr = cr },
+            Key = new KprpcKeyParams { Cc = cc, Cr = cr, SecurityLevel = ClientSecurityLevel },
         }, ct).ConfigureAwait(false);
 
         var proof = await ReceiveAsync(ct).ConfigureAwait(false);
@@ -506,9 +519,11 @@ public sealed class KeePassRpcClient : IAsyncDisposable
     }
 
     private static string DescribeError(KprpcError error) =>
-        error.MessageParams is { Length: > 0 }
-            ? $"KeePass rejected the request (code {error.Code}): {string.Join(", ", error.MessageParams)}"
-            : $"KeePass rejected the request (code {error.Code}).";
+        error.Code == "AUTH_CLIENT_SECURITY_LEVEL_TOO_LOW"
+            ? $"KeePass requires a higher security level than PolyTerm's ({ClientSecurityLevel}, medium): KeePassRPC's minimum is set to {error.MessageParams?.FirstOrDefault() ?? "something higher"}."
+            : error.MessageParams is { Length: > 0 }
+                ? $"KeePass rejected the request ({error.Code}): {string.Join(", ", error.MessageParams)}"
+                : $"KeePass rejected the request ({error.Code}).";
 
     public ValueTask DisposeAsync()
     {
@@ -572,7 +587,28 @@ public sealed class KeePassRpcClient : IAsyncDisposable
 
     private sealed class KprpcError
     {
-        public int Code { get; set; }
+        /// <summary>
+        /// KeePassRPC's <c>ErrorCode</c> name, such as <c>AUTH_FAILED</c>. KeePassRPC writes its JSON with Jayrock, which
+        /// exports an enum as its name (<c>ExportContext</c> falls back to <c>StringExporter</c>), not its number. A number
+        /// is read as its digits, in case another version sends one.
+        /// </summary>
+        [JsonConverter(typeof(KprpcErrorCodeConverter))]
+        public string? Code { get; set; }
         public string[]? MessageParams { get; set; }
+    }
+
+    private sealed class KprpcErrorCodeConverter : JsonConverter<string?>
+    {
+        public override string? Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options) =>
+            reader.TokenType switch
+            {
+                JsonTokenType.String => reader.GetString(),
+                JsonTokenType.Number => reader.GetInt64().ToString(CultureInfo.InvariantCulture),
+                JsonTokenType.Null => null,
+                _ => throw new JsonException($"Unexpected KeePassRPC error code token: {reader.TokenType}."),
+            };
+
+        public override void Write(Utf8JsonWriter writer, string? value, JsonSerializerOptions options) =>
+            writer.WriteStringValue(value);
     }
 }

@@ -86,6 +86,7 @@ public sealed class KeePassPairingDialogTests
             await Task.Delay(20);
 
         errorText.IsVisible.Should().BeTrue();
+        errorText.Text.Should().StartWith("The code was probably wrong", "KeePassRPC answers a wrong code with AUTH_FAILED, as the enum's name");
         resultTask.IsCompleted.Should().BeFalse("a failed attempt should let the user retry, not close the dialog");
         (await pairingStore.FindAsync()).Should().BeNull("a failed proof must not persist anything");
 
@@ -190,6 +191,7 @@ file sealed class FakeKeePassPairingServer : IDisposable
     private readonly Task _acceptLoop;
 
     private static readonly string[] s_keysDoNotMatch = ["Keys do not match"];
+    private static readonly string[] s_minimumSecurityLevel = ["2"];
 
     public int Port { get; }
     public string? PairedSharedKeyHex { get; private set; }
@@ -262,6 +264,18 @@ file sealed class FakeKeePassPairingServer : IDisposable
                 if (!root.TryGetProperty("srp", out var srp) || srp.ValueKind != JsonValueKind.Object
                     || !srp.TryGetProperty("stage", out var stageEl)) continue;
 
+                // Like KeePassRPC: every setup message must carry a securityLevel of at least its minimum (default 2),
+                // or it's answered with AUTH_CLIENT_SECURITY_LEVEL_TOO_LOW, sent as the enum's name.
+                if (!srp.TryGetProperty("securityLevel", out var levelEl) || levelEl.ValueKind != JsonValueKind.Number || levelEl.GetInt32() < 2)
+                {
+                    await SendTextAsync(ws, JsonSerializer.Serialize(new
+                    {
+                        protocol = "setup", version = 0,
+                        error = new { code = "AUTH_CLIENT_SECURITY_LEVEL_TOO_LOW", messageParams = s_minimumSecurityLevel },
+                    }), _cts.Token).ConfigureAwait(false);
+                    continue;
+                }
+
                 var stage = stageEl.GetString();
                 if (stage == "identifyToServer")
                 {
@@ -273,7 +287,7 @@ file sealed class FakeKeePassPairingServer : IDisposable
                     var x = KeePassRpcClient.HashToBigInteger(salt + _pairingCode);
                     v = BigInteger.ModPow(KeePassRpcClient.G, x, KeePassRpcClient.N);
                     bPriv = KeePassRpcClient.RandomBigInteger(32);
-                    bPub = (KeePassRpcClient.K * v + BigInteger.ModPow(KeePassRpcClient.G, bPriv, KeePassRpcClient.N)) % KeePassRpcClient.N;
+                    bPub = KeePassRpcClient.K * v + BigInteger.ModPow(KeePassRpcClient.G, bPriv, KeePassRpcClient.N); // not reduced, as in KeePassRPC
                     bstr = KeePassRpcClient.ToKprpcHex(bPub);
 
                     await SendTextAsync(ws, JsonSerializer.Serialize(new
@@ -296,7 +310,7 @@ file sealed class FakeKeePassPairingServer : IDisposable
                         await SendTextAsync(ws, JsonSerializer.Serialize(new
                         {
                             protocol = "setup", version = 0,
-                            error = new { code = 1, messageParams = s_keysDoNotMatch },
+                            error = new { code = "AUTH_FAILED", messageParams = s_keysDoNotMatch },
                         }), _cts.Token).ConfigureAwait(false);
                         continue;
                     }
