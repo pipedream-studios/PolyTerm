@@ -340,4 +340,128 @@ public sealed class ToolbarEditorTests : IDisposable
         using var layout = ToolbarLayout.Build(_registry, editor.ToItems());
         layout.Left.OfType<UiAction>().Select(a => a.Id).Should().BeEquivalentTo(Offered);
     }
+
+    // ---- The chosen item (issue #477) ----
+
+    [Fact]
+    public void Chosen_IsNone_AtFirst_AndAfterReset()
+    {
+        var editor = Edit();
+        editor.Chosen.Should().Be(-1);
+
+        editor.Chosen = 2;
+        editor.ResetToDefault();
+
+        editor.Chosen.Should().Be(-1);
+    }
+
+    [Fact]
+    public void AddAfterChosen_WithNoneChosen_AddsAtTheEnd_AndChoosesIt()
+    {
+        var editor = Edit();
+        var entry = editor.Available[0];
+
+        editor.AddAfterChosen(entry).Should().Be(Built.Length);
+
+        editor.Current[^1].Should().Be(entry);
+        editor.Chosen.Should().Be(Built.Length);
+    }
+
+    [Fact]
+    public void AddAfterChosen_AddsAfterTheChosenItem_SoAddingAgainGoesAfterThat()
+    {
+        var editor = Edit();
+        editor.Chosen = 0;
+        var first = editor.Available[0];
+        var second = editor.Available[1];
+
+        editor.AddAfterChosen(first).Should().Be(1);
+        editor.AddAfterChosen(second).Should().Be(2);
+        editor.AddAfterChosen(ToolbarEditor.SeparatorEntry).Should().Be(3);
+
+        editor.ToItems().Should().Equal(["action.connection.new", first.Id, second.Id, Sep, .. Built[1..]]);
+        editor.Chosen.Should().Be(3);
+    }
+
+    [Fact]
+    public void AddAfterChosen_RefusesASecondSpacer_AndLeavesTheChoiceAlone()
+    {
+        var editor = Edit();
+        editor.Chosen = 1;
+
+        editor.AddAfterChosen(editor.SpacerEntry).Should().Be(-1);
+
+        editor.ToItems().Should().Equal(Built);
+        editor.Chosen.Should().Be(1);
+    }
+
+    [Fact]
+    public void AddAfterChosen_AddsTheSpacer_WhenThereIsNone()
+    {
+        var editor = Edit(["action.connection.new", "action.app.exit"]);
+        editor.Chosen = 0;
+
+        editor.AddAfterChosen(editor.SpacerEntry).Should().Be(1);
+
+        editor.ToItems().Should().Equal("action.connection.new", Spacer, "action.app.exit");
+    }
+
+    [Fact]
+    public void Chosen_FollowsItsItem_WhenItIsMoved_AndWhenOthersMovePastIt()
+    {
+        var editor = Edit();
+        editor.Chosen = 2;                       // action.macros.manage
+
+        editor.MoveUp(2);
+        editor.Chosen.Should().Be(1);
+
+        editor.MoveToGap(3, 0);                  // the spacer goes before it
+        editor.Chosen.Should().Be(2);
+        editor.Current[editor.Chosen].Id.Should().Be("action.macros.manage");
+
+        editor.MoveToGap(0, editor.Current.Count); // the spacer goes past it, to the end
+        editor.Current[editor.Chosen].Id.Should().Be("action.macros.manage");
+    }
+
+    [Fact]
+    public void Chosen_FollowsItsItem_WhenSomethingIsDroppedBeforeIt()
+    {
+        var editor = Edit();
+        editor.Chosen = 2;
+
+        editor.AddAt(editor.Available[0], 0);
+
+        editor.Chosen.Should().Be(3);
+        editor.Current[3].Id.Should().Be("action.macros.manage");
+    }
+
+    [Fact]
+    public void Remove_OfTheChosenItem_ChoosesTheOneThatTakesItsPlace_OrTheLast()
+    {
+        var editor = Edit();
+        editor.Chosen = 2;
+
+        editor.Remove(2);
+        editor.Chosen.Should().Be(2);
+        editor.Current[2].Id.Should().Be(Spacer);
+
+        editor.Chosen = editor.Current.Count - 1;
+        editor.Remove(editor.Current.Count - 1);
+        editor.Chosen.Should().Be(editor.Current.Count - 1);
+
+        while (editor.Current.Count > 0) editor.Remove(editor.Chosen);
+        editor.Chosen.Should().Be(-1);
+    }
+
+    [Fact]
+    public void Remove_BeforeTheChosenItem_KeepsItChosen()
+    {
+        var editor = Edit();
+        editor.Chosen = 4;
+
+        editor.Remove(0);
+
+        editor.Chosen.Should().Be(3);
+        editor.Current[3].Id.Should().Be("action.app.exit");
+    }
 }

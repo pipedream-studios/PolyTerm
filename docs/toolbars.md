@@ -42,8 +42,8 @@ written back as they were.
 
 **View → Customise Toolbar…**, or right-click the toolbar and choose **Customise toolbar…**
 ([#473](https://github.com/pipedream-studios/PolyTerm/issues/473)), edits the main toolbar on the toolbar itself.
-The SFTP browser's toolbar is edited the same way, from its own right-click menu
-([#475](https://github.com/pipedream-studios/PolyTerm/issues/475), see [SFTP toolbar](#sftp-toolbar)).
+The SFTP browser's toolbar is edited the same way, from its own right-click menu or **View → Customise SFTP
+Toolbar…** ([#475](https://github.com/pipedream-studios/PolyTerm/issues/475), see [SFTP toolbar](#sftp-toolbar)).
 
 - **On the toolbar:** the buttons turn into tiles with the same icon and label, the size the buttons are. They
   can't run anything while you edit. A dashed outline goes round each group (what is before the spacer, and what
@@ -61,8 +61,27 @@ The SFTP browser's toolbar is edited the same way, from its own right-click menu
   Nothing is saved before Done. An item this build doesn't know (from a newer build) stays, and an action is on
   the toolbar once.
 
-A toolbar wider than the window scrolls while it is edited. Editing needs a mouse for now (keyboard operation is
-[#477](https://github.com/pipedream-studios/PolyTerm/issues/477)); **Reset to default** in the toolbar's right-click menu works without one.
+A toolbar wider than the window scrolls while it is edited.
+
+### With the keys
+
+Everything the drags do can be done with the keys
+([#477](https://github.com/pipedream-studios/PolyTerm/issues/477)). The window opens with the keys on its first
+tile.
+
+| Where | Key | What it does |
+|---|---|---|
+| The window | Left, Right (or Up, Down), Home, End | Go between the tiles of a group. Tab goes from **Actions** to **Layout**, then to Show labels, Icon size and the buttons. |
+| The window | Enter or Space | Puts the tile on the toolbar after the chosen button, or at the end if none is chosen. The added button becomes the chosen one, so adding again goes after it. |
+| The toolbar | Left, Right (or Up, Down), Home, End | Go between the buttons. The one the keys are on is the chosen one. |
+| The toolbar | Alt (⌥ on macOS) with Left or Right (or Up or Down) | Moves the chosen button along the toolbar. |
+| The toolbar | Delete or Backspace | Takes the chosen button off. The keys go to the one that takes its place, or to the window once the toolbar is empty. |
+| Either | F6 | Goes to the other: from the window to the chosen button (or the first), and back. |
+
+- **The chosen button has a ring round it.** While the keys are in the window, a blue line after it shows where
+  Enter adds. A click doesn't choose a button, so the ring and the line only show once the keys are used.
+- **Screen readers** read each tile as an item of a list, with its name, its description and its place ("3 of 9").
+  A line in the window says what the last key did ("Moved Macros to 3 of 9."), and is read out as it changes.
 
 If the result is the built-in layout, Done saves no list of items, so the toolbar keeps following the built-in
 one. If it is the built-in layout with the default look, it saves nothing at all. **Reset to default** in the
@@ -147,7 +166,9 @@ own entry in `settings.json` and its own actions:
   none. The command palette lists them (as "SFTP: …") only while the panel is open. The main toolbar's Customise doesn't offer them, and this
   toolbar's Customise offers only these.
 - **Customise** with a right-click on the toolbar: **Customise toolbar…** and **Reset to default**. They
-  change every SFTP panel at once.
+  change every SFTP panel at once. **View → Customise SFTP Toolbar…** does the same as Customise toolbar… for
+  the active tab's panel, and is off while that tab has no SFTP panel open
+  ([#477](https://github.com/pipedream-studios/PolyTerm/issues/477)).
 - **Editing by dragging** ([#475](https://github.com/pipedream-studios/PolyTerm/issues/475)) works as
   [above](#customise-toolbar), on the panel you right-clicked, in an "Edit SFTP Toolbar" window. The tiles are
   laid out as the bar is: they look like its buttons (the icon beside the label, and each action's own mix of icon

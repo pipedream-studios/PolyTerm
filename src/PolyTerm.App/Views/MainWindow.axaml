@@ -96,6 +96,10 @@
         <MenuItem Header="Terminal _Appearance…" Click="TerminalAppearance_Click" />
         <MenuItem Header="Customise Tool_bar…" Click="CustomiseToolbar_Click"
                   ToolTip.Tip="Drag buttons onto the toolbar, along it and off it, and choose how they look." />
+        <!-- The SFTP panel's own menu is a right-click one, which the keyboard can't reach (issue #477). -->
+        <MenuItem Header="Customise SFTP Toolbar…" Click="CustomiseSftpToolbar_Click"
+                  IsEnabled="{Binding ActiveTab.SftpPanelOpen, FallbackValue=False}"
+                  ToolTip.Tip="Change the toolbar of this tab's SFTP panel." />
         <MenuItem x:Name="CopyOnSelectMenuItem" Header="C_opy on Select" ToggleType="CheckBox" Click="CopyOnSelect_Click"
                   ToolTip.Tip="Copy terminal text to the clipboard as soon as you finish selecting it with the mouse." />
         <MenuItem Header="_Vault Provider…" Click="VaultSettings_Click" />

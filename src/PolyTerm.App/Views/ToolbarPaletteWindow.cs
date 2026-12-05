@@ -5,6 +5,8 @@ using Avalonia.Controls.Templates;
 using Avalonia.Input;
 using Avalonia.Layout;
 using Avalonia.Media;
+using Avalonia.Threading;
+using Avalonia.VisualTree;
 using PolyTerm.App.Actions;
 
 namespace PolyTerm.App.Views;
@@ -20,9 +22,121 @@ internal sealed class ToolbarPaletteWindow : Window
     private static readonly string[] SizeNames = ["Small", "Normal", "Large"];
 
     private readonly ToolbarEditor _editor;
+    private readonly ItemsControl _available;
+    private readonly WrapPanel _layoutTiles;
+    private readonly TextBlock _status;
 
     /// <summary>True when Done was chosen, false for Cancel or closing the window.</summary>
     public bool Accepted { get; private set; }
+
+    /// <summary>What this window edits.</summary>
+    internal ToolbarEditor Editor => _editor;
+
+    /// <summary>What the last key did, on the toolbar or here; empty until a key has done something.</summary>
+    internal string Status => _status.Text ?? "";
+
+    /// <summary>Says what a key did, in the window and to screen readers.</summary>
+    internal void Announce(string text)
+    {
+        _status.Text = text;
+        _status.IsVisible = text.Length > 0;
+    }
+
+    /// <summary>The tiles of the actions that aren't on the toolbar, in order.</summary>
+    private List<ToolbarTile> ActionTiles() =>
+        Enumerable.Range(0, _editor.Available.Count)
+            .Select(i => _available.ContainerFromIndex(i) is { } c ? c as ToolbarTile ?? c.GetVisualDescendants().OfType<ToolbarTile>().FirstOrDefault() : null)
+            .OfType<ToolbarTile>()
+            .ToList();
+
+    private List<ToolbarTile> LayoutTiles() => _layoutTiles.Children.OfType<ToolbarTile>().ToList();
+
+    /// <summary>Tells each tile where it is in its group, for screen readers ("3 of 9").</summary>
+    private void NumberTiles()
+    {
+        foreach (var group in new[] { ActionTiles(), LayoutTiles() })
+            for (var i = 0; i < group.Count; i++)
+            {
+                if (AutomationProperties.GetPositionInSet(group[i]) != i + 1) AutomationProperties.SetPositionInSet(group[i], i + 1);
+                if (AutomationProperties.GetSizeOfSet(group[i]) != group.Count) AutomationProperties.SetSizeOfSet(group[i], group.Count);
+            }
+    }
+
+    /// <summary>Gives keyboard focus to the first action's tile, or the separator's if every action is on the toolbar.</summary>
+    internal void FocusTiles(NavigationMethod how = NavigationMethod.Directional) =>
+        Dispatcher.UIThread.Post(() => (ActionTiles().FirstOrDefault() ?? LayoutTiles().First()).Focus(how), DispatcherPriority.Loaded);
+
+    /// <summary>
+    /// The keys on a tile (issue #477): the arrow keys go to the tile before or after it in its group, Home and End
+    /// to the first and last, Enter or Space puts it on the toolbar after the chosen button, and F6 goes to the toolbar.
+    /// </summary>
+    private void OnKeyDown(object? sender, KeyEventArgs e)
+    {
+        if (e.Source is not ToolbarTile tile || e.KeyModifiers != KeyModifiers.None) return;
+        var group = LayoutTiles().Contains(tile) ? LayoutTiles() : ActionTiles();
+        var index = group.IndexOf(tile);
+        switch (e.Key)
+        {
+            case Key.Left or Key.Up when index > 0:
+                group[index - 1].Focus(NavigationMethod.Directional);
+                break;
+            case Key.Right or Key.Down when index < group.Count - 1:
+                group[index + 1].Focus(NavigationMethod.Directional);
+                break;
+            case Key.Left or Key.Up or Key.Right or Key.Down:
+                break;
+            case Key.Home:
+                group[0].Focus(NavigationMethod.Directional);
+                break;
+            case Key.End:
+                group[^1].Focus(NavigationMethod.Directional);
+                break;
+            case Key.Enter or Key.Space:
+                AddWithKeys(tile.Entry, index);
+                break;
+            case Key.F6:
+                FocusToolbar();
+                break;
+            default:
+                return;
+        }
+        e.Handled = true;
+    }
+
+    /// <summary>Puts <paramref name="entry"/> on the toolbar after the chosen button, says so, and keeps the keys on the tile that takes its place here.</summary>
+    private void AddWithKeys(ToolbarEntry entry, int index)
+    {
+        var at = _editor.AddAfterChosen(entry);
+        if (at < 0)
+        {
+            Announce(entry.IsSpacer ? $"The toolbar has a {entry.Title.ToLowerInvariant()} already." : $"{entry.Title} is on the toolbar already.");
+            return;
+        }
+        var count = _editor.Current.Count;
+        Announce(at == 0
+            ? $"Added {entry.Title} at the start of the toolbar, 1 of {count}."
+            : $"Added {entry.Title} after {_editor.Current[at - 1].Title}, {at + 1} of {count}.");
+        if (entry.IsSeparator || entry.IsSpacer) return;
+        // The action's tile has gone from here: the keys go to the one that took its place.
+        Dispatcher.UIThread.Post(() =>
+        {
+            var tiles = ActionTiles();
+            (tiles.Count > 0 ? tiles[Math.Min(index, tiles.Count - 1)] : LayoutTiles().First()).Focus(NavigationMethod.Directional);
+        }, DispatcherPriority.Loaded);
+    }
+
+    /// <summary>Gives keyboard focus to the chosen button on the toolbar being edited, in the window that owns this one.</summary>
+    private void FocusToolbar()
+    {
+        if (Owner is not Window owner || owner.GetVisualDescendants().OfType<ToolbarEditStrip>().FirstOrDefault(s => s.Editor == _editor) is not { } strip)
+            return;
+        if (!strip.FocusChosen())
+        {
+            Announce("The toolbar is empty. Enter adds the tile you're on.");
+            return;
+        }
+        owner.Activate();
+    }
 
     public ToolbarPaletteWindow(ToolbarEditor editor)
     {
@@ -37,7 +151,7 @@ internal sealed class ToolbarPaletteWindow : Window
         ShowInTaskbar = false;
         WindowStartupLocation = WindowStartupLocation.CenterOwner;
 
-        var available = new ItemsControl
+        var available = _available = new ItemsControl
         {
             ItemsSource = editor.Available,
             ItemsPanel = new FuncTemplate<Panel?>(() => new WrapPanel()),
@@ -60,7 +174,17 @@ internal sealed class ToolbarPaletteWindow : Window
             if (e.PropertyName == nameof(ToolbarEditor.CanAddSpacer)) ShowSpacerTile();
         };
         ShowSpacerTile();
-        var layoutTiles = new WrapPanel { Children = { ToolbarDrag.CreateTile(ToolbarEditor.SeparatorEntry, null), spacerTile } };
+        var layoutTiles = _layoutTiles = new WrapPanel { Children = { ToolbarDrag.CreateTile(ToolbarEditor.SeparatorEntry, null), spacerTile } };
+        AutomationProperties.SetName(layoutTiles, "Layout");
+
+        // Each group of tiles is a list that Tab reaches once, at the tile last chosen in it; the arrow keys go
+        // between its tiles (issue #477).
+        foreach (var group in new Control[] { available, layoutTiles })
+        {
+            AutomationProperties.SetControlTypeOverride(group, Avalonia.Automation.Peers.AutomationControlType.List);
+            KeyboardNavigation.SetTabNavigation(group, KeyboardNavigationMode.Once);
+            group.LayoutUpdated += (_, _) => NumberTiles();
+        }
 
         var done = new Button { Content = "Done", IsDefault = true, MinWidth = 80 };
         done.Click += (_, _) => { Accepted = true; Close(); };
@@ -107,8 +231,12 @@ internal sealed class ToolbarPaletteWindow : Window
         var hint = new TextBlock
         {
             TextWrapping = TextWrapping.Wrap,
-            Text = "Drag a tile onto the toolbar to add it. Drag the buttons on the toolbar to move them, or drag one back here to take it off. Nothing changes until you choose Done.",
+            Text = "Drag a tile onto the toolbar to add it. Drag the buttons on the toolbar to move them, or drag one back here to take it off. Nothing changes until you choose Done.\n\n" +
+                   "With the keys: Enter adds the tile you're on. F6 goes to the toolbar and back; there, Alt with an arrow moves a button and Delete takes it off.",
         };
+        // What the last key did, which screen readers read out as it changes.
+        _status = new TextBlock { TextWrapping = TextWrapping.Wrap, Opacity = 0.75, Margin = new Thickness(0, 8, 0, 0), IsVisible = false };
+        AutomationProperties.SetLiveSetting(_status, AutomationLiveSetting.Polite);
         // Two groups of tiles (decided 2026-12-03): actions, which are buttons that do something, and the layout
         // tiles (a separator, and the spacer or, on the SFTP toolbar, the path box), which arrange them.
         var actionsHeading = new TextBlock { Text = "Actions", FontWeight = FontWeight.SemiBold, Margin = new Thickness(0, 12, 0, 4) };
@@ -126,8 +254,13 @@ internal sealed class ToolbarPaletteWindow : Window
         Content = new PaletteLayout(tiles, [look, buttons])
         {
             Margin = new Thickness(16),
-            Children = { hint, actionsHeading, tiles, layoutHeading, layoutTiles, look, buttons },
+            Children = { hint, actionsHeading, tiles, layoutHeading, layoutTiles, _status, look, buttons },
         };
+
+        // On the content, not the window: Done is the default button, and takes Enter as it reaches the window.
+        ((Control)Content).AddHandler(KeyDownEvent, OnKeyDown);
+        // The keys start on the first tile, so a screen reader is somewhere useful as the window opens.
+        Opened += (_, _) => FocusTiles(NavigationMethod.Unspecified);
 
         DragDrop.SetAllowDrop(this, true);
         AddHandler(DragDrop.DragOverEvent, (_, e) =>
