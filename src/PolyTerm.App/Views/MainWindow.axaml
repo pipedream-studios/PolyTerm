@@ -122,24 +122,10 @@
       <views:MainToolbar x:Name="Toolbar" />
     </Border>
 
-    <!-- Broadcast bar (shown when active) -->
-    <views:BroadcastBar DockPanel.Dock="Bottom" IsVisible="{Binding BroadcastEnabled}" />
-
-    <!-- Import result banner -->
-    <Border DockPanel.Dock="Bottom" IsVisible="{Binding HasImportResult}"
-            Background="{DynamicResource PolyTerm.Status.Success.Background}" Padding="8,4">
-      <DockPanel>
-        <Button DockPanel.Dock="Right" Content="✕" Padding="4,2"
-                VerticalAlignment="Center"
-                Command="{Binding DismissImportCommand}" />
-        <TextBlock Text="{Binding ImportResult}"
-                   Foreground="{DynamicResource PolyTerm.Status.Success.Text}"
-                   FontSize="12" VerticalAlignment="Center" TextWrapping="Wrap" />
-      </DockPanel>
-    </Border>
-
-    <!-- Connection error banner -->
-    <views:ConnectionErrorBanner DockPanel.Dock="Bottom" IsVisible="{Binding HasConnectionError}" />
+    <!-- Bottom-docked children stack upwards from the window's edge in the order they're declared, so the
+         status bar comes first to stay at the bottom edge, and the bars that come and go sit above it, next to
+         the content (issue #518): error banner, then import banner, then the broadcast bar nearest the
+         terminals. -->
 
     <!-- Status bar: active connection count, then connection progress (every connect path reports
          here via MainViewModel.BeginConnecting). At the far right, the vault item (issue #487), then the
@@ -179,6 +165,25 @@
                    AutomationProperties.AutomationId="StatusNotice" />
       </DockPanel>
     </Border>
+
+    <!-- Connection error banner -->
+    <views:ConnectionErrorBanner DockPanel.Dock="Bottom" IsVisible="{Binding HasConnectionError}" />
+
+    <!-- Import result banner -->
+    <Border DockPanel.Dock="Bottom" IsVisible="{Binding HasImportResult}"
+            Background="{DynamicResource PolyTerm.Status.Success.Background}" Padding="8,4">
+      <DockPanel>
+        <Button DockPanel.Dock="Right" Content="✕" Padding="4,2"
+                VerticalAlignment="Center"
+                Command="{Binding DismissImportCommand}" />
+        <TextBlock Text="{Binding ImportResult}"
+                   Foreground="{DynamicResource PolyTerm.Status.Success.Text}"
+                   FontSize="12" VerticalAlignment="Center" TextWrapping="Wrap" />
+      </DockPanel>
+    </Border>
+
+    <!-- Broadcast bar (shown when active) -->
+    <views:BroadcastBar DockPanel.Dock="Bottom" IsVisible="{Binding BroadcastEnabled}" />
 
     <!-- Main content: sidebar + tab area -->
     <!-- Column 0's width/MinWidth are driven from code (CollapsibleColumn): a real pixel width that the
