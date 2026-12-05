@@ -6,6 +6,7 @@ using Avalonia.Controls.Templates;
 using Avalonia.Input;
 using Avalonia.Layout;
 using Avalonia.Media;
+using Avalonia.Threading;
 using Avalonia.VisualTree;
 using PolyTerm.App.Actions;
 
@@ -18,8 +19,9 @@ namespace PolyTerm.App.Views;
 /// </summary>
 /// <remarks>
 /// Drag tiles along the strip to move them. Drops from the palette window (<see cref="ToolbarPaletteWindow"/>) add
-/// to the strip, and a blue line shows the gap a drop would go into. Nothing here saves anything: it edits the
-/// editor, and the caller decides what to do with the result.
+/// to the strip, and a blue line shows the gap a drop would go into. The keys do the same (issue #477, see
+/// <see cref="OnKeyDown"/>). Nothing here saves anything: it edits the editor, and the caller decides what to do
+/// with the result.
 /// <para>
 /// On the main toolbar the tiles sit from the left and the spacer is a small gap. On the SFTP toolbar
 /// (<see cref="ToolbarEditor.IsSftp"/>) the strip lays out as the bar does: it fills the bar's width, and the
@@ -33,6 +35,7 @@ internal sealed class ToolbarEditStrip : Border
     private readonly Grid _content;
     private readonly Canvas _groups = new() { IsHitTestVisible = false };
     private readonly Border _marker;
+    private readonly Border _gapMark;
     private readonly double _emptyHeight;
     private List<Rect> _groupRects = [];
 
@@ -74,12 +77,201 @@ internal sealed class ToolbarEditStrip : Border
             Content = _content,
         };
         AutomationProperties.SetName(this, "Toolbar, being edited");
+        // Tab reaches the tiles once, at the one last chosen; the arrow keys go between them (issue #477).
+        AutomationProperties.SetName(_tiles, "Toolbar, being edited");
+        AutomationProperties.SetControlTypeOverride(_tiles, Avalonia.Automation.Peers.AutomationControlType.List);
+        KeyboardNavigation.SetTabNavigation(_tiles, KeyboardNavigationMode.Once);
+        _gapMark = new Border
+        {
+            Width = 3, HorizontalAlignment = HorizontalAlignment.Left, IsHitTestVisible = false, IsVisible = false,
+        };
+        _gapMark.Bind(BackgroundProperty, _gapMark.GetResourceObservable("SystemControlHighlightAccentBrush"));
+        _content.Children.Add(_gapMark);
 
         DragDrop.SetAllowDrop(this, true);
         AddHandler(DragDrop.DragOverEvent, OnDragOver);
         AddHandler(DragDrop.DragLeaveEvent, (_, _) => _marker.IsVisible = false);
         AddHandler(DragDrop.DropEvent, OnDrop);
-        _tiles.LayoutUpdated += (_, _) => UpdateGroups();
+        AddHandler(KeyDownEvent, OnKeyDown);
+        AddHandler(GotFocusEvent, OnGotFocus);
+        editor.PropertyChanged += (_, e) =>
+        {
+            if (e.PropertyName == nameof(ToolbarEditor.Chosen)) UpdateChosen();
+        };
+        _tiles.LayoutUpdated += (_, _) =>
+        {
+            UpdateGroups();
+            UpdateChosen();
+        };
+    }
+
+    /// <summary>What this strip edits.</summary>
+    internal ToolbarEditor Editor => _editor;
+
+    /// <summary>The tile at <paramref name="index"/> on the strip, if it has been made.</summary>
+    internal ToolbarTile? TileAt(int index) =>
+        _tiles.ContainerFromIndex(index) is { } c ? c as ToolbarTile ?? c.GetVisualDescendants().OfType<ToolbarTile>().FirstOrDefault() : null;
+
+    private int IndexOf(ToolbarTile tile) =>
+        tile.GetVisualParent() is Control c ? _tiles.IndexFromContainer(c) : -1;
+
+    /// <summary>
+    /// Gives keyboard focus to the <see cref="ToolbarEditor.Chosen"/> tile, or the first if none is chosen, once
+    /// the strip has caught up with the editor (a moved tile is made again). Returns false if the strip is empty.
+    /// </summary>
+    /// <remarks>
+    /// The tile is the chosen one as this is called. A window that activates gives the keys back to the tile that
+    /// last had them, which chooses it: on Windows that happens before the keys get here, and elsewhere it may
+    /// happen after. Adding from the palette moves the chosen button meanwhile, so that tile is often the wrong one.
+    /// So the keys go to the chosen tile now and, when <paramref name="activating"/> (the caller is about to activate
+    /// the window), again once the window has activated.
+    /// </remarks>
+    internal bool FocusChosen(bool activating = false)
+    {
+        if (_editor.Current.Count == 0) return false;
+        if (_editor.Chosen < 0) _editor.Chosen = 0;
+        var target = _editor.Chosen;
+        _focusOnActivate = activating ? target : -1;
+        Dispatcher.UIThread.Post(() => FocusTile(target), DispatcherPriority.Loaded);
+        return true;
+    }
+
+    /// <summary>The tile to give the keys to once the window activates, or -1.</summary>
+    private int _focusOnActivate = -1;
+
+    private void FocusTile(int index)
+    {
+        if (TileAt(index) is { } tile) tile.FocusAs(NavigationMethod.Directional);
+    }
+
+    private void OnWindowActivated(object? sender, EventArgs e)
+    {
+        if (_focusOnActivate < 0) return;
+        var target = _focusOnActivate;
+        _focusOnActivate = -1;
+        // After the window has given the keys back to the tile it remembers.
+        Dispatcher.UIThread.Post(() => FocusTile(target), DispatcherPriority.Loaded);
+    }
+
+    protected override void OnAttachedToVisualTree(VisualTreeAttachmentEventArgs e)
+    {
+        base.OnAttachedToVisualTree(e);
+        if (TopLevel.GetTopLevel(this) is WindowBase window) window.Activated += OnWindowActivated;
+    }
+
+    protected override void OnDetachedFromVisualTree(VisualTreeAttachmentEventArgs e)
+    {
+        if (TopLevel.GetTopLevel(this) is WindowBase window) window.Activated -= OnWindowActivated;
+        base.OnDetachedFromVisualTree(e);
+    }
+
+    /// <summary>A tile that gets focus from the keyboard becomes the chosen one. A click doesn't choose: it may start a drag.</summary>
+    private void OnGotFocus(object? sender, FocusChangedEventArgs e)
+    {
+        if (e.NavigationMethod is NavigationMethod.Pointer || e.Source is not ToolbarTile tile) return;
+        var index = IndexOf(tile);
+        if (index >= 0) _editor.Chosen = index;
+    }
+
+    /// <summary>
+    /// The keys on a tile (issue #477): Left and Right (and Up and Down) go to the tile before or after it, Home and
+    /// End to the first and last, Alt with an arrow moves it, Delete or Backspace takes it off, and F6 or Escape
+    /// goes to the palette.
+    /// </summary>
+    private void OnKeyDown(object? sender, KeyEventArgs e)
+    {
+        if (e.Source is not ToolbarTile tile || IndexOf(tile) is var index && index < 0) return;
+        var count = _editor.Current.Count;
+        var entry = _editor.Current[index];
+        var alt = e.KeyModifiers.HasFlag(KeyModifiers.Alt);
+        switch (e.Key)
+        {
+            case Key.Left or Key.Up or Key.Right or Key.Down when alt:
+                _editor.Chosen = index;
+                var to = e.Key is Key.Left or Key.Up ? _editor.MoveUp(index) : _editor.MoveDown(index);
+                if (to == index)
+                {
+                    Announce(to == 0 ? $"{entry.Title} is first already." : $"{entry.Title} is last already.");
+                    break;
+                }
+                FocusChosen();
+                Announce($"Moved {entry.Title} to {to + 1} of {count}.");
+                break;
+            case Key.Left or Key.Up:
+                Choose(index - 1);
+                break;
+            case Key.Right or Key.Down:
+                Choose(index + 1);
+                break;
+            case Key.Home:
+                Choose(0);
+                break;
+            case Key.End:
+                Choose(count - 1);
+                break;
+            case Key.Delete or Key.Back:
+                _editor.Chosen = index;
+                _editor.Remove(index);
+                Announce($"Took {entry.Title} off the toolbar.");
+                if (!FocusChosen()) Palette()?.FocusTiles();
+                break;
+            // Escape goes back to the palette like F6, rather than cancelling: one key shouldn't throw every change
+            // away. A second Escape, in the palette, is its Cancel.
+            case Key.F6 or Key.Escape:
+                if (Palette() is { } palette)
+                {
+                    palette.Activate();
+                    palette.FocusTiles();
+                }
+                break;
+            default:
+                return;
+        }
+        e.Handled = true;
+
+        void Choose(int i)
+        {
+            if (i < 0 || i >= count) return;
+            _editor.Chosen = i;
+            FocusChosen();
+        }
+    }
+
+    /// <summary>The palette window that edits the same toolbar, which the main window owns.</summary>
+    private ToolbarPaletteWindow? Palette() =>
+        (TopLevel.GetTopLevel(this) as Window)?.OwnedWindows.OfType<ToolbarPaletteWindow>().FirstOrDefault(p => p.Editor == _editor);
+
+    private void Announce(string text) => Palette()?.Announce(text);
+
+    /// <summary>
+    /// Marks the chosen tile with a ring, and while the keys are in the palette, the gap after it with a line,
+    /// which is where the palette adds. Each tile also says where it is, for screen readers ("3 of 9").
+    /// </summary>
+    private void UpdateChosen()
+    {
+        var count = _editor.Current.Count;
+        for (var i = 0; i < count; i++)
+        {
+            if (TileAt(i) is not { } tile) continue;
+            tile.IsChosen = i == _editor.Chosen;
+            if (AutomationProperties.GetPositionInSet(tile) != i + 1) AutomationProperties.SetPositionInSet(tile, i + 1);
+            if (AutomationProperties.GetSizeOfSet(tile) != count) AutomationProperties.SetSizeOfSet(tile, count);
+        }
+        Point? gap = null;
+        if (_editor.Chosen >= 0 && !IsKeyboardFocusWithin && TileAt(_editor.Chosen) is { } chosen)
+            gap = chosen.TranslatePoint(new Point(chosen.Bounds.Width, 0), _content);
+        if (gap is { } at)
+        {
+            var margin = new Thickness(Math.Max(0, at.X - 1), 0, 0, 0);
+            if (_gapMark.Margin != margin) _gapMark.Margin = margin;
+        }
+        if (_gapMark.IsVisible != gap.HasValue) _gapMark.IsVisible = gap.HasValue;
+    }
+
+    protected override void OnPropertyChanged(AvaloniaPropertyChangedEventArgs change)
+    {
+        base.OnPropertyChanged(change);
+        if (change.Property == IsKeyboardFocusWithinProperty) UpdateChosen();
     }
 
     /// <summary>The gap (0 to the item count) nearest <paramref name="x"/>, and where to draw the mark for it. <paramref name="x"/> is within the strip's content, so it counts scrolling.</summary>

@@ -6,6 +6,7 @@ using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.Platform.Storage;
 using Avalonia.Threading;
+using Avalonia.VisualTree;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using PolyTerm.App.Actions;
@@ -178,6 +179,10 @@ public sealed partial class MainWindow : Window
     /// <summary>Customises the main toolbar by dragging on it (issue #473), see <see cref="EditToolbarAsync"/>.</summary>
     private void CustomiseToolbar_Click(object? sender, RoutedEventArgs e) =>
         _ = EditToolbarAsync(ToolbarLayoutStore.Main, ToolbarLayout.DefaultMain, Toolbar.BeginEdit, Toolbar.EndEdit);
+
+    /// <summary>Customises the SFTP toolbar of the shown tab's panel (issue #477), as its right-click menu does.</summary>
+    private void CustomiseSftpToolbar_Click(object? sender, RoutedEventArgs e) =>
+        this.GetVisualDescendants().OfType<SftpBrowserView>().FirstOrDefault(v => v.IsEffectivelyVisible)?.CustomiseToolbar();
 
     /// <summary>
     /// Customises a toolbar by dragging on it (issues #473 and #475): <paramref name="begin"/> turns its buttons into

@@ -91,7 +91,13 @@ public sealed partial class SftpBrowserView : UserControl
         ResetMenuItem.IsEnabled = _toolbar is { CanReset: true } && !IsEditing;
     }
 
-    private void CustomiseToolbar_Click(object? sender, RoutedEventArgs e) => _toolbar?.Customise(this);
+    private void CustomiseToolbar_Click(object? sender, RoutedEventArgs e) => CustomiseToolbar();
+
+    /// <summary>Starts editing this panel's toolbar, unless it is being edited already.</summary>
+    internal void CustomiseToolbar()
+    {
+        if (!IsEditing) _toolbar?.Customise(this);
+    }
 
     private void ResetToolbar_Click(object? sender, RoutedEventArgs e) => _toolbar?.Reset();
 

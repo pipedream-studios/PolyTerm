@@ -1,6 +1,7 @@
 using System.ComponentModel;
 using Avalonia;
 using Avalonia.Automation;
+using Avalonia.Automation.Peers;
 using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Layout;
@@ -9,6 +10,125 @@ using PolyTerm.App.Actions;
 using PolyTerm.App.Icons;
 
 namespace PolyTerm.App.Views;
+
+/// <summary>
+/// A tile, on the toolbar being edited or in the palette (issue #477): it can take keyboard focus, screen readers
+/// see it as an item of a list named after its action, and it draws a ring round itself while it has keyboard
+/// focus or is the toolbar's <see cref="ToolbarEditor.Chosen"/> item (<see cref="IsChosen"/>).
+/// </summary>
+internal sealed class ToolbarTile : Border
+{
+    public static readonly StyledProperty<bool> IsChosenProperty = AvaloniaProperty.Register<ToolbarTile, bool>(nameof(IsChosen));
+
+    private bool _focusVisible;
+
+    /// <summary>
+    /// The ring, over the content and out to the tile's border, so it takes no room and is clipped with the tile.
+    /// (It isn't an adorner: the window's adorner layer isn't clipped, so when the palette's tiles scroll, an
+    /// adorner ring was drawn over the heading above them.)
+    /// </summary>
+    private readonly Border _ring = new()
+    {
+        BorderThickness = new Thickness(2), CornerRadius = new CornerRadius(4), IsHitTestVisible = false, IsVisible = false,
+    };
+
+    private readonly Panel _host = new();
+    private Control? _content;
+
+    public ToolbarTile(ToolbarEntry entry)
+    {
+        Entry = entry;
+        Focusable = true;
+        _ring.Bind(BorderBrushProperty, _ring.GetResourceObservable("SystemControlHighlightAccentBrush"));
+        _host.Children.Add(_ring);
+        Child = _host;
+    }
+
+    /// <summary>What the tile stands for.</summary>
+    public ToolbarEntry Entry { get; }
+
+    /// <summary>What the tile shows: use this, not <see cref="Decorator.Child"/>, which holds it and the ring.</summary>
+    public Control? Content
+    {
+        get => _content;
+        set
+        {
+            if (_content is not null) _host.Children.Remove(_content);
+            _content = value;
+            if (value is not null) _host.Children.Insert(0, value);
+        }
+    }
+
+    /// <summary>Whether the tile is the one the keys on the toolbar act on, and what the palette adds after.</summary>
+    public bool IsChosen
+    {
+        get => GetValue(IsChosenProperty);
+        set => SetValue(IsChosenProperty, value);
+    }
+
+    /// <summary>Whether the ring shows: the tile has focus from the keyboard, or is chosen.</summary>
+    internal bool ShowsRing => _focusVisible || IsChosen;
+
+    /// <summary>
+    /// Gives the tile focus as <paramref name="how"/> says. If it has focus already, which happens when its window
+    /// gave it back as it activated, focusing it again changes nothing, so the ring follows <paramref name="how"/> here.
+    /// </summary>
+    internal void FocusAs(NavigationMethod how)
+    {
+        if (!IsFocused)
+        {
+            Focus(how);
+            return;
+        }
+        _focusVisible = how is NavigationMethod.Tab or NavigationMethod.Directional;
+        UpdateRing();
+    }
+
+    protected override void OnGotFocus(FocusChangedEventArgs e)
+    {
+        base.OnGotFocus(e);
+        // A click focuses the tile too, but only the keyboard shows where focus is, as buttons do.
+        _focusVisible = e.NavigationMethod is NavigationMethod.Tab or NavigationMethod.Directional;
+        UpdateRing();
+    }
+
+    protected override void OnLostFocus(FocusChangedEventArgs e)
+    {
+        base.OnLostFocus(e);
+        _focusVisible = false;
+        UpdateRing();
+    }
+
+    protected override void OnPointerPressed(PointerPressedEventArgs e)
+    {
+        base.OnPointerPressed(e);
+        _focusVisible = false;
+        UpdateRing();
+    }
+
+    protected override void OnPropertyChanged(AvaloniaPropertyChangedEventArgs change)
+    {
+        base.OnPropertyChanged(change);
+        if (change.Property == IsChosenProperty) UpdateRing();
+        // The ring reaches out over the padding, to just inside the border, whatever the padding is now.
+        else if (change.Property == PaddingProperty)
+            _ring.Margin = new Thickness(-Padding.Left, -Padding.Top, -Padding.Right, -Padding.Bottom);
+    }
+
+    private void UpdateRing() => _ring.IsVisible = ShowsRing;
+
+    protected override AutomationPeer OnCreateAutomationPeer() => new Peer(this);
+
+    /// <summary>A list item, so a screen reader reads its name and its place ("3 of 9", from the position set on it).</summary>
+    private sealed class Peer(ToolbarTile owner) : ControlAutomationPeer(owner)
+    {
+        protected override AutomationControlType GetAutomationControlTypeCore() => AutomationControlType.ListItem;
+
+        protected override bool IsControlElementCore() => true;
+
+        protected override bool IsContentElementCore() => true;
+    }
+}
 
 /// <summary>
 /// What editing a toolbar by dragging shares between the strip on the toolbar (<see cref="ToolbarEditStrip"/>) and
@@ -45,7 +165,7 @@ internal static class ToolbarDrag
     /// (<see cref="ToolbarOptions"/>). For the SFTP toolbar the tile looks like that toolbar's buttons
     /// (<see cref="SftpTile"/>).
     /// </param>
-    internal static Control CreateTile(ToolbarEntry entry, Func<Control, int>? indexOf, Func<bool>? canDrag = null, ToolbarEditor? look = null)
+    internal static ToolbarTile CreateTile(ToolbarEntry entry, Func<Control, int>? indexOf, Func<bool>? canDrag = null, ToolbarEditor? look = null)
     {
         var tile = indexOf is not null && look is { IsSftp: true } ? SftpTile(entry, look) : RibbonTile(entry, indexOf is not null, look);
         MakeDraggable(tile, entry, indexOf, canDrag);
@@ -53,11 +173,11 @@ internal static class ToolbarDrag
     }
 
     /// <summary>A tile for the palette, or for the main toolbar, whose buttons have the icon over the label.</summary>
-    private static Border RibbonTile(ToolbarEntry entry, bool onToolbar, ToolbarEditor? look)
+    private static ToolbarTile RibbonTile(ToolbarEntry entry, bool onToolbar, ToolbarEditor? look)
     {
         var icon = new IconPresenter { IconId = entry.IconId, FallbackText = entry.Glyph, Size = 22, HorizontalAlignment = HorizontalAlignment.Center };
         var label = new TextBlock { Text = entry.Title, FontSize = 10, HorizontalAlignment = HorizontalAlignment.Center, Margin = new Thickness(0, 2, 0, 0) };
-        var tile = new Border
+        var tile = new ToolbarTile(entry)
         {
             Padding = new Thickness(9, 5),
             MinWidth = 64,
@@ -66,7 +186,7 @@ internal static class ToolbarDrag
             BorderBrush = Brushes.Transparent,
             Background = Brushes.Transparent,
             Cursor = new Cursor(StandardCursorType.Hand),
-            Child = new StackPanel { Children = { icon, label } },
+            Content = new StackPanel { Children = { icon, label } },
         };
         // The spacer's mark is a glyph that follows the icon size, so it doesn't hold the bar up when icons are small.
         var spacerMark = onToolbar && entry.IsSpacer
@@ -110,13 +230,13 @@ internal static class ToolbarDrag
             tile.Padding = default;
             tile.MinWidth = 0;
             tile.Width = 15;
-            tile.Child = line;
+            tile.Content = line;
         }
         else if (onToolbar && entry.IsSpacer)
         {
             tile.MinWidth = 0;
             tile.Width = 44;
-            tile.Child = spacerMark;
+            tile.Content = spacerMark;
         }
         return tile;
     }
@@ -127,9 +247,9 @@ internal static class ToolbarDrag
     /// The spacer is where the path box goes, so its tile looks like the box, and the strip stretches it to fill the
     /// room the buttons leave.
     /// </summary>
-    internal static Border SftpTile(ToolbarEntry entry, ToolbarEditor look)
+    internal static ToolbarTile SftpTile(ToolbarEntry entry, ToolbarEditor look)
     {
-        var tile = new Border
+        var tile = new ToolbarTile(entry)
         {
             Height = SftpHeight,
             CornerRadius = new CornerRadius(4),
@@ -144,7 +264,7 @@ internal static class ToolbarDrag
             var line = new Border { Width = 1, Margin = new Thickness(0, 3), HorizontalAlignment = HorizontalAlignment.Center };
             line.Bind(Border.BackgroundProperty, line.GetResourceObservable("SystemControlBackgroundBaseMediumBrush"));
             tile.Width = 11;
-            tile.Child = line;
+            tile.Content = line;
             return tile;
         }
         if (entry.IsSpacer)
@@ -152,7 +272,7 @@ internal static class ToolbarDrag
             tile.MinWidth = SftpPathBoxMinWidth;
             tile.Margin = new Thickness(2, 0);
             tile.Bind(Border.BorderBrushProperty, tile.GetResourceObservable("SystemControlForegroundBaseMediumLowBrush"));
-            tile.Child = new TextBlock
+            tile.Content = new TextBlock
             {
                 Text = $"{entry.Glyph}  {entry.Title}", Opacity = 0.6, FontSize = 12,
                 VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(8, 0),
@@ -165,7 +285,7 @@ internal static class ToolbarDrag
         tile.Padding = new Thickness(6, 3);
         tile.MinWidth = 30;
         tile.Margin = new Thickness(1, 0);
-        tile.Child = new StackPanel
+        tile.Content = new StackPanel
         {
             Orientation = Orientation.Horizontal, Spacing = 4, HorizontalAlignment = HorizontalAlignment.Center, Children = { icon, label },
         };
@@ -193,10 +313,11 @@ internal static class ToolbarDrag
     internal const double SftpPathBoxMinWidth = 120;
 
     /// <summary>What every tile does, wherever it is: its name and tooltip, a hover colour, and a drag when the pointer moves with the button down.</summary>
-    private static void MakeDraggable(Border tile, ToolbarEntry entry, Func<Control, int>? indexOf, Func<bool>? canDrag)
+    private static void MakeDraggable(ToolbarTile tile, ToolbarEntry entry, Func<Control, int>? indexOf, Func<bool>? canDrag)
     {
         AutomationProperties.SetAutomationId(tile, $"ToolbarTile.{entry.Id}");
         AutomationProperties.SetName(tile, entry.Title);
+        AutomationProperties.SetHelpText(tile, entry.Detail);
         ToolTip.SetTip(tile, entry.Detail);
         tile.PointerEntered += (_, _) =>
         {
@@ -229,7 +350,7 @@ internal static class ToolbarDrag
             transfer.Add(item);
             // The tile's content fades while it is dragged, not the tile: the palette fades the spacer's tile
             // itself while the toolbar has one, and a drop that adds the spacer does that before the drag ends.
-            var faded = (Control?)tile.Child ?? tile;
+            var faded = tile.Content ?? tile;
             var opacity = faded.Opacity;
             faded.Opacity = opacity * 0.4;
             try { await DragDrop.DoDragDropAsync(args, transfer, DragDropEffects.Move); }

@@ -65,8 +65,31 @@ public sealed partial class ToolbarEditor : ObservableObject
     /// <summary>How big the icons are.</summary>
     [ObservableProperty] private ToolbarIconSize _iconSize;
 
+    /// <summary>
+    /// The item of <see cref="Current"/> chosen with the keyboard (issue #477): what the keys on the toolbar move or
+    /// take off, and what <see cref="AddAfterChosen"/> adds after. -1 when none is, and then adding goes at the end.
+    /// It follows its item as items are added, moved and taken off, by key or by drag.
+    /// </summary>
+    [ObservableProperty] private int _chosen = -1;
+
     /// <summary>Whether there is no spacer yet. A toolbar has one: it right-aligns what follows it.</summary>
     public bool CanAddSpacer => !Current.Any(e => e.IsSpacer);
+
+    /// <summary>
+    /// Puts <paramref name="entry"/> (an action from <see cref="Available"/>, a separator or the spacer) on the
+    /// toolbar after the <see cref="Chosen"/> item, or at the end if none is, and chooses it, so adding again goes
+    /// after it. Returns where it went, or -1 if it can't go on (a second spacer, or an action on the toolbar already).
+    /// </summary>
+    public int AddAfterChosen(ToolbarEntry entry)
+    {
+        var gap = Chosen < 0 ? Current.Count : Chosen + 1;
+        var at = entry.IsSeparator ? AddSeparatorAt(gap)
+            : entry.IsSpacer ? AddSpacerAt(gap)
+            : Available.Contains(entry) ? AddAt(entry, gap)
+            : -1;
+        if (at >= 0) Chosen = at;
+        return at;
+    }
 
     /// <param name="toolbar">Which toolbar this edits (<see cref="UiAction.Toolbar"/>): only its actions are offered.</param>
     public ToolbarEditor(ActionRegistry registry, IReadOnlyList<string> items, ToolbarOptions options, IReadOnlyList<string> builtIn,
@@ -75,7 +98,9 @@ public sealed partial class ToolbarEditor : ObservableObject
         _builtIn = builtIn;
         Toolbar = toolbar;
         _all = registry.Actions
-            .Select(a => new ToolbarEntry(a.Id, a.Label, a.Id) { IconId = a.IconId, Glyph = a.Glyph, Compact = a.Compact })
+            // The detail is what the action does (its tooltip): a tile shows it on hover, and screen readers read it
+            // (issue #477). It was the action's ID while the Customise dialog listed that under each name.
+            .Select(a => new ToolbarEntry(a.Id, a.Label, a.ToolTip) { IconId = a.IconId, Glyph = a.Glyph, Compact = a.Compact })
             .ToList();
         _offered = registry.Actions.Where(a => a.OfferedOnToolbar && a.Toolbar == toolbar).Select(a => a.Id)
             .ToHashSet(StringComparer.Ordinal);
@@ -154,6 +179,9 @@ public sealed partial class ToolbarEditor : ObservableObject
     {
         var entry = Current[index];
         Current.RemoveAt(index);
+        // The chosen item keeps its place; if it was this one, the item that takes its place is chosen.
+        if (index < Chosen) Chosen--;
+        else if (index == Chosen) Chosen = Math.Min(index, Current.Count - 1);
         if (entry.IsSpacer) OnPropertyChanged(nameof(CanAddSpacer));
         if (_all.Find(a => a.Id == entry.Id) is { } known && _offered.Contains(known.Id) && !Current.Any(e => e.Id == entry.Id))
             Available.Insert(Available.Count(a => _all.IndexOf(a) < _all.IndexOf(known)), known);
@@ -177,6 +205,9 @@ public sealed partial class ToolbarEditor : ObservableObject
     {
         if (index < 0 || index >= Current.Count || to < 0 || to >= Current.Count) return index;
         Current.Move(index, to);
+        if (Chosen == index) Chosen = to;
+        else if (index < Chosen && to >= Chosen) Chosen--;
+        else if (index > Chosen && to <= Chosen && Chosen >= 0) Chosen++;
         return to;
     }
 
@@ -187,12 +218,14 @@ public sealed partial class ToolbarEditor : ObservableObject
     {
         var at = Math.Clamp(index, 0, Current.Count);
         Current.Insert(at, entry);
+        if (Chosen >= 0 && at <= Chosen) Chosen++;
         if (entry.IsSpacer) OnPropertyChanged(nameof(CanAddSpacer));
         return at;
     }
 
     private void Load(IReadOnlyList<string> items, ToolbarOptions options)
     {
+        Chosen = -1;
         Current.Clear();
         foreach (var id in items)
         {
