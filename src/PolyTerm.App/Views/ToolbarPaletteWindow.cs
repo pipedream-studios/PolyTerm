@@ -249,7 +249,6 @@ internal sealed class ToolbarPaletteWindow : Window
         // and the whole window takes drops: a tile of the toolbar dropped anywhere on it comes off the toolbar.
         var tiles = new ScrollViewer
         {
-            MinHeight = 110,
             Content = new Panel { Children = { available, allOn } },
         };
         // The look row and the buttons set the width, so the buttons end where the row above them does; the hint
@@ -287,6 +286,14 @@ internal sealed class ToolbarPaletteWindow : Window
         /// <summary>The most the tiles take while the window sizes itself: the rest scrolls.</summary>
         private const double MaxFillHeight = 320;
 
+        /// <summary>
+        /// The least the tiles take while the window sizes itself: two rows, so there is space to drop onto. Only
+        /// then: once the window has its size, the status line showing (or the window made smaller) shrinks the
+        /// tiles, which scroll. A MinHeight on the tiles themselves would make them overflow their slot, and
+        /// Avalonia centres an overflowing control, over the heading above it (issue #477).
+        /// </summary>
+        internal const double MinFillHeight = 110;
+
         protected override Size MeasureOverride(Size availableSize)
         {
             // While sizing to content the window offers up to the screen's width, not an endless one.
@@ -312,7 +319,8 @@ internal sealed class ToolbarPaletteWindow : Window
                 ? MaxFillHeight
                 : Math.Max(0, availableSize.Height - height);
             fill.Measure(new Size(width, spare));
-            return new Size(width, height + fill.DesiredSize.Height);
+            var fillHeight = sizing ? Math.Max(MinFillHeight, fill.DesiredSize.Height) : fill.DesiredSize.Height;
+            return new Size(width, height + fillHeight);
         }
 
         protected override Size ArrangeOverride(Size finalSize)

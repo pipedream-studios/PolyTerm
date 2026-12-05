@@ -98,7 +98,9 @@ public sealed partial class ToolbarEditor : ObservableObject
         _builtIn = builtIn;
         Toolbar = toolbar;
         _all = registry.Actions
-            .Select(a => new ToolbarEntry(a.Id, a.Label, a.Id) { IconId = a.IconId, Glyph = a.Glyph, Compact = a.Compact })
+            // The detail is what the action does (its tooltip): a tile shows it on hover, and screen readers read it
+            // (issue #477). It was the action's ID while the Customise dialog listed that under each name.
+            .Select(a => new ToolbarEntry(a.Id, a.Label, a.ToolTip) { IconId = a.IconId, Glyph = a.Glyph, Compact = a.Compact })
             .ToList();
         _offered = registry.Actions.Where(a => a.OfferedOnToolbar && a.Toolbar == toolbar).Select(a => a.Id)
             .ToHashSet(StringComparer.Ordinal);

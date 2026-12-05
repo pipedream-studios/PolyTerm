@@ -240,6 +240,26 @@ public sealed class ToolbarEditKeysTests : IDisposable
     }
 
     [AvaloniaFact]
+    public void TheStatusLine_ShrinksTheTiles_WithoutPushingThemOverTheHeading()
+    {
+        // The status line shows after the window has its size. With a least height on the tiles, they overflowed
+        // their slot and Avalonia centred them, over the "Actions" heading (seen on Windows).
+        var e = Open(Edit());
+        e.Palette.SizeToContent.Should().Be(SizeToContent.Manual, "the window keeps its size once open");
+        var heading = e.Palette.GetVisualDescendants().OfType<TextBlock>().Single(t => t.Text == "Actions");
+        var tiles = e.Palette.GetVisualDescendants().OfType<ScrollViewer>().Single();
+        var before = tiles.Bounds.Height;
+
+        e.Palette.Announce("Took Shell off the toolbar.");
+        Dispatcher.UIThread.RunJobs();
+        e.Palette.UpdateLayout();
+
+        tiles.Bounds.Height.Should().BeLessThan(before, "the tiles give the status line its room");
+        tiles.Bounds.Top.Should().BeGreaterThanOrEqualTo(heading.Bounds.Bottom + heading.Margin.Bottom);
+        e.Palette.Close();
+    }
+
+    [AvaloniaFact]
     public void TheHint_NamesTheAltKey_AsThePlatformDoes()
     {
         var e = Open(Edit());
@@ -403,6 +423,8 @@ public sealed class ToolbarEditKeysTests : IDisposable
         var peer = ControlAutomationPeer.CreatePeerForElement(tile);
         peer.GetAutomationControlType().Should().Be(AutomationControlType.ListItem);
         peer.GetName().Should().Be("Macros");
+        peer.GetHelpText().Should().Be(_registry.Actions.Single(a => a.Id == "action.macros.manage").ToolTip,
+            "screen readers read what the action does, not its ID");
         peer.IsKeyboardFocusable().Should().BeTrue();
         AutomationProperties.GetPositionInSet(tile).Should().Be(3);
         AutomationProperties.GetSizeOfSet(tile).Should().Be(5);
