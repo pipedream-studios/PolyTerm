@@ -123,6 +123,33 @@ public static class VaultStatusDescriber
         };
     }
 
+    /// <summary>
+    /// The <c>ProviderId</c> of the credential provider that <paramref name="activeProvider"/> ("KeePass" or
+    /// "Bitwarden") registers, or null for none: how the credential picker knows which of its providers the vault
+    /// state is about (issue #491). The IDs are the engine's internal <c>BitwardenProvider.Id</c> and
+    /// <c>KeePassProvider.Id</c>, which saved connections store, so they never change.
+    /// </summary>
+    public static string? ProviderIdFor(string? activeProvider) => Normalise(activeProvider) switch
+    {
+        BitwardenName => "bitwarden",
+        KeePassName => "keepass",
+        _ => null,
+    };
+
+    /// <summary>
+    /// The button the credential picker shows next to the vault's state (issue #491), or null for none: the item's
+    /// own Unlock, Log In or Pair, or <see cref="VaultAction.Refresh"/> (labelled <see cref="PickerLabel"/>) for a
+    /// problem that's fixed outside PolyTerm, such as KeePass not running or its database locked.
+    /// </summary>
+    public static VaultAction? PickerAction(VaultStatus status) => status.PrimaryAction switch
+    {
+        VaultAction.BitwardenUnlock or VaultAction.BitwardenLogIn or VaultAction.KeePassPair => status.PrimaryAction,
+        _ => status.Severity is VaultSeverity.Warning or VaultSeverity.Danger ? VaultAction.Refresh : null,
+    };
+
+    /// <summary>The credential picker's text for <paramref name="action"/>: the menu's, but "Check Again" for Refresh.</summary>
+    public static string PickerLabel(VaultAction action) => action == VaultAction.Refresh ? "Check Again" : Label(action);
+
     private static string Normalise(string? provider) => provider switch
     {
         BitwardenName => BitwardenName,

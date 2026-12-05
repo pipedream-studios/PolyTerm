@@ -417,6 +417,67 @@ public sealed class VaultStatusTests
         monitor.Status!.Text.Should().Be("Bitwarden: restart to use");
     }
 
+    // ----- The credential picker (issue #491) -----
+
+    [Theory]
+    [InlineData(BitwardenAuthStatus.Unlocked, null)]
+    [InlineData(BitwardenAuthStatus.Locked, VaultAction.BitwardenUnlock)]
+    [InlineData(BitwardenAuthStatus.Unauthenticated, VaultAction.BitwardenLogIn)]
+    public void PickerAction_ForBitwarden_IsUnlockOrLogIn_AndNoneWhenUnlocked(BitwardenAuthStatus state, VaultAction? action) =>
+        VaultStatusDescriber.PickerAction(Bitwarden(state)).Should().Be(action);
+
+    [Theory]
+    [InlineData(null, null)]
+    [InlineData(KeePassConnectionState.NotPaired, VaultAction.KeePassPair)]
+    [InlineData(KeePassConnectionState.PairingRejected, VaultAction.KeePassPair)]
+    [InlineData(KeePassConnectionState.NotRunning, VaultAction.Refresh)]
+    [InlineData(KeePassConnectionState.DatabaseLocked, VaultAction.Refresh)]
+    [InlineData(KeePassConnectionState.Connected, null)]
+    public void PickerAction_ForKeePass_IsPair_OrCheckAgainForWhatsFixedInKeePass(KeePassConnectionState? state, VaultAction? action) =>
+        VaultStatusDescriber.PickerAction(KeePass(state, "Work")).Should().Be(action);
+
+    [Fact]
+    public void PickerLabel_IsTheMenusText_ButCheckAgainForRefresh()
+    {
+        VaultStatusDescriber.PickerLabel(VaultAction.Refresh).Should().Be("Check Again");
+        VaultStatusDescriber.PickerLabel(VaultAction.BitwardenUnlock).Should().Be("Unlock…");
+        VaultStatusDescriber.PickerLabel(VaultAction.KeePassPair).Should().Be("Pair with KeePass…");
+    }
+
+    [Theory]
+    [InlineData("Bitwarden", "bitwarden")]
+    [InlineData("KeePass", "keepass")]
+    [InlineData("None", null)]
+    [InlineData(null, null)]
+    public void ProviderIdFor_IsTheRegisteredProvidersId(string? provider, string? id) =>
+        VaultStatusDescriber.ProviderIdFor(provider).Should().Be(id);
+
+    [Fact]
+    public async Task Monitor_ProviderStatus_IsTheVaultsOwnState_EvenWhileARestartIsPending()
+    {
+        var keePass = new FakeKeePass();
+        using var monitor = KeePassMonitor(keePass);
+        await monitor.StartAsync();
+
+        _saved = "None";
+        monitor.Update();
+
+        monitor.Status!.Text.Should().Be("KeePass: restart to turn off");
+        monitor.ProviderStatus!.Text.Should().Be("KeePass: Connected");
+        monitor.ProviderId.Should().Be("keepass");
+    }
+
+    [Fact]
+    public void Monitor_ProviderStatus_IsNull_WithNoExternalVault()
+    {
+        _saved = "Bitwarden";
+        using var monitor = new VaultStatusMonitor("None", () => _saved, null, null, 0, () => _clock, action => action());
+
+        monitor.Status!.Text.Should().Be("Bitwarden: restart to use");
+        monitor.ProviderStatus.Should().BeNull();
+        monitor.ProviderId.Should().BeNull();
+    }
+
     [Fact]
     public void Monitor_ForBitwarden_ReadsTheClientsState()
     {

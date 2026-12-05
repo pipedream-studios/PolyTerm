@@ -651,6 +651,7 @@ public sealed partial class MainWindow : Window
         {
             DataContext = new NewConnectionViewModel(store, vm.ConnectionTree, registry, credWriter: credWriter,
                 initialProtocolId: protocolId, credentialProviders: credProviders, bundledX11Server: bundledX11Server),
+            PickerVault = PickerVault(),
         };
         await dialog.ShowDialog(this);
     }
@@ -676,9 +677,19 @@ public sealed partial class MainWindow : Window
         {
             DataContext = new NewConnectionViewModel(store, vm.ConnectionTree, registry, profile, credWriter,
                 credentialProviders: credProviders, bundledX11Server: bundledX11Server),
+            PickerVault = PickerVault(),
         };
         await dialog.ShowDialog(this);
     }
+
+    /// <summary>
+    /// The vault state and actions the connection dialog's credential picker shows (issue #491), or null when this run
+    /// uses no external vault.
+    /// </summary>
+    private CredentialPickerVault? PickerVault() =>
+        (DataContext as MainViewModel)?.Vault is { ProviderId: not null } monitor
+            ? new CredentialPickerVault(monitor, (action, owner) => RunVaultActionAsync(action, owner))
+            : null;
 
     /// <summary>Opens the rename dialog for a profile requested from the connection tree.</summary>
     private async void OnRenameRequested(object? sender, ConnectionProfile profile)
@@ -873,18 +884,21 @@ public sealed partial class MainWindow : Window
     /// Runs one of the vault item's actions (issue #487), then has the item read the vault again: Bitwarden reports
     /// its own changes, but KeePass is only known by checking. Never throws, since its callers are async void.
     /// </summary>
+    /// <param name="action">The action.</param>
+    /// <param name="owner">The window its dialog opens over: this one unless given, such as the credential picker (issue #491).</param>
     /// <returns>Whether the action went ahead: false if its dialog was cancelled, it failed, or it didn't apply.</returns>
-    internal async Task<bool> RunVaultActionAsync(VaultAction action)
+    internal async Task<bool> RunVaultActionAsync(VaultAction action, Window? owner = null)
     {
         var vm = DataContext as MainViewModel;
         var monitor = vm?.Vault;
+        owner ??= this;
         try
         {
             var done = true;
             switch (action)
             {
                 case VaultAction.BitwardenUnlock or VaultAction.BitwardenLogIn when monitor?.Bitwarden is { } bitwarden:
-                    done = await new BitwardenLoginDialog(bitwarden, bitwarden.CheckStatus()).ShowDialog<bool>(this).ConfigureAwait(true);
+                    done = await new BitwardenLoginDialog(bitwarden, bitwarden.CheckStatus()).ShowDialog<bool>(owner).ConfigureAwait(true);
                     break;
                 case VaultAction.BitwardenLock when monitor?.Bitwarden is { } bitwarden:
                     bitwarden.Lock();
@@ -894,15 +908,17 @@ public sealed partial class MainWindow : Window
                             monitor?.KeePassPort ?? App.Settings.KeePassRpcPort,
                             App.Services.GetRequiredService<Engine.Storage.KeePassPairingStore>(),
                             App.Services.GetRequiredService<ILogger<KeePassRpcClient>>())
-                        .ShowDialog<bool>(this).ConfigureAwait(true);
+                        .ShowDialog<bool>(owner).ConfigureAwait(true);
                     break;
                 case VaultAction.KeePassForgetPairing:
                     await App.Services.GetRequiredService<Engine.Storage.KeePassPairingStore>().RemoveAsync().ConfigureAwait(true);
                     vm?.ShowStatusNotice("KeePass pairing forgotten. Pair again to use KeePass.");
                     break;
                 case VaultAction.OpenVaultProvider:
-                    await new VaultSettingsWindow().ShowDialog(this).ConfigureAwait(true);
+                    await new VaultSettingsWindow().ShowDialog(owner).ConfigureAwait(true);
                     break;
+                case VaultAction.Refresh:
+                    break; // the refresh below is the action
                 default:
                     done = false;
                     break;

@@ -76,6 +76,16 @@ public sealed partial class VaultStatusMonitor : ObservableObject, IVaultStatusS
 
     public bool HasStatus => Status is not null;
 
+    /// <summary>
+    /// The state of the vault this run uses, ignoring a provider change that waits for a restart: what the credential
+    /// picker shows (issue #491). Null when this run uses no external vault.
+    /// </summary>
+    [ObservableProperty]
+    private VaultStatus? _providerStatus;
+
+    /// <summary>The <c>ProviderId</c> of the vault this run uses ("bitwarden" or "keepass"), or null for none.</summary>
+    public string? ProviderId => VaultStatusDescriber.ProviderIdFor(_activeProvider);
+
     /// <summary>The Bitwarden client, when Bitwarden is the active provider; the vault item's actions use it.</summary>
     public BitwardenApiClient? Bitwarden => _bitwarden;
 
@@ -206,7 +216,7 @@ public sealed partial class VaultStatusMonitor : ObservableObject, IVaultStatusS
     public void Update()
     {
         if (_bitwarden is not null) _checkedAt = _now(); // read from memory, so always current
-        Status = VaultStatusDescriber.Describe(new VaultStatusInput(
+        var input = new VaultStatusInput(
             _activeProvider,
             _savedProvider(),
             _bitwarden?.CheckStatus(),
@@ -214,7 +224,9 @@ public sealed partial class VaultStatusMonitor : ObservableObject, IVaultStatusS
             _bitwarden?.BaseUrl,
             _keePass,
             _keePassPort,
-            _checkedAt));
+            _checkedAt);
+        Status = VaultStatusDescriber.Describe(input);
+        ProviderStatus = VaultStatusDescriber.Describe(input with { SavedProvider = _activeProvider });
     }
 
     public void Dispose()

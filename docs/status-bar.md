@@ -54,6 +54,7 @@ pairing (no prompt in KeePass), and a call for the database's name. That happens
 
 - once at start-up,
 - after any action from the item, or after closing Vault Provider,
+- when the [credential picker](#in-the-credential-picker) opens on KeePass, or switches to it,
 - after a connection fails,
 - when the window gains focus, at most once every 30 seconds.
 
@@ -144,6 +145,31 @@ is the item's own dialog, with no question first.
 - **MCP and the CLI** never ask. Their error is the vault's message, such as "Bitwarden vault is
   not unlocked."
 
+### In the credential picker
+
+The connection dialog's **Browse…** picker shows the same state, under the provider list, while the
+selected provider is the vault this run uses
+([#491](https://github.com/pipedream-studios/PolyTerm/issues/491)). It has the item's icon, text,
+colour and tooltip, and a button for the action that fits:
+
+| State | Button |
+| --- | --- |
+| Bitwarden locked | Unlock… |
+| Bitwarden logged out | Log In… |
+| KeePass not paired, or the pairing rejected | Pair with KeePass… |
+| KeePass not running, or no database open | Check Again |
+| Unlocked or connected | None |
+
+- **Dialogs open over the picker.** Whenever the state changes, the picker lists the entries again,
+  without being reopened: a vault that became usable fills the list, and the line under the list
+  follows the state. That also happens when the state changes on its own while the picker is open,
+  such as Bitwarden's automatic unlock finishing.
+- **Check Again** checks KeePass, for problems fixed in KeePass itself: starting it, or unlocking its
+  database.
+- **A change waiting for a restart** doesn't show here. The picker lists this run's providers, so it
+  shows the state of the vault this run uses.
+- **The OS keychain** gets no state in the picker.
+
 ## The keyring item
 
 Added in [#489](https://github.com/pipedream-studios/PolyTerm/issues/489), part of
@@ -198,3 +224,4 @@ the user to answer.
 | Running an action | `MainWindow.RunVaultActionAsync`, `MainWindow.RunKeyringActionAsync` |
 | Which vault problem stopped a connection | `VaultUnavailableException` (`PolyTerm.Engine.Abstractions`), thrown by the Bitwarden and KeePass providers |
 | Offering the fix at connect time, and trying again | `ConnectionTreeViewModel.ConnectNodeAsync` (`FixVault`), `MainWindow.FixVaultAsync` |
+| The vault's state in the credential picker | `Views/CredentialPickerDialog.axaml(.cs)` (`CredentialPickerVault`), `VaultStatusMonitor.ProviderStatus`, `VaultStatusDescriber.PickerAction` |

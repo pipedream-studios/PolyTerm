@@ -14,6 +14,9 @@ public sealed partial class NewConnectionWindow : Window
         DataContextChanged += OnDataContextChanged;
     }
 
+    /// <summary>The vault state and actions the credential picker shows (issue #491); null for none.</summary>
+    public CredentialPickerVault? PickerVault { get; init; }
+
     /// <summary>
     /// Binds <see cref="NewConnectionViewModel.RequestClose"/> to close this window, and
     /// <see cref="NewConnectionViewModel.OpenTunnelsEditorAsync"/> to launch <see cref="TunnelsWindow"/> as a
@@ -27,7 +30,8 @@ public sealed partial class NewConnectionWindow : Window
         vm.OpenTunnelsEditorAsync = async defs =>
             await new TunnelsWindow { DataContext = new TunnelsViewModel(defs) }.ShowDialog<List<TunnelDefinition>?>(this);
         vm.OpenCredentialPickerAsync = async () =>
-            await new CredentialPickerDialog(vm.CredentialProviders, includeSshKeys: vm.IsSshSelected).ShowDialog<CredentialPickResult?>(this);
+            await new CredentialPickerDialog(vm.CredentialProviders, includeSshKeys: vm.IsSshSelected, vault: PickerVault)
+                .ShowDialog<CredentialPickResult?>(this);
         vm.PickFolderAsync = async () =>
         {
             var folders = await StorageProvider.OpenFolderPickerAsync(new FolderPickerOpenOptions
