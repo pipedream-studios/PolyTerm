@@ -312,7 +312,12 @@ public sealed partial class ConnectionTreeViewModel : ViewModelBase
         await LoadAsync().ConfigureAwait(false);
     }
 
-    /// <summary>Saves a copy of <paramref name="profile"/> (named "&lt;name&gt; (copy)", same folder) and reloads the tree.</summary>
+    /// <summary>
+    /// Saves a copy of <paramref name="profile"/> (named "&lt;name&gt; (copy)", same folder) and reloads the tree.
+    /// Everything but the id, name and timestamps is copied, including the vault credential reference (never
+    /// the secret) and folder inheritance (issue #512). A test fails when <see cref="ConnectionProfile"/> gains
+    /// a property, so a new one gets a decision here.
+    /// </summary>
     internal async Task DuplicateNodeAsync(ConnectionProfile profile)
     {
         var copy = new ConnectionProfile
@@ -321,7 +326,9 @@ public sealed partial class ConnectionTreeViewModel : ViewModelBase
             ProtocolId = profile.ProtocolId,
             Host       = profile.Host,
             Port       = profile.Port,
+            Credential = profile.Credential,
             Settings   = new Dictionary<string, System.Text.Json.JsonElement>(profile.Settings),
+            Inherit    = profile.Inherit,
             ParentId   = profile.ParentId,
         };
         await _store.SaveAsync(copy).ConfigureAwait(false);

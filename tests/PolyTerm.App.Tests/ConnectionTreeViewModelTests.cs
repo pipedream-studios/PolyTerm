@@ -208,4 +208,53 @@ public sealed class ConnectionTreeViewModelTests
         folder.IconId.Should().Be("tree.folder");
         folder.Children.Should().ContainSingle().Which.Icon.Should().Be("🔐");
     }
+
+    /// <summary>Issue #512: Duplicate dropped the vault credential and folder inheritance.</summary>
+    [AvaloniaFact]
+    public async Task Duplicate_CopiesEverythingButTheIdNameAndTimestamps()
+    {
+        var store = new Mock<IProfileStore>();
+        store.Setup(s => s.GetAllAsync(It.IsAny<CancellationToken>())).ReturnsAsync(Array.Empty<ConnectionProfile>());
+        ConnectionProfile? saved = null;
+        store.Setup(s => s.SaveAsync(It.IsAny<ConnectionProfile>(), It.IsAny<CancellationToken>()))
+            .Callback<ConnectionProfile, CancellationToken>((p, _) => saved = p)
+            .ReturnsAsync((ConnectionProfile p, CancellationToken _) => p);
+        var registry = new Mock<IProtocolRegistry>();
+        var tree = new ConnectionTreeViewModel(store.Object, new Mock<ISessionManager>().Object, registry.Object, new FakeComPortWatcher());
+
+        var original = new ConnectionProfile
+        {
+            ParentId   = Guid.NewGuid(),
+            Name       = "polyterm-win ssh",
+            ProtocolId = "ssh",
+            Host       = "192.0.2.10",
+            Port       = 2222,
+            Credential = new CredentialReference("bitwarden", "item-id"),
+            Settings   = new() { ["username"] = System.Text.Json.JsonDocument.Parse("\"admin\"").RootElement.Clone() },
+            Inherit    = InheritanceMask.Port | InheritanceMask.Settings,
+            CreatedAt  = DateTimeOffset.UtcNow.AddDays(-3),
+            UpdatedAt  = DateTimeOffset.UtcNow.AddDays(-2),
+        };
+
+        await tree.DuplicateNodeAsync(original);
+
+        saved.Should().NotBeNull();
+        saved!.Id.Should().NotBe(original.Id);
+        saved.Name.Should().Be("polyterm-win ssh (copy)");
+        saved.ParentId.Should().Be(original.ParentId);
+        saved.IsFolder.Should().BeFalse();
+        saved.ProtocolId.Should().Be("ssh");
+        saved.Host.Should().Be(original.Host);
+        saved.Port.Should().Be(2222);
+        saved.Credential.Should().Be(original.Credential);
+        saved.Inherit.Should().Be(original.Inherit);
+        saved.Settings.Should().NotBeSameAs(original.Settings, "editing the copy mustn't change the original");
+        saved.Settings.Keys.Should().BeEquivalentTo(original.Settings.Keys);
+        saved.Settings["username"].GetString().Should().Be("admin");
+        saved.CreatedAt.Should().BeAfter(original.CreatedAt, "the copy is a new connection");
+
+        // A property added to ConnectionProfile lands here: decide whether Duplicate copies it, then add it above.
+        typeof(ConnectionProfile).GetProperties().Select(p => p.Name).Should().BeEquivalentTo(
+            ["Id", "ParentId", "IsFolder", "Name", "ProtocolId", "Host", "Port", "Credential", "Settings", "Inherit", "CreatedAt", "UpdatedAt"]);
+    }
 }
