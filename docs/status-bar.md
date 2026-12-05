@@ -12,9 +12,12 @@ Only the vault and keyring items can be clicked.
 | Left of those | The active tab's title, greyed | While a tab is open |
 | Left of the title | A short-lived notice in the accent colour, such as "Copied 12 characters to clipboard" | A few seconds after the event (`ShowStatusNotice`) |
 
-The connection error banner (`ConnectionErrorBanner`) isn't part of the status bar. While it shows,
-it sits below the status bar, at the window's bottom edge (as do the import result banner and the
-broadcast bar), because `MainWindow.axaml` docks them to the bottom before the status bar.
+The status bar always stays at the window's bottom edge. The bars that come and go sit above it, next
+to the content, and aren't part of it
+([#518](https://github.com/pipedream-studios/PolyTerm/issues/518)). From the status bar upwards:
+the connection error banner (`ConnectionErrorBanner`), the import result banner, then the broadcast
+bar. While a banner shows, a status bar item's tooltip covers the banner's right end for as long as
+the pointer stays on the item.
 
 ## The vault item
 
