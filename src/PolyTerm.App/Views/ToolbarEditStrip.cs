@@ -119,15 +119,50 @@ internal sealed class ToolbarEditStrip : Border
     /// Gives keyboard focus to the <see cref="ToolbarEditor.Chosen"/> tile, or the first if none is chosen, once
     /// the strip has caught up with the editor (a moved tile is made again). Returns false if the strip is empty.
     /// </summary>
-    internal bool FocusChosen()
+    /// <remarks>
+    /// The tile is the chosen one as this is called. A window that activates gives the keys back to the tile that
+    /// last had them, which chooses it: on Windows that happens before the keys get here, and elsewhere it may
+    /// happen after. Adding from the palette moves the chosen button meanwhile, so that tile is often the wrong one.
+    /// So the keys go to the chosen tile now and, when <paramref name="activating"/> (the caller is about to activate
+    /// the window), again once the window has activated.
+    /// </remarks>
+    internal bool FocusChosen(bool activating = false)
     {
         if (_editor.Current.Count == 0) return false;
         if (_editor.Chosen < 0) _editor.Chosen = 0;
-        Dispatcher.UIThread.Post(() =>
-        {
-            if (_editor.Chosen >= 0 && TileAt(_editor.Chosen) is { } tile) tile.Focus(NavigationMethod.Directional);
-        }, DispatcherPriority.Loaded);
+        var target = _editor.Chosen;
+        _focusOnActivate = activating ? target : -1;
+        Dispatcher.UIThread.Post(() => FocusTile(target), DispatcherPriority.Loaded);
         return true;
+    }
+
+    /// <summary>The tile to give the keys to once the window activates, or -1.</summary>
+    private int _focusOnActivate = -1;
+
+    private void FocusTile(int index)
+    {
+        if (TileAt(index) is { } tile) tile.Focus(NavigationMethod.Directional);
+    }
+
+    private void OnWindowActivated(object? sender, EventArgs e)
+    {
+        if (_focusOnActivate < 0) return;
+        var target = _focusOnActivate;
+        _focusOnActivate = -1;
+        // After the window has given the keys back to the tile it remembers.
+        Dispatcher.UIThread.Post(() => FocusTile(target), DispatcherPriority.Loaded);
+    }
+
+    protected override void OnAttachedToVisualTree(VisualTreeAttachmentEventArgs e)
+    {
+        base.OnAttachedToVisualTree(e);
+        if (TopLevel.GetTopLevel(this) is WindowBase window) window.Activated += OnWindowActivated;
+    }
+
+    protected override void OnDetachedFromVisualTree(VisualTreeAttachmentEventArgs e)
+    {
+        if (TopLevel.GetTopLevel(this) is WindowBase window) window.Activated -= OnWindowActivated;
+        base.OnDetachedFromVisualTree(e);
     }
 
     /// <summary>A tile that gets focus from the keyboard becomes the chosen one. A click doesn't choose: it may start a drag.</summary>

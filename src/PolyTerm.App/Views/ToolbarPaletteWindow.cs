@@ -145,7 +145,7 @@ internal sealed class ToolbarPaletteWindow : Window
     {
         if (Owner is not Window owner || owner.GetVisualDescendants().OfType<ToolbarEditStrip>().FirstOrDefault(s => s.Editor == _editor) is not { } strip)
             return;
-        if (!strip.FocusChosen())
+        if (!strip.FocusChosen(activating: true))
         {
             Announce("The toolbar is empty. Enter adds the tile you're on.");
             return;

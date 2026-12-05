@@ -371,6 +371,32 @@ public sealed class ToolbarEditKeysTests : IDisposable
     }
 
     [AvaloniaFact]
+    public void F6_ToTheToolbar_GoesToTheChosenButton_NotTheOneThatLastHadTheKeys()
+    {
+        // Adding from the palette chooses the new button, while the main window still remembers the tile the keys
+        // left. On Windows its activation gave that tile the keys back, and Backspace took the wrong one off.
+        var e = Open(Edit());
+        FocusStripTile(e, 1);
+        e.Palette.Activate();
+        e.Palette.FocusTiles();
+        Dispatcher.UIThread.RunJobs();
+        Press(e.Palette, Key.Enter);
+        var added = e.Editor.Chosen;
+        added.Should().Be(2);
+
+        // What Windows does as F6 activates the main window, before the keys reach the chosen button: the tile the
+        // window remembers gets them back.
+        var remembered = e.Strip.TileAt(1)!;
+        e.Main.Activated += (_, _) => remembered.Focus(NavigationMethod.Unspecified);
+
+        Press(e.Palette, Key.F6);
+
+        FocusedTile(e.Main).Should().BeSameAs(e.Strip.TileAt(added));
+        e.Editor.Chosen.Should().Be(added);
+        e.Palette.Close();
+    }
+
+    [AvaloniaFact]
     public void F6_BackFromTheToolbar_ReturnsToTheTileTheKeysLeft()
     {
         var e = Open(Edit());
