@@ -462,31 +462,71 @@ public sealed class BitwardenApiClient : IDisposable
         var body = await resp.Content.ReadAsStringAsync(ct).ConfigureAwait(false);
 
         if (!resp.IsSuccessStatusCode)
-            return ParseLoginError(body);
+        {
+            var failure = ParseLoginError(body);
+            _logger.LogDebug("Bitwarden login failed: HTTP {StatusCode}: {Reason}", (int)resp.StatusCode, failure.ErrorMessage);
+            return failure;
+        }
 
         return ParseLoginSuccess(email, masterKey, body);
     }
 
+    /// <summary>
+    /// Reads a failed token response. The readable reason is in a different field per server (issue #509):
+    /// Vaultwarden sends <c>"error"</c> and <c>"error_description"</c> as empty strings, with the text in
+    /// <c>message</c> and <c>errorModel.message</c>; Bitwarden's own server puts a code such as
+    /// <c>invalid_username_or_password</c> in <c>error_description</c> and the text in <c>ErrorModel.Message</c>.
+    /// So the message fields come first, then <c>error_description</c>, and an empty field never wins.
+    /// </summary>
     private BitwardenAuthResult ParseLoginError(string body)
     {
         try
         {
             using var doc = JsonDocument.Parse(body);
             var root = doc.RootElement;
-            var error = root.TryGetProperty("error", out var e) ? e.GetString() : null;
-            var description = root.TryGetProperty("error_description", out var d) ? d.GetString() : null;
+            if (root.ValueKind != JsonValueKind.Object)
+                return new BitwardenAuthResult(false, "Login failed with an unrecognized error response.");
+
+            var error = TextProperty(root, "error");
+            var description = TextProperty(root, "error_description");
             var twoFactorRequired = error == "invalid_grant" && description?.Contains("Two factor", StringComparison.OrdinalIgnoreCase) == true;
 
             if (twoFactorRequired && root.TryGetProperty("TwoFactorProviders", out var providers) && providers.GetArrayLength() > 0)
                 _pendingTwoFactorProvider = int.Parse(providers[0].GetString() ?? "0", CultureInfo.InvariantCulture);
 
-            return new BitwardenAuthResult(false, twoFactorRequired ? "Two-factor authentication code required." : (description ?? "Login failed."), twoFactorRequired);
+            if (twoFactorRequired)
+                return new BitwardenAuthResult(false, "Two-factor authentication code required.", true);
+
+            var reason = (FindProperty(root, "errorModel") is { } model ? TextProperty(model, "message") : null)
+                ?? TextProperty(root, "message")
+                ?? description
+                ?? "Login failed.";
+            return new BitwardenAuthResult(false, reason);
         }
         catch (JsonException)
         {
             return new BitwardenAuthResult(false, "Login failed with an unrecognized error response.");
         }
     }
+
+    /// <summary>A property of an object, matched without regard to case (servers differ: <c>message</c>, <c>Message</c>).</summary>
+    private static JsonElement? FindProperty(JsonElement obj, string name)
+    {
+        if (obj.ValueKind != JsonValueKind.Object)
+            return null;
+        foreach (var property in obj.EnumerateObject())
+        {
+            if (string.Equals(property.Name, name, StringComparison.OrdinalIgnoreCase))
+                return property.Value;
+        }
+        return null;
+    }
+
+    /// <summary>A string property's text, or null when it's missing, not a string, or blank.</summary>
+    private static string? TextProperty(JsonElement obj, string name) =>
+        FindProperty(obj, name) is { ValueKind: JsonValueKind.String } value && !string.IsNullOrWhiteSpace(value.GetString())
+            ? value.GetString()!.Trim()
+            : null;
 
     private BitwardenAuthResult ParseLoginSuccess(string email, byte[] masterKey, string body)
     {

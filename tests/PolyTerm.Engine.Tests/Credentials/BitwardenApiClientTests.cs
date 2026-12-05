@@ -78,6 +78,36 @@ public sealed class BitwardenApiClientTests
         result.ErrorMessage.Should().Contain("incorrect");
     }
 
+    /// <summary>
+    /// Issue #509: a wrong master password showed an empty error line, because Vaultwarden sends
+    /// <c>"error_description": ""</c> and puts the text in <c>message</c> / <c>errorModel.message</c>.
+    /// </summary>
+    [Theory]
+    [InlineData( // Vaultwarden's ApiErrorResponse, as serialised by its src/error.rs
+        """{"message":"Username or password is incorrect. Try again","validationErrors":{"":["Username or password is incorrect. Try again"]},"errorModel":{"message":"Username or password is incorrect. Try again","object":"error"},"error":"","error_description":"","exceptionMessage":null,"exceptionStackTrace":null,"innerExceptionMessage":null,"object":"error"}""",
+        "Username or password is incorrect. Try again")]
+    [InlineData( // Bitwarden's own server: a code in error_description, the text in ErrorModel.Message
+        """{"error":"invalid_grant","error_description":"invalid_username_or_password","ErrorModel":{"Message":"Username or password is incorrect. Try again.","Object":"error"}}""",
+        "Username or password is incorrect. Try again.")]
+    [InlineData("""{"message":"Too many login attempts."}""", "Too many login attempts.")]
+    [InlineData("""{"error":"","error_description":"","message":"  ","errorModel":{"message":""}}""", "Login failed.")]
+    [InlineData("""{"error":"invalid_grant","error_description":42}""", "Login failed.")]
+    [InlineData("""["not","an","object"]""", "Login failed with an unrecognized error response.")]
+    [InlineData("<html>Bad Gateway</html>", "Login failed with an unrecognized error response.")]
+    public async Task LoginAsync_Failure_ShowsTheServersReason_NeverAnEmptyOne(string body, string expected)
+    {
+        using var server = new FakeVaultwardenServer();
+        server.TokenStatusCode = (int)HttpStatusCode.BadRequest;
+        server.TokenResponseBody = body;
+
+        using var client = MakeClient(server.BaseUrl);
+        var result = await client.LoginAsync(Email, "wrong password", null, TestContext.Current.CancellationToken);
+
+        result.Success.Should().BeFalse();
+        result.TwoFactorRequired.Should().BeFalse();
+        result.ErrorMessage.Should().Be(expected);
+    }
+
     [Fact]
     public async Task UnlockAsync_WithoutAPriorLogin_FailsWithAClearMessage()
     {
