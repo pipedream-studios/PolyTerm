@@ -160,9 +160,10 @@ colour and tooltip, and a button for the action that fits:
 | KeePass not running, or no database open | Check Again |
 | Unlocked or connected | None |
 
-- **Dialogs open over the picker.** Once the vault is usable, the picker lists its entries again,
-  without being reopened. That also happens when the vault becomes usable on its own while the
-  picker is open, such as Bitwarden's automatic unlock finishing.
+- **Dialogs open over the picker.** Whenever the state changes, the picker lists the entries again,
+  without being reopened: a vault that became usable fills the list, and the line under the list
+  follows the state. That also happens when the state changes on its own while the picker is open,
+  such as Bitwarden's automatic unlock finishing.
 - **Check Again** checks KeePass, for problems fixed in KeePass itself: starting it, or unlocking its
   database.
 - **A change waiting for a restart** doesn't show here. The picker lists this run's providers, so it

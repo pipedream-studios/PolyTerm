@@ -48,11 +48,17 @@ public sealed partial class CredentialPickerDialog : Window
     /// <summary>What <see cref="VaultActionButton"/> does now; null while it's hidden.</summary>
     private VaultAction? _vaultAction;
 
-    /// <summary>Whether the vault state last shown was a success (unlocked or connected), to reload when it becomes one.</summary>
-    private bool _vaultWasUsable;
+    /// <summary>The vault state last shown (its text), or null for none: the list is loaded again when it changes.</summary>
+    private string? _shownVaultState;
 
     /// <summary>Counts loads, so a load that a newer one overtook (a provider switch, or the vault unlocking) drops its result.</summary>
     private int _loadGeneration;
+
+    /// <summary>
+    /// The load that's checking the vault alongside asking the provider, or 0. What that check finds doesn't load the
+    /// list again: both ask KeePass at the same time, so they agree.
+    /// </summary>
+    private int _loadCheckingVault;
 
     public CredentialPickerDialog() => InitializeComponent();
 
@@ -109,7 +115,12 @@ public sealed partial class CredentialPickerDialog : Window
         SetLoadStatus("Loading…");
 
         // KeePass's state is only known by checking; what the check finds arrives through OnVaultChanged.
-        var vaultCheck = checkVault && SelectedVaultStatus is not null ? _vault!.Monitor.RefreshAsync() : Task.CompletedTask;
+        var vaultCheck = Task.CompletedTask;
+        if (checkVault && SelectedVaultStatus is not null)
+        {
+            _loadCheckingVault = generation;
+            vaultCheck = _vault!.Monitor.RefreshAsync();
+        }
 
         // This runs from an async void event handler, so anything that escapes here reaches the UI
         // thread unhandled and terminates the app (issue #200: one undecryptable Bitwarden item did
@@ -142,6 +153,10 @@ public sealed partial class CredentialPickerDialog : Window
         {
             // The monitor never throws; a failed check only leaves the state as it was.
         }
+        finally
+        {
+            if (_loadCheckingVault == generation) _loadCheckingVault = 0;
+        }
 
         if (generation != _loadGeneration) return;
 
@@ -163,7 +178,7 @@ public sealed partial class CredentialPickerDialog : Window
     {
         var status = SelectedVaultStatus;
         VaultStrip.IsVisible = status is not null;
-        _vaultWasUsable = status?.IsSuccess ?? false;
+        _shownVaultState = status?.Text;
         _vaultAction = status is null ? null : VaultStatusDescriber.PickerAction(status);
         if (status is null) return;
 
@@ -181,15 +196,16 @@ public sealed partial class CredentialPickerDialog : Window
 
     /// <summary>
     /// The vault changed while the picker is open: an action from the picker, a check, or Bitwarden unlocking or locking
-    /// on its own. Shows the new state, and lists the entries again when the vault has just become usable: what was
-    /// listed before was empty, or said it wasn't reachable.
+    /// on its own. Shows the new state and, when the state itself changed (not only when it was last checked), lists the
+    /// entries again: a vault that became usable fills the list, and the line under the list follows the state.
     /// </summary>
     private async void OnVaultChanged(object? sender, PropertyChangedEventArgs e)
     {
         if (e.PropertyName != nameof(VaultStatusMonitor.ProviderStatus)) return;
-        var wasUsable = _vaultWasUsable;
+        var before = _shownVaultState;
         ShowVaultState();
-        if (!wasUsable && _vaultWasUsable) await LoadItemsAsync(checkVault: false);
+        if (_shownVaultState is not null && _shownVaultState != before && _loadCheckingVault != _loadGeneration)
+            await LoadItemsAsync(checkVault: false);
     }
 
     /// <summary>Runs the vault's action with its dialog over the picker (issue #491).</summary>
@@ -211,7 +227,7 @@ public sealed partial class CredentialPickerDialog : Window
             VaultActionButton.IsEnabled = true;
         }
 
-        // A vault the action made usable has already listed its entries again, through OnVaultChanged.
+        // A state the action changed has already loaded the list again, through OnVaultChanged.
         ShowVaultState();
     }
 

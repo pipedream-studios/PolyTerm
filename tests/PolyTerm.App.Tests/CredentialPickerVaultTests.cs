@@ -244,6 +244,54 @@ public sealed class CredentialPickerVaultTests
         Listed(picker).Should().ContainSingle();
     }
 
+    /// <summary>Found testing on Windows: Locked to Not running used to leave "No entries found." under the list.</summary>
+    [AvaloniaFact]
+    public async Task TheLineUnderTheList_FollowsAStateChange_ThatDoesntMakeTheVaultUsable()
+    {
+        var keePass = new FakeKeePass(KeePassConnectionState.DatabaseLocked);
+        using var monitor = KeePassMonitor(keePass);
+        var picker = await OpenAsync(monitor, async (_, _) =>
+        {
+            await monitor.RefreshAsync();
+            return true;
+        }, keePass.Provider.Object);
+        picker.FindControl<TextBlock>("StatusText")!.Text.Should().Be("No entries found.");
+
+        keePass.State = KeePassConnectionState.NotRunning; // KeePass closed
+        await ClickActionAsync(picker);
+
+        StateText(picker).Should().Be("KeePass: Not running");
+        picker.FindControl<TextBlock>("StatusText")!.Text.Should().Be("KeePass (KeePassRPC) is not reachable or unlocked right now.");
+    }
+
+    [AvaloniaFact]
+    public async Task ACheckThatFindsNoChange_DoesntLoadTheListAgain()
+    {
+        var keePass = new FakeKeePass(KeePassConnectionState.Connected);
+        using var monitor = KeePassMonitor(keePass);
+        var picker = await OpenAsync(monitor, null, keePass.Provider.Object);
+        Listed(picker).Should().ContainSingle();
+
+        await monitor.OnConnectionFailedAsync();
+        await SettleAsync();
+
+        keePass.Provider.Verify(p => p.BrowseAsync(It.IsAny<CancellationToken>()), Times.Once);
+        Listed(picker).Should().ContainSingle();
+    }
+
+    /// <summary>Opening checks KeePass alongside asking the provider; the check moving "Checking…" on doesn't load the list twice.</summary>
+    [AvaloniaFact]
+    public async Task Opening_LoadsTheListOnce()
+    {
+        var keePass = new FakeKeePass(KeePassConnectionState.NotRunning);
+        using var monitor = KeePassMonitor(keePass);
+
+        var picker = await OpenAsync(monitor, null, keePass.Provider.Object);
+
+        StateText(picker).Should().Be("KeePass: Not running");
+        keePass.Provider.Verify(p => p.IsAvailableAsync(It.IsAny<CancellationToken>()), Times.Once);
+    }
+
     [AvaloniaFact]
     public async Task ACancelledAction_LeavesThePickerAsItWas()
     {
