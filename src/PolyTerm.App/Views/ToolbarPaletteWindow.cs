@@ -65,9 +65,21 @@ internal sealed class ToolbarPaletteWindow : Window
             }
     }
 
-    /// <summary>Gives keyboard focus to the first action's tile, or the separator's if every action is on the toolbar.</summary>
+    /// <summary>The tile that last had keyboard focus here, so F6 from the toolbar comes back to it.</summary>
+    private ToolbarTile? _lastTile;
+
+    /// <summary>
+    /// Gives keyboard focus back to the tile that last had it, if it is still here; otherwise to the first action's
+    /// tile, or the separator's if every action is on the toolbar.
+    /// </summary>
     internal void FocusTiles(NavigationMethod how = NavigationMethod.Directional) =>
-        Dispatcher.UIThread.Post(() => (ActionTiles().FirstOrDefault() ?? LayoutTiles().First()).Focus(how), DispatcherPriority.Loaded);
+        Dispatcher.UIThread.Post(() =>
+        {
+            var tile = _lastTile is { } last && (ActionTiles().Contains(last) || LayoutTiles().Contains(last))
+                ? last
+                : ActionTiles().FirstOrDefault() ?? LayoutTiles().First();
+            tile.Focus(how);
+        }, DispatcherPriority.Loaded);
 
     /// <summary>
     /// The keys on a tile (issue #477): the arrow keys go to the tile before or after it in its group, Home and End
@@ -261,6 +273,7 @@ internal sealed class ToolbarPaletteWindow : Window
 
         // On the content, not the window: Done is the default button, and takes Enter as it reaches the window.
         ((Control)Content).AddHandler(KeyDownEvent, OnKeyDown);
+        AddHandler(GotFocusEvent, (_, e) => { if (e.Source is ToolbarTile tile) _lastTile = tile; });
         // The keys start on the first tile, so a screen reader is somewhere useful as the window opens.
         Opened += (_, _) => FocusTiles(NavigationMethod.Unspecified);
 

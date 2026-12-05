@@ -371,6 +371,37 @@ public sealed class ToolbarEditKeysTests : IDisposable
     }
 
     [AvaloniaFact]
+    public void F6_BackFromTheToolbar_ReturnsToTheTileTheKeysLeft()
+    {
+        var e = Open(Edit());
+        Press(e.Palette, Key.Right);
+        Press(e.Palette, Key.Right);
+        var left = FocusedTile(e.Palette)!.Entry;
+
+        Press(e.Palette, Key.F6);
+        Press(e.Main, Key.F6);
+
+        FocusedTile(e.Palette)!.Entry.Should().Be(left);
+        e.Palette.Close();
+    }
+
+    [AvaloniaFact]
+    public void F6_BackFromTheToolbar_GoesToTheFirstTile_WhenTheOneTheKeysLeftIsGone()
+    {
+        var e = Open(Edit());
+        Press(e.Palette, Key.Right);
+        var left = FocusedTile(e.Palette)!.Entry;
+        Press(e.Palette, Key.F6);
+        e.Editor.AddAt(left, 0);
+        Dispatcher.UIThread.RunJobs();
+
+        Press(e.Main, Key.F6);
+
+        FocusedTile(e.Palette)!.Entry.Should().Be(e.Editor.Available[0]);
+        e.Palette.Close();
+    }
+
+    [AvaloniaFact]
     public void F6_WithNothingChosen_GoesToTheFirstButton()
     {
         var e = Open(Edit());
