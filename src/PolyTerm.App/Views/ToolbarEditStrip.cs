@@ -141,7 +141,7 @@ internal sealed class ToolbarEditStrip : Border
 
     private void FocusTile(int index)
     {
-        if (TileAt(index) is { } tile) tile.Focus(NavigationMethod.Directional);
+        if (TileAt(index) is { } tile) tile.FocusAs(NavigationMethod.Directional);
     }
 
     private void OnWindowActivated(object? sender, EventArgs e)

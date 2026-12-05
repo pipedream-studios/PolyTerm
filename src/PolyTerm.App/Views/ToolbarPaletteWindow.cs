@@ -78,7 +78,7 @@ internal sealed class ToolbarPaletteWindow : Window
             var tile = _lastTile is { } last && (ActionTiles().Contains(last) || LayoutTiles().Contains(last))
                 ? last
                 : ActionTiles().FirstOrDefault() ?? LayoutTiles().First();
-            tile.Focus(how);
+            tile.FocusAs(how);
         }, DispatcherPriority.Loaded);
 
     /// <summary>

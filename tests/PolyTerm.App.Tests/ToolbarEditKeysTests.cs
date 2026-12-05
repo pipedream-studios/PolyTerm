@@ -397,6 +397,25 @@ public sealed class ToolbarEditKeysTests : IDisposable
     }
 
     [AvaloniaFact]
+    public void F6_BackToThePalette_ShowsTheRing_WhenActivatingGaveTheTileTheKeysAlready()
+    {
+        // On Windows, activating the palette gives its tile the keys back, without a ring, before F6's own focus
+        // arrives; focusing it again changed nothing, so the keys were on a tile that didn't show it.
+        var e = Open(Edit());
+        var tile = PaletteActionTiles(e.Palette)[0];
+        tile.Focus(NavigationMethod.Unspecified);
+        Dispatcher.UIThread.RunJobs();
+        tile.ShowsRing.Should().BeFalse();
+
+        e.Palette.FocusTiles();
+        Dispatcher.UIThread.RunJobs();
+
+        FocusedTile(e.Palette).Should().BeSameAs(tile);
+        tile.ShowsRing.Should().BeTrue();
+        e.Palette.Close();
+    }
+
+    [AvaloniaFact]
     public void F6_BackFromTheToolbar_ReturnsToTheTileTheKeysLeft()
     {
         var e = Open(Edit());

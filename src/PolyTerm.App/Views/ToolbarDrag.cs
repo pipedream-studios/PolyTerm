@@ -69,6 +69,21 @@ internal sealed class ToolbarTile : Border
     /// <summary>Whether the ring shows: the tile has focus from the keyboard, or is chosen.</summary>
     internal bool ShowsRing => _focusVisible || IsChosen;
 
+    /// <summary>
+    /// Gives the tile focus as <paramref name="how"/> says. If it has focus already, which happens when its window
+    /// gave it back as it activated, focusing it again changes nothing, so the ring follows <paramref name="how"/> here.
+    /// </summary>
+    internal void FocusAs(NavigationMethod how)
+    {
+        if (!IsFocused)
+        {
+            Focus(how);
+            return;
+        }
+        _focusVisible = how is NavigationMethod.Tab or NavigationMethod.Directional;
+        UpdateRing();
+    }
+
     protected override void OnGotFocus(FocusChangedEventArgs e)
     {
         base.OnGotFocus(e);
