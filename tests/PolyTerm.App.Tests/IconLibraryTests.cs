@@ -125,6 +125,22 @@ public sealed class IconLibraryTests : IDisposable
     }
 
     [AvaloniaFact]
+    public void Presenter_DrawsGlyphsInTheAppsFont_ThenThePlatformsColourEmojiFont()
+    {
+        // Without the emoji font named, Windows could draw them from Segoe UI Symbol, in black and white (issue #514).
+        ThemeTestHost.FluentApp();
+        var text = new TextBlock();
+        new Window { Content = text }.Show();
+        var (_, presenter) = Show("action.connection.new");
+
+        var glyph = presenter.Child.Should().BeOfType<TextBlock>().Subject;
+        glyph.FontFamily.Should().BeSameAs(IconPresenter.GlyphFontFamily);
+        glyph.FontFamily.FamilyNames.Should().Equal("Inter", IconPresenter.EmojiFontName, "$Default");
+        text.FontFamily.FamilyNames[0].Should().Be(glyph.FontFamily.FamilyNames[0],
+            "a glyph's first font is the app's own, so its line height, and where the icon sits, are as before");
+    }
+
+    [AvaloniaFact]
     public void Presenter_ShowsTheFallbackGlyph_ForAnIdNoSetHas()
     {
         var (_, presenter) = Show("action.nobody.knows");

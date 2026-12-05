@@ -3,6 +3,8 @@ using Avalonia.Controls;
 using Avalonia.Media;
 using Avalonia.Styling;
 using Avalonia.Themes.Fluent;
+using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.Abstractions;
 using PolyTerm.App.Icons;
 
 namespace PolyTerm.App.Themes;
@@ -35,6 +37,7 @@ internal sealed class ThemeManager
 
     private readonly Application _app;
     private readonly Func<bool> _systemIsDark;
+    private readonly ILogger _logger;
     private readonly Dictionary<(string Id, bool Dark), ThemeVariant> _variants = [];
     private readonly Dictionary<(string Id, bool Dark), ColorPaletteResources> _palettes = [];
     private readonly Dictionary<string, FluentTheme> _fluents = [];
@@ -77,10 +80,12 @@ internal sealed class ThemeManager
     /// <param name="app">The application to theme.</param>
     /// <param name="themes">The themes to offer. IDs are unique.</param>
     /// <param name="systemIsDark">Whether the system is set to Dark now.</param>
-    public ThemeManager(Application app, IReadOnlyList<ThemeDefinition> themes, Func<bool> systemIsDark)
+    /// <param name="logger">Where each switch is logged, or null not to log.</param>
+    public ThemeManager(Application app, IReadOnlyList<ThemeDefinition> themes, Func<bool> systemIsDark, ILogger? logger = null)
     {
         _app = app;
         _systemIsDark = systemIsDark;
+        _logger = logger ?? NullLogger.Instance;
         Themes = themes;
         // Only if the built-in default couldn't be loaded: plain Dark and Light with the default icons.
         _default = themes.FirstOrDefault(t => t.Id == BuiltInThemes.DefaultId)
@@ -108,6 +113,9 @@ internal sealed class ThemeManager
         Current = Find(themeId);
         Appearance = appearance is Dark or Light ? appearance : FollowSystem;
         Show();
+        // At Information, so a report of the wrong look can be matched to the theme in use (issue #514).
+        _logger.LogInformation("Theme {Theme} ({Appearance}) in use, with the {IconSet} icon set.",
+            Current.Id, Appearance, IconLibrary.Current?.Id ?? "(none)");
         Changed?.Invoke(this, EventArgs.Empty);
     }
 
