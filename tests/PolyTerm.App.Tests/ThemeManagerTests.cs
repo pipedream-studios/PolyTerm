@@ -7,6 +7,7 @@ using Avalonia.Styling;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
 using AwesomeAssertions;
+using Microsoft.Extensions.Logging;
 using PolyTerm.App.Actions;
 using PolyTerm.App.Icons;
 using PolyTerm.App.Themes;
@@ -301,6 +302,22 @@ public sealed class ThemeManagerTests : IDisposable
         manager.SuggestedTerminalScheme.Should().Be("Nord");
         manager.Apply("solarized-light", "Dark");
         manager.SuggestedTerminalScheme.Should().Be("Solarized Light");
+    }
+
+    [AvaloniaFact]
+    public void EachSwitch_LogsTheThemeAndIconSet_AtInformation()
+    {
+        var logger = new ListLogger();
+        var app = ThemeTestHost.FluentApp();
+        _manager = new ThemeManager(app, BuiltInThemes.Load(ThemeBase.FromApplication(app), new ListLogger()),
+            () => _systemIsDark, logger);
+
+        _manager.Apply("nord", ThemeManager.FollowSystem);
+        _manager.Apply(BuiltInThemes.DefaultId, "Dark");
+
+        logger.Entries.Should().Equal(
+            (LogLevel.Information, "Theme nord (Default) in use, with the lucide icon set."),
+            (LogLevel.Information, "Theme polyterm (Dark) in use, with the classic icon set."));
     }
 
     [AvaloniaFact]

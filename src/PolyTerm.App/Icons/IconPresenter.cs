@@ -24,6 +24,22 @@ public sealed class IconPresenter : Decorator
     /// <summary>A glyph's font size as a share of <see cref="Size"/>: emoji fill their font size and more.</summary>
     private const double GlyphScale = 0.9;
 
+    /// <summary>
+    /// The fonts a glyph is drawn in: the app's own (Inter, as Fluent and <c>WithInterFont</c> set it), then the
+    /// platform's colour emoji font, then the system's default. Without the emoji font named, Avalonia draws a
+    /// character Inter lacks from a font it has already loaded for other text, if that font has it. On Windows the
+    /// toolbar's ⋯ loads Segoe UI Symbol, which has black-and-white emoji, so a run that started on a theme
+    /// without glyph icons drew them as silhouettes once it switched to one (issue #514). Inter stays first so
+    /// that a glyph's line height, and with it where the icon sits, doesn't change.
+    /// </summary>
+    internal static readonly FontFamily GlyphFontFamily = FontFamily.Parse($"fonts:Inter#Inter, {EmojiFontName}, $Default");
+
+    /// <summary>The colour emoji font the platform ships: Segoe UI Emoji, Apple Color Emoji or Noto Color Emoji.</summary>
+    internal static string EmojiFontName =>
+        OperatingSystem.IsWindows() ? "Segoe UI Emoji"
+        : OperatingSystem.IsMacOS() ? "Apple Color Emoji"
+        : "Noto Color Emoji";
+
     /// <summary>Defines <see cref="IconId"/>.</summary>
     public static readonly StyledProperty<string?> IconIdProperty =
         AvaloniaProperty.Register<IconPresenter, string?>(nameof(IconId));
@@ -136,6 +152,7 @@ public sealed class IconPresenter : Decorator
             {
                 Text = icon?.Glyph ?? (string.IsNullOrEmpty(FallbackText) ? NoFallback : FallbackText),
                 FontSize = Math.Round(Size * GlyphScale),
+                FontFamily = GlyphFontFamily,
                 HorizontalAlignment = HorizontalAlignment.Center,
                 VerticalAlignment = VerticalAlignment.Center,
             };

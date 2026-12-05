@@ -188,7 +188,8 @@ public sealed partial class App : Application
         IconLibrary.Initialise(loggers.CreateLogger(typeof(IconLibrary)));
         var themes = BuiltInThemes.Load(ThemeBase.FromApplication(this), loggers.CreateLogger(typeof(BuiltInThemes)));
         Themes = new ThemeManager(this, themes,
-            () => PlatformSettings?.GetColorValues().ThemeVariant == PlatformThemeVariant.Dark);
+            () => PlatformSettings?.GetColorValues().ThemeVariant == PlatformThemeVariant.Dark,
+            loggers.CreateLogger<ThemeManager>());
         Themes.Apply(Settings.ThemeId, Settings.ThemeVariant);
         // Avalonia follows the system by itself only for its own Dark and Light, not for a theme's variants.
         if (PlatformSettings is { } platform)
