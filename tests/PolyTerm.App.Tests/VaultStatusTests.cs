@@ -337,6 +337,16 @@ public sealed class VaultStatusTests
         VaultStatusDescriber.KeePassChangeNotice(before, after).Should().Be(notice);
 
     [Theory]
+    [InlineData(KeePassConnectionState.NotRunning,
+        "KeePass isn't answering on port 12546. Start KeePass, with the KeePassRPC plugin installed, and unlock its database. Then choose Retry.")]
+    [InlineData(KeePassConnectionState.DatabaseLocked, "KeePass has no open database. Open or unlock it in KeePass, then choose Retry.")]
+    [InlineData(KeePassConnectionState.NotPaired, null)]
+    [InlineData(KeePassConnectionState.PairingRejected, null)]
+    [InlineData(KeePassConnectionState.Connected, null)]
+    public void KeePassRetryPrompt_OnlyForWhatPolyTermCantFixItself(KeePassConnectionState state, string? prompt) =>
+        VaultStatusDescriber.KeePassRetryPrompt(state, 12546).Should().Be(prompt);
+
+    [Theory]
     [InlineData(BitwardenAutoUnlockResult.Unlocked, "Bitwarden unlocked automatically")]
     [InlineData(BitwardenAutoUnlockResult.ServerUnavailable, "Bitwarden couldn't unlock automatically: the vault server isn't available")]
     [InlineData(BitwardenAutoUnlockResult.Refused, "Bitwarden couldn't unlock automatically: the saved login has expired. Log in again.")]

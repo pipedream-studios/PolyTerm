@@ -89,17 +89,33 @@ internal sealed class KeePassProvider : ICredentialProvider
         }
     }
 
-    /// <summary>Fetches the entry by <see cref="CredentialReference.ItemRef"/> (UUID) and returns its username/password.</summary>
-    /// <exception cref="InvalidOperationException">KeePass isn't paired, authentication failed, or the entry wasn't found.</exception>
+    /// <summary>
+    /// Fetches the entry by <see cref="CredentialReference.ItemRef"/> (UUID) and returns its username/password. Checks
+    /// for an open database first, as the status bar's vault item does, so a locked one isn't reported as a missing entry.
+    /// </summary>
+    /// <exception cref="VaultUnavailableException">KeePass isn't paired, isn't running, turned down the pairing, or has no open database (issue #490).</exception>
+    /// <exception cref="InvalidOperationException">The entry wasn't found.</exception>
     public async Task<CredentialMaterial> ResolveAsync(CredentialReference reference, CancellationToken ct = default)
     {
         var pairing = await _pairingStore.FindAsync(ct).ConfigureAwait(false)
-            ?? throw new InvalidOperationException("KeePass is not paired — pair with KeePass in Vault Settings first.");
+            ?? throw new VaultUnavailableException(VaultProblem.KeePassNotPaired, "KeePass is not paired — pair with KeePass in Vault Settings first.");
 
         await using var client = CreateClient();
-        await client.ConnectAsync(ct).ConfigureAwait(false);
+        try
+        {
+            await client.ConnectAsync(ct).ConfigureAwait(false);
+        }
+        catch (Exception ex) when (!ct.IsCancellationRequested)
+        {
+            throw new VaultUnavailableException(VaultProblem.KeePassNotRunning,
+                $"KeePass isn't answering on port {_options.KeePassRpcPort}: start KeePass, with the KeePassRPC plugin installed.", ex);
+        }
         if (!await client.AuthenticateAsync(pairing.ClientId, pairing.SharedKeyHex, ct).ConfigureAwait(false))
-            throw new InvalidOperationException("Could not authenticate with KeePass — the pairing may have been revoked in KeePass itself.");
+            throw new VaultUnavailableException(VaultProblem.KeePassPairingRejected,
+                "Could not authenticate with KeePass — the pairing may have been revoked in KeePass itself.");
+        if ((await client.GetDatabaseNameAsync(pairing.SharedKeyHex, ct).ConfigureAwait(false)).Length == 0)
+            throw new VaultUnavailableException(VaultProblem.KeePassDatabaseLocked,
+                "KeePass has no open database: open or unlock it in KeePass.");
 
         var entry = await client.ResolveEntryAsync(pairing.SharedKeyHex, reference.ItemRef, ct).ConfigureAwait(false)
             ?? throw new InvalidOperationException($"KeePass entry '{reference.ItemRef}' was not found.");

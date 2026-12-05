@@ -111,6 +111,27 @@ public sealed class McpBridgeServiceConnectionFailureTests
     }
 
     [AvaloniaFact]
+    public async Task LockedVault_ReachesTheClient_WithoutOfferingToUnlock()
+    {
+        var h = Create();
+        var offered = 0;
+        h.Vm.ConnectionTree.FixVault = _ =>
+        {
+            offered++;
+            return Task.FromResult(true);
+        };
+        h.OpenThrows(new VaultUnavailableException(VaultProblem.BitwardenLocked, "Bitwarden vault is not unlocked."));
+
+        var act = () => h.OpenAsync();
+
+        (await act.Should().ThrowAsync<VaultUnavailableException>()).WithMessage("Bitwarden vault is not unlocked.");
+        Dispatcher.UIThread.RunJobs();
+        offered.Should().Be(0, "no one is necessarily there to answer a dialog an agent caused (issue #490)");
+        h.Sessions.Verify(s => s.OpenAsync(h.Profile.Id, It.IsAny<CancellationToken>()), Times.Once);
+        h.Vm.ConnectionError.Should().Be("MCP: couldn't connect to 'web': Bitwarden vault is not unlocked.");
+    }
+
+    [AvaloniaFact]
     public async Task ConnectInProgress_ShowsInTheStatusBar_UntilItFinishes()
     {
         var h = Create();

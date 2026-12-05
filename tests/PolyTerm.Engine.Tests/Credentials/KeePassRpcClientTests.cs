@@ -237,14 +237,16 @@ public sealed class KeePassStatusCheckerTests : IDisposable
         try { File.Delete(_dbPath); } catch (IOException) { }
     }
 
-    /// <summary>Pairs with the fake server on <paramref name="port"/> and saves the pairing, as the pairing dialog does.</summary>
-    private async Task PairAsync(int port)
+    private Task PairAsync(int port) => PairAsync(_store, port);
+
+    /// <summary>Pairs with the fake server on <paramref name="port"/> and saves the pairing in <paramref name="store"/>, as the pairing dialog does.</summary>
+    internal static async Task PairAsync(KeePassPairingStore store, int port)
     {
         await using var client = new KeePassRpcClient(port, NullLogger<KeePassRpcClient>.Instance);
         await client.ConnectAsync(TestContext.Current.CancellationToken);
         var pending = await client.BeginPairingAsync("PolyTerm", "PolyTerm", "test client", TestContext.Current.CancellationToken);
         var result = await client.CompletePairingAsync(pending, PairingCode, TestContext.Current.CancellationToken);
-        await _store.SaveAsync(new KeePassPairingRecord("PolyTerm", result.SharedKeyHex!, DateTimeOffset.UtcNow), TestContext.Current.CancellationToken);
+        await store.SaveAsync(new KeePassPairingRecord("PolyTerm", result.SharedKeyHex!, DateTimeOffset.UtcNow), TestContext.Current.CancellationToken);
     }
 
     [Fact]
@@ -302,13 +304,107 @@ public sealed class KeePassStatusCheckerTests : IDisposable
         status.Should().Be(new KeePassStatus(KeePassConnectionState.Connected, server.Port, "Work"));
     }
 
-    private static int FreeTcpPort()
+    internal static int FreeTcpPort()
     {
         var listener = new System.Net.Sockets.TcpListener(IPAddress.Loopback, 0);
         listener.Start();
         var port = ((IPEndPoint)listener.LocalEndpoint).Port;
         listener.Stop();
         return port;
+    }
+}
+
+/// <summary>
+/// <see cref="KeePassProvider.ResolveAsync"/> against the same fake KeePassRPC: each way KeePass can't supply a
+/// credential says which, so a connect can offer the right fix (issue #490).
+/// </summary>
+public sealed class KeePassProviderResolveTests : IDisposable
+{
+    private const string PairingCode = "TESTCODE1234";
+    private readonly string _dbPath = Path.Combine(Path.GetTempPath(), $"polyterm-test-{Guid.NewGuid():N}.db");
+    private readonly KeePassPairingStore _store;
+
+    public KeePassProviderResolveTests() =>
+        _store = new KeePassPairingStore(_dbPath, NullLogger<KeePassPairingStore>.Instance);
+
+    public void Dispose()
+    {
+        Microsoft.Data.Sqlite.SqliteConnection.ClearAllPools();
+        try { File.Delete(_dbPath); } catch (IOException) { }
+    }
+
+    private KeePassProvider Provider(int port) => new(new KeePassProviderOptions { KeePassRpcPort = port }, _store,
+        NullLogger<KeePassProvider>.Instance, NullLogger<KeePassRpcClient>.Instance);
+
+    private static readonly CredentialReference Reference = new() { ProviderId = KeePassProvider.Id, ItemRef = "entry-1" };
+
+    private async Task<VaultUnavailableException> ResolveFailsAsync(int port) =>
+        (await Provider(port).Invoking(p => p.ResolveAsync(Reference, TestContext.Current.CancellationToken))
+            .Should().ThrowAsync<VaultUnavailableException>()).Which;
+
+    [Fact]
+    public async Task NotPaired_WhenNoPairingIsSaved()
+    {
+        var ex = await ResolveFailsAsync(KeePassStatusCheckerTests.FreeTcpPort());
+
+        ex.Problem.Should().Be(VaultProblem.KeePassNotPaired);
+        ex.Message.Should().Be("KeePass is not paired — pair with KeePass in Vault Settings first.", "the message is unchanged");
+    }
+
+    [Fact]
+    public async Task NotRunning_WhenNothingListensOnThePort_NamingThePort()
+    {
+        await _store.SaveAsync(new KeePassPairingRecord("PolyTerm", "00", DateTimeOffset.UtcNow), TestContext.Current.CancellationToken);
+        var port = KeePassStatusCheckerTests.FreeTcpPort();
+
+        var ex = await ResolveFailsAsync(port);
+
+        ex.Problem.Should().Be(VaultProblem.KeePassNotRunning);
+        ex.Message.Should().Contain($"port {port}");
+        ex.InnerException.Should().NotBeNull("the socket error is kept for the log");
+    }
+
+    [Fact]
+    public async Task PairingRejected_WhenTheSavedKeyNoLongerMatches()
+    {
+        using var server = new FakeKeePassRpcServer(PairingCode);
+        await KeePassStatusCheckerTests.PairAsync(_store, server.Port);
+        await _store.SaveAsync(new KeePassPairingRecord("PolyTerm", new string('a', 64), DateTimeOffset.UtcNow), TestContext.Current.CancellationToken);
+
+        (await ResolveFailsAsync(server.Port)).Problem.Should().Be(VaultProblem.KeePassPairingRejected);
+    }
+
+    [Fact]
+    public async Task DatabaseLocked_WhenKeePassHasNoOpenDatabase_RatherThanEntryNotFound()
+    {
+        using var server = new FakeKeePassRpcServer(PairingCode) { DatabaseName = "" };
+        server.Entries.Add(("entry-1", "Server", "alice", "not-a-real-password"));
+        await KeePassStatusCheckerTests.PairAsync(_store, server.Port);
+
+        (await ResolveFailsAsync(server.Port)).Problem.Should().Be(VaultProblem.KeePassDatabaseLocked);
+    }
+
+    [Fact]
+    public async Task OpenDatabase_ResolvesTheEntry()
+    {
+        using var server = new FakeKeePassRpcServer(PairingCode);
+        server.Entries.Add(("entry-1", "Server", "alice", "not-a-real-password"));
+        await KeePassStatusCheckerTests.PairAsync(_store, server.Port);
+
+        using var material = await Provider(server.Port).ResolveAsync(Reference, TestContext.Current.CancellationToken);
+
+        material.Username.Should().Be("alice");
+    }
+
+    [Fact]
+    public async Task MissingEntry_IsNotAVaultProblem()
+    {
+        using var server = new FakeKeePassRpcServer(PairingCode);
+        await KeePassStatusCheckerTests.PairAsync(_store, server.Port);
+
+        var resolve = () => Provider(server.Port).ResolveAsync(Reference, TestContext.Current.CancellationToken);
+
+        (await resolve.Should().ThrowAsync<InvalidOperationException>()).Which.Should().NotBeOfType<VaultUnavailableException>();
     }
 }
 

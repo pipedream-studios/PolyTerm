@@ -116,6 +116,34 @@ so, in the neutral colour, and a click opens Vault Provider:
 | To KeePass or Bitwarden | KeePass: restart to use / Bitwarden: restart to use |
 | From KeePass or Bitwarden to none | KeePass: restart to turn off / Bitwarden: restart to turn off |
 
+### When a connection needs the vault
+
+When a connection started from the connection tree can't get its credential because the vault
+isn't usable, PolyTerm offers to fix it, then tries the connection again
+([#490](https://github.com/pipedream-studios/PolyTerm/issues/490)). Decided 2026-12-05: the offer
+is the item's own dialog, with no question first.
+
+| Problem | What opens |
+| --- | --- |
+| Bitwarden locked | The Bitwarden dialog, to unlock |
+| Bitwarden logged out | The Bitwarden dialog, to log in |
+| KeePass not paired, or the pairing rejected | Pair with KeePass |
+| KeePass not running | "KeePass isn't answering on port *N*. Start KeePass, with the KeePassRPC plugin installed, and unlock its database. Then choose Retry." (Retry / Cancel) |
+| KeePass running, no database open | "KeePass has no open database. Open or unlock it in KeePass, then choose Retry." (Retry / Cancel) |
+
+- **Cancel** fails the connection with the vault's error in the error banner, as before.
+- **Each problem is offered once per connection.** If it's still there after the dialog, the
+  connection fails instead of asking again. A different problem is offered: after starting KeePass,
+  its database can still be locked.
+- **Jump hosts:** every credential in the chain is read before connecting, so one unlock covers
+  them all.
+- **Several connections failing together** ask one at a time. Before asking, the vault is read
+  again, so a vault the first dialog fixed isn't asked about twice.
+- **Automatic reconnects** (SSH) never ask. They keep retrying, and succeed once the vault is
+  unlocked from the item.
+- **MCP and the CLI** never ask. Their error is the vault's message, such as "Bitwarden vault is
+  not unlocked."
+
 ## The keyring item
 
 Added in [#489](https://github.com/pipedream-studios/PolyTerm/issues/489), part of
@@ -168,3 +196,5 @@ the user to answer.
 | When the keyring is checked | `Vault/KeyringStatusMonitor.cs` |
 | Both items | `Views/VaultStatusItem.axaml`, bound to an `IVaultStatusSource` |
 | Running an action | `MainWindow.RunVaultActionAsync`, `MainWindow.RunKeyringActionAsync` |
+| Which vault problem stopped a connection | `VaultUnavailableException` (`PolyTerm.Engine.Abstractions`), thrown by the Bitwarden and KeePass providers |
+| Offering the fix at connect time, and trying again | `ConnectionTreeViewModel.ConnectNodeAsync` (`FixVault`), `MainWindow.FixVaultAsync` |

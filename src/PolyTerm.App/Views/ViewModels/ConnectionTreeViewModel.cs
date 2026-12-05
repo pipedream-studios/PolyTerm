@@ -55,7 +55,16 @@ public sealed partial class ConnectionTreeViewModel : ViewModelBase
     /// </summary>
     public Func<LoginPromptRequest, Task<LoginPromptResult?>>? AskForLogin { get; set; }
 
-    // So that connections failing together don't stack their dialogs on top of each other.
+    /// <summary>
+    /// Offers to fix the vault after a connect the user started from the tree couldn't get its credential from it
+    /// (issue #490): unlock or log in to Bitwarden, pair KeePass, or start and unlock KeePass. True means the vault
+    /// should work now, so the connect is tried again; false means the user cancelled. It should answer true without
+    /// asking if the vault was fixed meanwhile, for example by another connect's prompt. Set by
+    /// <see cref="Views.MainWindow"/>. Only the tree asks, as with <see cref="AskForLogin"/>.
+    /// </summary>
+    public Func<VaultUnavailableException, Task<bool>>? FixVault { get; set; }
+
+    // So that connections failing together don't stack their dialogs (login or vault) on top of each other.
     private readonly SemaphoreSlim _loginPrompt = new(1, 1);
 
     /// <summary>Raises <see cref="ErrorOccurred"/>; called by child <see cref="ConnectionNodeViewModel"/> commands that can't raise it directly.</summary>
@@ -209,11 +218,17 @@ public sealed partial class ConnectionTreeViewModel : ViewModelBase
     /// Cancelling throws the last attempt's error.
     /// <para/>
     /// If the user asked for the login to be saved, it is once an attempt with it has connected (issue #413).
+    /// <para/>
+    /// A vault that couldn't supply a credential is offered for fixing through <see cref="FixVault"/>, and the connect
+    /// tried again (issue #490). Each kind of vault problem is offered once per connect, so one that persists after
+    /// the user said it was fixed fails the connect instead of asking again. Jump hosts' credentials are resolved
+    /// with the connection's, so one unlock covers the whole chain.
     /// </summary>
     internal async Task ConnectNodeAsync(ConnectionNodeViewModel node)
     {
         Func<Task> connect = () => node.IsAdHoc ? _sessions.OpenDirectAsync(node.Profile) : _sessions.OpenAsync(node.Profile.Id);
         LoginPromptResult? answer = null;
+        var vaultProblemsOffered = new HashSet<VaultProblem>();
         while (true)
         {
             try
@@ -231,11 +246,16 @@ public sealed partial class ConnectionTreeViewModel : ViewModelBase
                 var request = new LoginPromptRequest(node.Name, ex.Message, ex.Username, ex.Domain,
                     CanSave: await CanSaveLoginAsync(node.Profile.Id).ConfigureAwait(false),
                     Save: answer?.Save == true);
-                answer = await AskOneAtATimeAsync(ask, request).ConfigureAwait(false);
+                answer = await OneAtATimeAsync(() => ask(request)).ConfigureAwait(false);
                 if (answer is null)
                     throw;
                 var login = answer.Login;
                 connect = () => _sessions.OpenWithLoginAsync(node.Profile.Id, login);
+            }
+            catch (VaultUnavailableException ex) when (FixVault is { } fix && vaultProblemsOffered.Add(ex.Problem))
+            {
+                if (!await OneAtATimeAsync(() => fix(ex)).ConfigureAwait(false))
+                    throw;
             }
         }
 
@@ -290,13 +310,12 @@ public sealed partial class ConnectionTreeViewModel : ViewModelBase
         }
     }
 
-    private async Task<LoginPromptResult?> AskOneAtATimeAsync(
-        Func<LoginPromptRequest, Task<LoginPromptResult?>> ask, LoginPromptRequest request)
+    private async Task<T> OneAtATimeAsync<T>(Func<Task<T>> ask)
     {
         await _loginPrompt.WaitAsync().ConfigureAwait(false);
         try
         {
-            return await ask(request).ConfigureAwait(false);
+            return await ask().ConfigureAwait(false);
         }
         finally
         {

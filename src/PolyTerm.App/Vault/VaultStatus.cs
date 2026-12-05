@@ -233,6 +233,19 @@ public static class VaultStatusDescriber
     };
 
     /// <summary>
+    /// What a connect asks when KeePass can't supply its credential and PolyTerm can't fix that itself (issue #490):
+    /// KeePass isn't running, or has no open database. Null for the other states, which have their own dialog or none.
+    /// </summary>
+    public static string? KeePassRetryPrompt(KeePassConnectionState state, int port) => state switch
+    {
+        KeePassConnectionState.NotRunning =>
+            $"KeePass isn't answering on port {port}. Start KeePass, with the KeePassRPC plugin installed, and unlock its database. Then choose Retry.",
+        KeePassConnectionState.DatabaseLocked =>
+            "KeePass has no open database. Open or unlock it in KeePass, then choose Retry.",
+        _ => null,
+    };
+
+    /// <summary>
     /// The status-bar notice for a KeePass change an automatic check found (issue #488), or null when the state
     /// didn't change. Changes to or from <see cref="KeePassConnectionState.NotPaired"/> get none: pairing is
     /// PolyTerm's own setting, so only the user changes it.
