@@ -76,7 +76,7 @@ public sealed class ToolbarEditKeysTests : IDisposable
         [Key.Home] = PhysicalKey.Home, [Key.End] = PhysicalKey.End,
         [Key.Delete] = PhysicalKey.Delete, [Key.Back] = PhysicalKey.Backspace,
         [Key.Enter] = PhysicalKey.Enter, [Key.Space] = PhysicalKey.Space,
-        [Key.F6] = PhysicalKey.F6, [Key.Tab] = PhysicalKey.Tab,
+        [Key.F6] = PhysicalKey.F6, [Key.Tab] = PhysicalKey.Tab, [Key.Escape] = PhysicalKey.Escape,
     };
 
     private static void Press(Window window, Key key, RawInputModifiers modifiers = RawInputModifiers.None)
@@ -412,6 +412,24 @@ public sealed class ToolbarEditKeysTests : IDisposable
 
         FocusedTile(e.Palette).Should().BeSameAs(tile);
         tile.ShowsRing.Should().BeTrue();
+        e.Palette.Close();
+    }
+
+    [AvaloniaFact]
+    public void Escape_OnTheToolbar_GoesBackToThePalette_AndKeepsTheChanges()
+    {
+        var e = Open(Edit());
+        Press(e.Palette, Key.Right);
+        var left = FocusedTile(e.Palette)!.Entry;
+        Press(e.Palette, Key.F6);
+        Press(e.Main, Key.Delete);
+        var changed = e.Editor.Current.ToList();
+
+        Press(e.Main, Key.Escape);
+
+        e.Palette.IsVisible.Should().BeTrue();
+        FocusedTile(e.Palette)!.Entry.Should().Be(left);
+        e.Editor.Current.Should().Equal(changed);
         e.Palette.Close();
     }
 

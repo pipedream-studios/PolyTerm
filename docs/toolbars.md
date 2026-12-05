@@ -77,6 +77,8 @@ tile.
 | The toolbar | Alt (⌥ on macOS) with Left or Right (or Up or Down) | Moves the chosen button along the toolbar. |
 | The toolbar | Delete or Backspace | Takes the chosen button off. The keys go to the one that takes its place, or to the window once the toolbar is empty. |
 | Either | F6 | Goes to the other: from the window to the chosen button (or the first), and back to the tile you left. |
+| The toolbar | Escape | Goes back to the window, like F6. Nothing is lost. |
+| The window | Escape | Cancel: puts the toolbar back as it was and closes the window. |
 
 - **The chosen button has a ring round it.** While the keys are in the window, a blue line after it shows where
   Enter adds. A click doesn't choose a button, so the ring and the line only show once the keys are used.

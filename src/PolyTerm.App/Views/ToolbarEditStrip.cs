@@ -175,8 +175,8 @@ internal sealed class ToolbarEditStrip : Border
 
     /// <summary>
     /// The keys on a tile (issue #477): Left and Right (and Up and Down) go to the tile before or after it, Home and
-    /// End to the first and last, Alt with an arrow moves it, Delete or Backspace takes it off, and F6 goes to the
-    /// palette.
+    /// End to the first and last, Alt with an arrow moves it, Delete or Backspace takes it off, and F6 or Escape
+    /// goes to the palette.
     /// </summary>
     private void OnKeyDown(object? sender, KeyEventArgs e)
     {
@@ -215,7 +215,9 @@ internal sealed class ToolbarEditStrip : Border
                 Announce($"Took {entry.Title} off the toolbar.");
                 if (!FocusChosen()) Palette()?.FocusTiles();
                 break;
-            case Key.F6:
+            // Escape goes back to the palette like F6, rather than cancelling: one key shouldn't throw every change
+            // away. A second Escape, in the palette, is its Cancel.
+            case Key.F6 or Key.Escape:
                 if (Palette() is { } palette)
                 {
                     palette.Activate();
