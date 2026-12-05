@@ -74,6 +74,20 @@ public sealed class VaultStatusItemTests
     }
 
     [AvaloniaFact]
+    public async Task Tooltip_OpensAboveTheItem_NotAtThePointer()
+    {
+        // Issue #511: at the pointer (Avalonia's default) the tooltip covered the item at the window's bottom edge.
+        // Headless tests can't open a popup, so this checks the settings that place it.
+        using var monitor = await KeePassMonitor(KeePassConnectionState.Connected);
+        var (window, _, button, _) = Show(monitor);
+
+        ToolTip.GetTip(button).Should().NotBe("");
+        ToolTip.GetPlacement(button).Should().Be(PlacementMode.TopEdgeAlignedRight);
+        ToolTip.GetVerticalOffset(button).Should().BeNegative("Avalonia adds the offset, so a positive one pushes the tooltip down over the item");
+        window.Close();
+    }
+
+    [AvaloniaFact]
     public void IsHidden_WithNoVault_AndWithNoMonitor()
     {
         using var none = new VaultStatusMonitor("None", () => "None", null, null, 0, () => DateTimeOffset.Now, action => action());

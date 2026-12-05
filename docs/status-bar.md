@@ -12,8 +12,9 @@ Only the vault and keyring items can be clicked.
 | Left of those | The active tab's title, greyed | While a tab is open |
 | Left of the title | A short-lived notice in the accent colour, such as "Copied 12 characters to clipboard" | A few seconds after the event (`ShowStatusNotice`) |
 
-The connection error banner (`ConnectionErrorBanner`) sits just above the status bar, but isn't part
-of it.
+The connection error banner (`ConnectionErrorBanner`) isn't part of the status bar. While it shows,
+it sits below the status bar, at the window's bottom edge (as do the import result banner and the
+broadcast bar), because `MainWindow.axaml` docks them to the bottom before the status bar.
 
 ## The vault item
 
@@ -23,7 +24,10 @@ vault chosen in **View → Vault Provider…**, and acts on it.
 
 - **Click** runs the action that fits the state (the "Click" column below).
 - **Right-click** opens a menu with every action that applies now.
-- **Tooltip:** the server or port, the account or database, and when the state was last checked.
+- **Tooltip:** the server or port, the account or database, and when the state was last checked. It
+  opens just above the status bar, right-aligned with the item, so the item stays visible
+  ([#511](https://github.com/pipedream-studios/PolyTerm/issues/511)). The keyring item's tooltip
+  does the same.
 - **Screen readers** get "Credential vault, *state*. Click: *action*".
 - **Colours** come from the theme's `PolyTerm.Status.Success.Text`, `Warning.Text` and `Danger.Text`
   tokens, for the icon and the text. The icons are `vault.unlocked`, `vault.locked` and

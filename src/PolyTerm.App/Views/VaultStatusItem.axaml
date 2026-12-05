@@ -8,7 +8,10 @@
 
   <!-- A status bar vault item: the active vault's state (issue #487), or the Linux keyring's when it has a problem
        (issue #489), coloured by the theme's status tokens. Click runs the action that fits the state; right-click
-       lists every action. -->
+       lists every action. The tooltip opens above the status bar, right-aligned with the item (issue #511): the
+       default placement, at the pointer, has no room below the window's bottom edge, so it covered the item.
+       Avalonia adds VerticalOffset to the placed position, so it must be negative here (the default, 20, pushes
+       the tooltip back down over the item); -6 clears the status bar's top border. -->
   <UserControl.Styles>
     <Style Selector="Button#ItemButton">
       <Setter Property="Background" Value="Transparent" />
@@ -33,6 +36,8 @@
           Classes.warning="{Binding Status.IsWarning, FallbackValue=False}"
           Classes.danger="{Binding Status.IsDanger, FallbackValue=False}"
           ToolTip.Tip="{Binding Status.Tooltip, FallbackValue=''}"
+          ToolTip.Placement="TopEdgeAlignedRight"
+          ToolTip.VerticalOffset="-6"
           AutomationProperties.Name="{Binding Status.AccessibleName, FallbackValue=''}"
           AutomationProperties.AutomationId="VaultStatus">
     <Button.ContextMenu>
