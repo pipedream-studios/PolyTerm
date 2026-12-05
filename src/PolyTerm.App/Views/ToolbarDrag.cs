@@ -22,17 +22,42 @@ internal sealed class ToolbarTile : Border
 
     private bool _focusVisible;
 
-    /// <summary>The ring, drawn over the tile in the window's adorner layer so the tile's own size and look don't change.</summary>
-    private Border? _ring;
+    /// <summary>
+    /// The ring, over the content and out to the tile's border, so it takes no room and is clipped with the tile.
+    /// (It isn't an adorner: the window's adorner layer isn't clipped, so when the palette's tiles scroll, an
+    /// adorner ring was drawn over the heading above them.)
+    /// </summary>
+    private readonly Border _ring = new()
+    {
+        BorderThickness = new Thickness(2), CornerRadius = new CornerRadius(4), IsHitTestVisible = false, IsVisible = false,
+    };
+
+    private readonly Panel _host = new();
+    private Control? _content;
 
     public ToolbarTile(ToolbarEntry entry)
     {
         Entry = entry;
         Focusable = true;
+        _ring.Bind(BorderBrushProperty, _ring.GetResourceObservable("SystemControlHighlightAccentBrush"));
+        _host.Children.Add(_ring);
+        Child = _host;
     }
 
     /// <summary>What the tile stands for.</summary>
     public ToolbarEntry Entry { get; }
+
+    /// <summary>What the tile shows: use this, not <see cref="Decorator.Child"/>, which holds it and the ring.</summary>
+    public Control? Content
+    {
+        get => _content;
+        set
+        {
+            if (_content is not null) _host.Children.Remove(_content);
+            _content = value;
+            if (value is not null) _host.Children.Insert(0, value);
+        }
+    }
 
     /// <summary>Whether the tile is the one the keys on the toolbar act on, and what the palette adds after.</summary>
     public bool IsChosen
@@ -70,23 +95,12 @@ internal sealed class ToolbarTile : Border
     {
         base.OnPropertyChanged(change);
         if (change.Property == IsChosenProperty) UpdateRing();
+        // The ring reaches out over the padding, to just inside the border, whatever the padding is now.
+        else if (change.Property == PaddingProperty)
+            _ring.Margin = new Thickness(-Padding.Left, -Padding.Top, -Padding.Right, -Padding.Bottom);
     }
 
-    private void UpdateRing()
-    {
-        if (ShowsRing == (_ring is not null)) return;
-        if (_ring is null)
-        {
-            _ring = new Border { BorderThickness = new Thickness(2), CornerRadius = new CornerRadius(4), IsHitTestVisible = false };
-            _ring.Bind(BorderBrushProperty, this.GetResourceObservable("SystemControlHighlightAccentBrush"));
-            Avalonia.Controls.Primitives.AdornerLayer.SetAdorner(this, _ring);
-        }
-        else
-        {
-            Avalonia.Controls.Primitives.AdornerLayer.SetAdorner(this, null);
-            _ring = null;
-        }
-    }
+    private void UpdateRing() => _ring.IsVisible = ShowsRing;
 
     protected override AutomationPeer OnCreateAutomationPeer() => new Peer(this);
 
@@ -157,7 +171,7 @@ internal static class ToolbarDrag
             BorderBrush = Brushes.Transparent,
             Background = Brushes.Transparent,
             Cursor = new Cursor(StandardCursorType.Hand),
-            Child = new StackPanel { Children = { icon, label } },
+            Content = new StackPanel { Children = { icon, label } },
         };
         // The spacer's mark is a glyph that follows the icon size, so it doesn't hold the bar up when icons are small.
         var spacerMark = onToolbar && entry.IsSpacer
@@ -201,13 +215,13 @@ internal static class ToolbarDrag
             tile.Padding = default;
             tile.MinWidth = 0;
             tile.Width = 15;
-            tile.Child = line;
+            tile.Content = line;
         }
         else if (onToolbar && entry.IsSpacer)
         {
             tile.MinWidth = 0;
             tile.Width = 44;
-            tile.Child = spacerMark;
+            tile.Content = spacerMark;
         }
         return tile;
     }
@@ -235,7 +249,7 @@ internal static class ToolbarDrag
             var line = new Border { Width = 1, Margin = new Thickness(0, 3), HorizontalAlignment = HorizontalAlignment.Center };
             line.Bind(Border.BackgroundProperty, line.GetResourceObservable("SystemControlBackgroundBaseMediumBrush"));
             tile.Width = 11;
-            tile.Child = line;
+            tile.Content = line;
             return tile;
         }
         if (entry.IsSpacer)
@@ -243,7 +257,7 @@ internal static class ToolbarDrag
             tile.MinWidth = SftpPathBoxMinWidth;
             tile.Margin = new Thickness(2, 0);
             tile.Bind(Border.BorderBrushProperty, tile.GetResourceObservable("SystemControlForegroundBaseMediumLowBrush"));
-            tile.Child = new TextBlock
+            tile.Content = new TextBlock
             {
                 Text = $"{entry.Glyph}  {entry.Title}", Opacity = 0.6, FontSize = 12,
                 VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(8, 0),
@@ -256,7 +270,7 @@ internal static class ToolbarDrag
         tile.Padding = new Thickness(6, 3);
         tile.MinWidth = 30;
         tile.Margin = new Thickness(1, 0);
-        tile.Child = new StackPanel
+        tile.Content = new StackPanel
         {
             Orientation = Orientation.Horizontal, Spacing = 4, HorizontalAlignment = HorizontalAlignment.Center, Children = { icon, label },
         };
@@ -321,7 +335,7 @@ internal static class ToolbarDrag
             transfer.Add(item);
             // The tile's content fades while it is dragged, not the tile: the palette fades the spacer's tile
             // itself while the toolbar has one, and a drop that adds the spacer does that before the drag ends.
-            var faded = (Control?)tile.Child ?? tile;
+            var faded = tile.Content ?? tile;
             var opacity = faded.Opacity;
             faded.Opacity = opacity * 0.4;
             try { await DragDrop.DoDragDropAsync(args, transfer, DragDropEffects.Move); }

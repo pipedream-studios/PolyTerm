@@ -1,3 +1,4 @@
+using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Automation.Peers;
 using Avalonia.Controls;
@@ -212,6 +213,40 @@ public sealed class ToolbarEditKeysTests : IDisposable
         e.Strip.TileAt(2)!.IsChosen.Should().BeTrue();
         e.Strip.TileAt(2)!.ShowsRing.Should().BeTrue();
         e.Strip.TileAt(0)!.ShowsRing.Should().BeFalse();
+        e.Palette.Close();
+    }
+
+    [AvaloniaFact]
+    public void TheRing_IsDrawnInsideTheTile_SoItIsClippedWithIt()
+    {
+        // An adorner ring isn't clipped by the palette's scrolling tiles, and was drawn over the heading above them.
+        var e = Open(Edit());
+        FocusStripTile(e, 2);
+        var tile = e.Strip.TileAt(2)!;
+
+        Avalonia.Controls.Primitives.AdornerLayer.GetAdorner(tile).Should().BeNull();
+        var ring = tile.GetVisualDescendants().OfType<Border>().Single(b => b.BorderThickness == new Avalonia.Thickness(2));
+        ring.IsVisible.Should().BeTrue();
+        var at = ring.TranslatePoint(default, tile)!.Value;
+        at.X.Should().BeGreaterThanOrEqualTo(0);
+        at.Y.Should().BeGreaterThanOrEqualTo(0);
+        (at.Y + ring.Bounds.Height).Should().BeLessThanOrEqualTo(tile.Bounds.Height);
+
+        e.Strip.TileAt(0)!.Focus(NavigationMethod.Pointer);
+        e.Editor.Chosen = 0;
+        Dispatcher.UIThread.RunJobs();
+        ring.IsVisible.Should().BeFalse("the ring follows the chosen tile");
+        e.Palette.Close();
+    }
+
+    [AvaloniaFact]
+    public void TheHint_NamesTheAltKey_AsThePlatformDoes()
+    {
+        var e = Open(Edit());
+
+        var hint = e.Palette.GetVisualDescendants().OfType<TextBlock>().Single(t => t.Text?.StartsWith("Drag a tile", StringComparison.Ordinal) == true);
+
+        hint.Text.Should().Contain(OperatingSystem.IsMacOS() ? "Option (⌥) with an arrow" : "Alt with an arrow");
         e.Palette.Close();
     }
 

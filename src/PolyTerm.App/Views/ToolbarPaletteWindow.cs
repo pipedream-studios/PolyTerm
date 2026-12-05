@@ -21,6 +21,9 @@ internal sealed class ToolbarPaletteWindow : Window
 {
     private static readonly string[] SizeNames = ["Small", "Normal", "Large"];
 
+    /// <summary>What the Alt key is called here: on a Mac it is Option.</summary>
+    internal static string AltKeyName => OperatingSystem.IsMacOS() ? "Option (⌥)" : "Alt";
+
     private readonly ToolbarEditor _editor;
     private readonly ItemsControl _available;
     private readonly WrapPanel _layoutTiles;
@@ -232,7 +235,7 @@ internal sealed class ToolbarPaletteWindow : Window
         {
             TextWrapping = TextWrapping.Wrap,
             Text = "Drag a tile onto the toolbar to add it. Drag the buttons on the toolbar to move them, or drag one back here to take it off. Nothing changes until you choose Done.\n\n" +
-                   "With the keys: Enter adds the tile you're on. F6 goes to the toolbar and back; there, Alt with an arrow moves a button and Delete takes it off.",
+                   $"With the keys: Enter adds the tile you're on. F6 goes to the toolbar and back; there, {AltKeyName} with an arrow moves a button and Delete takes it off.",
         };
         // What the last key did, which screen readers read out as it changes.
         _status = new TextBlock { TextWrapping = TextWrapping.Wrap, Opacity = 0.75, Margin = new Thickness(0, 8, 0, 0), IsVisible = false };
