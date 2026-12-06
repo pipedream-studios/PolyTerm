@@ -408,7 +408,7 @@ internal sealed class McpBridgeService : IDisposable, IAsyncDisposable
                 try { line = await reader.ReadLineAsync(ct).ConfigureAwait(false); }
                 catch (OperationCanceledException) { break; }
 
-                if (line is null) break; // client disconnected
+                if (line is null || ct.IsCancellationRequested) break; // client disconnected or bridge stopping
 
                 PendingCall call;
                 try   { call = ReadCall(line); }
@@ -458,9 +458,9 @@ internal sealed class McpBridgeService : IDisposable, IAsyncDisposable
     }
 
     /// <summary>One request read from the pipe, with what the audit log needs, captured as it arrived.</summary>
-    private sealed record PendingCall(int Id, string Method, JsonElement Params, string? SessionId, string? Profile, string Detail);
+    internal sealed record PendingCall(int Id, string Method, JsonElement Params, string? SessionId, string? Profile, string Detail);
 
-    private PendingCall ReadCall(string requestJson)
+    internal PendingCall ReadCall(string requestJson)
     {
         using var doc = JsonDocument.Parse(requestJson);
         var root   = doc.RootElement;
@@ -500,7 +500,7 @@ internal sealed class McpBridgeService : IDisposable, IAsyncDisposable
     /// result (or an error response on failure), and records a redacted audit entry either way (spec §4.7 rule 5).
     /// Never throws. Rate limiting (rule 4) is done as each request is read, before this.
     /// </summary>
-    private async Task<string> RunCallAsync(PendingCall call, McpSessionQueue.Ticket? turn, CancellationToken clientGone, CancellationToken ct)
+    internal async Task<string> RunCallAsync(PendingCall call, McpSessionQueue.Ticket? turn, CancellationToken clientGone, CancellationToken ct)
     {
         var (id, method, @params, sessionId, profile, detail) = call;
         _clientGone.Value = clientGone;
@@ -511,13 +511,13 @@ internal sealed class McpBridgeService : IDisposable, IAsyncDisposable
             {
                 using (var waiting = CancellationTokenSource.CreateLinkedTokenSource(ct, clientGone))
                     await turn.WaitAsync(waiting.Token).ConfigureAwait(false);
-
-                // Its turn may come up because the call ahead was cancelled, before the same cancellation has
-                // reached this one. So ask the tokens themselves: don't start a call once the bridge is stopping
-                // or its client has left.
-                ct.ThrowIfCancellationRequested();
-                clientGone.ThrowIfCancellationRequested();
             }
+
+            // Don't start a call once the bridge is stopping or its client has left — whether it waited
+            // for a turn (whose predecessor may have left because of the same cancellation), or never
+            // waited at all (cancellation arrived while the call was being read or queued to run).
+            ct.ThrowIfCancellationRequested();
+            clientGone.ThrowIfCancellationRequested();
 
             var result = method switch
             {

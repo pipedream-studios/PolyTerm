@@ -124,6 +124,7 @@ public sealed class McpBridgeServiceConcurrencyTests
         public required FakeSession A { get; init; }
         public required FakeSession B { get; init; }
         public required ConnectionProfile SlowProfile { get; init; }
+        public required Task SlowOpenStarted { get; init; }
 
         public Task<Client> ConnectAsync() => Client.ConnectAsync(PipeName);
 
@@ -148,10 +149,12 @@ public sealed class McpBridgeServiceConcurrencyTests
         profiles.Setup(p => p.ResolveAsync(slowProfile.Id, It.IsAny<CancellationToken>())).ReturnsAsync(slowProfile);
 
         // The connect to "slow" only ends when the bridge stops.
+        var slowOpenStarted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var sessions = new Mock<ISessionManager>();
         sessions.Setup(s => s.OpenAsync(slowProfile.Id, It.IsAny<CancellationToken>()))
             .Returns(async (Guid _, CancellationToken ct) =>
             {
+                slowOpenStarted.TrySetResult();
                 await Task.Delay(Timeout.Infinite, ct);
                 return null!;
             });
@@ -182,7 +185,7 @@ public sealed class McpBridgeServiceConcurrencyTests
         var harness = new Harness
         {
             Service = service, PipeName = pipeName, AuditPath = auditPath,
-            A = Open("a"), B = Open("b"), SlowProfile = slowProfile,
+            A = Open("a"), B = Open("b"), SlowProfile = slowProfile, SlowOpenStarted = slowOpenStarted.Task,
         };
 
         service.Start();
@@ -391,10 +394,47 @@ public sealed class McpBridgeServiceConcurrencyTests
         await client.SendAsync(1, "connection_open", new { name = "slow" });
         await client.SendAsync(2, "terminal_send_keys", Keys(h.A, "slow-1"));
         await client.SendAsync(3, "terminal_send_keys", Keys(h.A, "slow-2"));
+        await client.SendAsync(4, "session_list");
+
+        // Waiting for the session_list sent after slow-2 guarantees the bridge has read slow-2 and queued it
+        // behind slow-1 before StopAsync runs; the other two waits guarantee both slow calls are already running.
+        await h.SlowOpenStarted.WaitAsync(Soon, TestContext.Current.CancellationToken);
         await h.A.Terminal.ReceivedAsync("slow-1");
+        (await client.NextAnsweredIdAsync()).Should().Be(4);
 
         await h.Service.StopAsync().WaitAsync(Soon, TestContext.Current.CancellationToken);
 
         h.A.Terminal.Sent.Should().Equal("slow-1");
+    }
+
+    [Theory]
+    [InlineData(true,  false)] // bridge stopping, fresh ticket (HadToWait == false, e.g. predecessor left queue on stop)
+    [InlineData(false, false)] // bridge stopping, no session turn (turn == null)
+    [InlineData(true,  true)]  // client left, fresh ticket (HadToWait == false)
+    [InlineData(false, true)]  // client left, no session turn (turn == null)
+    public async Task RunCall_WhenAlreadyCancelled_DoesNotDispatchEvenWithoutWaitingForATurn(bool withTurn, bool clientLeft)
+    {
+        await using var h = await StartAsync();
+        var queue = new McpSessionQueue();
+        var turn  = withTurn ? queue.Enter(Guid.Parse(h.A.Id)) : null;
+        if (turn is not null)
+            turn.HadToWait.Should().BeFalse();
+
+        using var cancelled = new CancellationTokenSource();
+        await cancelled.CancelAsync();
+
+        var request = JsonSerializer.Serialize(new { id = 1, method = "terminal_send_keys", @params = Keys(h.A, "never") });
+        var call = h.Service.ReadCall(request);
+
+        var responseJson = await h.Service.RunCallAsync(
+            call,
+            turn,
+            clientGone: clientLeft ? cancelled.Token : CancellationToken.None,
+            ct:         clientLeft ? CancellationToken.None : cancelled.Token);
+
+        h.A.Terminal.Sent.Should().BeEmpty("a call must not be dispatched once the bridge is stopping or its client has left");
+        queue.ActiveSessions.Should().Be(0, "the call must still release its session queue ticket");
+        using var doc = JsonDocument.Parse(responseJson);
+        doc.RootElement.TryGetProperty("error", out _).Should().BeTrue();
     }
 }
