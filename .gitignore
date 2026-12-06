@@ -46,6 +46,9 @@ native/PolyTerm-rdp-shim/build-*/
 ## Native PTY shim build output (native/PolyTerm-pty-shim/CMakeLists.txt, macOS-only).
 native/PolyTerm-pty-shim/build/
 
+## Native TurboJPEG build output (issue #371; built for Linux/macOS packaging).
+native/libturbojpeg/build/
+
 ## Vendored bundled X server (issue #76) — fetched by .github/workflows/fetch-vcxsrv-windows.yml
 ## (or staged there manually for local testing), ~87MB (vcxsrv.exe + fonts/xkbdata/locale), never
 ## committed. See PolyTerm.Protocols.Ssh.csproj's own comment for how this gets picked up.

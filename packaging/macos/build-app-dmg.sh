@@ -66,7 +66,7 @@ dotnet publish "$REPO_ROOT/src/PolyTerm.Mcp/PolyTerm.Mcp.csproj" \
 
 chmod +x "$MACOS_DIR/PolyTerm" "$MACOS_DIR/cli/polyterm" "$MACOS_DIR/mcp/polyterm-mcp"
 
-for shim in libpolyterm_pty_shim.dylib libpolyterm_rdp_shim.dylib; do
+for shim in libpolyterm_pty_shim.dylib libpolyterm_rdp_shim.dylib libturbojpeg.dylib; do
   if [[ -f "$MACOS_DIR/$shim" ]]; then
     echo "Included $shim: $(lipo -archs "$MACOS_DIR/$shim")"
   else
