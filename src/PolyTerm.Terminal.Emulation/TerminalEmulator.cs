@@ -284,6 +284,7 @@ public sealed class TerminalEmulator : IVtHandler, ITerminalEmulator
             case (byte)'K': EraseInLine(p0); break;
             case (byte)'L': InsertLines(Math.Max(p0, 1)); break;
             case (byte)'M': DeleteLines(Math.Max(p0, 1)); break;
+            case (byte)'@': InsertChars(Math.Max(p0, 1)); break;      // ICH
             case (byte)'P': DeleteChars(Math.Max(p0, 1)); break;
             case (byte)'S': Screen.ScrollUp(Math.Max(p0, 1), _scrollTop, _scrollBottom); break;
             case (byte)'T': Screen.ScrollDown(Math.Max(p0, 1), _scrollTop, _scrollBottom); break;
@@ -405,6 +406,14 @@ public sealed class TerminalEmulator : IVtHandler, ITerminalEmulator
         for (var c = _cursorCol; c <= end - n; c++)
             Screen[c, _cursorRow] = Screen[c + n, _cursorRow];
         Screen.ClearRegion(end - n + 1, _cursorRow, end, _currentAttr);
+    }
+
+    /// <summary>ICH (<c>CSI n @</c>): shifts the cursor cell and everything right of it right by <paramref name="n"/>, dropping overflow, and blanks the vacated cells.</summary>
+    private void InsertChars(int n)
+    {
+        n = Math.Min(n, Cols - _cursorCol);
+        InsertBlankCells(_cursorCol, n);
+        Screen.ClearRegion(_cursorCol, _cursorRow, _cursorCol + n - 1, _currentAttr);
     }
 
     /// <summary>

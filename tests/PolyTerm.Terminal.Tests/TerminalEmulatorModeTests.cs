@@ -45,6 +45,41 @@ public sealed class TerminalEmulatorModeTests
         emulator.CursorKeyApplicationMode.Should().BeFalse();
     }
 
+    // ─── ICH (CSI n @) ──────────────────────────────────────────────────────────
+
+    [Fact]
+    public void Ich_ShiftsTextRightAndBlanksVacatedCells()
+    {
+        var emulator = MakeEmulator();
+        emulator.Feed("ABCDE"u8);
+        emulator.Feed("\x1b[1;2H"u8); // cursor on B
+        emulator.Feed("\x1b[@"u8);    // ICH 1
+
+        RowText(emulator, 0, 5).Should().Be("A BCD");
+    }
+
+    [Fact]
+    public void Ich_WithCount_ShiftsByCountAndDropsOverflow()
+    {
+        var emulator = MakeEmulator();
+        emulator.Feed("ABCDE"u8);
+        emulator.Feed("\x1b[1;2H"u8);
+        emulator.Feed("\x1b[2@"u8);
+
+        RowText(emulator, 0, 5).Should().Be("A  BC");
+    }
+
+    [Fact]
+    public void Ich_CountLargerThanRow_BlanksToEndOfRow()
+    {
+        var emulator = MakeEmulator();
+        emulator.Feed("ABCDE"u8);
+        emulator.Feed("\x1b[1;2H"u8);
+        emulator.Feed("\x1b[99@"u8);
+
+        RowText(emulator, 0, 5).Should().Be("A    ");
+    }
+
     // ─── IRM (mode 4) ───────────────────────────────────────────────────────────
 
     [Fact]
