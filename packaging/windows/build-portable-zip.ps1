@@ -112,6 +112,9 @@ if ($SmokeTest) {
 
         Write-Host "== Smoke-testing the packaged RDP shim's MD4 and RC4 =="
         & "$PSScriptRoot/test-rdp-legacy-crypto.ps1" -AppDir $stageDir
+
+        Write-Host "== Smoke-testing the packaged TurboJPEG library =="
+        & "$PSScriptRoot/test-turbojpeg.ps1" -AppDir $stageDir
     } else {
         $exe = Join-Path $stageDir "PolyTerm.exe"
         $cliExe = Join-Path $cliDir "polyterm.exe"

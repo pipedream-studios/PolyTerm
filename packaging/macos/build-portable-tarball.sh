@@ -65,7 +65,7 @@ chmod +x "$STAGE_DIR/PolyTerm" "$CLI_DIR/polyterm" "$MCP_DIR/polyterm-mcp"
 
 # Report which native shims made it in, so a release log shows at a glance whether this tarball
 # has working terminal resize / RDP rather than finding out from a user.
-for shim in libpolyterm_pty_shim.dylib libpolyterm_rdp_shim.dylib; do
+for shim in libpolyterm_pty_shim.dylib libpolyterm_rdp_shim.dylib libturbojpeg.dylib; do
   if [[ -f "$STAGE_DIR/$shim" ]]; then
     echo "Included $shim: $(lipo -archs "$STAGE_DIR/$shim")"
   else

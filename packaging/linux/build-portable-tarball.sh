@@ -49,6 +49,23 @@ echo "Version: $VERSION"
 rm -rf "$OUT_DIR"
 mkdir -p "$STAGE_DIR" "$CLI_DIR" "$MCP_DIR"
 
+HOST_ARCH="$(uname -m)"
+RID_ARCH=""
+case "$RID" in
+  linux-x64) RID_ARCH="x86_64" ;;
+  linux-arm64) RID_ARCH="aarch64" ;;
+esac
+
+# Build TurboJPEG (libturbojpeg.so) before dotnet publish when the RID matches this host so
+# PolyTerm.Protocols.Vnc.csproj copies it into the tarball (issue #371).
+if [[ ! -f "$REPO_ROOT/native/libturbojpeg/build/libturbojpeg.so" ]]; then
+  if [[ "$RID_ARCH" == "$HOST_ARCH" ]]; then
+    "$SCRIPT_DIR/build-turbojpeg.sh" --rid "$RID"
+  else
+    echo "WARNING: native/libturbojpeg/build/libturbojpeg.so not found and RID '$RID' ($RID_ARCH) doesn't match host ($HOST_ARCH); skipping TurboJPEG build."
+  fi
+fi
+
 echo "== Publishing PolyTerm.App ($RID, self-contained) =="
 dotnet publish "$REPO_ROOT/src/PolyTerm.App/PolyTerm.App.csproj" \
   -c Release -r "$RID" --self-contained true \
@@ -64,16 +81,21 @@ dotnet publish "$REPO_ROOT/src/PolyTerm.Mcp/PolyTerm.Mcp.csproj"   -c Release -r
 
 chmod +x "$STAGE_DIR/PolyTerm" "$CLI_DIR/polyterm" "$MCP_DIR/polyterm-mcp"
 
+if [[ -f "$STAGE_DIR/libturbojpeg.so" ]]; then
+  echo "Included libturbojpeg.so ($(du -h "$STAGE_DIR/libturbojpeg.so" | cut -f1))"
+else
+  echo "WARNING: libturbojpeg.so not included - VNC will fall back to ZRLE."
+fi
+
 if [[ "$SMOKE_TEST" -eq 1 ]]; then
-  # Only meaningful when RID matches this machine's own architecture - same "can't run arm64 on x64
-  # hardware" constraint the Windows script's own SmokeTest documents, just checked via `uname -m`
-  # instead of .NET's RuntimeInformation since this runs before dotnet has anything to introspect with.
-  HOST_ARCH="$(uname -m)"
-  RID_ARCH=""
-  case "$RID" in
-    linux-x64) RID_ARCH="x86_64" ;;
-    linux-arm64) RID_ARCH="aarch64" ;;
-  esac
+  if [[ "$RID_ARCH" == "$HOST_ARCH" && ! -f "$STAGE_DIR/libturbojpeg.so" ]]; then
+    echo "libturbojpeg.so not found at $STAGE_DIR/libturbojpeg.so - TurboJPEG packaging is broken." >&2
+    exit 1
+  fi
+  if [[ ! -f "$STAGE_DIR/licenses/libjpeg-turbo-LICENSE.txt" ]]; then
+    echo "libjpeg-turbo-LICENSE.txt not found under $STAGE_DIR/licenses/." >&2
+    exit 1
+  fi
 
   echo "== Smoke-testing the packaged cli/polyterm =="
   CLI_VERSION="$("$CLI_DIR/polyterm" --version)"

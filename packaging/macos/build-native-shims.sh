@@ -1,9 +1,10 @@
 #!/usr/bin/env bash
 #
-# Builds both native shims for macOS as universal (x86_64 + arm64) dylibs, at the paths the csproj
-# Exists() checks look for:
+# Builds the native shims and TurboJPEG for macOS as universal (x86_64 + arm64) dylibs, at the paths
+# the csproj Exists() checks look for:
 #   native/PolyTerm-pty-shim/build/libpolyterm_pty_shim.dylib
 #   native/PolyTerm-rdp-shim/build/libpolyterm_rdp_shim.dylib
+#   native/libturbojpeg/build/libturbojpeg.dylib
 # Shared by ci.yml's portable-macos job and release.yml's macos-portable-tarball job, and runnable
 # locally the same way.
 #
@@ -29,6 +30,7 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_ROOT="$(cd "$SCRIPT_DIR/../.." && pwd)"
 PTY_DIR="$REPO_ROOT/native/PolyTerm-pty-shim"
 RDP_DIR="$REPO_ROOT/native/PolyTerm-rdp-shim"
+TURBOJPEG_DIR="$REPO_ROOT/native/libturbojpeg"
 VCPKG_ROOT="${VCPKG_ROOT:-$HOME/.cache/polyterm/vcpkg}"
 
 # Check out the manifest's own builtin-baseline rather than whatever vcpkg master is today: port
@@ -88,7 +90,7 @@ echo "Using pkg-config: $PKG_CONFIG ($("$PKG_CONFIG" --version))"
 
 # Stale shims from an earlier commit would otherwise get silently picked up by the csproj Exists()
 # checks - a local checkout (or any persistent workspace) keeps them between runs.
-rm -rf "$PTY_DIR/build" "$RDP_DIR/build" "$RDP_DIR"/build-*
+rm -rf "$PTY_DIR/build" "$RDP_DIR/build" "$RDP_DIR"/build-* "$TURBOJPEG_DIR/build"
 
 echo "== Building PTY shim (universal) =="
 "$CMAKE" -S "$PTY_DIR" -B "$PTY_DIR/build" -DCMAKE_BUILD_TYPE=Release "-DCMAKE_OSX_ARCHITECTURES=x86_64;arm64"
@@ -112,18 +114,54 @@ mkdir -p "$RDP_DIR/build"
 lipo -create "$RDP_DIR/build-x86_64/libpolyterm_rdp_shim.dylib" "$RDP_DIR/build-arm64/libpolyterm_rdp_shim.dylib" \
   -output "$RDP_DIR/build/libpolyterm_rdp_shim.dylib"
 
+# vcpkg's osx triplets build libturbojpeg.a statically (from the same vcpkg.json manifest, cached
+# alongside FreeRDP/OpenSSL). MarcusW.VncClient loads TurboJPEG dynamically via
+# NativeLibrary.TryLoad("turbojpeg"), so link each slice's self-contained static archive into a
+# dylib and lipo them into one universal libturbojpeg.dylib (issue #371).
+echo "== Building TurboJPEG dylib (universal) =="
+mkdir -p "$TURBOJPEG_DIR/build"
+for arch in x86_64 arm64; do
+  case "$arch" in
+    x86_64) triplet="x64-osx" ;;
+    arm64) triplet="arm64-osx" ;;
+  esac
+  tj_archive="$RDP_DIR/build-$arch/vcpkg_installed/$triplet/lib/libturbojpeg.a"
+  if [[ ! -f "$tj_archive" ]]; then
+    echo "Expected vcpkg static archive not found: $tj_archive" >&2
+    exit 1
+  fi
+  clang -dynamiclib -arch "$arch" \
+    -Wl,-force_load,"$tj_archive" \
+    -install_name @rpath/libturbojpeg.dylib \
+    -o "$TURBOJPEG_DIR/build/libturbojpeg-$arch.dylib"
+done
+lipo -create "$TURBOJPEG_DIR/build/libturbojpeg-x86_64.dylib" "$TURBOJPEG_DIR/build/libturbojpeg-arm64.dylib" \
+  -output "$TURBOJPEG_DIR/build/libturbojpeg.dylib"
+rm -f "$TURBOJPEG_DIR/build/libturbojpeg-x86_64.dylib" "$TURBOJPEG_DIR/build/libturbojpeg-arm64.dylib"
+
 # The tarballs ship these dylibs as-is, so anything they link beyond the OS itself (e.g. a
 # dynamically-linked FreeRDP from some local install leaking in) would load on this machine and
 # then fail on every user's.
 echo "== Verifying shims =="
-for lib in "$PTY_DIR/build/libpolyterm_pty_shim.dylib" "$RDP_DIR/build/libpolyterm_rdp_shim.dylib"; do
+for lib in "$PTY_DIR/build/libpolyterm_pty_shim.dylib" "$RDP_DIR/build/libpolyterm_rdp_shim.dylib" "$TURBOJPEG_DIR/build/libturbojpeg.dylib"; do
   echo "$(basename "$lib"): $(lipo -archs "$lib")"
-  foreign="$(otool -L "$lib" | grep -v ':$' | awk '{print $1}' | grep -v -E '^(/usr/lib/|/System/Library/|@rpath/libpolyterm_)' || true)"
+  foreign="$(otool -L "$lib" | grep -v ':$' | awk '{print $1}' | grep -v -E '^(/usr/lib/|/System/Library/|@rpath/lib(polyterm_|turbojpeg))' || true)"
   if [[ -n "$foreign" ]]; then
     echo "$(basename "$lib") links non-system libraries, which won't exist on users' machines:" >&2
     echo "$foreign" >&2
     exit 1
   fi
+done
+
+# Confirm every TurboJPEG entry point MarcusW.VncClient P/Invokes is exported in both slices.
+for arch in x86_64 arm64; do
+  syms="$(nm -arch "$arch" -gU "$TURBOJPEG_DIR/build/libturbojpeg.dylib")"
+  for sym in _tjInitDecompress _tjDestroy _tjDecompressHeader3 _tjDecompress2 _tjGetErrorStr; do
+    if ! grep -q " $sym\$" <<<"$syms"; then
+      echo "libturbojpeg.dylib ($arch) is missing expected exported symbol $sym" >&2
+      exit 1
+    fi
+  done
 done
 
 echo "== Done =="

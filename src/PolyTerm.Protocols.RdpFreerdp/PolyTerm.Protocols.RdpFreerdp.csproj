@@ -38,8 +38,13 @@
     <None Include="$(_RdpShimWinDir)polyterm_rdp_shim.dll" Link="polyterm_rdp_shim.dll" CopyToOutputDirectory="PreserveNewest" />
     <!-- vcpkg builds FreeRDP/WinPR/OpenSSL/zlib/cJSON from source into its own private
          vcpkg_installed tree (see CMakeLists.txt's Windows branch) rather than using a system
-         package - so unlike Linux/macOS below, these runtime deps have to ship alongside the shim. -->
-    <None Include="$(_RdpShimNativeDir)build\vcpkg_installed\x64-windows\bin\*.dll" Link="%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
+         package - so unlike Linux/macOS below, these runtime deps have to ship alongside the shim.
+         libjpeg-turbo lives in the same vcpkg manifest (issue #371): turbojpeg.dll is owned by
+         PolyTerm.Protocols.Vnc.csproj instead (avoiding duplicate-output publish errors), and
+         jpeg62.dll is unused by both FreeRDP and TurboJPEG. -->
+    <None Include="$(_RdpShimNativeDir)build\vcpkg_installed\x64-windows\bin\*.dll"
+          Exclude="$(_RdpShimNativeDir)build\vcpkg_installed\x64-windows\bin\turbojpeg.dll;$(_RdpShimNativeDir)build\vcpkg_installed\x64-windows\bin\jpeg62.dll"
+          Link="%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 
   <!-- Linux/macOS's CMake generator (Makefiles) is single-config, so the shim lands directly under

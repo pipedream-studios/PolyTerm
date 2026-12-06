@@ -18,4 +18,30 @@
     <PackageReference Include="Microsoft.Extensions.DependencyInjection.Abstractions" />
     <PackageReference Include="Microsoft.Extensions.Logging.Abstractions" />
   </ItemGroup>
+
+  <!-- Wires the native TurboJPEG library (libjpeg-turbo, issue #371) into this assembly's output
+       directory so MarcusW.VncClient's NativeLibrary.TryLoad("turbojpeg", ...) finds it next to the
+       app on every platform, enabling Tight encoding. Exists() guards keep this pack-optional for
+       plain local `dotnet build` runs where the native build hasn't been run yet: without it, VNC
+       still works over ZRLE. -->
+  <PropertyGroup>
+    <_TurboJpegWinDll>$(MSBuildThisFileDirectory)..\..\native\PolyTerm-rdp-shim\build\vcpkg_installed\x64-windows\bin\turbojpeg.dll</_TurboJpegWinDll>
+    <_TurboJpegLinuxSo>$(MSBuildThisFileDirectory)..\..\native\libturbojpeg\build\libturbojpeg.so</_TurboJpegLinuxSo>
+    <_TurboJpegMacDylib>$(MSBuildThisFileDirectory)..\..\native\libturbojpeg\build\libturbojpeg.dylib</_TurboJpegMacDylib>
+  </PropertyGroup>
+
+  <ItemGroup Condition="Exists('$(_TurboJpegWinDll)')">
+    <None Include="$(_TurboJpegWinDll)" Link="turbojpeg.dll"
+          CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+  </ItemGroup>
+
+  <ItemGroup Condition="Exists('$(_TurboJpegLinuxSo)')">
+    <None Include="$(_TurboJpegLinuxSo)" Link="libturbojpeg.so"
+          CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+  </ItemGroup>
+
+  <ItemGroup Condition="Exists('$(_TurboJpegMacDylib)')">
+    <None Include="$(_TurboJpegMacDylib)" Link="libturbojpeg.dylib"
+          CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+  </ItemGroup>
 </Project>

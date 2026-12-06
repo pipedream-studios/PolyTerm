@@ -278,3 +278,8 @@ The outline icon set is from [Lucide](https://lucide.dev) (ISC; the icons that c
 are MIT). Both notices are in
 [`Lucide-LICENSE.txt`](src/PolyTerm.App/Assets/IconSets/Lucide-LICENSE.txt), which ships with the
 app in its `licenses` folder.
+
+VNC Tight JPEG decoding uses [libjpeg-turbo](https://libjpeg-turbo.org/) (IJG and Modified 3-clause
+BSD). This software is based in part on the work of the Independent JPEG Group. The licence notices
+are in [`libjpeg-turbo-LICENSE.txt`](src/PolyTerm.App/Assets/libjpeg-turbo-LICENSE.txt), which ships
+with the app in its `licenses` folder.

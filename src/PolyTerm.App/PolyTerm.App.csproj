@@ -26,8 +26,10 @@
   </ItemGroup>
 
   <ItemGroup>
-    <!-- The Lucide icons' licence notices have to ship with the app: beside it, in every package. -->
+    <!-- Third-party licence notices that have to ship with the app: beside it, in every package. -->
     <None Include="Assets\IconSets\Lucide-LICENSE.txt" Link="licenses\Lucide-LICENSE.txt"
+          CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+    <None Include="Assets\libjpeg-turbo-LICENSE.txt" Link="licenses\libjpeg-turbo-LICENSE.txt"
           CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
   </ItemGroup>
 

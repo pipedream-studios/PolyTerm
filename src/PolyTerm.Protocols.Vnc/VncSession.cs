@@ -55,6 +55,12 @@ public sealed class VncSession : IProtocolSession
                 AuthenticationHandler = new PasswordAuthenticationHandler(password),
                 InitialRenderTarget   = channel,
                 AllowSharedConnection = true,
+                // MarcusW.VncClient defaults to Q100 with 4:4:4 subsampling (None), which balloons
+                // anti-aliased text 5.8x-7.8x vs ZRLE under Tight encoding while only halving photo
+                // bandwidth. Q75 with 4:2:0 subsampling (ChrominanceSubsampling4X) matches ZRLE
+                // responsiveness on text and cuts photo/video bandwidth up to ~15x (issue #371).
+                JpegQualityLevel      = 75,
+                JpegSubsamplingLevel  = JpegSubsamplingLevel.ChrominanceSubsampling4X,
             };
 
             var connection = await client.ConnectAsync(parameters, ct).ConfigureAwait(false);
