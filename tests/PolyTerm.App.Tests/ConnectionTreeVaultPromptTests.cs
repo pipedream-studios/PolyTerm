@@ -33,10 +33,19 @@ public sealed class ConnectionTreeVaultPromptTests
         public ConnectionNodeViewModel Node { get; }
         public List<VaultUnavailableException> Prompts { get; } = [];
         public Queue<Func<Task<bool>>> Answers { get; } = new();
-        public Queue<Exception?> Attempts { get; } = new();
+        public System.Collections.Concurrent.ConcurrentQueue<Exception?> Attempts { get; } = new();
         public List<string> Errors { get; } = [];
-        public int Connecting { get; private set; }
-        public int ConnectCalls { get; private set; }
+        // Two connects at once run on different threads once a dialog closes (issue #521), so these are atomic.
+        private int _connecting;
+        private int _connectCalls;
+        public int Connecting => Volatile.Read(ref _connecting);
+        public int ConnectCalls => Volatile.Read(ref _connectCalls);
+
+        /// <summary>
+        /// Whether a prompt asserts that nothing is connecting. Off for a test with two connects: the first one's retry is
+        /// connecting while the second's dialog is offered, and the count can't say which connect it is.
+        /// </summary>
+        public bool NothingConnectingAtPrompt { get; set; } = true;
 
         public Harness(bool withPrompt = true)
         {
@@ -46,16 +55,18 @@ public sealed class ConnectionTreeVaultPromptTests
             {
                 BeginConnecting = _ =>
                 {
-                    Connecting++;
-                    return new Token(() => Connecting--);
+                    Interlocked.Increment(ref _connecting);
+                    return new Token(() => Interlocked.Decrement(ref _connecting));
                 },
             };
             if (withPrompt)
             {
                 Tree.FixVault = problem =>
                 {
-                    Connecting.Should().Be(0, "nothing is connecting while the dialog is up");
-                    Prompts.Add(problem);
+                    if (NothingConnectingAtPrompt)
+                        Connecting.Should().Be(0, "nothing is connecting while the dialog is up");
+                    lock (Prompts)
+                        Prompts.Add(problem);
                     return Answers.Dequeue()();
                 };
             }
@@ -64,7 +75,7 @@ public sealed class ConnectionTreeVaultPromptTests
 
             Sessions.Setup(s => s.OpenAsync(Profile.Id, It.IsAny<CancellationToken>())).Returns(() =>
             {
-                ConnectCalls++;
+                Interlocked.Increment(ref _connectCalls);
                 return Attempts.TryDequeue(out var failure) && failure is not null
                     ? Task.FromException<IProtocolSession>(failure)
                     : Task.FromResult(Mock.Of<IProtocolSession>());
@@ -176,7 +187,9 @@ public sealed class ConnectionTreeVaultPromptTests
     [Fact]
     public async Task ConnectsFailingTogether_AreOfferedOneAtATime()
     {
-        var h = new Harness();
+        // When the first dialog closes, the first connect retries on the test's thread while the second, let in by the
+        // queue, offers its dialog on a pool thread. They overlap, so "nothing is connecting" can't hold (issue #521).
+        var h = new Harness { NothingConnectingAtPrompt = false };
         h.Attempts.Enqueue(Vault(VaultProblem.BitwardenLocked));
         h.Attempts.Enqueue(Vault(VaultProblem.BitwardenLocked));
         var firstDialog = new TaskCompletionSource<bool>();
