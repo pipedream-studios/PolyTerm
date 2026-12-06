@@ -92,6 +92,25 @@ public sealed class SshSessionTests
     }
 
     [Fact]
+    public async Task ResizeAsync_AfterTheSessionClosed_ReturnsWithoutThrowing()
+    {
+        // A closing tab can still be laid out, so the terminal surface resizes a channel whose shell stream
+        // is already disposed. ChangeWindowSize throws synchronously then, which ended the process (#522).
+        await using var server = await FakeSshServer.StartAsync(TestContext.Current.CancellationToken);
+        using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(15));
+
+        await using var session = await ConnectAsync(server, cts.Token);
+        var terminal = session.Terminal!;
+        await session.DisconnectAsync(cts.Token);
+
+        // Not awaited, as the surface calls it: it must not throw synchronously, nor fault the task.
+        Action resizeWithoutAwaiting = () => _ = terminal.ResizeAsync(100, 40, cts.Token).AsTask();
+        resizeWithoutAwaiting.Should().NotThrow();
+        var awaited = async () => await terminal.ResizeAsync(100, 40, cts.Token);
+        await awaited.Should().NotThrowAsync();
+    }
+
+    [Fact]
     public async Task ConnectAndExecuteCommand_ReceivesRealOutput()
     {
         await using var server = await FakeSshServer.StartAsync(TestContext.Current.CancellationToken);

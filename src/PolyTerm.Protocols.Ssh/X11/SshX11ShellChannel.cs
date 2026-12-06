@@ -113,9 +113,22 @@ internal sealed class SshX11ShellChannel : ISshShellChannel, IDisposable
         return ValueTask.CompletedTask;
     }
 
+    /// <summary>
+    /// Tells the remote PTY its new size. Best effort, as in <see cref="SshTerminalChannel"/> (#522): this
+    /// isn't <c>async</c>, so a throw would reach the terminal surface's layout pass and end the process.
+    /// A resize for a channel that was disposed or has closed is dropped.
+    /// </summary>
     public ValueTask ResizeAsync(int cols, int rows, CancellationToken ct = default)
     {
-        SshNetInternals.SendWindowChangeRequest(_channel, (uint)cols, (uint)rows, 0u, 0u);
+        if (_disposed) return ValueTask.CompletedTask;
+        try
+        {
+            SshNetInternals.SendWindowChangeRequest(_channel, (uint)cols, (uint)rows, 0u, 0u);
+        }
+        catch (Exception)
+        {
+            // Closed between the check and the call (reflection wraps it in TargetInvocationException).
+        }
         return ValueTask.CompletedTask;
     }
 
