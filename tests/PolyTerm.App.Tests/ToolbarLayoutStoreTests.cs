@@ -136,6 +136,35 @@ public sealed class ToolbarLayoutStoreTests
         Written().Should().Contain("""{"main":{"items":["action.macros.manage","spacer"],"showLabels":false,"iconSize":"large"}}""");
     }
 
+    [Theory]
+    [InlineData(ToolbarSpacing.Compact, "compact")]
+    [InlineData(ToolbarSpacing.Roomy, "roomy")]
+    public void TheSpacing_IsSavedWithTheLook_AndReadBack(ToolbarSpacing spacing, string written)
+    {
+        _store.Set(Main, null, new ToolbarOptions(Spacing: spacing));
+
+        _store.GetOptions(Main).Should().Be(new ToolbarOptions(Spacing: spacing));
+        _store.IsCustomised(Main).Should().BeFalse("the spacing alone keeps the built-in items");
+        Written().Should().Contain($$$"""{"main":{"spacing":"{{{written}}}"}}""");
+    }
+
+    [Fact]
+    public void NormalSpacing_IsNotWritten()
+    {
+        _store.Set(Main, null, new ToolbarOptions(false, ToolbarIconSize.Large, ToolbarSpacing.Normal));
+
+        Written().Should().Contain("""{"main":{"showLabels":false,"iconSize":"large"}}""");
+    }
+
+    [Theory]
+    [InlineData("""{"toolbars":{"main":{"spacing":"tight"}}}""")]
+    [InlineData("""{"toolbars":{"main":{"spacing":2}}}""")]
+    [InlineData("""{"toolbars":{"main":{"spacing":null}}}""")]
+    public void ASpacingThatIsNotReadable_IsNormal(string json)
+    {
+        new ToolbarLayoutStore(FromJson(json), () => { }).GetOptions(Main).Spacing.Should().Be(ToolbarSpacing.Normal);
+    }
+
     [Fact]
     public void ItemsAlone_AreWrittenAsAPlainList_ThatEarlierBuildsRead()
     {

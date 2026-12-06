@@ -300,13 +300,14 @@ public sealed class ToolbarEditorTests : IDisposable
         Edit().IsDefault.Should().BeTrue();
         Edit(options: new ToolbarOptions(ShowLabels: false)).IsDefault.Should().BeFalse();
         Edit(options: new ToolbarOptions(IconSize: ToolbarIconSize.Large)).IsDefault.Should().BeFalse();
+        Edit(options: new ToolbarOptions(Spacing: ToolbarSpacing.Roomy)).IsDefault.Should().BeFalse();
         Edit(["action.app.exit"]).IsDefault.Should().BeFalse();
     }
 
     [Fact]
     public void ResetToDefault_PutsBackTheBuiltInItems_AndTheLook()
     {
-        var editor = Edit(["action.app.exit"], new ToolbarOptions(false, ToolbarIconSize.Small));
+        var editor = Edit(["action.app.exit"], new ToolbarOptions(false, ToolbarIconSize.Small, ToolbarSpacing.Compact));
 
         editor.ResetToDefault();
 
@@ -314,20 +315,22 @@ public sealed class ToolbarEditorTests : IDisposable
         editor.ToItems().Should().Equal(Built);
         editor.ShowLabels.Should().BeTrue();
         editor.IconSize.Should().Be(ToolbarIconSize.Normal);
+        editor.Spacing.Should().Be(ToolbarSpacing.Normal);
         editor.Available.Should().NotContain(e => Built.Contains(e.Id));
     }
 
     [Fact]
     public void TheLook_IsWhatTheEditorWasGiven_AndWhatItIsChangedTo()
     {
-        var editor = Edit(options: new ToolbarOptions(false, ToolbarIconSize.Small));
+        var editor = Edit(options: new ToolbarOptions(false, ToolbarIconSize.Small, ToolbarSpacing.Compact));
 
-        editor.Options.Should().Be(new ToolbarOptions(false, ToolbarIconSize.Small));
+        editor.Options.Should().Be(new ToolbarOptions(false, ToolbarIconSize.Small, ToolbarSpacing.Compact));
 
         editor.ShowLabels = true;
         editor.IconSize = ToolbarIconSize.Large;
+        editor.Spacing = ToolbarSpacing.Roomy;
 
-        editor.Options.Should().Be(new ToolbarOptions(true, ToolbarIconSize.Large));
+        editor.Options.Should().Be(new ToolbarOptions(true, ToolbarIconSize.Large, ToolbarSpacing.Roomy));
     }
 
     [Fact]

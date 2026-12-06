@@ -20,6 +20,7 @@ namespace PolyTerm.App.Views;
 internal sealed class ToolbarPaletteWindow : Window
 {
     private static readonly string[] SizeNames = ["Small", "Normal", "Large"];
+    private static readonly string[] SpacingNames = ["Compact", "Normal", "Roomy"];
 
     /// <summary>What the Alt key is called here: on a Mac it is Option.</summary>
     internal static string AltKeyName => OperatingSystem.IsMacOS() ? "Option (⌥)" : "Alt";
@@ -223,24 +224,29 @@ internal sealed class ToolbarPaletteWindow : Window
         {
             if (size.SelectedIndex >= 0) editor.IconSize = (ToolbarIconSize)size.SelectedIndex;
         };
+        // The room round and between the buttons (issue #478).
+        var spacing = new ComboBox { ItemsSource = SpacingNames, SelectedIndex = (int)editor.Spacing, MinWidth = 110 };
+        AutomationProperties.SetName(spacing, "Spacing");
+        spacing.SelectionChanged += (_, _) =>
+        {
+            if (spacing.SelectedIndex >= 0) editor.Spacing = (ToolbarSpacing)spacing.SelectedIndex;
+        };
         // Reset changes the editor, so the boxes follow it.
         editor.PropertyChanged += (_, e) =>
         {
             if (e.PropertyName == nameof(ToolbarEditor.ShowLabels)) labels.IsChecked = editor.ShowLabels;
             else if (e.PropertyName == nameof(ToolbarEditor.IconSize)) size.SelectedIndex = (int)editor.IconSize;
+            else if (e.PropertyName == nameof(ToolbarEditor.Spacing)) spacing.SelectedIndex = (int)editor.Spacing;
+        };
+        static StackPanel Labelled(string text, Control box) => new()
+        {
+            Orientation = Orientation.Horizontal, Spacing = 8,
+            Children = { new TextBlock { Text = text, VerticalAlignment = VerticalAlignment.Center }, box },
         };
         var look = new StackPanel
         {
             Orientation = Orientation.Horizontal, Spacing = 16, Margin = new Thickness(0, 12, 0, 0),
-            Children =
-            {
-                labels,
-                new StackPanel
-                {
-                    Orientation = Orientation.Horizontal, Spacing = 8,
-                    Children = { new TextBlock { Text = "Icon size:", VerticalAlignment = VerticalAlignment.Center }, size },
-                },
-            },
+            Children = { labels, Labelled("Icon size:", size), Labelled("Spacing:", spacing) },
         };
 
         var hint = new TextBlock
