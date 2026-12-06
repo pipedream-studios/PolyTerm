@@ -1,3 +1,4 @@
+using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Controls.Presenters;
@@ -190,6 +191,71 @@ public sealed class MainToolbarTests : IDisposable
         small.Should().BeLessThan(normal, "a smaller icon should save room on the bar");
         smallNoLabels.Should().BeLessThan(small);
         ShowLooking(new ToolbarOptions(IconSize: ToolbarIconSize.Small)).Button("NewConnectionButton").MinWidth.Should().Be(48);
+    }
+
+    private static Border Separator(Rig rig) =>
+        rig.Window.GetVisualDescendants().OfType<Border>().First(b => b.Width == 1 && b.IsEffectivelyVisible);
+
+    [AvaloniaTheory]
+    [InlineData(ToolbarIconSize.Normal, 9, 5, 64)]
+    [InlineData(ToolbarIconSize.Large, 9, 5, 64)]
+    [InlineData(ToolbarIconSize.Small, 6, 3, 48)]
+    public void NormalSpacing_IsTheRoomTheButtonsHaveAlwaysHad(ToolbarIconSize size, double x, double y, double minWidth)
+    {
+        var rig = ShowLooking(new ToolbarOptions(IconSize: size));
+
+        rig.Button("NewConnectionButton").Padding.Should().Be(new Thickness(x, y));
+        rig.Button("NewConnectionButton").MinWidth.Should().Be(minWidth);
+        rig.Button("ToolbarButton.overflow").Padding.Should().Be(new Thickness(10, 5));
+        Separator(rig).Margin.Should().Be(new Thickness(6, 6));
+    }
+
+    [AvaloniaTheory]
+    [InlineData(ToolbarIconSize.Normal)]
+    [InlineData(ToolbarIconSize.Small)]
+    public void CompactAndRoomy_ShrinkAndGrowTheRoom_ForEveryIconSize(ToolbarIconSize size)
+    {
+        Rig Look(ToolbarSpacing spacing) => ShowLooking(new ToolbarOptions(IconSize: size, Spacing: spacing));
+        double Width(Rig rig) => rig.Button("NewConnectionButton").Bounds.Width;
+        double Gap(Rig rig) => Separator(rig).Margin.Left;
+        var (compact, normal, roomy) = (Look(ToolbarSpacing.Compact), Look(ToolbarSpacing.Normal), Look(ToolbarSpacing.Roomy));
+
+        Width(compact).Should().BeLessThan(Width(normal));
+        Width(roomy).Should().BeGreaterThan(Width(normal));
+        Gap(compact).Should().BeLessThan(Gap(normal));
+        Gap(roomy).Should().BeGreaterThan(Gap(normal));
+        compact.Button("ToolbarButton.overflow").Padding.Left.Should().BeLessThan(normal.Button("ToolbarButton.overflow").Padding.Left);
+        roomy.Button("ToolbarButton.overflow").Padding.Left.Should().BeGreaterThan(normal.Button("ToolbarButton.overflow").Padding.Left);
+    }
+
+    [AvaloniaFact]
+    public void SmallIcons_StayTighterThanNormalOnes_WhateverTheSpacing()
+    {
+        foreach (var spacing in Enum.GetValues<ToolbarSpacing>())
+            ShowLooking(new ToolbarOptions(IconSize: ToolbarIconSize.Small, Spacing: spacing)).Button("NewConnectionButton").Bounds.Width
+                .Should().BeLessThan(ShowLooking(new ToolbarOptions(Spacing: spacing)).Button("NewConnectionButton").Bounds.Width, spacing.ToString());
+    }
+
+    [AvaloniaFact]
+    public void WithLabelsHidden_NoSpacingGivesTheButtonsALeastWidth()
+    {
+        foreach (var spacing in Enum.GetValues<ToolbarSpacing>())
+            ShowLooking(new ToolbarOptions(ShowLabels: false, Spacing: spacing)).Button("NewConnectionButton").MinWidth.Should().Be(0);
+    }
+
+    [AvaloniaFact]
+    public void ShowingAnotherSpacing_ChangesTheButtonsThatAreThere()
+    {
+        var rig = ShowLooking(new ToolbarOptions(Spacing: ToolbarSpacing.Roomy));
+        var toolbar = (MainToolbar)rig.Window.Content!;
+        var button = rig.Button("NewConnectionButton");
+        var roomy = button.Bounds.Width;
+
+        toolbar.Show(ToolbarLayout.Build(rig.Registry, ToolbarLayout.DefaultMain), new ToolbarOptions(Spacing: ToolbarSpacing.Compact));
+        Dispatcher.UIThread.RunJobs();
+
+        rig.Button("NewConnectionButton").Padding.Should().Be(new Thickness(5, 3));
+        rig.Button("NewConnectionButton").Bounds.Width.Should().BeLessThan(roomy);
     }
 
     [AvaloniaTheory]

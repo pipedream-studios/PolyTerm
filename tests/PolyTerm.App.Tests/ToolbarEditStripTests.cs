@@ -184,7 +184,7 @@ public sealed class ToolbarEditStripTests : IDisposable
     }
 
     [AvaloniaFact]
-    public void TheSeparatorAndSpacerTiles_AreTheSameWhateverTheLook()
+    public void TheSeparatorAndSpacerTiles_AreTheSame_WhateverTheLabelsAndIconSize()
     {
         var editor = Edit();
         var strip = new ToolbarEditStrip(editor);
@@ -199,6 +199,68 @@ public sealed class ToolbarEditStripTests : IDisposable
         Dispatcher.UIThread.RunJobs();
 
         widths().Should().Equal(before);
+    }
+
+    [AvaloniaFact]
+    public void TheTiles_FollowTheSpacing_AsTheLiveButtonsDo()
+    {
+        var editor = Edit();
+        var strip = new ToolbarEditStrip(editor);
+        Show(strip);
+        var tile = () => (Border)Tile(strip, "action.macros.manage");
+        var separator = () => (Border)Tiles(strip).First(t => AutomationProperties.GetAutomationId(t) == $"ToolbarTile.{Sep}");
+        var normal = (tile().Bounds.Width, separator().Width);
+        tile().Padding.Should().Be(new Thickness(9, 5), "Normal spacing is the room the buttons have always had");
+        separator().Width.Should().Be(15);
+
+        foreach (var (spacing, smaller) in new[] { (ToolbarSpacing.Compact, true), (ToolbarSpacing.Roomy, false) })
+        {
+            editor.Spacing = spacing;
+            Dispatcher.UIThread.RunJobs();
+
+            tile().Padding.Should().Be(ToolbarMetrics.RibbonPadding(editor.Options), spacing.ToString());
+            tile().MinWidth.Should().Be(ToolbarMetrics.RibbonMinWidth(editor.Options));
+            if (smaller)
+            {
+                tile().Bounds.Width.Should().BeLessThan(normal.Item1);
+                separator().Width.Should().BeLessThan(normal.Item2);
+            }
+            else
+            {
+                tile().Bounds.Width.Should().BeGreaterThan(normal.Item1);
+                separator().Width.Should().BeGreaterThan(normal.Item2);
+            }
+        }
+    }
+
+    [AvaloniaFact]
+    public void SftpTiles_FollowTheSpacing_AsTheSftpButtonsDo()
+    {
+        var editor = EditSftp(["action.sftp.up", Sep, "action.sftp.download", Spacer, "action.sftp.upload"]);
+        var strip = new ToolbarEditStrip(editor);
+        Show(strip);
+        var tile = () => (Border)Tile(strip, "action.sftp.download");
+        var separator = () => (Border)Tile(strip, Sep);
+        tile().Padding.Should().Be(new Thickness(6, 3));
+        tile().Margin.Should().Be(new Thickness(1, 0), "half of the 2 point gap between two buttons");
+        separator().Width.Should().Be(11);
+        var normal = tile().Bounds.Width;
+
+        editor.Spacing = ToolbarSpacing.Roomy;
+        Dispatcher.UIThread.RunJobs();
+
+        tile().Padding.Should().Be(new Thickness(10, 3), "only the sides grow");
+        tile().Margin.Should().Be(new Thickness(2, 0));
+        tile().Bounds.Width.Should().BeGreaterThan(normal);
+        tile().Bounds.Height.Should().Be(ToolbarDrag.SftpHeight, "the tiles stay as tall as the path box");
+        separator().Width.Should().Be(15);
+
+        editor.Spacing = ToolbarSpacing.Compact;
+        Dispatcher.UIThread.RunJobs();
+
+        tile().Margin.Should().Be(new Thickness(0.5, 0), "Compact still keeps a point between buttons");
+        tile().Bounds.Width.Should().BeLessThan(normal);
+        separator().Width.Should().Be(7);
     }
 
     [AvaloniaFact]
@@ -382,6 +444,10 @@ public sealed class ToolbarEditStripTests : IDisposable
     private static Control Tile(Visual root, string id) =>
         Tiles(root).Single(t => AutomationProperties.GetAutomationId(t) == $"ToolbarTile.{id}");
 
+    /// <summary>The palette's drop-down with this accessible name: "Icon size" or "Spacing".</summary>
+    private static ComboBox Combo(Visual palette, string name) =>
+        palette.GetVisualDescendants().OfType<ComboBox>().Single(c => AutomationProperties.GetName(c) == name);
+
     /// <summary>Whether the tile shows its icon and its label, as an SFTP button would.</summary>
     private static (bool Icon, bool Text) Shown(Control tile)
     {
@@ -499,12 +565,13 @@ public sealed class ToolbarEditStripTests : IDisposable
     {
         var palette = new ToolbarPaletteWindow(EditSftp());
         ShowPalette(palette);
-        var size = palette.GetVisualDescendants().OfType<ComboBox>().Single();
+        // Spacing is the last box in the look row (issue #478).
+        var last = Combo(palette, "Spacing");
         var reset = palette.GetVisualDescendants().OfType<Button>().Single(b => b.Content as string == "Reset to _default");
         double Right(Control c) => c.TranslatePoint(new Avalonia.Point(c.Bounds.Width, 0), palette)!.Value.X;
 
-        Right(reset).Should().BeApproximately(Right(size), 1, "the buttons line up with the look row, with no space past it");
-        palette.ClientSize.Width.Should().BeApproximately(Right(size) + 16, 1, "the window is as wide as that row and its margin");
+        Right(reset).Should().BeApproximately(Right(last), 1, "the buttons line up with the look row, with no space past it");
+        palette.ClientSize.Width.Should().BeApproximately(Right(last) + 16, 1, "the window is as wide as that row and its margin");
         palette.SizeToContent.Should().Be(SizeToContent.Manual, "it keeps its size once open, so it doesn't jump while dragging");
         palette.Close();
     }
@@ -610,19 +677,24 @@ public sealed class ToolbarEditStripTests : IDisposable
         var editor = Edit();
         editor.ShowLabels = false;
         editor.IconSize = ToolbarIconSize.Large;
+        editor.Spacing = ToolbarSpacing.Roomy;
         var palette = new ToolbarPaletteWindow(editor);
         ShowPalette(palette);
         var labels = palette.GetVisualDescendants().OfType<CheckBox>().Single();
-        var size = palette.GetVisualDescendants().OfType<ComboBox>().Single();
+        var size = Combo(palette, "Icon size");
+        var spacing = Combo(palette, "Spacing");
 
         labels.IsChecked.Should().BeFalse();
         size.SelectedIndex.Should().Be((int)ToolbarIconSize.Large);
+        spacing.SelectedItem.Should().Be("Roomy");
 
         labels.IsChecked = true;
         size.SelectedIndex = (int)ToolbarIconSize.Small;
+        spacing.SelectedItem = "Compact";
 
         editor.ShowLabels.Should().BeTrue();
         editor.IconSize.Should().Be(ToolbarIconSize.Small);
+        editor.Spacing.Should().Be(ToolbarSpacing.Compact);
         palette.Close();
     }
 
@@ -632,10 +704,12 @@ public sealed class ToolbarEditStripTests : IDisposable
         var editor = Edit(["action.app.exit"]);
         editor.ShowLabels = false;
         editor.IconSize = ToolbarIconSize.Large;
+        editor.Spacing = ToolbarSpacing.Compact;
         var palette = new ToolbarPaletteWindow(editor);
         ShowPalette(palette);
         var labels = palette.GetVisualDescendants().OfType<CheckBox>().Single();
-        var size = palette.GetVisualDescendants().OfType<ComboBox>().Single();
+        var size = Combo(palette, "Icon size");
+        var spacing = Combo(palette, "Spacing");
 
         palette.GetVisualDescendants().OfType<Button>().Single(b => b.Content as string == "Reset to _default")
             .RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
@@ -644,6 +718,7 @@ public sealed class ToolbarEditStripTests : IDisposable
         editor.IsDefault.Should().BeTrue();
         labels.IsChecked.Should().BeTrue();
         size.SelectedIndex.Should().Be((int)ToolbarOptions.Default.IconSize);
+        spacing.SelectedItem.Should().Be("Normal");
         palette.Close();
     }
 

@@ -65,6 +65,9 @@ public sealed partial class ToolbarEditor : ObservableObject
     /// <summary>How big the icons are.</summary>
     [ObservableProperty] private ToolbarIconSize _iconSize;
 
+    /// <summary>How much room there is round and between the buttons (issue #478).</summary>
+    [ObservableProperty] private ToolbarSpacing _spacing;
+
     /// <summary>
     /// The item of <see cref="Current"/> chosen with the keyboard (issue #477): what the keys on the toolbar move or
     /// take off, and what <see cref="AddAfterChosen"/> adds after. -1 when none is, and then adding goes at the end.
@@ -118,7 +121,7 @@ public sealed partial class ToolbarEditor : ObservableObject
     public IReadOnlyList<string> ToItems() => Current.Select(e => e.Id).ToList();
 
     /// <summary>The look the editor has.</summary>
-    public ToolbarOptions Options => new(ShowLabels, IconSize);
+    public ToolbarOptions Options => new(ShowLabels, IconSize, Spacing);
 
     /// <summary>Whether the toolbar is as it is when nothing is saved: the built-in items and the default look.</summary>
     public bool IsDefault => Options.IsDefault && ToItems().SequenceEqual(_builtIn);
@@ -244,6 +247,7 @@ public sealed partial class ToolbarEditor : ObservableObject
 
         ShowLabels = options.ShowLabels;
         IconSize   = options.IconSize;
+        Spacing    = options.Spacing;
         OnPropertyChanged(nameof(CanAddSpacer));
     }
 }

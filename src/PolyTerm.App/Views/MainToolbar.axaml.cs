@@ -16,6 +16,7 @@ public sealed partial class MainToolbar : UserControl
     {
         InitializeComponent();
         AddHandler(Button.ClickEvent, OnClick);
+        ApplyLook(ToolbarOptions.Default);
     }
 
     /// <summary>
@@ -24,11 +25,24 @@ public sealed partial class MainToolbar : UserControl
     /// </summary>
     public void Show(ToolbarLayout layout, ToolbarOptions? options = null)
     {
-        options ??= ToolbarOptions.Default;
+        ApplyLook(options ?? ToolbarOptions.Default);
+        Items.ItemsSource = new List<object>([.. layout.Left, new OverflowMarker(), new SpacerMarker(), .. layout.Right]);
+    }
+
+    /// <summary>
+    /// Sets the classes the styles in <c>MainToolbar.axaml</c> look for, and the room round the buttons, which comes
+    /// from <see cref="ToolbarMetrics"/> through the root's resources (issue #478).
+    /// </summary>
+    private void ApplyLook(ToolbarOptions options)
+    {
         Root.Classes.Set("noLabels", !options.ShowLabels);
         Root.Classes.Set("iconSmall", options.IconSize == ToolbarIconSize.Small);
         Root.Classes.Set("iconLarge", options.IconSize == ToolbarIconSize.Large);
-        Items.ItemsSource = new List<object>([.. layout.Left, new OverflowMarker(), new SpacerMarker(), .. layout.Right]);
+        var gap = ToolbarMetrics.RibbonSeparatorGap(options.Spacing);
+        Root.Resources["MainToolbar.ButtonPadding"]   = ToolbarMetrics.RibbonPadding(options);
+        Root.Resources["MainToolbar.ButtonMinWidth"]  = ToolbarMetrics.RibbonMinWidth(options);
+        Root.Resources["MainToolbar.OverflowPadding"] = ToolbarMetrics.OverflowPadding(options.Spacing);
+        Root.Resources["MainToolbar.SeparatorMargin"] = new Avalonia.Thickness(gap, 6);
     }
 
     private ToolbarEditStrip? _strip;

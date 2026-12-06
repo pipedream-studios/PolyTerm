@@ -31,6 +31,7 @@ public sealed partial class SftpBrowserView : UserControl
     {
         InitializeComponent();
         DataContextChanged += OnDataContextChanged;
+        ApplySpacing(ToolbarSpacing.Normal);
     }
 
     /// <summary>
@@ -40,6 +41,7 @@ public sealed partial class SftpBrowserView : UserControl
     private void ShowToolbar(ToolbarContext? toolbar)
     {
         _toolbar = toolbar;
+        ApplySpacing(toolbar?.Options.Spacing ?? ToolbarSpacing.Normal);
         LeftItems.ItemsSource = toolbar is null ? null : Items(toolbar.Layout.Left, toolbar.Options);
         RightItems.ItemsSource = toolbar is null ? null : Items(toolbar.Layout.Right, toolbar.Options);
         ShowBar();
@@ -51,6 +53,20 @@ public sealed partial class SftpBrowserView : UserControl
         var live = _strip is null;
         LeftItems.IsVisible = RightItems.IsVisible = live;
         PathBox.IsVisible = live && _toolbar?.Layout.HasSpacer != false;
+    }
+
+    /// <summary>
+    /// The room round and between the buttons (issue #478), from <see cref="ToolbarMetrics"/> through the bar's
+    /// resources, which the styles in <c>SftpBrowserView.axaml</c> use.
+    /// </summary>
+    private void ApplySpacing(ToolbarSpacing spacing)
+    {
+        var gap = ToolbarMetrics.SftpGap(spacing);
+        Bar.Resources["SftpToolbar.ButtonPadding"]   = ToolbarMetrics.SftpPadding(spacing);
+        Bar.Resources["SftpToolbar.ButtonMinWidth"]  = ToolbarMetrics.SftpMinWidth(spacing);
+        Bar.Resources["SftpToolbar.LeftMargin"]      = new Thickness(0, 0, gap, 0);
+        Bar.Resources["SftpToolbar.RightMargin"]     = new Thickness(gap, 0, 0, 0);
+        Bar.Resources["SftpToolbar.SeparatorMargin"] = new Thickness(ToolbarMetrics.SftpSeparatorGap(spacing), 3);
     }
 
     private static List<object> Items(IReadOnlyList<object> items, ToolbarOptions options) =>

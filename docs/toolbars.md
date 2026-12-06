@@ -33,6 +33,7 @@ key in it is optional:
 | `items` | The list above. Left out, the built-in layout applies, and later builds' new actions join it. | built-in layout |
 | `showLabels` | `false` hides the short text under each icon. A button keeps it as its accessible name, and the tooltip still shows. | `true` |
 | `iconSize` | `"small"` (16), `"normal"` (22) or `"large"` (30). Small also takes less room round each button, so the bar is smaller. | `"normal"` |
+| `spacing` | `"compact"`, `"normal"` or `"roomy"`: how much room there is round and between the buttons ([#478](https://github.com/pipedream-studios/PolyTerm/issues/478)). It adds to the room that comes with the icon size, so `"normal"` is the room each icon size has always had, and small icons stay tighter than large ones. The numbers are in `ToolbarMetrics`. | `"normal"` |
 
 A plain list is the same as an object with only `items`, and that is how the file is written when nothing
 else is set. A value that isn't one of these counts as the default, and keys this build doesn't know are
@@ -54,8 +55,8 @@ Toolbar…** ([#475](https://github.com/pipedream-studios/PolyTerm/issues/475), 
   the toolbar has one, since a toolbar has one).
 - **Add** by dragging a tile from the window onto the toolbar: a blue line shows where it will go.
   **Move** by dragging a tile along the toolbar. **Remove** by dragging a tile of the toolbar back onto the window.
-- **Show labels** and **Icon size** (small, normal or large) are in the window, and the tiles on the toolbar
-  follow them as you change them.
+- **Show labels**, **Icon size** (small, normal or large) and **Spacing** (compact, normal or roomy) are in the
+  window, and the tiles on the toolbar follow them as you change them.
 - **Reset to default** shows the built-in layout and look.
 - **Done** saves, and the toolbar follows at once. **Cancel**, or closing the window, leaves everything as it was.
   Nothing is saved before Done. An item this build doesn't know (from a newer build) stays, and an action is on
@@ -71,7 +72,7 @@ tile.
 
 | Where | Key | What it does |
 |---|---|---|
-| The window | Left, Right (or Up, Down), Home, End | Go between the tiles of a group. Tab goes from **Actions** to **Layout**, then to Show labels, Icon size and the buttons. |
+| The window | Left, Right (or Up, Down), Home, End | Go between the tiles of a group. Tab goes from **Actions** to **Layout**, then to Show labels, Icon size, Spacing and the buttons. |
 | The window | Enter or Space | Puts the tile on the toolbar after the chosen button, or at the end if none is chosen. The added button becomes the chosen one, so adding again goes after it. |
 | The toolbar | Left, Right (or Up, Down), Home, End | Go between the buttons. The one the keys are on is the chosen one. |
 | The toolbar | Alt (⌥ on macOS) with Left or Right (or Up or Down) | Moves the chosen button along the toolbar. |
@@ -164,6 +165,8 @@ own entry in `settings.json` and its own actions:
   layouts saved before keep working.
 - **Show labels** off gives every button its icon alone. Icons are 13, 16 or 22 points (small, normal, large),
   and 16 is how they have always been drawn.
+- **Spacing** changes only the room at the sides of each button, between the buttons and either side of a
+  separator. The buttons stay 28 points tall, the height of the path box.
 - **The actions** act on the active tab's SFTP browser, so they are off while its panel is closed or the tab has
   none. The command palette lists them (as "SFTP: …") only while the panel is open. The main toolbar's Customise doesn't offer them, and this
   toolbar's Customise offers only these.

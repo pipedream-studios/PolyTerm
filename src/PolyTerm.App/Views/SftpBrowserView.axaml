@@ -11,7 +11,7 @@
        SftpBrowserView.ToolbarProperty): the layout's left group, the path box, then its right group. -->
   <UserControl.DataTemplates>
     <DataTemplate DataType="views:SftpToolbarButton" x:DataType="views:SftpToolbarButton">
-      <Button Padding="6,3"
+      <Button Padding="{DynamicResource SftpToolbar.ButtonPadding}"
               Command="{Binding Action.Command}"
               IsEnabled="{Binding Action.IsEnabled}"
               IsVisible="{Binding Action.IsVisible}"
@@ -26,7 +26,7 @@
       </Button>
     </DataTemplate>
     <DataTemplate DataType="actions:ToolbarSeparator" x:DataType="actions:ToolbarSeparator">
-      <Border Width="1" Margin="4,3" IsVisible="{Binding IsVisible}"
+      <Border Width="1" Margin="{DynamicResource SftpToolbar.SeparatorMargin}" IsVisible="{Binding IsVisible}"
               Background="{DynamicResource SystemControlBackgroundBaseMediumBrush}" />
     </DataTemplate>
   </UserControl.DataTemplates>
@@ -41,19 +41,21 @@
           <MenuItem x:Name="ResetMenuItem" Header="Reset to default" Click="ResetToolbar_Click" />
         </ContextMenu>
       </DockPanel.ContextMenu>
-      <!-- One fixed height, so that a button can't be sized by whichever font draws its glyph (issue #464). -->
+      <!-- One fixed height, so that a button can't be sized by whichever font draws its glyph (issue #464). The
+           room round and between the buttons follows the spacing (issue #478): ShowToolbar puts it in the bar's
+           resources from ToolbarMetrics, which the edit tiles use too. -->
       <DockPanel.Styles>
         <Style Selector="Button">
           <Setter Property="Height" Value="28" />
-          <Setter Property="MinWidth" Value="30" />
+          <Setter Property="MinWidth" Value="{DynamicResource SftpToolbar.ButtonMinWidth}" />
           <Setter Property="VerticalContentAlignment" Value="Center" />
           <Setter Property="HorizontalContentAlignment" Value="Center" />
         </Style>
         <Style Selector="ItemsControl#LeftItems Button">
-          <Setter Property="Margin" Value="0,0,2,0" />
+          <Setter Property="Margin" Value="{DynamicResource SftpToolbar.LeftMargin}" />
         </Style>
         <Style Selector="ItemsControl#RightItems Button">
-          <Setter Property="Margin" Value="2,0,0,0" />
+          <Setter Property="Margin" Value="{DynamicResource SftpToolbar.RightMargin}" />
         </Style>
       </DockPanel.Styles>
       <ItemsControl x:Name="LeftItems" DockPanel.Dock="Left">

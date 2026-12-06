@@ -7,14 +7,21 @@
 
   <UserControl.Styles>
     <!-- Every button has a 1 point border, see-through unless it is on, so turning one on doesn't move
-         anything. With the padding it takes the room "10,6" and no border would. -->
+         anything. With the padding it takes the room "10,6" and no border would. The padding and the least width
+         follow the icon size and the spacing (issues #473 and #478): MainToolbar.Show puts them in the root's
+         resources from ToolbarMetrics, which the edit tiles use too. -->
     <Style Selector="Button.ribbon">
       <Setter Property="Background" Value="Transparent" />
       <Setter Property="BorderBrush" Value="Transparent" />
       <Setter Property="BorderThickness" Value="1" />
-      <Setter Property="Padding" Value="9,5" />
-      <Setter Property="MinWidth" Value="64" />
+      <Setter Property="Padding" Value="{DynamicResource MainToolbar.ButtonPadding}" />
+      <Setter Property="MinWidth" Value="{DynamicResource MainToolbar.ButtonMinWidth}" />
       <Setter Property="CornerRadius" Value="4" />
+    </Style>
+    <!-- The ⋯ button has no label, so no least width, and the same room for every icon size. -->
+    <Style Selector="Button.ribbon.overflow">
+      <Setter Property="Padding" Value="{DynamicResource MainToolbar.OverflowPadding}" />
+      <Setter Property="MinWidth" Value="0" />
     </Style>
     <Style Selector="Button.ribbon:pointerover">
       <Setter Property="Background" Value="{DynamicResource PolyTerm.Toolbar.HoverBackground}" />
@@ -48,21 +55,11 @@
       <Setter Property="HorizontalAlignment" Value="Center" />
       <Setter Property="Margin" Value="0,2,0,0" />
     </Style>
-    <!-- Small icons also take less room round them (issue #473): the padding and the least width shrink with
-         the icon, or a smaller icon would save no space on the bar. This comes before noLabels, which sets the
-         least width to 0 and has to win. ToolbarDrag.CreateTile has the same numbers for the edit tiles. -->
-    <Style Selector="Grid.iconSmall Button.ribbon">
-      <Setter Property="Padding" Value="6,3" />
-      <Setter Property="MinWidth" Value="48" />
-    </Style>
     <Style Selector="Grid.iconSmall Button.ribbon TextBlock.ribbonLabel">
       <Setter Property="Margin" Value="0,1,0,0" />
     </Style>
     <!-- How the toolbar looks (issue #454, ToolbarOptions): MainToolbar.Show puts these classes on the root.
          A button's accessible name is its Label, so it still has one with the text hidden. -->
-    <Style Selector="Grid.noLabels Button.ribbon">
-      <Setter Property="MinWidth" Value="0" />
-    </Style>
     <Style Selector="Grid.noLabels Button.ribbon TextBlock.ribbonLabel">
       <Setter Property="IsVisible" Value="False" />
     </Style>
@@ -78,7 +75,7 @@
        between its two groups. OverflowPanel hides what doesn't fit, and the ⋯ button lists it. -->
   <UserControl.DataTemplates>
     <DataTemplate DataType="views:OverflowMarker">
-      <Button Classes="ribbon" MinWidth="0" Padding="10,5" Content="⋯" FontSize="20"
+      <Button Classes="ribbon overflow" Content="⋯" FontSize="20"
               VerticalAlignment="Stretch"
               ToolTip.Tip="More"
               AutomationProperties.AutomationId="ToolbarButton.overflow"
@@ -104,7 +101,7 @@
       </Button>
     </DataTemplate>
     <DataTemplate DataType="actions:ToolbarSeparator">
-      <Border Width="1" Margin="6,6" IsVisible="{Binding IsVisible}" Background="{DynamicResource SystemControlBackgroundBaseMediumBrush}" />
+      <Border Width="1" Margin="{DynamicResource MainToolbar.SeparatorMargin}" IsVisible="{Binding IsVisible}" Background="{DynamicResource SystemControlBackgroundBaseMediumBrush}" />
     </DataTemplate>
   </UserControl.DataTemplates>
 

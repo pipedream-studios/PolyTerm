@@ -198,8 +198,8 @@ internal static class ToolbarDrag
             : null;
         if (onToolbar && look is not null && !entry.IsSeparator)
         {
-            // The same sizes the live toolbar uses for Small, Normal and Large, and no label also drops the minimum width.
-            void Apply()
+            // The same sizes and room the live toolbar has (ToolbarMetrics), and no label also drops the minimum width.
+            Follow(tile, look, () =>
             {
                 var size = look.IconSize switch { ToolbarIconSize.Small => 16, ToolbarIconSize.Large => 30, _ => 22 };
                 if (spacerMark is not null)
@@ -207,21 +207,12 @@ internal static class ToolbarDrag
                     spacerMark.FontSize = size * 0.8;
                     return;
                 }
-                // Small icons take less room round them too, as MainToolbar.axaml has it.
-                var small = look.IconSize == ToolbarIconSize.Small;
                 icon.Size = size;
                 label.IsVisible = look.ShowLabels;
-                label.Margin = new Thickness(0, small ? 1 : 2, 0, 0);
-                tile.Padding = small ? new Thickness(6, 3) : new Thickness(9, 5);
-                tile.MinWidth = !look.ShowLabels ? 0 : small ? 48 : 64;
-            }
-            void OnChanged(object? sender, PropertyChangedEventArgs e)
-            {
-                if (e.PropertyName is nameof(ToolbarEditor.ShowLabels) or nameof(ToolbarEditor.IconSize)) Apply();
-            }
-            Apply();
-            tile.AttachedToVisualTree += (_, _) => { look.PropertyChanged += OnChanged; Apply(); };
-            tile.DetachedFromVisualTree += (_, _) => look.PropertyChanged -= OnChanged;
+                label.Margin = new Thickness(0, look.IconSize == ToolbarIconSize.Small ? 1 : 2, 0, 0);
+                tile.Padding = ToolbarMetrics.RibbonPadding(look.Options);
+                tile.MinWidth = ToolbarMetrics.RibbonMinWidth(look.Options);
+            });
         }
         if (onToolbar && entry.IsSeparator)
         {
@@ -229,8 +220,10 @@ internal static class ToolbarDrag
             line.Bind(Border.BackgroundProperty, line.GetResourceObservable("SystemControlBackgroundBaseMediumBrush"));
             tile.Padding = default;
             tile.MinWidth = 0;
-            tile.Width = 15;
+            tile.Width = ToolbarMetrics.SeparatorTileWidth(ToolbarMetrics.RibbonSeparatorGap(ToolbarSpacing.Normal));
             tile.Content = line;
+            if (look is not null)
+                Follow(tile, look, () => tile.Width = ToolbarMetrics.SeparatorTileWidth(ToolbarMetrics.RibbonSeparatorGap(look.Spacing)));
         }
         else if (onToolbar && entry.IsSpacer)
         {
@@ -260,11 +253,11 @@ internal static class ToolbarDrag
         };
         if (entry.IsSeparator)
         {
-            // The live line takes 9 points; two more make it easier to pick up.
+            // Two points wider than the live line and the room either side of it, to be easier to pick up.
             var line = new Border { Width = 1, Margin = new Thickness(0, 3), HorizontalAlignment = HorizontalAlignment.Center };
             line.Bind(Border.BackgroundProperty, line.GetResourceObservable("SystemControlBackgroundBaseMediumBrush"));
-            tile.Width = 11;
             tile.Content = line;
+            Follow(tile, look, () => tile.Width = ToolbarMetrics.SeparatorTileWidth(ToolbarMetrics.SftpSeparatorGap(look.Spacing)));
             return tile;
         }
         if (entry.IsSpacer)
@@ -282,27 +275,21 @@ internal static class ToolbarDrag
 
         var icon = new IconPresenter { IconId = entry.IconId, FallbackText = entry.Glyph, VerticalAlignment = VerticalAlignment.Center };
         var label = new TextBlock { Text = entry.Title, VerticalAlignment = VerticalAlignment.Center };
-        tile.Padding = new Thickness(6, 3);
-        tile.MinWidth = 30;
-        tile.Margin = new Thickness(1, 0);
         tile.Content = new StackPanel
         {
             Orientation = Orientation.Horizontal, Spacing = 4, HorizontalAlignment = HorizontalAlignment.Center, Children = { icon, label },
         };
-        void Apply()
+        Follow(tile, look, () =>
         {
             var (showIcon, showText, size) = SftpToolbarButton.Look(entry.Compact, look.Options);
             icon.IsVisible = showIcon;
             icon.Size = size;
             label.IsVisible = showText;
-        }
-        void OnChanged(object? sender, PropertyChangedEventArgs e)
-        {
-            if (e.PropertyName is nameof(ToolbarEditor.ShowLabels) or nameof(ToolbarEditor.IconSize)) Apply();
-        }
-        Apply();
-        tile.AttachedToVisualTree += (_, _) => { look.PropertyChanged += OnChanged; Apply(); };
-        tile.DetachedFromVisualTree += (_, _) => look.PropertyChanged -= OnChanged;
+            // Half the gap each side of every tile makes the whole gap between two of them, as between the buttons.
+            tile.Padding = ToolbarMetrics.SftpPadding(look.Spacing);
+            tile.MinWidth = ToolbarMetrics.SftpMinWidth(look.Spacing);
+            tile.Margin = new Thickness(ToolbarMetrics.SftpGap(look.Spacing) / 2, 0);
+        });
         return tile;
     }
 
@@ -311,6 +298,21 @@ internal static class ToolbarDrag
 
     /// <summary>The least room the path box's tile takes, so there is always something to see and to drop beside.</summary>
     internal const double SftpPathBoxMinWidth = 120;
+
+    /// <summary>
+    /// Runs <paramref name="apply"/> now, and again whenever the editor's look (labels, icon size or spacing) changes
+    /// while the tile is on screen, so the tiles look like the buttons would.
+    /// </summary>
+    private static void Follow(ToolbarTile tile, ToolbarEditor look, Action apply)
+    {
+        void OnChanged(object? sender, PropertyChangedEventArgs e)
+        {
+            if (e.PropertyName is nameof(ToolbarEditor.ShowLabels) or nameof(ToolbarEditor.IconSize) or nameof(ToolbarEditor.Spacing)) apply();
+        }
+        apply();
+        tile.AttachedToVisualTree += (_, _) => { look.PropertyChanged += OnChanged; apply(); };
+        tile.DetachedFromVisualTree += (_, _) => look.PropertyChanged -= OnChanged;
+    }
 
     /// <summary>What every tile does, wherever it is: its name and tooltip, a hover colour, and a drag when the pointer moves with the button down.</summary>
     private static void MakeDraggable(ToolbarTile tile, ToolbarEntry entry, Func<Control, int>? indexOf, Func<bool>? canDrag)

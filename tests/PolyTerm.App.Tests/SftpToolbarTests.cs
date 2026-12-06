@@ -399,6 +399,51 @@ public sealed class SftpToolbarTests : IDisposable
     }
 
     [AvaloniaFact]
+    public async Task NormalSpacing_IsTheRoomTheButtonsHaveAlwaysHad()
+    {
+        var (window, view) = ShowPanel(await OpenBrowser(), items: ["action.sftp.up", "separator", "action.sftp.refresh", "spacer", "action.sftp.upload"]);
+
+        var left = Buttons(view, "LeftItems")[0];
+        left.Padding.Should().Be(new Thickness(6, 3));
+        left.MinWidth.Should().Be(30);
+        left.Margin.Should().Be(new Thickness(0, 0, 2, 0));
+        Buttons(view, "RightItems")[0].Margin.Should().Be(new Thickness(2, 0, 0, 0));
+        view.GetVisualDescendants().OfType<Border>().First(b => b.Width == 1).Margin.Should().Be(new Thickness(4, 3));
+        window.Close();
+    }
+
+    [AvaloniaTheory]
+    [InlineData(ToolbarSpacing.Compact, 3, 24, 1, 2)]
+    [InlineData(ToolbarSpacing.Roomy, 10, 36, 4, 6)]
+    public async Task TheSpacing_ChangesTheSidesAndTheGaps_ButNotTheHeight(ToolbarSpacing spacing, double side, double minWidth, double gap, double separatorGap)
+    {
+        var (window, view) = ShowPanel(await OpenBrowser(), new ToolbarOptions(Spacing: spacing),
+            ["action.sftp.up", "separator", "action.sftp.refresh", "spacer", "action.sftp.upload"]);
+
+        var left = Buttons(view, "LeftItems")[0];
+        left.Padding.Should().Be(new Thickness(side, 3));
+        left.MinWidth.Should().Be(minWidth);
+        left.Margin.Should().Be(new Thickness(0, 0, gap, 0));
+        left.Bounds.Height.Should().Be(28, "the buttons stay as tall as the path box");
+        Buttons(view, "RightItems")[0].Margin.Should().Be(new Thickness(gap, 0, 0, 0));
+        view.GetVisualDescendants().OfType<Border>().First(b => b.Width == 1).Margin.Should().Be(new Thickness(separatorGap, 3));
+        window.Close();
+    }
+
+    [AvaloniaFact]
+    public async Task ANewSpacing_ReachesTheButtonsThatAreThere()
+    {
+        var (window, view) = ShowPanel(await OpenBrowser());
+        var normal = Buttons(view, "RightItems")[0].Bounds.Width;
+
+        SftpBrowserView.SetToolbar(window, Context(null, new ToolbarOptions(Spacing: ToolbarSpacing.Roomy)));
+        Dispatcher.UIThread.RunJobs();
+
+        Buttons(view, "RightItems")[0].Bounds.Width.Should().BeGreaterThan(normal);
+        window.Close();
+    }
+
+    [AvaloniaFact]
     public async Task ANewLayout_ReplacesTheButtons_InEveryPanel()
     {
         var (window, view) = ShowPanel(await OpenBrowser());

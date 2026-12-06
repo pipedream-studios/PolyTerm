@@ -11,9 +11,9 @@ namespace PolyTerm.App.Actions;
 /// </summary>
 /// <remarks>
 /// A toolbar's entry is a list of items (<c>["action.connection.new", "separator"]</c>), or an object when it also
-/// says how the toolbar looks: <c>{"items": [...], "showLabels": false, "iconSize": "large"}</c>. Every key is
-/// optional: with no <c>items</c> the toolbar has its built-in layout, and the defaults are labels shown and
-/// <c>"normal"</c> icons. Keys this build doesn't know are written back as they were.
+/// says how the toolbar looks: <c>{"items": [...], "showLabels": false, "iconSize": "large", "spacing": "compact"}</c>.
+/// Every key is optional: with no <c>items</c> the toolbar has its built-in layout, and the defaults are labels
+/// shown, <c>"normal"</c> icons and <c>"normal"</c> spacing. Keys this build doesn't know are written back as they were.
 /// </remarks>
 internal sealed class ToolbarLayoutStore(AppSettings settings, Action save)
 {
@@ -23,7 +23,7 @@ internal sealed class ToolbarLayoutStore(AppSettings settings, Action save)
     /// <summary>The name of the SFTP browser's toolbar (issue #457).</summary>
     public const string Sftp = "sftp";
 
-    private const string ItemsKey = "items", ShowLabelsKey = "showLabels", IconSizeKey = "iconSize";
+    private const string ItemsKey = "items", ShowLabelsKey = "showLabels", IconSizeKey = "iconSize", SpacingKey = "spacing";
 
     /// <summary>A toolbar's saved layout was set or reset. The argument is the toolbar's name.</summary>
     public event EventHandler<string>? Changed;
@@ -40,13 +40,17 @@ internal sealed class ToolbarLayoutStore(AppSettings settings, Action save)
         if (Entry(toolbar) is not { ValueKind: JsonValueKind.Object } entry) return ToolbarOptions.Default;
 
         var showLabels = !(entry.TryGetProperty(ShowLabelsKey, out var labels) && labels.ValueKind == JsonValueKind.False);
-        var size = ToolbarIconSize.Normal;
-        if (entry.TryGetProperty(IconSizeKey, out var iconSize) && iconSize.ValueKind == JsonValueKind.String
-            && Enum.TryParse(iconSize.GetString(), ignoreCase: true, out ToolbarIconSize parsed)
-            && Enum.IsDefined(parsed))
-            size = parsed;
-        return new ToolbarOptions(showLabels, size);
+        return new ToolbarOptions(showLabels,
+            Named(entry, IconSizeKey, ToolbarIconSize.Normal),
+            Named(entry, SpacingKey, ToolbarSpacing.Normal));
     }
+
+    /// <summary>The value of a key that names one of <typeparamref name="T"/>'s values, or <paramref name="fallback"/> if it doesn't.</summary>
+    private static T Named<T>(JsonElement entry, string key, T fallback) where T : struct, Enum =>
+        entry.TryGetProperty(key, out var value) && value.ValueKind == JsonValueKind.String
+        && Enum.TryParse(value.GetString(), ignoreCase: true, out T parsed) && Enum.IsDefined(parsed)
+            ? parsed
+            : fallback;
 
     /// <summary>
     /// Saves the items for this toolbar and leaves how it looks as it is. An editor passes on the IDs it doesn't
@@ -66,13 +70,14 @@ internal sealed class ToolbarLayoutStore(AppSettings settings, Action save)
         // Keys from a newer build stay where they were.
         if (Entry(toolbar) is { ValueKind: JsonValueKind.Object } old)
             foreach (var property in old.EnumerateObject())
-                if (property.Name is not (ItemsKey or ShowLabelsKey or IconSizeKey))
+                if (property.Name is not (ItemsKey or ShowLabelsKey or IconSizeKey or SpacingKey))
                     entry[property.Name] = JsonNode.Parse(property.Value.GetRawText());
 
         if (items is not null)
             entry[ItemsKey] = new JsonArray(items.Select(i => (JsonNode?)JsonValue.Create(i)).ToArray());
         if (!options.ShowLabels) entry[ShowLabelsKey] = false;
         if (options.IconSize != ToolbarIconSize.Normal) entry[IconSizeKey] = options.IconSize.ToString().ToLowerInvariant();
+        if (options.Spacing != ToolbarSpacing.Normal) entry[SpacingKey] = options.Spacing.ToString().ToLowerInvariant();
 
         if (entry.Count == 0)
         {
