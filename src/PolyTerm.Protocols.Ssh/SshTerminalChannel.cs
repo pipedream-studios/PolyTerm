@@ -76,9 +76,23 @@ internal sealed class SshTerminalChannel : ISshShellChannel, IDisposable
         await _shell.FlushAsync(ct).ConfigureAwait(false);
     }
 
+    /// <summary>
+    /// Tells the remote PTY its new size. Best effort: a tab that is closing can still be laid out, so the
+    /// terminal surface may resize a channel after it was disposed (#522). This method isn't <c>async</c>,
+    /// so an exception thrown here reaches the caller's layout pass instead of the returned task, and ends
+    /// the process. A resize that can't be sent is dropped, because the shell it was for has gone.
+    /// </summary>
     public ValueTask ResizeAsync(int cols, int rows, CancellationToken ct = default)
     {
-        _shell.ChangeWindowSize((uint)cols, (uint)rows, 0u, 0u);
+        if (_disposed) return ValueTask.CompletedTask;
+        try
+        {
+            _shell.ChangeWindowSize((uint)cols, (uint)rows, 0u, 0u);
+        }
+        catch (Exception)
+        {
+            // Disposed or closed between the check and the call.
+        }
         return ValueTask.CompletedTask;
     }
 

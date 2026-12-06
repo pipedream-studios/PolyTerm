@@ -81,9 +81,21 @@ internal sealed class LocalShellTerminalChannel : ITerminalChannel, IDisposable
         }
     }
 
+    /// <summary>
+    /// Resizes the PTY. Best effort, as in the SSH channels (#522): this isn't <c>async</c>, so a throw would
+    /// reach the terminal surface's layout pass and end the process. A resize after the session closed is dropped.
+    /// </summary>
     public ValueTask ResizeAsync(int cols, int rows, CancellationToken ct = default)
     {
-        _pty.Resize(cols, rows);
+        if (_disposed) return ValueTask.CompletedTask;
+        try
+        {
+            _pty.Resize(cols, rows);
+        }
+        catch (Exception)
+        {
+            // The PTY was disposed, or the shell has gone, between the check and the call.
+        }
         return ValueTask.CompletedTask;
     }
 

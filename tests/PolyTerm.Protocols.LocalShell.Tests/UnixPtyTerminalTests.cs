@@ -207,6 +207,24 @@ public sealed class UnixPtyTerminalTests
     }
 
     [Fact]
+    public async Task ResizeAsync_AfterTheSessionClosed_ReturnsWithoutThrowing()
+    {
+        if (ShouldSkip(out var reason)) Assert.Skip(reason);
+
+        // A closing tab can still be laid out, so the terminal surface resizes a channel that was already
+        // disposed. ResizeAsync isn't async, so a throw would reach the layout pass and end the process (#522).
+        await using var session = await ConnectAsync();
+        var terminal = session.Terminal!;
+        await session.DisconnectAsync(TestContext.Current.CancellationToken);
+
+        // Not awaited, as the surface calls it: it must not throw synchronously, nor fault the task.
+        Action resizeWithoutAwaiting = () => _ = terminal.ResizeAsync(100, 40, TestContext.Current.CancellationToken).AsTask();
+        resizeWithoutAwaiting.Should().NotThrow();
+        var awaited = async () => await terminal.ResizeAsync(100, 40, TestContext.Current.CancellationToken);
+        await awaited.Should().NotThrowAsync();
+    }
+
+    [Fact]
     public async Task ResizeAsync_ActuallyReachesTheKernelPtyRecord_UnlikeTheOldNoOpPlaceholder()
     {
         if (ShouldSkip(out var reason)) Assert.Skip(reason);
