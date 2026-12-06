@@ -258,7 +258,7 @@ public sealed class ToolbarEditStripTests : IDisposable
         editor.Spacing = ToolbarSpacing.Compact;
         Dispatcher.UIThread.RunJobs();
 
-        tile().Margin.Should().Be(new Thickness(0));
+        tile().Margin.Should().Be(new Thickness(0.5, 0), "Compact still keeps a point between buttons");
         tile().Bounds.Width.Should().BeLessThan(normal);
         separator().Width.Should().Be(7);
     }

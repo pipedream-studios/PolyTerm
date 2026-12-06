@@ -413,7 +413,7 @@ public sealed class SftpToolbarTests : IDisposable
     }
 
     [AvaloniaTheory]
-    [InlineData(ToolbarSpacing.Compact, 3, 24, 0, 2)]
+    [InlineData(ToolbarSpacing.Compact, 3, 24, 1, 2)]
     [InlineData(ToolbarSpacing.Roomy, 10, 36, 4, 6)]
     public async Task TheSpacing_ChangesTheSidesAndTheGaps_ButNotTheHeight(ToolbarSpacing spacing, double side, double minWidth, double gap, double separatorGap)
     {

@@ -76,7 +76,7 @@ internal static class ToolbarMetrics
     /// <summary>The room between two SFTP toolbar buttons, and between a button and the path box.</summary>
     public static double SftpGap(ToolbarSpacing spacing) => spacing switch
     {
-        ToolbarSpacing.Compact => 0,
+        ToolbarSpacing.Compact => 1, // with none, neighbouring buttons ran together into one strip
         ToolbarSpacing.Roomy   => 4,
         _                      => 2,
     };
