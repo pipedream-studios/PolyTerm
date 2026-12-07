@@ -1,9 +1,12 @@
 using System.Collections.Immutable;
 using System.Runtime.InteropServices;
 using MarcusW.VncClient;
+using MarcusW.VncClient.Output;
 using MarcusW.VncClient.Protocol.Implementation.MessageTypes.Outgoing;
 using MarcusW.VncClient.Protocol.MessageTypes;
 using MarcusW.VncClient.Rendering;
+using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.Abstractions;
 using PolyTerm.Engine;
 
 namespace PolyTerm.Protocols.Vnc;
@@ -21,7 +24,7 @@ namespace PolyTerm.Protocols.Vnc;
 /// behavior: every <see cref="IFramebufferReference"/> grab+dispose cycle raises <see cref="RegionUpdated"/>
 /// for the whole current framebuffer, not a computed sub-rectangle.
 /// </summary>
-internal sealed class VncFramebufferChannel : IFramebufferChannel, IRenderTarget, IDisposable
+internal sealed class VncFramebufferChannel : IFramebufferChannel, IRenderTarget, IOutputHandler, IDisposable
 {
     /// <summary>
     /// R at bit-shift 0, G at 8, B at 16, A at 24 — in little-endian memory this lays out as bytes
@@ -38,10 +41,19 @@ internal sealed class VncFramebufferChannel : IFramebufferChannel, IRenderTarget
             redShift: 0, greenShift: 8, blueShift: 16, alphaShift: 24);
 
     private readonly object _bufferLock = new();
+    private readonly VncClipboard _clipboard = new();
+    private readonly bool _shareClipboard;
+    private readonly ILogger _logger;
     private byte[]? _buffer;
     private GCHandle _handle;
     private int _width;
     private int _height;
+
+    public VncFramebufferChannel(bool shareClipboard = true, ILogger? logger = null)
+    {
+        _shareClipboard = shareClipboard;
+        _logger = logger ?? NullLogger.Instance;
+    }
 
     /// <summary>Set by <see cref="VncSession"/> once <c>VncClient.ConnectAsync</c> returns — null until then.</summary>
     public RfbConnection? Connection { get; set; }
@@ -55,12 +67,34 @@ internal sealed class VncFramebufferChannel : IFramebufferChannel, IRenderTarget
 
     public event EventHandler<FramebufferRegionUpdatedEventArgs>? RegionUpdated;
 
-    public bool SharesClipboard => false;
+    public bool SharesClipboard => _shareClipboard;
 
-    /// <summary>Never fires — VNC clipboard sync isn't wired up yet (issue #393).</summary>
-#pragma warning disable CS0067 // required by IFramebufferChannel; intentionally never raised
+    /// <summary>
+    /// New text was copied on the remote (issue #393), with this platform's line endings. Raised on
+    /// the receive-loop thread, which closing the connection waits for — handlers must not block on
+    /// anything that could be closing or disposing this channel.
+    /// </summary>
     public event EventHandler<ClipboardPayload>? ClipboardReceived;
-#pragma warning restore CS0067
+
+    // ── IOutputHandler (called by MarcusW.VncClient on its receive-loop thread) ──────────────────
+
+    public void RingBell() { }
+
+    public void HandleServerClipboardUpdate(string text)
+    {
+        if (!_shareClipboard) return;
+        try
+        {
+            if (_clipboard.Receive(text) is not { } payload) return;
+            // The length only — clipboard text is often a password.
+            _logger.LogDebug("VNC clipboard: received {Characters} characters from the remote.", payload.Text.Length);
+            ClipboardReceived?.Invoke(this, payload);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "VNC clipboard: handling text from the remote failed.");
+        }
+    }
 
     // ── IRenderTarget (called by MarcusW.VncClient on its own background thread) ──────────────────
 
@@ -228,8 +262,21 @@ internal sealed class VncFramebufferChannel : IFramebufferChannel, IRenderTarget
         return ValueTask.FromResult(FramebufferResizeResult.RequestSent);
     }
 
-    /// <summary>No-op — see <see cref="ClipboardReceived"/>.</summary>
-    public ValueTask SendClipboardAsync(ClipboardPayload payload, CancellationToken ct = default) => ValueTask.CompletedTask;
+    /// <summary>
+    /// Sends <paramref name="payload"/> to the remote via RFB <c>ClientCutText</c> (issue #393). Safe
+    /// to call repeatedly with unchanged text: only new plain text is sent, and text that came from
+    /// the remote is never echoed back. Does nothing when clipboard sharing is off or disconnected.
+    /// </summary>
+    public ValueTask SendClipboardAsync(ClipboardPayload payload, CancellationToken ct = default)
+    {
+        var connection = Connection;
+        if (!_shareClipboard || connection is null || _clipboard.PrepareToSend(payload) is not { } bytes)
+            return ValueTask.CompletedTask;
+
+        EnqueueInput(connection, new ClientCutTextMessage(bytes), ct);
+        _logger.LogDebug("VNC clipboard: sent {Bytes} bytes to the remote.", bytes.Length);
+        return ValueTask.CompletedTask;
+    }
 
     /// <summary>Clones the current pinned framebuffer — a defensive copy is required since the pinned buffer is reused/overwritten by the next incoming update.</summary>
     public byte[]? CaptureSnapshot()

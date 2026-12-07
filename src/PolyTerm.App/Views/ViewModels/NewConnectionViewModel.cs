@@ -77,6 +77,7 @@ public sealed partial class NewConnectionViewModel : ViewModelBase
     [NotifyPropertyChangedFor(nameof(IsWebSelected))]
     [NotifyPropertyChangedFor(nameof(IsSerialSelected))]
     [NotifyPropertyChangedFor(nameof(IsVncSelected))]
+    [NotifyPropertyChangedFor(nameof(SupportsShareClipboard))]
     [NotifyPropertyChangedFor(nameof(ShowCredentialWarning))]
     [NotifyPropertyChangedFor(nameof(CredentialWarningText))]
     [NotifyPropertyChangedFor(nameof(ShowX11ServerWarning))]
@@ -104,8 +105,8 @@ public sealed partial class NewConnectionViewModel : ViewModelBase
     [ObservableProperty] private string _domain = "";
 
     /// <summary>
-    /// RDP-only: whether text can be copied and pasted between this computer and the remote session
-    /// (issue #390). On by default; only "off" is saved, as <c>shareClipboard: false</c>.
+    /// RDP and VNC: whether text can be copied and pasted between this computer and the remote session
+    /// (issues #390, #393). On by default; only "off" is saved, as <c>shareClipboard: false</c>.
     /// </summary>
     [ObservableProperty] private bool _shareClipboard = true;
 
@@ -275,6 +276,7 @@ public sealed partial class NewConnectionViewModel : ViewModelBase
     public bool IsWebSelected => SelectedProtocol?.Id is "http" or "https";
     public bool IsSerialSelected => SelectedProtocol?.Id == "serial";
     public bool IsVncSelected => SelectedProtocol?.Id == "vnc";
+    public bool SupportsShareClipboard => IsRdpSelected || IsVncSelected;
 
     public bool HasExistingCredential => _existing?.Credential is not null;
 
@@ -611,12 +613,13 @@ public sealed partial class NewConnectionViewModel : ViewModelBase
         if (!string.IsNullOrWhiteSpace(Username) && !IsWebSelected && !IsSerialSelected && !IsVncSelected)
             settings["username"] = JsonSerializer.SerializeToElement(Username.Trim());
 
+        if (SupportsShareClipboard && !ShareClipboard)
+            settings["shareClipboard"] = JsonSerializer.SerializeToElement(false);
+
         if (IsRdpSelected)
         {
             if (!string.IsNullOrWhiteSpace(Domain))
                 settings["domain"] = JsonSerializer.SerializeToElement(Domain.Trim());
-            if (!ShareClipboard)
-                settings["shareClipboard"] = JsonSerializer.SerializeToElement(false);
 
             // Sharing at least one folder is what turns drive redirection on; there's no separate
             // master switch. The old redirectDrives/redirectedDrives keys aren't written back, so an
