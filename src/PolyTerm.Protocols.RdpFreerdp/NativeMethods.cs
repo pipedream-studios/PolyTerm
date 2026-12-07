@@ -25,8 +25,10 @@ internal static partial class NativeMethods
         int regionX, int regionY, int regionWidth, int regionHeight, int stride);
 
     /// <summary>
-    /// Matches the shim's <c>prdp_state_cb</c> — state 1 = connected, 0 = disconnected. The rest describe a
-    /// failed connect and are zero otherwise; see <see cref="RdpConnectError"/>.
+    /// Matches the shim's <c>prdp_state_cb</c> — state 1 = connected, 0 = disconnected. When state is 0 and
+    /// FreeRDP recorded an error (failed connect or post-connect disconnect, issue #380), <paramref name="message"/>
+    /// and <paramref name="errorCode"/> describe it; see <see cref="RdpConnectError"/> and
+    /// <see cref="RdpDisconnectError"/>.
     /// </summary>
     [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
     public delegate void StateCallback(nint userData, int state, nint message, uint errorCode, int credentialsMissing);

@@ -68,6 +68,8 @@ internal sealed class RdpFreerdpFramebufferChannel : IFramebufferChannel, IDispo
     /// only the small changed region itself gets sent as the event payload.
     /// </summary>
     private byte[]? _fullFrame;
+    private bool _hasNonBlackPixel;
+    private bool _connected;
     private TaskCompletionSource<bool>? _connectTcs;
     private Exception? _connectError;
     private string? _username;
@@ -87,6 +89,13 @@ internal sealed class RdpFreerdpFramebufferChannel : IFramebufferChannel, IDispo
     /// anything that could be disposing this channel.
     /// </summary>
     public event EventHandler<ClipboardPayload>? ClipboardReceived;
+
+    /// <summary>
+    /// The connection ended after <see cref="ConnectAsync"/> succeeded (issue #380). Raised on the shim's
+    /// own background thread, which <see cref="Dispose"/> waits for — handlers must not call
+    /// <see cref="Dispose"/> synchronously from here.
+    /// </summary>
+    public event EventHandler<RdpDisconnectedEventArgs>? Disconnected;
 
     /// <summary>
     /// Completes once the native connection has been freed, which ends the shim's thread. Stays
@@ -225,6 +234,9 @@ internal sealed class RdpFreerdpFramebufferChannel : IFramebufferChannel, IDispo
             Marshal.Copy(IntPtr.Add(buffer, row * stride), region, row * regionRowBytes, regionRowBytes);
         MakeOpaque(region);
 
+        if (!Volatile.Read(ref _hasNonBlackPixel) && HasNonBlackPixel(region))
+            Volatile.Write(ref _hasNonBlackPixel, true);
+
         var update = new FramebufferRegionUpdatedEventArgs
         {
             X = regionX, Y = regionY, Width = regionWidth, Height = regionHeight, Data = region,
@@ -268,23 +280,47 @@ internal sealed class RdpFreerdpFramebufferChannel : IFramebufferChannel, IDispo
             rgba[alpha] = byte.MaxValue;
     }
 
-    private void OnState(nint userData, int state, nint message, uint errorCode, int credentialsMissing)
+    private static bool HasNonBlackPixel(byte[] rgba)
     {
-        if (state == 1)
+        for (var i = 0; i < rgba.Length; i += 4)
         {
-            _connectTcs?.TrySetResult(true);
-            return;
+            if ((rgba[i] | rgba[i + 1] | rgba[i + 2]) != 0)
+                return true;
         }
+        return false;
+    }
 
-        var text = message != 0 ? Marshal.PtrToStringAnsi(message) : null;
-        if (_connectTcs is { Task.IsCompleted: false })
+    internal void OnState(nint userData, int state, nint message, uint errorCode, int credentialsMissing)
+    {
+        // An exception can't cross back into native code: it would take the whole process down.
+        try
         {
-            var error = RdpConnectError.ToException(text, errorCode, credentialsMissing != 0, _username, _domain);
-            _connectError = _certificateError?.Invoke(error) ?? error;
-            _connectTcs.TrySetResult(false);
+            if (state == 1)
+            {
+                _connected = true;
+                _connectTcs?.TrySetResult(true);
+                return;
+            }
+
+            var text = message != 0 ? Marshal.PtrToStringUTF8(message) : null;
+            if (_connectTcs is { Task.IsCompleted: false })
+            {
+                var error = RdpConnectError.ToException(text, errorCode, credentialsMissing != 0, _username, _domain);
+                _connectError = _certificateError?.Invoke(error) ?? error;
+                _connectTcs.TrySetResult(false);
+                return;
+            }
+
+            if (_connected)
+            {
+                _connected = false;
+                Disconnected?.Invoke(this, new RdpDisconnectedEventArgs(text, errorCode, Volatile.Read(ref _hasNonBlackPixel)));
+            }
         }
-        // else: a clean/async disconnect after an already-successful connect - nothing further to do
-        // here; RdpFreerdpSession owns reflecting that into SessionState.
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "RDP: handling a connection state change failed.");
+        }
     }
 
     private unsafe void OnClipboard(nint userData, nint data, int length)

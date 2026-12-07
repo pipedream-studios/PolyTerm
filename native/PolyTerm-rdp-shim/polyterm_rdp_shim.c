@@ -384,11 +384,25 @@ static DWORD prdp_thread_proc(LPVOID arg)
 			if (!freerdp_check_event_handles(context))
 				break;
 		}
+		/* Read the error before freerdp_disconnect so teardown can't clear or replace it (issue #380). */
+		UINT32 error_code = freerdp_get_last_error(context);
 		freerdp_disconnect(instance);
-	}
 
-	if (ctx->on_state != NULL)
-		ctx->on_state(ctx->user_data, 0, NULL, 0, 0);
+		if (ctx->on_state != NULL)
+		{
+			if (error_code != 0)
+			{
+				char message[512];
+				snprintf(message, sizeof(message), "%s (0x%08" PRIX32 ")",
+				         freerdp_get_last_error_string(error_code), error_code);
+				ctx->on_state(ctx->user_data, 0, message, error_code, 0);
+			}
+			else
+			{
+				ctx->on_state(ctx->user_data, 0, NULL, 0, 0);
+			}
+		}
+	}
 
 	return 0;
 }

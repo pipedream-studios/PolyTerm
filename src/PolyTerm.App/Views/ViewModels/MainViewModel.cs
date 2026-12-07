@@ -376,6 +376,10 @@ public sealed partial class MainViewModel : ViewModelBase
             return;
         }
 
+        // Surface post-connect session faults (e.g. RDP server disconnect, serial adapter pulled) in the
+        // main error banner before OnSessionClosed removes the tab (issue #380; until issue 351 lands).
+        e.Session.ErrorOccurred += OnSessionErrorOccurred;
+
         var tab = MakeTab(e.Session);
         Avalonia.Threading.Dispatcher.UIThread.Post(() =>
         {
@@ -383,6 +387,15 @@ public sealed partial class MainViewModel : ViewModelBase
             Tabs.Add(tab);
             ActiveTab = tab;
         });
+    }
+
+    private void OnSessionErrorOccurred(object? sender, SessionErrorEventArgs e)
+    {
+        var name = (sender as IProtocolSession)?.Profile.Name;
+        var message = string.IsNullOrEmpty(name)
+            ? e.Exception.Message
+            : $"{name}: {e.Exception.Message}";
+        Avalonia.Threading.Dispatcher.UIThread.Post(() => ConnectionError = message);
     }
 
     /// <summary>
@@ -398,6 +411,7 @@ public sealed partial class MainViewModel : ViewModelBase
         {
             Avalonia.Threading.Dispatcher.UIThread.Post(() =>
             {
+                e.Session.ErrorOccurred -= OnSessionErrorOccurred;
                 Tabs.Remove(tab);
                 tab.Dispose();
                 ActiveTab = Tabs.LastOrDefault();
@@ -407,7 +421,16 @@ public sealed partial class MainViewModel : ViewModelBase
 
         var detached = DetachedSessions.FirstOrDefault(d => d.SessionId == e.Session.SessionId);
         if (detached is not null)
-            Avalonia.Threading.Dispatcher.UIThread.Post(() => DetachedSessions.Remove(detached));
+        {
+            Avalonia.Threading.Dispatcher.UIThread.Post(() =>
+            {
+                e.Session.ErrorOccurred -= OnSessionErrorOccurred;
+                DetachedSessions.Remove(detached);
+            });
+            return;
+        }
+
+        Avalonia.Threading.Dispatcher.UIThread.Post(() => e.Session.ErrorOccurred -= OnSessionErrorOccurred);
     }
 
     private static string? GetSetting(Dictionary<string, JsonElement> settings, string key) =>
