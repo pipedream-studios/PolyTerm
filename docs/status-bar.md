@@ -54,6 +54,10 @@ unlock, the automatic unlock at start-up, or Lock.
 the master password. A device remembered with "Remember this device" stays remembered, so the next
 start-up still unlocks on its own.
 
+The login dialog starts with "Remember this device" ticked when the account already has a remembered
+device, so unlocking again keeps it, with a fresh token in place of one the server may have revoked.
+Unticking it and logging in forgets the device.
+
 ### KeePass
 
 KeePass is only known by asking KeePassRPC: a connection, a re-authentication with the saved
