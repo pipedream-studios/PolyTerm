@@ -35,11 +35,12 @@ typedef void (*prdp_framebuffer_cb)(void* user_data, const uint8_t* buffer, int3
                                     int32_t region_width, int32_t region_height, int32_t stride);
 
 /*
- * state: 1 = connected, 0 = disconnected (clean or after an error). The rest describe a failed connect,
- * and are NULL/0 otherwise: message says what went wrong, error_code is freerdp_get_last_error's, and
- * credentials_missing is 1 if FreeRDP asked for credentials and there were none to give (issue #410).
- * error_code can't say that itself: it's then "connection cancelled", the same as after
- * prdp_disconnect.
+ * state: 1 = connected, 0 = disconnected (clean or after an error). When state is 0 and FreeRDP
+ * recorded an error (either a failed connect or a post-connect disconnect, issue #380), message
+ * describes what happened and error_code is freerdp_get_last_error's; otherwise both are NULL/0.
+ * credentials_missing is 1 if FreeRDP asked for credentials during connect and there were none to
+ * give (issue #410) - error_code can't say that itself, as it's then "connection cancelled", the
+ * same as after prdp_disconnect.
  */
 typedef void (*prdp_state_cb)(void* user_data, int32_t state, const char* message,
                               uint32_t error_code, int32_t credentials_missing);
@@ -139,7 +140,7 @@ void prdp_send_key(prdp_handle* handle, int32_t down, uint32_t rdp_scancode);
 void prdp_send_unicode_key(prdp_handle* handle, int32_t down, uint16_t unicode_code_point);
 
 /*
- * Requests disconnect; on_state(0, NULL) fires once the background thread has actually stopped. One
+ * Requests disconnect; on_state(0, ...) fires once the background thread has actually stopped. One
  * sent just as a connect starts can be lost - prdp_free is what makes sure the thread stops.
  */
 void prdp_disconnect(prdp_handle* handle);
