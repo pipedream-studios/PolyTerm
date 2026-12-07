@@ -32,19 +32,21 @@ internal sealed class FileLog : IDisposable
     /// <summary>How many entries can wait to be written before new ones are dropped.</summary>
     internal const int QueueCapacity = 10_000;
 
-    /// <summary>The longest <see cref="Dispose"/> waits for queued entries, so a stuck disk can't hang an exit.</summary>
-    private static readonly TimeSpan CloseTimeout = TimeSpan.FromSeconds(2);
+    /// <summary>The longest <see cref="Dispose"/> waits for queued entries by default, so a stuck disk can't hang an exit.</summary>
+    internal static readonly TimeSpan CloseTimeout = TimeSpan.FromSeconds(2);
 
     private static FileLog? _current;
 
     private readonly Logger _logger;
     private readonly QueueMonitor _monitor;
+    private readonly TimeSpan _closeTimeout;
     private int _closed;
 
-    private FileLog(Logger logger, QueueMonitor monitor)
+    private FileLog(Logger logger, QueueMonitor monitor, TimeSpan closeTimeout)
     {
         _logger = logger;
         _monitor = monitor;
+        _closeTimeout = closeTimeout;
     }
 
     /// <summary>
@@ -56,7 +58,8 @@ internal sealed class FileLog : IDisposable
         string? directory,
         int processId,
         long fileSizeLimitBytes = FileSizeLimitBytes,
-        long maxTotalBytes = LogFileCleanup.MaxTotalBytes)
+        long maxTotalBytes = LogFileCleanup.MaxTotalBytes,
+        TimeSpan? closeTimeout = null)
     {
         if (directory is null) return null;
         try
@@ -82,7 +85,7 @@ internal sealed class FileLog : IDisposable
                     blockWhenFull: false,
                     monitor: monitor)
                 .CreateLogger();
-            return new FileLog(logger, monitor);
+            return new FileLog(logger, monitor, closeTimeout ?? CloseTimeout);
         }
         catch
         {
@@ -123,7 +126,7 @@ internal sealed class FileLog : IDisposable
     /// </summary>
     internal ILoggerProvider CreateProvider() => new SerilogLoggerProvider(_logger, dispose: false);
 
-    /// <summary>Writes out what's queued and closes the file, waiting at most <see cref="CloseTimeout"/>.</summary>
+    /// <summary>Writes out what's queued and closes the file, waiting at most the close timeout (<see cref="CloseTimeout"/> by default).</summary>
     public void Dispose()
     {
         if (Interlocked.Exchange(ref _closed, 1) != 0) return;
@@ -132,7 +135,7 @@ internal sealed class FileLog : IDisposable
             // A thread of its own: during a crash the thread pool may be unable to run anything.
             var closer = new Thread(Close) { IsBackground = true, Name = "FileLog close" };
             closer.Start();
-            closer.Join(CloseTimeout);
+            closer.Join(_closeTimeout);
         }
         catch
         {
@@ -147,7 +150,8 @@ internal sealed class FileLog : IDisposable
             if (_monitor.DroppedCount is var dropped and > 0)
             {
                 // Wait for room, or this warning would be dropped too.
-                SpinWait.SpinUntil(() => _monitor.QueuedCount < QueueCapacity, CloseTimeout / 2);
+                var droppedWait = _closeTimeout < TimeSpan.Zero ? CloseTimeout / 2 : _closeTimeout / 2;
+                SpinWait.SpinUntil(() => _monitor.QueuedCount < QueueCapacity, droppedWait);
                 _logger.ForContext(Constants.SourceContextPropertyName, typeof(FileLog).FullName)
                     .Warning("{Count} log entries were dropped because they arrived faster than they could be written", dropped);
             }
