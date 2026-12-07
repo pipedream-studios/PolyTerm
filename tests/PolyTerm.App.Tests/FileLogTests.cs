@@ -9,6 +9,10 @@ namespace PolyTerm.App.Tests;
 /// <summary>Covers issue #366: what <see cref="FileLog"/> writes, configured the way the app configures logging.</summary>
 public sealed class FileLogTests : IDisposable
 {
+    // Tests read and delete the log files right after Dispose, so give a loaded CI runner enough time
+    // for rolling and clean-up to finish rather than giving up at the 2 s production exit timeout (#468).
+    private static readonly TimeSpan TestCloseTimeout = TimeSpan.FromSeconds(30);
+
     private readonly string _dir = Path.Combine(Path.GetTempPath(), $"polyterm-filelog-{Guid.NewGuid():N}");
 
     public void Dispose()
@@ -113,7 +117,7 @@ public sealed class FileLogTests : IDisposable
         const long fileLimit = 2_000;
         const long totalLimit = 8_000;
 
-        using (var fileLog = FileLog.TryCreate(_dir, 4242, fileLimit, totalLimit)!)
+        using (var fileLog = FileLog.TryCreate(_dir, 4242, fileLimit, totalLimit, TestCloseTimeout)!)
         using (var logging = CreateServices(LogLevel.Information, fileLog))
         {
             var logger = logging.GetRequiredService<ILoggerFactory>().CreateLogger("Some.Category");
@@ -176,7 +180,7 @@ public sealed class FileLogTests : IDisposable
     [Fact]
     public void ClosingAfterACrash_WritesWhatWasQueuedThenTheException()
     {
-        var fileLog = FileLog.TryCreate(_dir, 4242)!;
+        var fileLog = FileLog.TryCreate(_dir, 4242, closeTimeout: TestCloseTimeout)!;
         using var services = CreateServices(LogLevel.Information, fileLog);
         var logger = services.GetRequiredService<ILoggerFactory>().CreateLogger("Some.Category");
         FileLog.SetCurrent(fileLog);
@@ -197,7 +201,7 @@ public sealed class FileLogTests : IDisposable
     private void Write(LogLevel level, Action<ILoggerFactory> log, bool includeVncKeystrokes = false)
     {
         // Disposing the file log writes out the queue, so the files can be read afterwards.
-        using var fileLog = FileLog.TryCreate(_dir, 4242)!;
+        using var fileLog = FileLog.TryCreate(_dir, 4242, closeTimeout: TestCloseTimeout)!;
         using var services = CreateServices(level, fileLog, includeVncKeystrokes);
         log(services.GetRequiredService<ILoggerFactory>());
     }
