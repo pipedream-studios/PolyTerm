@@ -1253,7 +1253,7 @@ internal sealed class McpBridgeService : IDisposable, IAsyncDisposable
         var height    = @params.GetProperty("height").GetInt32();
 
         await ResizeSessionAsync(GetEntry(sessionId), width, height, ct).ConfigureAwait(false);
-        return new { ok = true };
+        return new { ok = true, sent = true, width, height };
     }
 
     private async Task<object> FramebufferClickAsync(JsonElement @params, CancellationToken ct)
@@ -1335,19 +1335,35 @@ internal sealed class McpBridgeService : IDisposable, IAsyncDisposable
         var width     = @params.GetProperty("width").GetInt32();
         var height    = @params.GetProperty("height").GetInt32();
 
-        await ResizeSessionAsync(GetEntry(sessionId), width, height, ct).ConfigureAwait(false);
-        return new { ok = true };
+        var entry = GetEntry(sessionId);
+        var approval = await GateCheckAsync(McpAction.FramebufferResize, entry, $"resize to {width}x{height}", ct).ConfigureAwait(false);
+
+        await ResizeSessionAsync(entry, width, height, ct).ConfigureAwait(false);
+        return new { ok = true, sent = true, width, height, approval = approval.ToResponse() };
     }
 
     /// <summary>Shared resize dispatch for the gated <see cref="FramebufferResizeAsync"/> MCP tool and the ungated <see cref="AttachFramebufferResizeAsync"/> attach method (issue #115) — one place for the Framebuffer/NativeHost capability branch.</summary>
     private static async Task ResizeSessionAsync(SessionEntry entry, int width, int height, CancellationToken ct)
     {
-        if (entry.Session.Framebuffer is { } vnc)
-            await vnc.ResizeAsync(width, height, ct).ConfigureAwait(false);
+        if (width < 1 || height < 1)
+            throw new InvalidOperationException($"Invalid desktop size {width}x{height} — width and height must be positive integers.");
+
+        if (entry.Session.Framebuffer is { } framebuffer)
+        {
+            var result = await framebuffer.ResizeAsync(width, height, ct).ConfigureAwait(false);
+            if (!result.Sent)
+                throw new InvalidOperationException(result.Reason ?? "The session could not be resized.");
+        }
         else if (entry.Session.NativeHost is { } native)
+        {
             await native.ResizeAsync(width, height, ct).ConfigureAwait(false);
+            if (native.SupportsLiveResize == false)
+                throw new InvalidOperationException("The remote session does not support dynamic desktop resizing.");
+        }
         else
+        {
             throw new InvalidOperationException("Session has no graphical desktop (framebuffer or native host).");
+        }
     }
 
     // ── WebTools (embedded HTTP/S sessions via MCP) ─────────────────────────

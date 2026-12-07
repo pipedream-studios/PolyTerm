@@ -14,6 +14,7 @@ internal enum McpAction
     FramebufferClick,
     FramebufferType,
     FramebufferKey,
+    FramebufferResize,
     WebNavigate,
     WebInvokeScript,
 }

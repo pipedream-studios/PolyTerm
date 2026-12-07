@@ -443,8 +443,9 @@ internal sealed class RdpFreerdpFramebufferChannel : IFramebufferChannel, IDispo
         return ValueTask.CompletedTask;
     }
 
-    /// <summary>Not implemented in this first rung (feature-ladder: "connect/display/input" only) — the shim has no resize entry point yet.</summary>
-    public ValueTask ResizeAsync(int width, int height, CancellationToken ct = default) => ValueTask.CompletedTask;
+    /// <summary>Not implemented yet — the FreeRDP shim has no dynamic-resolution entry point.</summary>
+    public ValueTask<FramebufferResizeResult> ResizeAsync(int width, int height, CancellationToken ct = default) =>
+        ValueTask.FromResult(FramebufferResizeResult.NotSent("RDP sessions do not support dynamic desktop resizing yet."));
 
     /// <summary>
     /// Offers <paramref name="payload"/> to the remote as its clipboard. Safe to call with the same local

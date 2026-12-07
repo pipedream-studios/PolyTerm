@@ -250,10 +250,12 @@ internal sealed class McpServer(IPolyTermClient client)
                  required: ["session_id", "key"]),
 
             Tool("framebuffer_resize",
-                 "Resize an RDP or VNC session's remote desktop resolution (best-effort — not every " +
-                 "server honors it).",
+                 "Request a remote desktop resolution resize on a single-screen VNC session whose " +
+                 "server supports ExtendedDesktopSize (best-effort — even once sent, a server may " +
+                 "refuse or ignore it). Not supported for RDP sessions. " +
+                 "May require human approval depending on the session's MCP policy.",
                  Schema(
-                     Prop("session_id", "string", "Session ID from session_list — must be RDP or VNC"),
+                     Prop("session_id", "string", "Session ID from session_list — must be a VNC session supporting ExtendedDesktopSize (RDP is not supported)"),
                      Prop("width",      "integer","New width in pixels"),
                      Prop("height",     "integer","New height in pixels")),
                  required: ["session_id", "width", "height"]),

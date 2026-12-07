@@ -132,6 +132,7 @@ public sealed class McpBridgeServiceLivePolicyTests
     [InlineData("framebuffer_click", """{"x":1,"y":1}""")]
     [InlineData("framebuffer_type", """{"text":"x"}""")]
     [InlineData("framebuffer_key", """{"key":"Return"}""")]
+    [InlineData("framebuffer_resize", """{"width":1024,"height":768}""")]
     [InlineData("webview_navigate", """{"url":"https://example.com/"}""")]
     [InlineData("webview_invoke_script", """{"script":"1"}""")]
     public async Task ChangingAllowToDeny_StopsTheNextAction(string method, string args)

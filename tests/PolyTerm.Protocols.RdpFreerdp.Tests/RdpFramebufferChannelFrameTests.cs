@@ -66,6 +66,15 @@ public sealed class RdpFramebufferChannelFrameTests : IDisposable
         (_channel.Width, _channel.Height).Should().Be((4, 3));
     }
 
+    [Fact]
+    public async Task ResizeAsync_ReportsNotSent_BecauseRdpDoesNotSupportDynamicResizeYet()
+    {
+        var result = await _channel.ResizeAsync(1280, 720, TestContext.Current.CancellationToken);
+
+        result.Sent.Should().BeFalse();
+        result.Reason.Should().Contain("RDP").And.Contain("resiz");
+    }
+
     /// <summary>
     /// Has the shim report one teal region. As in the shim, the buffer starts at the region and its rows
     /// are the whole desktop's stride apart.
