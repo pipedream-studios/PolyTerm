@@ -142,6 +142,34 @@ public sealed class PolyTermClientTests
     }
 
     [Fact]
+    public async Task CallAsync_WhenPolyTermGoesAwayAfterReadingRequest_DoesNotRetryOnRestartedInstance()
+    {
+        var pipeName = NewPipeName();
+        using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+        var firstServer = new ManualServer(pipeName, cts.Token);
+        using var client = new PolyTermClient(pipeName, connectTimeoutMs: 2_000);
+
+        var first  = client.CallAsync("terminal_execute", ct: cts.Token);
+        var second = client.CallAsync("sftp_delete", ct: cts.Token);
+        await firstServer.ReadAsync(cts.Token);
+        await firstServer.ReadAsync(cts.Token);
+        await firstServer.DisposeAsync();
+
+        await using var secondServer = new ManualServer(pipeName, cts.Token);
+
+        (await FluentActions.Awaiting(() => first).Should().ThrowAsync<InvalidOperationException>())
+            .WithMessage("Lost connection to PolyTerm during 'terminal_execute'*");
+        (await FluentActions.Awaiting(() => second).Should().ThrowAsync<InvalidOperationException>())
+            .WithMessage("Lost connection to PolyTerm during 'sftp_delete'*");
+
+        var third = client.CallAsync("session_list", ct: cts.Token);
+        var received = await secondServer.ReadAsync(cts.Token);
+        received.Method.Should().Be("session_list");
+        await secondServer.AnswerAsync(received.Id, new { method = received.Method }, cts.Token);
+        (await third).GetProperty("method").GetString().Should().Be("session_list");
+    }
+
+    [Fact]
     public async Task CallAsync_Cancelled_StopsWaiting_AndLeavesTheConnectionUsable()
     {
         var pipeName = NewPipeName();

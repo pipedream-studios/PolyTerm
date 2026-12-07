@@ -94,16 +94,15 @@ internal sealed class PolyTermClient : IPolyTermClient, IDisposable
     /// </summary>
     private async Task<Sent> SendAsync(int id, string method, string request, CancellationToken ct)
     {
-        var wasConnected = _connection is { IsOpen: true };
-        var connection = await EnsureConnectedAsync(ct).ConfigureAwait(false);
+        var (connection, reused) = await GetConnectionAsync(ct).ConfigureAwait(false);
         try
         {
             return await WriteAsync(connection, id, method, request).ConfigureAwait(false);
         }
-        catch (Exception ex) when (wasConnected && ex is IOException or ObjectDisposedException)
+        catch (Exception ex) when (reused && ex is IOException or ObjectDisposedException)
         {
             connection.Close(ex);
-            connection = await EnsureConnectedAsync(ct).ConfigureAwait(false);
+            (connection, _) = await GetConnectionAsync(ct).ConfigureAwait(false);
             return await WriteAsync(connection, id, method, request).ConfigureAwait(false);
         }
 
@@ -125,9 +124,9 @@ internal sealed class PolyTermClient : IPolyTermClient, IDisposable
     }
 
     // Only ever called by the call whose turn it is to send, so no two connects run at once.
-    private async Task<Connection> EnsureConnectedAsync(CancellationToken ct)
+    private async Task<(Connection Connection, bool Reused)> GetConnectionAsync(CancellationToken ct)
     {
-        if (_connection is { IsOpen: true } open) return open;
+        if (_connection is { IsOpen: true } open) return (open, true);
         _connection?.Close(new IOException("The pipe is no longer connected."));
         _connection = null;
 
@@ -150,7 +149,9 @@ internal sealed class PolyTermClient : IPolyTermClient, IDisposable
             throw;
         }
 
-        return _connection = new Connection(pipe);
+        var connection = new Connection(pipe);
+        _connection = connection;
+        return (connection, false);
     }
 
     /// <summary>Closes the underlying named pipe, if connected. Calls still waiting for a response fail.</summary>
@@ -159,22 +160,18 @@ internal sealed class PolyTermClient : IPolyTermClient, IDisposable
     /// <summary>One connection to the pipe: the calls waiting on it, and the loop that reads their responses.</summary>
     private sealed class Connection : IDisposable
     {
+        private static readonly UTF8Encoding NoBomUtf8 = new(encoderShouldEmitUTF8Identifier: false);
+
         private readonly NamedPipeClientStream _pipe;
-        private readonly StreamWriter _writer;
         private readonly object _lock = new();
         private readonly Dictionary<int, (string Method, TaskCompletionSource<JsonElement> Response)> _expected = [];
         private bool _closed;
 
         public Connection(NamedPipeClientStream pipe)
         {
-            // UTF8Encoding(false) — no BOM. Encoding.UTF8 (the shared singleton) has a 3-byte preamble
-            // that StreamWriter writes on its first Flush; over a named pipe with nothing reading yet,
-            // that write blocks indefinitely (confirmed: the exact hang this client had — see docs/todos.md).
-            var noBomUtf8 = new UTF8Encoding(encoderShouldEmitUTF8Identifier: false);
-            _pipe   = pipe;
-            _writer = new StreamWriter(pipe, noBomUtf8, leaveOpen: true) { AutoFlush = true };
+            _pipe = pipe;
 
-            var reader = new StreamReader(pipe, noBomUtf8, leaveOpen: true);
+            var reader = new StreamReader(pipe, NoBomUtf8, leaveOpen: true);
             _ = Task.Run(() => ReadResponsesAsync(reader));
         }
 
@@ -200,8 +197,22 @@ internal sealed class PolyTermClient : IPolyTermClient, IDisposable
             return response.Task;
         }
 
+        /// <summary>
+        /// Writes one UTF-8 JSON-RPC line directly to the pipe without a BOM or a trailing <c>FlushAsync</c>.
+        /// <see cref="StreamWriter"/> with <c>AutoFlush</c> follows <c>WriteAsync</c> with <c>PipeStream.FlushAsync</c>,
+        /// which only checks whether the pipe is still open: if PolyTerm reads the line and closes the pipe before
+        /// that flush runs, <see cref="ReadResponsesAsync"/> disposes the pipe first and <c>FlushAsync</c> throws
+        /// <see cref="ObjectDisposedException"/>, making <see cref="SendAsync"/> retry a request that already arrived
+        /// (issue #479).
+        /// </summary>
         // No cancellation: a line cut off partway would corrupt every request after it.
-        public Task WriteAsync(string request) => _writer.WriteLineAsync(request.AsMemory(), CancellationToken.None);
+        public ValueTask WriteAsync(string request)
+        {
+            var bytes = new byte[NoBomUtf8.GetByteCount(request) + 1];
+            NoBomUtf8.GetBytes(request, bytes);
+            bytes[^1] = (byte)'\n';
+            return _pipe.WriteAsync(bytes, CancellationToken.None);
+        }
 
         /// <summary>Stops expecting a response, for a call that has finished or given up.</summary>
         public void Forget(int id)
@@ -223,7 +234,6 @@ internal sealed class PolyTermClient : IPolyTermClient, IDisposable
                 _expected.Clear();
             }
 
-            // Not the writer: its Dispose flushes, which throws on a broken pipe, and there's nothing to save.
             _pipe.Dispose();
 
             foreach (var (method, response) in abandoned)
