@@ -115,11 +115,12 @@ public sealed partial class CredentialPickerDialog : Window
         SetLoadStatus("Loading…");
 
         // KeePass's state is only known by checking; what the check finds arrives through OnVaultChanged.
+        // Bitwarden's BrowseAsync below already verifies/refreshes the session against the server (issue #500).
         var vaultCheck = Task.CompletedTask;
         if (checkVault && SelectedVaultStatus is not null)
         {
             _loadCheckingVault = generation;
-            vaultCheck = _vault!.Monitor.RefreshAsync();
+            vaultCheck = _vault!.Monitor.RefreshAsync(verifyBitwarden: false);
         }
 
         // This runs from an async void event handler, so anything that escapes here reaches the UI

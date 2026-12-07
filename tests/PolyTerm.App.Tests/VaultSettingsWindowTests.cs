@@ -1,9 +1,14 @@
+using System.Net;
+using System.Security.Cryptography;
+using System.Text;
 using Avalonia.Controls;
 using Avalonia.Headless.XUnit;
 using Avalonia.Interactivity;
 using Avalonia.VisualTree;
 using AwesomeAssertions;
+using Microsoft.Extensions.Logging.Abstractions;
 using PolyTerm.App.Views;
+using PolyTerm.Engine.Credentials;
 using Xunit;
 
 namespace PolyTerm.App.Tests;
@@ -360,5 +365,84 @@ public sealed class VaultSettingsWindowTests
         await Task.Delay(20); // async void handler - give it a tick to run
 
         window.FindControl<TextBlock>("TestConnectionResult")!.Text.Should().Contain("isn't available in this running instance");
+    }
+
+    /// <summary>Issue #500: Refresh Status in Vault Provider used to only read in-memory status, wrongly showing "unlocked" after the server expired the session.</summary>
+    [Fact]
+    public async Task DescribeBitwardenClientAsync_WhenVerifyingWithServer_DetectsExpiredSessionAndServerErrors()
+    {
+        const string email = "me@example.com";
+        const string password = "test-master-password";
+        var stretchedKey = BitwardenCrypto.StretchKey(BitwardenCrypto.DeriveMasterKey(password, email, new BitwardenKdfConfig(0, 5, null, null)));
+        var userKey = RandomNumberGenerator.GetBytes(64);
+        using var aes = Aes.Create();
+        aes.Key = stretchedKey[..32];
+        aes.GenerateIV();
+        using var enc = aes.CreateEncryptor();
+        var cipher = enc.TransformFinalBlock(userKey, 0, userKey.Length);
+        var macInput = new byte[aes.IV.Length + cipher.Length];
+        aes.IV.CopyTo(macInput, 0);
+        cipher.CopyTo(macInput, aes.IV.Length);
+        var keyEnc = $"2.{Convert.ToBase64String(aes.IV)}|{Convert.ToBase64String(cipher)}|{Convert.ToBase64String(HMACSHA256.HashData(stretchedKey[32..], macInput))}";
+
+        var port = GetFreeTcpPort();
+        var revisionStatus = 200;
+        var refreshStatus = 400;
+        using var listener = new HttpListener();
+        listener.Prefixes.Add($"http://localhost:{port}/");
+        listener.Start();
+        using var cts = CancellationTokenSource.CreateLinkedTokenSource(TestContext.Current.CancellationToken);
+        var serve = Task.Run(async () =>
+        {
+            while (!cts.IsCancellationRequested)
+            {
+                HttpListenerContext ctx;
+                try { ctx = await listener.GetContextAsync().WaitAsync(cts.Token).ConfigureAwait(false); }
+                catch { return; }
+                using var r = new StreamReader(ctx.Request.InputStream);
+                var body = await r.ReadToEndAsync(cts.Token).ConfigureAwait(false);
+                var (status, resp) = ctx.Request.Url!.AbsolutePath switch
+                {
+                    "/identity/accounts/prelogin" => (200, """{"kdf":0,"kdfIterations":5,"kdfMemory":null,"kdfParallelism":null}"""),
+                    "/identity/connect/token" when body.Contains("grant_type=refresh_token") => (refreshStatus, """{"error":"invalid_grant"}"""),
+                    "/identity/connect/token" => (200, $$"""{"access_token":"tok","refresh_token":"ref","Key":"{{keyEnc}}"}"""),
+                    "/api/accounts/revision-date" => (revisionStatus, """{"RevisionDate":1700000000000}"""),
+                    _ => (404, ""),
+                };
+                ctx.Response.StatusCode = status;
+                var bytes = Encoding.UTF8.GetBytes(resp);
+                await ctx.Response.OutputStream.WriteAsync(bytes, cts.Token).ConfigureAwait(false);
+                ctx.Response.Close();
+            }
+        }, TestContext.Current.CancellationToken);
+
+        try
+        {
+            using var client = new BitwardenApiClient(
+                new BitwardenProviderOptions { BaseUrl = $"http://localhost:{port}" },
+                new OsKeychainProvider(NullLogger<OsKeychainProvider>.Instance),
+                NullLogger<BitwardenApiClient>.Instance);
+            (await client.LoginAsync(email, password, null, TestContext.Current.CancellationToken)).Success.Should().BeTrue();
+
+            // Server 503 on verify: reports failure without locking the vault.
+            revisionStatus = 503;
+            var (okOn503, msgOn503) = await VaultSettingsWindow.DescribeBitwardenClientAsync(client, verifyWithServer: true, TestContext.Current.CancellationToken);
+            okOn503.Should().BeFalse();
+            msgOn503.Should().Contain("Could not reach");
+            client.CheckStatus().Should().Be(BitwardenAuthStatus.Unlocked);
+
+            // Server 401 + refused refresh: locks the vault and reports locked, never "unlocked".
+            revisionStatus = 401;
+            var (okOn401, msgOn401) = await VaultSettingsWindow.DescribeBitwardenClientAsync(client, verifyWithServer: true, TestContext.Current.CancellationToken);
+            okOn401.Should().BeFalse();
+            msgOn401.Should().Contain("locked");
+            client.CheckStatus().Should().Be(BitwardenAuthStatus.Locked);
+        }
+        finally
+        {
+            cts.Cancel();
+            listener.Stop();
+            try { await serve; } catch { }
+        }
     }
 }

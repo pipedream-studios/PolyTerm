@@ -119,7 +119,7 @@ public sealed partial class VaultSettingsWindow : Window, IDisposable
 
                 var (ok, message) = ProviderCombo.SelectedIndex == 1
                     ? await CheckKeePassAsync().ConfigureAwait(true)
-                    : await CheckBitwardenAsync().ConfigureAwait(true);
+                    : await CheckBitwardenAsync(verifyWithServer: false).ConfigureAwait(true);
 
                 ThemeResource.SetForegroundKey(TestConnectionResult, ok ? OkColorKey : FailColorKey);
                 TestConnectionResult.Text = message;
@@ -301,7 +301,7 @@ public sealed partial class VaultSettingsWindow : Window, IDisposable
         {
             var (ok, message) = ProviderCombo.SelectedIndex == 1
                 ? await CheckKeePassAsync().ConfigureAwait(true)
-                : await CheckBitwardenAsync().ConfigureAwait(true);
+                : await CheckBitwardenAsync(verifyWithServer: true).ConfigureAwait(true);
 
             ThemeResource.SetForegroundKey(TestConnectionResult, ok ? OkColorKey : FailColorKey);
             TestConnectionResult.Text = message;
@@ -339,23 +339,19 @@ public sealed partial class VaultSettingsWindow : Window, IDisposable
     /// <summary>
     /// If Bitwarden is already the active saved provider, reports the real, live session status from
     /// <see cref="BitwardenApiClient"/> (issue #78 — logging in/unlocking now happens entirely through
-    /// this class, no external <c>bw serve</c> daemon anymore). Otherwise falls back to a raw
-    /// reachability check against whatever URL is currently typed — a self-hosted Vaultwarden's
-    /// <c>prelogin</c> endpoint always answers 200 without confirming or denying an account exists
-    /// (avoids email enumeration), so it's a safe, harmless probe for "is this even a vault server".
+    /// this class, no external <c>bw serve</c> daemon anymore). When <paramref name="verifyWithServer"/> is
+    /// true (an explicit Refresh Status click, issue #500), an unlocked session is verified against the
+    /// server so an expired or revoked token is refreshed or detected instead of reporting "unlocked".
+    /// Otherwise falls back to a raw reachability check against whatever URL is currently typed — a
+    /// self-hosted Vaultwarden's <c>prelogin</c> endpoint always answers 200 without confirming or denying
+    /// an account exists (avoids email enumeration), so it's a safe, harmless probe for "is this even a
+    /// vault server".
     /// </summary>
-    private async Task<(bool Ok, string Message)> CheckBitwardenAsync()
+    private async Task<(bool Ok, string Message)> CheckBitwardenAsync(bool verifyWithServer)
     {
         var client = App.Services?.GetService<BitwardenApiClient>();
         if (client is not null)
-        {
-            return client.CheckStatus() switch
-            {
-                BitwardenAuthStatus.Unlocked => (true, "Logged in — the vault is unlocked."),
-                BitwardenAuthStatus.Locked => (false, "Logged in earlier this session, but locked — use Log In / Unlock to re-enter your master password."),
-                _ => (false, "Not logged in yet — use Log In / Unlock."),
-            };
-        }
+            return await DescribeBitwardenClientAsync(client, verifyWithServer).ConfigureAwait(false);
 
         var baseUrl = BitwardenUrlBox.Text?.Trim();
         if (string.IsNullOrEmpty(baseUrl))
@@ -375,5 +371,24 @@ public sealed partial class VaultSettingsWindow : Window, IDisposable
         {
             return (false, "Not reachable — check the URL.");
         }
+    }
+
+    /// <summary>Describes an active <see cref="BitwardenApiClient"/>'s status for the settings line, optionally verifying an unlocked session with the server (issue #500).</summary>
+    internal static async Task<(bool Ok, string Message)> DescribeBitwardenClientAsync(
+        BitwardenApiClient client, bool verifyWithServer, CancellationToken ct = default)
+    {
+        var check = verifyWithServer
+            ? await client.VerifySessionAsync(ct).ConfigureAwait(false)
+            : new BitwardenSessionCheck(client.CheckStatus());
+
+        if (check.Error is not null)
+            return (false, check.Error);
+
+        return check.Status switch
+        {
+            BitwardenAuthStatus.Unlocked => (true, "Logged in — the vault is unlocked."),
+            BitwardenAuthStatus.Locked => (false, "Logged in earlier this session, but locked — use Log In / Unlock to re-enter your master password."),
+            _ => (false, "Not logged in yet — use Log In / Unlock."),
+        };
     }
 }

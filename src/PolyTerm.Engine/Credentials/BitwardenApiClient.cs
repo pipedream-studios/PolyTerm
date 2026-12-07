@@ -1,4 +1,6 @@
 using System.Globalization;
+using System.Net;
+using System.Net.Http.Headers;
 using System.Net.Http.Json;
 using System.Security.Cryptography;
 using System.Text.Json;
@@ -36,6 +38,11 @@ public enum BitwardenAutoUnlockResult
 
 /// <summary>Outcome of a login or unlock attempt.</summary>
 public sealed record BitwardenAuthResult(bool Success, string? ErrorMessage, bool TwoFactorRequired = false);
+
+/// <summary>Outcome of verifying an unlocked Bitwarden session against the server (issue #500).</summary>
+/// <param name="Status">The client's auth state after the check (becomes <see cref="BitwardenAuthStatus.Locked"/> if the session expired and could not be refreshed).</param>
+/// <param name="Error">Non-null only when the server could not be reached to verify the session; the vault is left in its previous state.</param>
+public sealed record BitwardenSessionCheck(BitwardenAuthStatus Status, string? Error = null);
 
 /// <summary>One organization the logged-in user belongs to, with its (still RSA-wrapped) symmetric key and its name (sent unencrypted).</summary>
 internal sealed record BitwardenSyncOrganization(string Id, string WrappedKey, string? Name = null);
@@ -101,6 +108,10 @@ public sealed class BitwardenApiClient : IDisposable
     /// </summary>
     internal const string ReportedClientVersion = "2024.12.0";
 
+    private const string SessionExpiredMessage = "Bitwarden session has expired — unlock the vault to continue.";
+    private const string RefreshUnavailableMessage = "Could not reach the Bitwarden server to refresh the session.";
+    private const string VerifyUnavailableMessage = "Could not reach the Bitwarden server to verify the session.";
+
     private readonly BitwardenProviderOptions _options;
     private readonly OsKeychainProvider _keychain;
     private readonly ILogger<BitwardenApiClient> _logger;
@@ -116,9 +127,14 @@ public sealed class BitwardenApiClient : IDisposable
     private RSA? _rsaPrivateKey;
     private readonly Dictionary<string, byte[]> _orgKeyCache = new();
     private int? _pendingTwoFactorProvider;
+    private bool _isDeviceRemembered;
 
-    // Held while a password login or auto-unlock installs its session: both can finish on pool threads.
+    // Held while a password login, auto-unlock, lock or token refresh updates the in-memory session.
     private readonly Lock _sessionLock = new();
+
+    // Serialises mid-session refresh grants (issue #500) so concurrent 401s share one refresh instead of
+    // racing on a single-use rotated refresh token.
+    private readonly SemaphoreSlim _refreshLock = new(1, 1);
 
     public BitwardenApiClient(BitwardenProviderOptions options, OsKeychainProvider keychain, ILogger<BitwardenApiClient> logger)
     {
@@ -211,9 +227,21 @@ public sealed class BitwardenApiClient : IDisposable
         _accessToken = null;
         _refreshToken = null;
         _userKey = null;
+        _isDeviceRemembered = false;
         _rsaPrivateKey?.Dispose();
         _rsaPrivateKey = null;
         _orgKeyCache.Clear();
+    }
+
+    /// <summary>Locks the vault only if it still holds <paramref name="expectedUserKey"/>, so a stale failure can't clobber a newer login.</summary>
+    private void LockIfSameSession(byte[] expectedUserKey)
+    {
+        lock (_sessionLock)
+        {
+            if (!ReferenceEquals(_userKey, expectedUserKey)) return;
+            ClearKeys();
+        }
+        ReportStatus();
     }
 
     /// <summary>
@@ -278,6 +306,7 @@ public sealed class BitwardenApiClient : IDisposable
             _refreshToken = refreshed.RefreshToken ?? remembered.RefreshToken;
             _userKey = userKey;
             _loggedInEmail = email;
+            _isDeviceRemembered = true;
             // The next sync restores the RSA private key (see RestorePrivateKey).
             _rsaPrivateKey?.Dispose();
             _rsaPrivateKey = null;
@@ -302,20 +331,35 @@ public sealed class BitwardenApiClient : IDisposable
     /// <exception cref="InvalidOperationException">Not currently <see cref="BitwardenAuthStatus.Unlocked"/>.</exception>
     public async Task<bool> RememberThisDeviceAsync(CancellationToken ct = default)
     {
-        if (_userKey is null || _loggedInEmail is null)
+        byte[]? userKey;
+        string? loggedInEmail;
+        string? refreshToken;
+        lock (_sessionLock)
+        {
+            userKey = _userKey;
+            loggedInEmail = _loggedInEmail;
+            refreshToken = _refreshToken;
+        }
+
+        if (userKey is null || loggedInEmail is null)
             throw new InvalidOperationException("Cannot remember this device before a successful login/unlock this run.");
-        if (_refreshToken is null)
+        if (refreshToken is null)
         {
             _logger.LogWarning("No refresh token from this login - cannot remember this device.");
             return false;
         }
 
-        var blob = new RememberedBitwardenDevice(Convert.ToBase64String(_userKey), _refreshToken);
+        var blob = new RememberedBitwardenDevice(Convert.ToBase64String(userKey), refreshToken);
         var json = JsonSerializer.Serialize(blob);
 
         try
         {
-            await _keychain.WriteAsync(BuildKeychainTarget(_loggedInEmail), _loggedInEmail, json, ct).ConfigureAwait(false);
+            await _keychain.WriteAsync(BuildKeychainTarget(loggedInEmail), loggedInEmail, json, ct).ConfigureAwait(false);
+            lock (_sessionLock)
+            {
+                if (ReferenceEquals(_userKey, userKey))
+                    _isDeviceRemembered = true;
+            }
             return true;
         }
         catch (Exception ex) when (ex is PlatformNotSupportedException or NotSupportedException or InvalidOperationException)
@@ -333,6 +377,11 @@ public sealed class BitwardenApiClient : IDisposable
         try
         {
             await OsKeychainProvider.DeleteAsync(BuildKeychainTarget(email), ct).ConfigureAwait(false);
+            lock (_sessionLock)
+            {
+                if (string.Equals(_loggedInEmail, email, StringComparison.OrdinalIgnoreCase))
+                    _isDeviceRemembered = false;
+            }
         }
         catch (Exception ex) when (ex is PlatformNotSupportedException or NotSupportedException)
         {
@@ -563,6 +612,7 @@ public sealed class BitwardenApiClient : IDisposable
             _refreshToken = refreshToken;
             _loggedInEmail = email;
             _userKey = userKey;
+            _isDeviceRemembered = false;
             _rsaPrivateKey?.Dispose();
             _rsaPrivateKey = rsaPrivateKey;
             _orgKeyCache.Clear();
@@ -650,96 +700,276 @@ public sealed class BitwardenApiClient : IDisposable
             root.TryGetProperty("kdfParallelism", out var par) && par.ValueKind == JsonValueKind.Number ? par.GetInt32() : null);
     }
 
+    /// <summary>
+    /// Verifies that an unlocked session is still accepted by the server (issue #500), using the lightweight
+    /// <c>/api/accounts/revision-date</c> endpoint. Refreshes an expired access token silently if possible;
+    /// locks the vault (and raises <see cref="StatusChanged"/>) if the server refuses the session. Makes no
+    /// network call when the vault is already locked or logged out, and never throws on server errors.
+    /// </summary>
+    public async Task<BitwardenSessionCheck> VerifySessionAsync(CancellationToken ct = default)
+    {
+        var current = CheckStatus();
+        if (current != BitwardenAuthStatus.Unlocked)
+            return new BitwardenSessionCheck(current);
+
+        try
+        {
+            var (resp, _) = await SendAuthenticatedAsync(
+                () => new HttpRequestMessage(HttpMethod.Get, "api/accounts/revision-date"), ct).ConfigureAwait(false);
+            using (resp)
+            {
+                if (!resp.IsSuccessStatusCode)
+                {
+                    _logger.LogDebug("Bitwarden session check returned HTTP {StatusCode}.", (int)resp.StatusCode);
+                    return new BitwardenSessionCheck(CheckStatus(), VerifyUnavailableMessage);
+                }
+            }
+            return new BitwardenSessionCheck(CheckStatus());
+        }
+        catch (VaultUnavailableException)
+        {
+            return new BitwardenSessionCheck(CheckStatus());
+        }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested)
+        {
+            throw;
+        }
+        catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or InvalidOperationException)
+        {
+            _logger.LogDebug(ex, "Could not reach the Bitwarden server to verify the session.");
+            return new BitwardenSessionCheck(CheckStatus(), VerifyUnavailableMessage);
+        }
+    }
+
     /// <summary>Fetches and lightly parses <c>/api/sync</c> — ciphers and org memberships stay as raw EncStrings; decryption is the caller's job (<see cref="BitwardenProvider"/>), via <see cref="DecryptWithUserKey"/>/<see cref="TryGetOrganizationKey"/>.</summary>
     internal async Task<BitwardenSyncData> SyncAsync(CancellationToken ct = default)
     {
-        var userKey = _userKey ?? throw new InvalidOperationException("Not logged in.");
-
-        using var request = new HttpRequestMessage(HttpMethod.Get, "api/sync?excludeDomains=true");
-        request.Headers.Authorization = new System.Net.Http.Headers.AuthenticationHeaderValue("Bearer", _accessToken);
-        var resp = await _http.SendAsync(request, ct).ConfigureAwait(false);
-        resp.EnsureSuccessStatusCode();
-
-        using var doc = JsonDocument.Parse(await resp.Content.ReadAsStreamAsync(ct).ConfigureAwait(false));
-        var root = doc.RootElement;
-
-        var organizations = new List<BitwardenSyncOrganization>();
-        var hasProfile = root.TryGetProperty("profile", out var profile);
-        if (hasProfile) RestorePrivateKey(profile, userKey);
-        if (hasProfile && profile.TryGetProperty("organizations", out var orgs))
+        var (resp, userKey) = await SendAuthenticatedAsync(
+            () => new HttpRequestMessage(HttpMethod.Get, "api/sync?excludeDomains=true"), ct).ConfigureAwait(false);
+        using (resp)
         {
-            foreach (var org in orgs.EnumerateArray())
-            {
-                if (org.TryGetProperty("id", out var idProp) && org.TryGetProperty("key", out var keyProp) && keyProp.GetString() is { Length: > 0 } key)
-                    organizations.Add(new BitwardenSyncOrganization(idProp.GetString()!, key, GetOptionalString(org, "name")));
-            }
-        }
+            resp.EnsureSuccessStatusCode();
 
-        var ciphers = new List<BitwardenSyncCipher>();
-        if (root.TryGetProperty("ciphers", out var cipherArray))
-        {
-            foreach (var cipher in cipherArray.EnumerateArray())
+            using var doc = JsonDocument.Parse(await resp.Content.ReadAsStreamAsync(ct).ConfigureAwait(false));
+            var root = doc.RootElement;
+
+            var organizations = new List<BitwardenSyncOrganization>();
+            var hasProfile = root.TryGetProperty("profile", out var profile);
+            if (hasProfile) RestorePrivateKey(profile, userKey);
+            if (hasProfile && profile.TryGetProperty("organizations", out var orgs))
             {
-                var id = cipher.GetProperty("id").GetString()!;
-                var type = cipher.GetProperty("type").GetInt32();
-                var orgId = cipher.TryGetProperty("organizationId", out var o) ? o.GetString() : null;
-                var name = cipher.TryGetProperty("name", out var n) ? n.GetString() : null;
-                // Explicit JSON null for items without their own key; GetString() returns null for that.
-                var itemKey = cipher.TryGetProperty("key", out var k) && k.ValueKind == JsonValueKind.String ? k.GetString() : null;
-                string? username = null, password = null;
-                // Bitwarden's real /api/sync response includes a "login" key set to JSON null for
-                // every non-Login cipher type (secure notes, cards, identities) - only a genuine
-                // Login item's "login" is actually an object. TryGetProperty throws if called on a
-                // non-object element, so this has to check ValueKind before descending into it, even
-                // though BrowseAsync filters non-Login ciphers out right after this - that filtering
-                // happens too late to protect this parse.
-                if (cipher.TryGetProperty("login", out var login) && login.ValueKind == JsonValueKind.Object)
+                foreach (var org in orgs.EnumerateArray())
                 {
-                    username = login.TryGetProperty("username", out var u) ? u.GetString() : null;
-                    password = login.TryGetProperty("password", out var p) ? p.GetString() : null;
+                    if (org.TryGetProperty("id", out var idProp) && org.TryGetProperty("key", out var keyProp) && keyProp.GetString() is { Length: > 0 } key)
+                        organizations.Add(new BitwardenSyncOrganization(idProp.GetString()!, key, GetOptionalString(org, "name")));
                 }
-                // Same JSON-null guard as "login": "sshKey" is null on every item that isn't an SSH Key.
-                BitwardenSyncSshKey? sshKey = null;
-                if (cipher.TryGetProperty("sshKey", out var sk) && sk.ValueKind == JsonValueKind.Object)
-                {
-                    sshKey = new BitwardenSyncSshKey(
-                        GetOptionalString(sk, "privateKey"), GetOptionalString(sk, "publicKey"), GetOptionalString(sk, "keyFingerprint"));
-                }
-                var folderId = GetOptionalString(cipher, "folderId");
-                var collectionIds = new List<string>();
-                if (cipher.TryGetProperty("collectionIds", out var cids) && cids.ValueKind == JsonValueKind.Array)
-                {
-                    foreach (var cid in cids.EnumerateArray())
-                        if (cid.ValueKind == JsonValueKind.String) collectionIds.Add(cid.GetString()!);
-                }
-                // A live item has "deletedDate": null; a trashed one has the date it was trashed.
-                var inTrash = GetOptionalString(cipher, "deletedDate") is not null;
-                ciphers.Add(new BitwardenSyncCipher(id, type, orgId, name, username, password, itemKey, folderId, collectionIds, sshKey, inTrash));
             }
-        }
 
-        var folders = new List<BitwardenSyncFolder>();
-        if (root.TryGetProperty("folders", out var folderArray) && folderArray.ValueKind == JsonValueKind.Array)
-        {
-            foreach (var folder in folderArray.EnumerateArray())
+            var ciphers = new List<BitwardenSyncCipher>();
+            if (root.TryGetProperty("ciphers", out var cipherArray))
             {
-                if (GetOptionalString(folder, "id") is { } folderId)
-                    folders.Add(new BitwardenSyncFolder(folderId, GetOptionalString(folder, "name")));
+                foreach (var cipher in cipherArray.EnumerateArray())
+                {
+                    var id = cipher.GetProperty("id").GetString()!;
+                    var type = cipher.GetProperty("type").GetInt32();
+                    var orgId = cipher.TryGetProperty("organizationId", out var o) ? o.GetString() : null;
+                    var name = cipher.TryGetProperty("name", out var n) ? n.GetString() : null;
+                    // Explicit JSON null for items without their own key; GetString() returns null for that.
+                    var itemKey = cipher.TryGetProperty("key", out var k) && k.ValueKind == JsonValueKind.String ? k.GetString() : null;
+                    string? username = null, password = null;
+                    // Bitwarden's real /api/sync response includes a "login" key set to JSON null for
+                    // every non-Login cipher type (secure notes, cards, identities) - only a genuine
+                    // Login item's "login" is actually an object. TryGetProperty throws if called on a
+                    // non-object element, so this has to check ValueKind before descending into it, even
+                    // though BrowseAsync filters non-Login ciphers out right after this - that filtering
+                    // happens too late to protect this parse.
+                    if (cipher.TryGetProperty("login", out var login) && login.ValueKind == JsonValueKind.Object)
+                    {
+                        username = login.TryGetProperty("username", out var u) ? u.GetString() : null;
+                        password = login.TryGetProperty("password", out var p) ? p.GetString() : null;
+                    }
+                    // Same JSON-null guard as "login": "sshKey" is null on every item that isn't an SSH Key.
+                    BitwardenSyncSshKey? sshKey = null;
+                    if (cipher.TryGetProperty("sshKey", out var sk) && sk.ValueKind == JsonValueKind.Object)
+                    {
+                        sshKey = new BitwardenSyncSshKey(
+                            GetOptionalString(sk, "privateKey"), GetOptionalString(sk, "publicKey"), GetOptionalString(sk, "keyFingerprint"));
+                    }
+                    var folderId = GetOptionalString(cipher, "folderId");
+                    var collectionIds = new List<string>();
+                    if (cipher.TryGetProperty("collectionIds", out var cids) && cids.ValueKind == JsonValueKind.Array)
+                    {
+                        foreach (var cid in cids.EnumerateArray())
+                            if (cid.ValueKind == JsonValueKind.String) collectionIds.Add(cid.GetString()!);
+                    }
+                    // A live item has "deletedDate": null; a trashed one has the date it was trashed.
+                    var inTrash = GetOptionalString(cipher, "deletedDate") is not null;
+                    ciphers.Add(new BitwardenSyncCipher(id, type, orgId, name, username, password, itemKey, folderId, collectionIds, sshKey, inTrash));
+                }
             }
-        }
 
-        var collections = new List<BitwardenSyncCollection>();
-        if (root.TryGetProperty("collections", out var collectionArray) && collectionArray.ValueKind == JsonValueKind.Array)
-        {
-            foreach (var collection in collectionArray.EnumerateArray())
+            var folders = new List<BitwardenSyncFolder>();
+            if (root.TryGetProperty("folders", out var folderArray) && folderArray.ValueKind == JsonValueKind.Array)
             {
-                if (GetOptionalString(collection, "id") is { } collectionId && GetOptionalString(collection, "organizationId") is { } collectionOrgId)
-                    collections.Add(new BitwardenSyncCollection(collectionId, collectionOrgId, GetOptionalString(collection, "name")));
+                foreach (var folder in folderArray.EnumerateArray())
+                {
+                    if (GetOptionalString(folder, "id") is { } folderId)
+                        folders.Add(new BitwardenSyncFolder(folderId, GetOptionalString(folder, "name")));
+                }
             }
-        }
 
-        return new BitwardenSyncData(organizations, ciphers, folders, collections);
+            var collections = new List<BitwardenSyncCollection>();
+            if (root.TryGetProperty("collections", out var collectionArray) && collectionArray.ValueKind == JsonValueKind.Array)
+            {
+                foreach (var collection in collectionArray.EnumerateArray())
+                {
+                    if (GetOptionalString(collection, "id") is { } collectionId && GetOptionalString(collection, "organizationId") is { } collectionOrgId)
+                        collections.Add(new BitwardenSyncCollection(collectionId, collectionOrgId, GetOptionalString(collection, "name")));
+                }
+            }
+
+            return new BitwardenSyncData(organizations, ciphers, folders, collections);
+        }
     }
+
+    /// <summary>
+    /// Sends an authenticated vault API request, refreshing an expired access token once on 401 (issue #500).
+    /// Locks the vault and throws <see cref="VaultUnavailableException"/> when the session cannot be refreshed
+    /// or the server still rejects the refreshed token.
+    /// </summary>
+    private async Task<(HttpResponseMessage Response, byte[] UserKey)> SendAuthenticatedAsync(
+        Func<HttpRequestMessage> buildRequest, CancellationToken ct)
+    {
+        var (userKey, accessToken) = GetActiveSessionOrThrow();
+
+        var resp = await SendWithBearerAsync(buildRequest, accessToken, ct).ConfigureAwait(false);
+        if (resp.StatusCode != HttpStatusCode.Unauthorized)
+            return (resp, userKey);
+
+        resp.Dispose();
+        (userKey, accessToken) = await RefreshAfterUnauthorizedAsync(userKey, accessToken, ct).ConfigureAwait(false);
+
+        resp = await SendWithBearerAsync(buildRequest, accessToken, ct).ConfigureAwait(false);
+        if (resp.StatusCode != HttpStatusCode.Unauthorized)
+            return (resp, userKey);
+
+        resp.Dispose();
+        LockIfSameSession(userKey);
+        throw CreateUnavailableException(SessionExpiredMessage);
+    }
+
+    private async Task<HttpResponseMessage> SendWithBearerAsync(
+        Func<HttpRequestMessage> buildRequest, string? accessToken, CancellationToken ct)
+    {
+        using var request = buildRequest();
+        request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", accessToken);
+        return await _http.SendAsync(request, ct).ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// Refreshes the in-memory access token after a 401, serialised by <see cref="_refreshLock"/> so concurrent
+    /// requests share a single refresh grant. Re-persists a rotated refresh token only when this device was
+    /// already remembered.
+    /// </summary>
+    private async Task<(byte[] UserKey, string? AccessToken)> RefreshAfterUnauthorizedAsync(
+        byte[] failedUserKey, string? failedAccessToken, CancellationToken ct)
+    {
+        await _refreshLock.WaitAsync(ct).ConfigureAwait(false);
+        try
+        {
+            string? refreshToken;
+            byte[] currentUserKey;
+            lock (_sessionLock)
+            {
+                if (_userKey is null)
+                    throw CreateUnavailableException("Bitwarden vault is not unlocked.");
+                // Another call already refreshed the token (or the user re-logged in) while we waited.
+                if (!ReferenceEquals(_userKey, failedUserKey) || !string.Equals(_accessToken, failedAccessToken, StringComparison.Ordinal))
+                    return (_userKey, _accessToken);
+
+                currentUserKey = _userKey;
+                refreshToken = _refreshToken;
+            }
+
+            if (string.IsNullOrEmpty(refreshToken))
+            {
+                _logger.LogDebug("Bitwarden access token was rejected (401) and no refresh token is held; locking vault.");
+                LockIfSameSession(currentUserKey);
+                throw CreateUnavailableException(SessionExpiredMessage);
+            }
+
+            var (refreshed, failure) = await RefreshAccessTokenAsync(refreshToken, ct).ConfigureAwait(false);
+            ct.ThrowIfCancellationRequested();
+
+            if (refreshed is null)
+            {
+                if (failure == BitwardenAutoUnlockResult.ServerUnavailable)
+                    throw new InvalidOperationException(RefreshUnavailableMessage);
+
+                _logger.LogInformation("Bitwarden session refresh was refused; locking vault.");
+                LockIfSameSession(currentUserKey);
+                throw CreateUnavailableException(SessionExpiredMessage);
+            }
+
+            bool shouldRepersist;
+            byte[] activeUserKey;
+            string? activeAccessToken;
+            lock (_sessionLock)
+            {
+                if (_userKey is null)
+                    throw CreateUnavailableException("Bitwarden vault is not unlocked.");
+
+                if (ReferenceEquals(_userKey, currentUserKey))
+                {
+                    _accessToken = refreshed.AccessToken;
+                    if (refreshed.RefreshToken is not null)
+                        _refreshToken = refreshed.RefreshToken;
+                    shouldRepersist = _isDeviceRemembered && refreshed.RefreshToken is not null && refreshed.RefreshToken != refreshToken;
+                }
+                else
+                {
+                    // A password login replaced the session while the refresh was in flight; keep it.
+                    shouldRepersist = false;
+                }
+
+                activeUserKey = _userKey;
+                activeAccessToken = _accessToken;
+            }
+
+            if (shouldRepersist)
+            {
+                try
+                {
+                    await RememberThisDeviceAsync(ct).ConfigureAwait(false);
+                }
+                catch (InvalidOperationException ex)
+                {
+                    // Locked concurrently between releasing _sessionLock and writing the keychain.
+                    _logger.LogDebug(ex, "Skipped re-persisting rotated Bitwarden refresh token.");
+                }
+            }
+
+            return (activeUserKey, activeAccessToken);
+        }
+        finally
+        {
+            try { _refreshLock.Release(); }
+            catch (ObjectDisposedException) { }
+        }
+    }
+
+    private (byte[] UserKey, string? AccessToken) GetActiveSessionOrThrow()
+    {
+        lock (_sessionLock)
+        {
+            if (_userKey is null)
+                throw CreateUnavailableException("Bitwarden vault is not unlocked.");
+            return (_userKey, _accessToken);
+        }
+    }
+
+    private VaultUnavailableException CreateUnavailableException(string message) =>
+        new(CheckStatus() == BitwardenAuthStatus.Locked ? VaultProblem.BitwardenLocked : VaultProblem.BitwardenLoggedOut, message);
 
     /// <summary>A string property of a JSON object, or null if it's missing, JSON null, or not a string.</summary>
     private static string? GetOptionalString(JsonElement obj, string property) =>
@@ -797,5 +1027,6 @@ public sealed class BitwardenApiClient : IDisposable
     {
         _http.Dispose();
         _rsaPrivateKey?.Dispose();
+        _refreshLock.Dispose();
     }
 }

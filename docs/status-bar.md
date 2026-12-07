@@ -42,7 +42,13 @@ It's hidden when no external vault is chosen. The OS keychain, which is always o
 ### Bitwarden
 
 Bitwarden's state is held in memory, so the item follows it as soon as it changes: a login, an
-unlock, the automatic unlock at start-up, or Lock.
+unlock, the automatic unlock at start-up, Lock, or an expired session. When the server rejects an
+expired access token with 401, PolyTerm refreshes it automatically using the session's refresh token;
+if the server refuses the refresh (or no refresh token is held), the vault locks itself and the item
+switches to **Bitwarden: Locked** ([#500](https://github.com/pipedream-studios/PolyTerm/issues/500)).
+**Refresh Status** (in the item's menu or in **Vault Provider**) verifies an unlocked session against
+the server's `/api/accounts/revision-date` endpoint so an expired session is refreshed or detected
+immediately.
 
 | State | Text | Colour | Click | Menu |
 | --- | --- | --- | --- | --- |
