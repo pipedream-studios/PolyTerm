@@ -18,10 +18,10 @@
        through ILogger. Serilog.Extensions.Logging stays on the 10.x line to match the
        Microsoft.Extensions.Logging version above; its 11.x needs 11. -->
   <ItemGroup>
-    <PackageVersion Include="Serilog" Version="4.4.1" />
+    <PackageVersion Include="Serilog" Version="4.4.2" />
     <PackageVersion Include="Serilog.Extensions.Logging" Version="10.0.0" />
     <PackageVersion Include="Serilog.Sinks.Async" Version="2.1.0" />
-    <PackageVersion Include="Serilog.Sinks.File" Version="7.0.0" />
+    <PackageVersion Include="Serilog.Sinks.File" Version="8.0.0" />
   </ItemGroup>
 
   <!-- Storage -->
