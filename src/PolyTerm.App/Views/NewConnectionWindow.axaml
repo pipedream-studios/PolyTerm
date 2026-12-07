@@ -160,19 +160,22 @@
           </StackPanel>
         </StackPanel>
 
-        <!-- ─── Advanced tab: protocol-specific settings (RDP domain/drives, SSH key/X11, Web) ─── -->
+        <!-- ─── Advanced tab: protocol-specific settings (RDP domain/drives, RDP/VNC clipboard, SSH key/X11, Web) ─── -->
         <StackPanel IsVisible="{Binding AdvancedTabSelected}" Spacing="4">
           <StackPanel IsVisible="{Binding IsRdpSelected}">
             <TextBlock Text="Domain" FontSize="12" />
             <TextBox Text="{Binding Domain}"
                      PlaceholderText="(optional)"
                      Margin="0,2,0,12" />
+          </StackPanel>
 
-            <CheckBox Content="Share clipboard" IsChecked="{Binding ShareClipboard}"
-                      Margin="0,0,0,12"
-                      AutomationProperties.AutomationId="RdpShareClipboardCheckBox"
-                      ToolTip.Tip="Copy and paste text between this computer and the remote session. Turn it off to keep the two clipboards separate. Takes effect the next time you connect." />
+          <CheckBox Content="Share clipboard" IsChecked="{Binding ShareClipboard}"
+                    IsVisible="{Binding SupportsShareClipboard}"
+                    Margin="0,0,0,12"
+                    AutomationProperties.AutomationId="ShareClipboardCheckBox"
+                    ToolTip.Tip="Copy and paste text between this computer and the remote session. Turn it off to keep the two clipboards separate. Takes effect the next time you connect." />
 
+          <StackPanel IsVisible="{Binding IsRdpSelected}">
             <TextBlock Text="Shared Folders" FontSize="12"
                        ToolTip.Tip="Local folders the remote session can open. Each one shows up there as a drive named '&lt;share name&gt; on &lt;this computer&gt;'. Share nothing to turn drive redirection off." />
             <TextBlock Text="No folders shared."

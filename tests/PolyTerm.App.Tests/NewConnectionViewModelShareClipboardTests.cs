@@ -9,7 +9,7 @@ using Xunit;
 
 namespace PolyTerm.App.Tests;
 
-/// <summary>The RDP "Share clipboard" option (issue #390): on by default, with only "off" saved.</summary>
+/// <summary>The RDP/VNC "Share clipboard" option (issues #390, #393): on by default, with only "off" saved.</summary>
 public sealed class NewConnectionViewModelShareClipboardTests
 {
     private sealed class FakeComPortWatcher : IComPortWatcher
@@ -20,7 +20,9 @@ public sealed class NewConnectionViewModelShareClipboardTests
 #pragma warning restore CS0067
     }
 
-    private static (NewConnectionViewModel Vm, Func<ConnectionProfile?> Saved) MakeEditor(ConnectionProfile? existing = null)
+    private static (NewConnectionViewModel Vm, Func<ConnectionProfile?> Saved) MakeEditor(
+        ConnectionProfile? existing = null,
+        string initialProtocolId = "rdp")
     {
         ConnectionProfile? saved = null;
         var store = new Mock<IProfileStore>();
@@ -35,53 +37,65 @@ public sealed class NewConnectionViewModelShareClipboardTests
         rdp.Setup(d => d.DisplayName).Returns("RDP");
         rdp.Setup(d => d.DefaultPort).Returns(3389);
         rdp.Setup(d => d.IsAvailable(out reason)).Returns(true);
+        var vnc = new Mock<IProtocolDescriptor>();
+        vnc.Setup(d => d.Id).Returns("vnc");
+        vnc.Setup(d => d.DisplayName).Returns("VNC");
+        vnc.Setup(d => d.DefaultPort).Returns(5900);
+        vnc.Setup(d => d.IsAvailable(out reason)).Returns(true);
         var ssh = new Mock<IProtocolDescriptor>();
         ssh.Setup(d => d.Id).Returns("ssh");
         ssh.Setup(d => d.DisplayName).Returns("SSH");
         ssh.Setup(d => d.DefaultPort).Returns(22);
         ssh.Setup(d => d.IsAvailable(out reason)).Returns(true);
         var registry = new Mock<IProtocolRegistry>();
-        registry.Setup(r => r.All).Returns([rdp.Object, ssh.Object]);
+        registry.Setup(r => r.All).Returns([rdp.Object, vnc.Object, ssh.Object]);
         registry.Setup(r => r.Find(It.IsAny<string>())).Returns((IProtocolDescriptor?)null);
 
         var tree = new ConnectionTreeViewModel(store.Object, new Mock<ISessionManager>().Object, registry.Object, new FakeComPortWatcher());
         var vm = new NewConnectionViewModel(store.Object, tree, registry.Object, existing,
-            initialProtocolId: "rdp", credentialProviders: []);
+            initialProtocolId: initialProtocolId, credentialProviders: []);
         vm.Name = "win";
         vm.Host = "win.example.com";
         return (vm, () => saved);
     }
 
-    /// <summary>An existing RDP profile whose settings are the given JSON object, as stored on disk.</summary>
-    private static ConnectionProfile RdpProfile(string settingsJson) => new()
+    /// <summary>An existing profile whose settings are the given JSON object, as stored on disk.</summary>
+    private static ConnectionProfile Profile(string protocolId, string settingsJson) => new()
     {
-        Name = "win", Host = "win.example.com", ProtocolId = "rdp",
+        Name = "host", Host = "host.example.com", ProtocolId = protocolId,
         Settings = JsonSerializer.Deserialize<Dictionary<string, JsonElement>>(settingsJson)!,
     };
 
-    [AvaloniaFact]
-    public async Task ANewConnection_SharesTheClipboard_AndSavesNothingExtra()
+    [AvaloniaTheory]
+    [InlineData("rdp")]
+    [InlineData("vnc")]
+    public async Task ANewConnection_SharesTheClipboard_AndSavesNothingExtra(string protocolId)
     {
-        var (vm, saved) = MakeEditor();
+        var (vm, saved) = MakeEditor(initialProtocolId: protocolId);
 
+        vm.SupportsShareClipboard.Should().BeTrue();
         vm.ShareClipboard.Should().BeTrue();
         await vm.SaveCommand.ExecuteAsync(null);
 
         saved()!.Settings.Should().NotContainKey("shareClipboard");
     }
 
-    [AvaloniaFact]
-    public void AConnectionSavedBeforeTheOption_SharesTheClipboard()
+    [AvaloniaTheory]
+    [InlineData("rdp")]
+    [InlineData("vnc")]
+    public void AConnectionSavedBeforeTheOption_SharesTheClipboard(string protocolId)
     {
-        var (vm, _) = MakeEditor(RdpProfile("""{ "username": "rob" }"""));
+        var (vm, _) = MakeEditor(Profile(protocolId, """{ "username": "rob" }"""));
 
         vm.ShareClipboard.Should().BeTrue();
     }
 
-    [AvaloniaFact]
-    public async Task TurningItOff_IsSaved_AndStillOffWhenReopened()
+    [AvaloniaTheory]
+    [InlineData("rdp")]
+    [InlineData("vnc")]
+    public async Task TurningItOff_IsSaved_AndStillOffWhenReopened(string protocolId)
     {
-        var (vm, saved) = MakeEditor();
+        var (vm, saved) = MakeEditor(initialProtocolId: protocolId);
         vm.ShareClipboard = false;
 
         await vm.SaveCommand.ExecuteAsync(null);
@@ -91,10 +105,12 @@ public sealed class NewConnectionViewModelShareClipboardTests
         reopened.ShareClipboard.Should().BeFalse();
     }
 
-    [AvaloniaFact]
-    public async Task TurningItBackOn_RemovesTheSavedValue()
+    [AvaloniaTheory]
+    [InlineData("rdp")]
+    [InlineData("vnc")]
+    public async Task TurningItBackOn_RemovesTheSavedValue(string protocolId)
     {
-        var (vm, saved) = MakeEditor(RdpProfile("""{ "shareClipboard": false }"""));
+        var (vm, saved) = MakeEditor(Profile(protocolId, """{ "shareClipboard": false }"""));
         vm.ShareClipboard = true;
 
         await vm.SaveCommand.ExecuteAsync(null);
@@ -103,12 +119,13 @@ public sealed class NewConnectionViewModelShareClipboardTests
     }
 
     [AvaloniaFact]
-    public async Task ItIsOnlySavedForRdp()
+    public async Task ItIsOnlySavedForProtocolsThatSupportIt()
     {
         var (vm, saved) = MakeEditor();
         vm.ShareClipboard = false;
         vm.SelectedProtocol = vm.Protocols.Single(p => p.Id == "ssh");
 
+        vm.SupportsShareClipboard.Should().BeFalse();
         await vm.SaveCommand.ExecuteAsync(null);
 
         saved()!.Settings.Should().NotContainKey("shareClipboard");

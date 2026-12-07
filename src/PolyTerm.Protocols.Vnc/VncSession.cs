@@ -46,7 +46,8 @@ public sealed class VncSession : IProtocolSession
             var port     = _ctx.Profile.Port is > 0 ? _ctx.Profile.Port.Value : 5900;
             var password = _ctx.Credential?.Secret is { Length: > 0 } secret ? Encoding.UTF8.GetString(secret) : "";
 
-            var channel = new VncFramebufferChannel();
+            var shareClipboard = VncClipboard.IsShared(_ctx.Profile.Settings);
+            var channel = new VncFramebufferChannel(shareClipboard, _loggerFactory.CreateLogger<VncFramebufferChannel>());
             var client  = new VncClient(_loggerFactory, new VncProtocolImplementation());
 
             var parameters = new ConnectParameters
@@ -54,6 +55,7 @@ public sealed class VncSession : IProtocolSession
                 TransportParameters   = new TcpTransportParameters { Host = host, Port = port },
                 AuthenticationHandler = new PasswordAuthenticationHandler(password),
                 InitialRenderTarget   = channel,
+                InitialOutputHandler  = shareClipboard ? channel : null,
                 AllowSharedConnection = true,
                 // MarcusW.VncClient defaults to Q100 with 4:4:4 subsampling (None), which balloons
                 // anti-aliased text 5.8x-7.8x vs ZRLE under Tight encoding while only halving photo
