@@ -95,6 +95,22 @@ public sealed class McpServerTests
     }
 
     [Fact]
+    public async Task ToolsList_FramebufferResize_DescribesVncSupportRdpExclusionAndApproval()
+    {
+        var server = new McpServer(new FakePolyTermClient());
+
+        using var doc = await RunAndParseAsync(server, new { id = 1, method = "tools/list" });
+
+        var resize = doc.RootElement.GetProperty("result").GetProperty("tools")
+            .EnumerateArray().Single(t => t.GetProperty("name").GetString() == "framebuffer_resize");
+
+        var description = resize.GetProperty("description").GetString()!;
+        description.Should().Contain("VNC");
+        description.Should().Contain("Not supported for RDP");
+        description.Should().Contain("approval");
+    }
+
+    [Fact]
     public async Task ToolsList_SessionTools_AdvertiseIdAliasAndRequireOnlyTheOtherParams()
     {
         var server = new McpServer(new FakePolyTermClient());

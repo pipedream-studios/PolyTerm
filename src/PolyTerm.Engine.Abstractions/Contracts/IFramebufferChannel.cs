@@ -36,8 +36,11 @@ public interface IFramebufferChannel
     /// </summary>
     ValueTask SendCtrlAltDeleteAsync(CancellationToken ct = default);
 
-    /// <summary>Requests the remote desktop resize to the given dimensions.</summary>
-    ValueTask ResizeAsync(int width, int height, CancellationToken ct = default);
+    /// <summary>
+    /// Requests the remote desktop resize to the given dimensions, returning whether a resize request
+    /// was actually sent (and a reason when it could not be).
+    /// </summary>
+    ValueTask<FramebufferResizeResult> ResizeAsync(int width, int height, CancellationToken ct = default);
 
     /// <summary>Pushes local clipboard content to the remote session.</summary>
     ValueTask SendClipboardAsync(ClipboardPayload payload, CancellationToken ct = default);

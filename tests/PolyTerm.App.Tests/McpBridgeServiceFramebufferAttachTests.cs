@@ -36,6 +36,7 @@ public sealed class McpBridgeServiceFramebufferAttachTests
         public List<(PointerEvent Event, DateTime At)> PointerEvents { get; } = [];
         public List<KeyEvent> KeyEvents { get; } = [];
         public (int Width, int Height)? LastResize { get; private set; }
+        public FramebufferResizeResult NextResizeResult { get; set; } = FramebufferResizeResult.RequestSent;
 
         private byte[]? _snapshot =
         [
@@ -55,10 +56,10 @@ public sealed class McpBridgeServiceFramebufferAttachTests
             return ValueTask.CompletedTask;
         }
 
-        public ValueTask ResizeAsync(int width, int height, CancellationToken ct = default)
+        public ValueTask<FramebufferResizeResult> ResizeAsync(int width, int height, CancellationToken ct = default)
         {
             LastResize = (width, height);
-            return ValueTask.CompletedTask;
+            return ValueTask.FromResult(NextResizeResult);
         }
 
         public ValueTask SendClipboardAsync(ClipboardPayload payload, CancellationToken ct = default) => ValueTask.CompletedTask;
@@ -244,9 +245,24 @@ public sealed class McpBridgeServiceFramebufferAttachTests
         await using var __ = cleanup;
 
         await h.Call.CallAsync("attach_start", new { session_id = h.Session.SessionId.ToString() }, ct);
-        await h.Call.CallAsync("attach_framebuffer_resize", new { session_id = h.Session.SessionId.ToString(), width = 1024, height = 768 }, ct);
+        var result = await h.Call.CallAsync("attach_framebuffer_resize", new { session_id = h.Session.SessionId.ToString(), width = 1024, height = 768 }, ct);
 
+        result.GetProperty("sent").GetBoolean().Should().BeTrue();
         h.Channel.LastResize.Should().Be((1024, 768));
+    }
+
+    [AvaloniaFact]
+    public async Task AttachFramebufferResize_FailsClearly_WhenTheChannelReportsNotSent()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var (h, cleanup) = await StartAsync(Mock.Of<IApprovalGate>(MockBehavior.Strict), "rdp", ct);
+        await using var __ = cleanup;
+        h.Channel.NextResizeResult = FramebufferResizeResult.NotSent("RDP sessions do not support dynamic desktop resizing yet.");
+
+        await h.Call.CallAsync("attach_start", new { session_id = h.Session.SessionId.ToString() }, ct);
+        var act = () => h.Call.CallAsync("attach_framebuffer_resize", new { session_id = h.Session.SessionId.ToString(), width = 1024, height = 768 }, ct);
+
+        await act.Should().ThrowAsync<InvalidOperationException>().WithMessage("*RDP sessions do not support dynamic desktop resizing*");
     }
 
     [AvaloniaFact]

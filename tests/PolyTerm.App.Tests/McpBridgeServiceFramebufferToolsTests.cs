@@ -36,6 +36,7 @@ public sealed class McpBridgeServiceFramebufferToolsTests
         public List<(PointerEvent Event, DateTime At)> PointerEvents { get; } = [];
         public List<KeyEvent> KeyEvents { get; } = [];
         public (int Width, int Height)? LastResize { get; private set; }
+        public FramebufferResizeResult NextResizeResult { get; set; } = FramebufferResizeResult.RequestSent;
 
         public ValueTask SendPointerAsync(PointerEvent e, CancellationToken ct = default)
         {
@@ -49,10 +50,10 @@ public sealed class McpBridgeServiceFramebufferToolsTests
             return ValueTask.CompletedTask;
         }
 
-        public ValueTask ResizeAsync(int width, int height, CancellationToken ct = default)
+        public ValueTask<FramebufferResizeResult> ResizeAsync(int width, int height, CancellationToken ct = default)
         {
             LastResize = (width, height);
-            return ValueTask.CompletedTask;
+            return ValueTask.FromResult(NextResizeResult);
         }
 
         public ValueTask SendClipboardAsync(ClipboardPayload payload, CancellationToken ct = default) => ValueTask.CompletedTask;
@@ -245,9 +246,12 @@ public sealed class McpBridgeServiceFramebufferToolsTests
     }
 
     [Fact]
-    public async Task FramebufferResize_CallsResizeAsync_AndIsNotGated()
+    public async Task FramebufferResize_CallsResizeAsync_GoesThroughTheApprovalGate_AndReportsSent()
     {
-        var (service, sessions, pipeName) = MakeService(Mock.Of<IApprovalGate>(MockBehavior.Strict));
+        var gate = new Mock<IApprovalGate>();
+        gate.Setup(g => g.CheckAsync(McpAction.FramebufferResize, It.IsAny<ConnectionProfile>(), It.IsAny<string>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(ApprovalDecision.ByPolicy("Allow"));
+        var (service, sessions, pipeName) = MakeService(gate.Object);
         var channel = new FakeFramebufferChannel();
         var session = new FakeGraphicalSession { Profile = new ConnectionProfile { Name = "vnc-box", ProtocolId = "vnc" }, Framebuffer = channel };
         try
@@ -258,8 +262,99 @@ public sealed class McpBridgeServiceFramebufferToolsTests
 
             var root = await CallAsync(pipeName, "framebuffer_resize", new { session_id = session.SessionId.ToString(), width = 1024, height = 768 });
 
-            root.TryGetProperty("error", out _).Should().BeFalse("resize should succeed without needing the (strict, unconfigured) approval gate at all");
+            root.TryGetProperty("error", out _).Should().BeFalse();
+            var result = root.GetProperty("result");
+            result.GetProperty("ok").GetBoolean().Should().BeTrue();
+            result.GetProperty("sent").GetBoolean().Should().BeTrue();
+            result.GetProperty("width").GetInt32().Should().Be(1024);
+            result.GetProperty("height").GetInt32().Should().Be(768);
+            result.GetProperty("approval").GetProperty("policy").GetString().Should().Be("Allow");
             channel.LastResize.Should().Be((1024, 768));
+            gate.Verify(g => g.CheckAsync(McpAction.FramebufferResize, It.IsAny<ConnectionProfile>(), "resize to 1024x768", It.IsAny<CancellationToken>()), Times.Once);
+        }
+        finally { await service.DisposeAsync(); }
+    }
+
+    [Theory]
+    [MemberData(nameof(Denials))]
+    public async Task FramebufferResize_IsDenied_WhenTheApprovalGateRefuses_AndNeverCallsResizeAsync(string kind, string reason)
+    {
+        var decision = kind switch
+        {
+            "user" => ApprovalDecision.ByUser(false),
+            "deny" => ApprovalDecision.ByPolicy("Deny"),
+            _      => ApprovalDecision.NoWindowToPrompt,
+        };
+        var gate = new Mock<IApprovalGate>();
+        gate.Setup(g => g.CheckAsync(McpAction.FramebufferResize, It.IsAny<ConnectionProfile>(), It.IsAny<string>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(decision);
+        var (service, sessions, pipeName) = MakeService(gate.Object);
+        var channel = new FakeFramebufferChannel();
+        var session = new FakeGraphicalSession { Profile = new ConnectionProfile { Name = "vnc-box", ProtocolId = "vnc" }, Framebuffer = channel };
+        try
+        {
+            service.Start();
+            await Task.Delay(200, TestContext.Current.CancellationToken);
+            sessions.Raise(s => s.SessionOpened += null, new SessionEventArgs { Session = session });
+
+            var root = await CallAsync(pipeName, "framebuffer_resize", new { session_id = session.SessionId.ToString(), width = 1024, height = 768 });
+
+            root.TryGetProperty("error", out var error).Should().BeTrue();
+            error.GetString().Should().Be($"Denied by MCP approval policy for 'vnc-box': {reason}.");
+            channel.LastResize.Should().BeNull("a denied resize must never reach the channel");
+        }
+        finally { await service.DisposeAsync(); }
+    }
+
+    [Fact]
+    public async Task FramebufferResize_ReturnsError_WhenTheChannelReportsNotSent()
+    {
+        var gate = new Mock<IApprovalGate>();
+        gate.Setup(g => g.CheckAsync(McpAction.FramebufferResize, It.IsAny<ConnectionProfile>(), It.IsAny<string>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(ApprovalDecision.ByPolicy("Allow"));
+        var (service, sessions, pipeName) = MakeService(gate.Object);
+        var channel = new FakeFramebufferChannel
+        {
+            NextResizeResult = FramebufferResizeResult.NotSent("RDP sessions do not support dynamic desktop resizing yet."),
+        };
+        var session = new FakeGraphicalSession { Profile = new ConnectionProfile { Name = "rdp-box", ProtocolId = "rdp" }, Framebuffer = channel };
+        try
+        {
+            service.Start();
+            await Task.Delay(200, TestContext.Current.CancellationToken);
+            sessions.Raise(s => s.SessionOpened += null, new SessionEventArgs { Session = session });
+
+            var root = await CallAsync(pipeName, "framebuffer_resize", new { session_id = session.SessionId.ToString(), width = 1024, height = 768 });
+
+            root.TryGetProperty("error", out var error).Should().BeTrue();
+            error.GetString().Should().Contain("RDP sessions do not support dynamic desktop resizing");
+        }
+        finally { await service.DisposeAsync(); }
+    }
+
+    [Theory]
+    [InlineData(0, 768)]
+    [InlineData(1024, 0)]
+    [InlineData(-100, 768)]
+    public async Task FramebufferResize_ReturnsError_ForNonPositiveDimensions(int width, int height)
+    {
+        var gate = new Mock<IApprovalGate>();
+        gate.Setup(g => g.CheckAsync(McpAction.FramebufferResize, It.IsAny<ConnectionProfile>(), It.IsAny<string>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(ApprovalDecision.ByPolicy("Allow"));
+        var (service, sessions, pipeName) = MakeService(gate.Object);
+        var channel = new FakeFramebufferChannel();
+        var session = new FakeGraphicalSession { Profile = new ConnectionProfile { Name = "vnc-box", ProtocolId = "vnc" }, Framebuffer = channel };
+        try
+        {
+            service.Start();
+            await Task.Delay(200, TestContext.Current.CancellationToken);
+            sessions.Raise(s => s.SessionOpened += null, new SessionEventArgs { Session = session });
+
+            var root = await CallAsync(pipeName, "framebuffer_resize", new { session_id = session.SessionId.ToString(), width, height });
+
+            root.TryGetProperty("error", out var error).Should().BeTrue();
+            error.GetString().Should().Contain("positive");
+            channel.LastResize.Should().BeNull();
         }
         finally { await service.DisposeAsync(); }
     }

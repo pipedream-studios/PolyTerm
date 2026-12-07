@@ -177,33 +177,55 @@ internal sealed class VncFramebufferChannel : IFramebufferChannel, IRenderTarget
     }
 
     /// <summary>
-    /// Best-effort: sends <c>SetDesktopSizeMessage</c>, which not every VNC server honors (it's an
-    /// optional RFB extension) — swallows failures the same way RDP's own live-resize does, a server
-    /// that doesn't support it just keeps its current resolution, no worse than before. Only handles
-    /// the single-screen case (resizes that one screen to the new size); a multi-monitor VNC layout
-    /// is left unchanged rather than guessed at — out of scope for a first rung.
+    /// Requests a single-screen desktop resize via RFB <c>SetDesktopSize</c> (the optional
+    /// <c>ExtendedDesktopSize</c> extension). Reports whether a request was actually queued, returning
+    /// <see cref="FramebufferResizeResult.NotSent"/> when dimensions are out of RFB's 16-bit range,
+    /// when disconnected, when the server has not advertised <c>ExtendedDesktopSize</c>, when the
+    /// desktop does not have exactly one screen, or when queuing fails as the connection closes. Even
+    /// when sent, the server may still refuse or ignore the request.
     /// </summary>
-    public ValueTask ResizeAsync(int width, int height, CancellationToken ct = default)
+    public ValueTask<FramebufferResizeResult> ResizeAsync(int width, int height, CancellationToken ct = default)
     {
+        if (width is < 1 or > ushort.MaxValue || height is < 1 or > ushort.MaxValue)
+            return ValueTask.FromResult(FramebufferResizeResult.NotSent(
+                $"Invalid desktop size {width}x{height} — width and height must be between 1 and {ushort.MaxValue}."));
+
         var connection = Connection;
-        if (connection is null) return ValueTask.CompletedTask;
+        if (connection is null || connection.ConnectionState != ConnectionState.Connected)
+            return ValueTask.FromResult(FramebufferResizeResult.NotSent("VNC session is not connected."));
+
+        if (!connection.DesktopIsResizable)
+            return ValueTask.FromResult(FramebufferResizeResult.NotSent(
+                "The VNC server does not support dynamic desktop resizing (ExtendedDesktopSize)."));
+
+        var layout = connection.RemoteFramebufferLayout;
+        if (layout.Count == 0)
+            return ValueTask.FromResult(FramebufferResizeResult.NotSent(
+                "The VNC server has not reported a screen layout yet."));
+        if (layout.Count != 1)
+            return ValueTask.FromResult(FramebufferResizeResult.NotSent(
+                $"VNC resize only supports single-screen desktops (this session has {layout.Count} screens)."));
+
+        var newSize = new Size(width, height);
+        var message = new SetDesktopSizeMessage((currentSize, currentLayout) =>
+        {
+            if (currentLayout.Count != 1) return (currentSize, currentLayout);
+            var screen = currentLayout.Single();
+            var resized = new Screen(screen.Id, new Rectangle(Position.Origin, newSize), screen.Flags);
+            return (newSize, ImmutableHashSet.Create(resized));
+        });
+
         try
         {
-            var newSize = new Size(width, height);
-            var message = new SetDesktopSizeMessage((currentSize, currentLayout) =>
-            {
-                if (currentLayout.Count != 1) return (currentSize, currentLayout);
-                var screen = currentLayout.Single();
-                var resized = new Screen(screen.Id, new Rectangle(Position.Origin, newSize), screen.Flags);
-                return (newSize, ImmutableHashSet.Create(resized));
-            });
-            connection.EnqueueMessage(message, ct);
+            if (!connection.EnqueueMessage(message, ct))
+                return ValueTask.FromResult(FramebufferResizeResult.NotSent("VNC session has no active connection to send the resize request on."));
         }
-        catch (Exception)
+        catch (Exception ex) when (ex is InvalidOperationException or NullReferenceException)
         {
-            // Not supported by this server, or no screen layout known yet — ignore.
+            return ValueTask.FromResult(FramebufferResizeResult.NotSent($"Could not queue VNC resize request: {ex.Message}"));
         }
-        return ValueTask.CompletedTask;
+
+        return ValueTask.FromResult(FramebufferResizeResult.RequestSent);
     }
 
     /// <summary>No-op — see <see cref="ClipboardReceived"/>.</summary>
