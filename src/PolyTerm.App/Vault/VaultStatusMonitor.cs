@@ -38,6 +38,7 @@ public sealed partial class VaultStatusMonitor : ObservableObject, IVaultStatusS
     private DateTimeOffset? _checkedAt;
     private DateTimeOffset? _lastKeePassCheckStarted;
     private Task? _keePassCheck;
+    private Task? _bitwardenCheck;
 
     /// <param name="activeProvider">The provider this run uses: "None", "KeePass" or "Bitwarden".</param>
     /// <param name="savedProvider">Reads the provider in settings now, to tell when a restart is pending.</param>
@@ -134,14 +135,51 @@ public sealed partial class VaultStatusMonitor : ObservableObject, IVaultStatusS
     public Task StartAsync() => CheckKeePassAsync(announce: false);
 
     /// <summary>
-    /// Reads everything again, checking KeePass now: for Refresh Status and after a vault action. The user did this,
-    /// so what it finds gets no notice. A check already running is let finish first, so the result is read after the action.
+    /// Reads everything again, checking KeePass now and (when <paramref name="verifyBitwarden"/> is true,
+    /// issue #500) verifying an unlocked Bitwarden session against the server: for Refresh Status and after
+    /// a vault action. The user did this, so what it finds gets no notice. A check already running is let
+    /// finish first, so the result is read after the action.
     /// </summary>
-    public async Task RefreshAsync()
+    public async Task RefreshAsync(bool verifyBitwarden = true)
     {
         Update();
+        if (verifyBitwarden && _bitwarden is not null && _bitwarden.CheckStatus() == BitwardenAuthStatus.Unlocked)
+        {
+            if (_bitwardenCheck is { IsCompleted: false } runningBw) await runningBw.ConfigureAwait(true);
+            await VerifyBitwardenAsync().ConfigureAwait(true);
+        }
         if (_keePassCheck is { IsCompleted: false } running) await running.ConfigureAwait(true);
         await CheckKeePassAsync(announce: false).ConfigureAwait(true);
+    }
+
+    private Task VerifyBitwardenAsync()
+    {
+        if (_bitwarden is null || _disposed.IsCancellationRequested) return Task.CompletedTask;
+        if (_bitwardenCheck is { IsCompleted: false } running) return running;
+
+        return _bitwardenCheck = RunBitwardenVerifyAsync(_bitwarden);
+    }
+
+    private async Task RunBitwardenVerifyAsync(BitwardenApiClient bitwarden)
+    {
+        try
+        {
+            await bitwarden.VerifySessionAsync(_disposed.Token).ConfigureAwait(true);
+        }
+        catch (OperationCanceledException) when (_disposed.IsCancellationRequested)
+        {
+            return;
+        }
+        catch (Exception ex)
+        {
+            _logger?.LogDebug(ex, "Bitwarden session verification failed.");
+        }
+
+        _post(() =>
+        {
+            if (_disposed.IsCancellationRequested) return;
+            Update();
+        });
     }
 
     /// <summary>The window gained focus: checks KeePass, unless a check started less than <see cref="FocusCheckInterval"/> ago.</summary>

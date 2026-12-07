@@ -1099,6 +1099,282 @@ public sealed class BitwardenApiClientTests
         });
     }
 
+    // ----- mid-session token expiry, refresh, and session verification (issue #500) -----
+
+    [Fact]
+    public async Task ResolveAsync_WhenAccessTokenExpires_RefreshesSilentlyAndResolvesCredential()
+    {
+        var (userKey, keyEncString) = BuildUserKeyEncString();
+        using var server = new FakeVaultwardenServer();
+        server.TokenResponseBody = $$"""{"access_token":"initial-token","refresh_token":"initial-refresh","Key":"{{keyEncString}}"}""";
+        server.RefreshResponseBody = """{"access_token":"refreshed-token","refresh_token":"rotated-refresh"}""";
+        server.SyncResponseBody = $$"""
+            {
+              "profile": { "organizations": [] },
+              "ciphers": [
+                { "id": "ssh-1", "type": 1, "name": "{{EncryptForTest("Server", userKey)}}",
+                  "login": { "username": "{{EncryptForTest("ops", userKey)}}", "password": "{{EncryptForTest("s3cr3t", userKey)}}" } }
+              ]
+            }
+            """;
+
+        using var client = MakeClient(server.BaseUrl);
+        (await client.LoginAsync(Email, MasterPassword, null, TestContext.Current.CancellationToken)).Success.Should().BeTrue();
+
+        // Expire the original access token so /api/sync answers 401 until the client refreshes.
+        server.RequiredAccessToken = "refreshed-token";
+
+        var provider = MakeProvider(client);
+        using var cred = await provider.ResolveAsync(
+            new CredentialReference { ProviderId = BitwardenProvider.Id, ItemRef = "ssh-1" },
+            TestContext.Current.CancellationToken);
+
+        cred.Username.Should().Be("ops");
+        Encoding.UTF8.GetString(cred.Secret!).Should().Be("s3cr3t");
+        client.CheckStatus().Should().Be(BitwardenAuthStatus.Unlocked);
+        server.RefreshCallCount.Should().Be(1);
+        server.SyncCallCount.Should().Be(2, "initial 401 followed by one retry with the fresh token");
+        server.LastRefreshTokenReceived.Should().Be("initial-refresh");
+
+        // A subsequent resolve reuses the refreshed access token without another refresh call.
+        using var second = await provider.ResolveAsync(
+            new CredentialReference { ProviderId = BitwardenProvider.Id, ItemRef = "ssh-1" },
+            TestContext.Current.CancellationToken);
+        second.Username.Should().Be("ops");
+        server.RefreshCallCount.Should().Be(1);
+    }
+
+    [Fact]
+    public async Task SyncAsync_WhenRefreshTokenRotates_UsesTheRotatedTokenOnTheNextExpiry()
+    {
+        var (_, keyEncString) = BuildUserKeyEncString();
+        using var server = new FakeVaultwardenServer();
+        server.TokenResponseBody = $$"""{"access_token":"token-1","refresh_token":"refresh-1","Key":"{{keyEncString}}"}""";
+
+        using var client = MakeClient(server.BaseUrl);
+        (await client.LoginAsync(Email, MasterPassword, null, TestContext.Current.CancellationToken)).Success.Should().BeTrue();
+
+        server.RequiredAccessToken = "token-2";
+        server.RefreshResponseBody = """{"access_token":"token-2","refresh_token":"refresh-2"}""";
+        await client.SyncAsync(TestContext.Current.CancellationToken);
+        server.LastRefreshTokenReceived.Should().Be("refresh-1");
+
+        server.RequiredAccessToken = "token-3";
+        server.RefreshResponseBody = """{"access_token":"token-3","refresh_token":"refresh-3"}""";
+        await client.SyncAsync(TestContext.Current.CancellationToken);
+        server.LastRefreshTokenReceived.Should().Be("refresh-2");
+        server.RefreshCallCount.Should().Be(2);
+    }
+
+    [Fact]
+    public async Task SyncAsync_ConcurrentCallsHitting401_ShareOneRefreshGrant()
+    {
+        var (_, keyEncString) = BuildUserKeyEncString();
+        using var server = new FakeVaultwardenServer();
+        server.TokenResponseBody = $$"""{"access_token":"expired-token","refresh_token":"single-use-refresh","Key":"{{keyEncString}}"}""";
+        server.RefreshResponseBody = """{"access_token":"fresh-token","refresh_token":"next-refresh"}""";
+        server.RequiredAccessToken = "fresh-token";
+        var releaseRefresh = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        server.HoldRefreshUntil = releaseRefresh.Task;
+
+        using var client = MakeClient(server.BaseUrl);
+        (await client.LoginAsync(Email, MasterPassword, null, TestContext.Current.CancellationToken)).Success.Should().BeTrue();
+
+        var first = client.SyncAsync(TestContext.Current.CancellationToken);
+        await server.RefreshRequested.WaitAsync(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken);
+        var second = client.SyncAsync(TestContext.Current.CancellationToken);
+        await Task.Delay(50, TestContext.Current.CancellationToken);
+        releaseRefresh.SetResult();
+
+        await Task.WhenAll(first, second);
+
+        server.RefreshCallCount.Should().Be(1, "concurrent 401s must not race on a single-use rotated refresh token");
+        client.CheckStatus().Should().Be(BitwardenAuthStatus.Unlocked);
+    }
+
+    [Fact]
+    public async Task ResolveAsync_WhenRefreshIsRefused_LocksTheVault_RaisesStatusChanged_AndThrowsVaultUnavailableException()
+    {
+        var (_, keyEncString) = BuildUserKeyEncString();
+        using var server = new FakeVaultwardenServer();
+        server.TokenResponseBody = $$"""{"access_token":"expired-token","refresh_token":"revoked-refresh","Key":"{{keyEncString}}"}""";
+        server.RequiredAccessToken = "unobtainable";
+        server.RefreshStatusCode = (int)HttpStatusCode.BadRequest;
+        server.RefreshResponseBody = """{"error":"invalid_grant"}""";
+
+        using var client = MakeClient(server.BaseUrl);
+        (await client.LoginAsync(Email, MasterPassword, null, TestContext.Current.CancellationToken)).Success.Should().BeTrue();
+        var seen = new List<BitwardenAuthStatus>();
+        client.StatusChanged += (_, _) => seen.Add(client.CheckStatus());
+
+        var provider = MakeProvider(client);
+        var ex = await provider.Invoking(p => p.ResolveAsync(
+                new CredentialReference { ProviderId = BitwardenProvider.Id, ItemRef = "any" },
+                TestContext.Current.CancellationToken))
+            .Should().ThrowAsync<VaultUnavailableException>();
+
+        ex.Which.Problem.Should().Be(VaultProblem.BitwardenLocked);
+        ex.Which.Message.Should().Contain("Bitwarden").And.Contain("expired");
+        client.CheckStatus().Should().Be(BitwardenAuthStatus.Locked);
+        client.AccountEmail.Should().Be(Email, "locking keeps the account email so Unlock only asks for the master password");
+        seen.Should().Equal(BitwardenAuthStatus.Locked);
+    }
+
+    [Fact]
+    public async Task ResolveAsync_WhenNoRefreshTokenIsHeld_AndAccessTokenExpires_LocksTheVault_AndThrowsVaultUnavailableException()
+    {
+        var (_, keyEncString) = BuildUserKeyEncString();
+        using var server = new FakeVaultwardenServer();
+        server.TokenResponseBody = $$"""{"access_token":"expired-token","Key":"{{keyEncString}}"}""";
+        server.RequiredAccessToken = "fresh-token";
+
+        using var client = MakeClient(server.BaseUrl);
+        (await client.LoginAsync(Email, MasterPassword, null, TestContext.Current.CancellationToken)).Success.Should().BeTrue();
+
+        var provider = MakeProvider(client);
+        var ex = await provider.Invoking(p => p.ResolveAsync(
+                new CredentialReference { ProviderId = BitwardenProvider.Id, ItemRef = "any" },
+                TestContext.Current.CancellationToken))
+            .Should().ThrowAsync<VaultUnavailableException>();
+
+        ex.Which.Problem.Should().Be(VaultProblem.BitwardenLocked);
+        client.CheckStatus().Should().Be(BitwardenAuthStatus.Locked);
+        server.RefreshCallCount.Should().Be(0);
+    }
+
+    [Fact]
+    public async Task ResolveAsync_WhenRefreshedAccessTokenIsStillRejectedWith401_LocksWithoutLooping()
+    {
+        var (_, keyEncString) = BuildUserKeyEncString();
+        using var server = new FakeVaultwardenServer();
+        server.TokenResponseBody = $$"""{"access_token":"expired-token","refresh_token":"refresh-1","Key":"{{keyEncString}}"}""";
+        server.RefreshResponseBody = """{"access_token":"still-rejected-token","refresh_token":"refresh-2"}""";
+        server.RequiredAccessToken = "never-matches";
+
+        using var client = MakeClient(server.BaseUrl);
+        (await client.LoginAsync(Email, MasterPassword, null, TestContext.Current.CancellationToken)).Success.Should().BeTrue();
+
+        var provider = MakeProvider(client);
+        var ex = await provider.Invoking(p => p.ResolveAsync(
+                new CredentialReference { ProviderId = BitwardenProvider.Id, ItemRef = "any" },
+                TestContext.Current.CancellationToken))
+            .Should().ThrowAsync<VaultUnavailableException>();
+
+        ex.Which.Problem.Should().Be(VaultProblem.BitwardenLocked);
+        client.CheckStatus().Should().Be(BitwardenAuthStatus.Locked);
+        server.RefreshCallCount.Should().Be(1);
+        server.SyncCallCount.Should().Be(2);
+    }
+
+    [Fact]
+    public async Task ResolveAsync_WhenRefreshHitsServerError_LeavesVaultUnlocked_AndReportsUnreachable()
+    {
+        var (_, keyEncString) = BuildUserKeyEncString();
+        using var server = new FakeVaultwardenServer();
+        server.TokenResponseBody = $$"""{"access_token":"expired-token","refresh_token":"refresh-1","Key":"{{keyEncString}}"}""";
+        server.RequiredAccessToken = "fresh-token";
+        server.RefreshStatusCode = (int)HttpStatusCode.ServiceUnavailable;
+        server.RefreshResponseBody = "";
+
+        using var client = MakeClient(server.BaseUrl);
+        (await client.LoginAsync(Email, MasterPassword, null, TestContext.Current.CancellationToken)).Success.Should().BeTrue();
+
+        var provider = MakeProvider(client);
+        var ex = await provider.Invoking(p => p.ResolveAsync(
+                new CredentialReference { ProviderId = BitwardenProvider.Id, ItemRef = "any" },
+                TestContext.Current.CancellationToken))
+            .Should().ThrowAsync<InvalidOperationException>();
+
+        ex.Which.Should().NotBeOfType<VaultUnavailableException>("a server outage shouldn't prompt for the master password");
+        ex.Which.Message.Should().Contain("Bitwarden");
+        client.CheckStatus().Should().Be(BitwardenAuthStatus.Unlocked, "a transient 5xx must not discard the user's session");
+    }
+
+    [Fact]
+    public async Task VerifySessionAsync_RefreshesAnExpiredToken_LocksWhenRefused_AndReportsServerErrorsWithoutLocking()
+    {
+        var (_, keyEncString) = BuildUserKeyEncString();
+        using var server = new FakeVaultwardenServer();
+        server.TokenResponseBody = $$"""{"access_token":"token-1","refresh_token":"refresh-1","Key":"{{keyEncString}}"}""";
+
+        using var client = MakeClient(server.BaseUrl);
+
+        // Logged out: no network call.
+        var loggedOut = await client.VerifySessionAsync(TestContext.Current.CancellationToken);
+        loggedOut.Status.Should().Be(BitwardenAuthStatus.Unauthenticated);
+        loggedOut.Error.Should().BeNull();
+        server.RevisionDateCallCount.Should().Be(0);
+
+        (await client.LoginAsync(Email, MasterPassword, null, TestContext.Current.CancellationToken)).Success.Should().BeTrue();
+
+        // Expired token with working refresh: silently refreshes and stays unlocked.
+        server.RequiredAccessToken = "token-2";
+        server.RefreshResponseBody = """{"access_token":"token-2","refresh_token":"refresh-2"}""";
+        var refreshed = await client.VerifySessionAsync(TestContext.Current.CancellationToken);
+        refreshed.Status.Should().Be(BitwardenAuthStatus.Unlocked);
+        refreshed.Error.Should().BeNull();
+        server.RefreshCallCount.Should().Be(1);
+
+        // Transient server error on revision-date: reports error without locking.
+        server.RevisionDateStatusCode = (int)HttpStatusCode.ServiceUnavailable;
+        var unavailable = await client.VerifySessionAsync(TestContext.Current.CancellationToken);
+        unavailable.Status.Should().Be(BitwardenAuthStatus.Unlocked);
+        unavailable.Error.Should().Contain("Could not reach");
+
+        // Expired token with refused refresh: locks the vault and raises StatusChanged.
+        server.RevisionDateStatusCode = 200;
+        server.RequiredAccessToken = "token-3";
+        server.RefreshStatusCode = (int)HttpStatusCode.BadRequest;
+        var statusChanges = new List<BitwardenAuthStatus>();
+        client.StatusChanged += (_, _) => statusChanges.Add(client.CheckStatus());
+
+        var expired = await client.VerifySessionAsync(TestContext.Current.CancellationToken);
+        expired.Status.Should().Be(BitwardenAuthStatus.Locked);
+        expired.Error.Should().BeNull();
+        client.CheckStatus().Should().Be(BitwardenAuthStatus.Locked);
+        statusChanges.Should().Equal(BitwardenAuthStatus.Locked);
+
+        // Already locked: makes no further network call.
+        var countBefore = server.RevisionDateCallCount;
+        var stillLocked = await client.VerifySessionAsync(TestContext.Current.CancellationToken);
+        stillLocked.Status.Should().Be(BitwardenAuthStatus.Locked);
+        server.RevisionDateCallCount.Should().Be(countBefore);
+    }
+
+    [Fact]
+    public async Task SyncAsync_WhenDeviceWasRemembered_AndRefreshTokenRotates_RePersistsTheNewRefreshToken()
+    {
+        Assert.SkipUnless(OsKeychainProviderTests.CanRun, PersistenceSkipReason);
+
+        var email = UniqueEmail();
+        var (_, keyEncString) = BuildUserKeyEncString(email);
+        using var server = new FakeVaultwardenServer();
+        server.TokenResponseBody = $$"""{"access_token":"token-1","refresh_token":"refresh-1","Key":"{{keyEncString}}"}""";
+        server.RefreshResponseBody = """{"access_token":"token-2","refresh_token":"rotated-mid-session"}""";
+
+        using var client = MakeClient(server.BaseUrl);
+        try
+        {
+            (await client.LoginAsync(email, MasterPassword, null, TestContext.Current.CancellationToken)).Success.Should().BeTrue();
+            (await client.RememberThisDeviceAsync(TestContext.Current.CancellationToken)).Should().BeTrue();
+
+            server.RequiredAccessToken = "token-2";
+            await client.SyncAsync(TestContext.Current.CancellationToken);
+
+            // A fresh client restoring from the OS keychain must send the rotated refresh token.
+            server.RefreshResponseBody = """{"access_token":"token-3","refresh_token":"rotated-on-restart"}""";
+            using var freshClient = MakeClient(server.BaseUrl);
+            var restored = await freshClient.TryAutoUnlockAsync(email, TestContext.Current.CancellationToken);
+
+            restored.Should().Be(BitwardenAutoUnlockResult.Unlocked);
+            server.LastRefreshTokenReceived.Should().Be("rotated-mid-session");
+        }
+        finally
+        {
+            await client.ForgetDeviceAsync(email, TestContext.Current.CancellationToken);
+        }
+    }
+
     private static BitwardenProvider MakeProvider(BitwardenApiClient client) =>
         new(client, NullLogger<BitwardenProvider>.Instance);
 
@@ -1167,7 +1443,11 @@ file sealed class FakeVaultwardenServer : IDisposable
     public int TokenStatusCode { get; set; } = 200;
     public string TokenResponseBody { get; set; } = """{"access_token":"unused","refresh_token":"unused"}""";
     public string SyncResponseBody { get; set; } = """{"profile":{"organizations":[]},"ciphers":[]}""";
+    public int RevisionDateStatusCode { get; set; } = 200;
     public bool RequireTwoFactor { get; set; }
+
+    /// <summary>When set, authenticated endpoints (<c>/api/sync</c>, <c>/api/accounts/revision-date</c>) return 401 unless <c>Authorization: Bearer &lt;value&gt;</c> matches.</summary>
+    public string? RequiredAccessToken { get; set; }
 
     /// <summary>Response for a <c>grant_type=refresh_token</c> request specifically - distinct from <see cref="TokenResponseBody"/>, which only ever handles the initial password grant.</summary>
     public int RefreshStatusCode { get; set; } = 200;
@@ -1175,6 +1455,15 @@ file sealed class FakeVaultwardenServer : IDisposable
 
     /// <summary>When set, a refresh request isn't answered until this completes; other requests are still served meanwhile.</summary>
     public Task? HoldRefreshUntil { get; set; }
+
+    private int _refreshCallCount;
+    private int _syncCallCount;
+    private int _revisionDateCallCount;
+
+    public int RefreshCallCount => Volatile.Read(ref _refreshCallCount);
+    public int SyncCallCount => Volatile.Read(ref _syncCallCount);
+    public int RevisionDateCallCount => Volatile.Read(ref _revisionDateCallCount);
+    public string? LastRefreshTokenReceived { get; private set; }
 
     private readonly TaskCompletionSource _refreshRequested = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
@@ -1209,7 +1498,8 @@ file sealed class FakeVaultwardenServer : IDisposable
             {
                 "/identity/accounts/prelogin" => (200, $$"""{"kdf":{{Kdf.KdfType}},"kdfIterations":{{Kdf.Iterations}},"kdfMemory":null,"kdfParallelism":null}"""),
                 "/identity/connect/token" => HandleToken(body),
-                "/api/sync" => (200, FilterSshKeysForOldClients(SyncResponseBody, ctx.Request.Headers["Bitwarden-Client-Version"])),
+                "/api/sync" => HandleSync(ctx.Request),
+                "/api/accounts/revision-date" => HandleRevisionDate(ctx.Request),
                 _ => (404, "not found"),
             };
 
@@ -1259,16 +1549,51 @@ file sealed class FakeVaultwardenServer : IDisposable
         return root.ToJsonString();
     }
 
+    private bool IsAuthorized(HttpListenerRequest request) =>
+        RequiredAccessToken is null
+        || string.Equals(request.Headers["Authorization"], $"Bearer {RequiredAccessToken}", StringComparison.Ordinal);
+
+    private (int Status, string Body) HandleSync(HttpListenerRequest request)
+    {
+        Interlocked.Increment(ref _syncCallCount);
+        if (!IsAuthorized(request))
+            return (401, "");
+        return (200, FilterSshKeysForOldClients(SyncResponseBody, request.Headers["Bitwarden-Client-Version"]));
+    }
+
+    private (int Status, string Body) HandleRevisionDate(HttpListenerRequest request)
+    {
+        Interlocked.Increment(ref _revisionDateCallCount);
+        if (!IsAuthorized(request))
+            return (401, "");
+        return (RevisionDateStatusCode, """{"RevisionDate":1700000000000}""");
+    }
+
     private (int Status, string Body) HandleToken(string formBody)
     {
         if (formBody.Contains("grant_type=refresh_token"))
+        {
+            Interlocked.Increment(ref _refreshCallCount);
+            LastRefreshTokenReceived = ParseFormField(formBody, "refresh_token");
             return (RefreshStatusCode, RefreshResponseBody);
+        }
 
         if (RequireTwoFactor && !formBody.Contains("two_factor_token="))
         {
             return (400, """{"error":"invalid_grant","error_description":"Two factor required.","TwoFactorProviders":["0"]}""");
         }
         return (TokenStatusCode, TokenResponseBody);
+    }
+
+    private static string? ParseFormField(string formBody, string key)
+    {
+        foreach (var pair in formBody.Split('&', StringSplitOptions.RemoveEmptyEntries))
+        {
+            var idx = pair.IndexOf('=');
+            if (idx > 0 && string.Equals(Uri.UnescapeDataString(pair[..idx]), key, StringComparison.Ordinal))
+                return Uri.UnescapeDataString(pair[(idx + 1)..].Replace('+', ' '));
+        }
+        return null;
     }
 
     private static int GetFreeTcpPort()

@@ -929,7 +929,7 @@ public sealed partial class MainWindow : Window
                     break;
             }
 
-            if (monitor is not null) await monitor.RefreshAsync().ConfigureAwait(true);
+            if (monitor is not null) await monitor.RefreshAsync(verifyBitwarden: action == VaultAction.Refresh).ConfigureAwait(true);
             return done;
         }
         catch (Exception ex)
