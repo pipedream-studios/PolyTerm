@@ -33,12 +33,38 @@ public sealed class FreeRdpLogTests(FreeRdpLogCapture capture)
     [Fact]
     public async Task WhatFreeRdpLogs_ArrivesUnderItsOwnTags()
     {
+        var entries = await ConnectAndFreeAgainstClosedPortAsync(TestContext.Current.CancellationToken);
+
+        entries.Should().Contain(e => e.Category.StartsWith("FreeRDP.com.freerdp.", StringComparison.Ordinal)
+            && e.Level == LogLevel.Error);
+        entries.Should().Contain(e => e.Category.StartsWith("FreeRDP.com.", StringComparison.Ordinal)
+            && e.Level == LogLevel.Debug, "the level asked of FreeRDP follows the logger's");
+        entries.Should().NotContain(e => e.Message.Contains("not-a-real-password", StringComparison.Ordinal));
+    }
+
+    /// <summary>
+    /// FreeRDP 3.32+ checks that the client context starts with <c>rdpClientContext</c> and logs
+    /// <c>[APPLICATION BUG]</c> if <c>ContextSize</c> is smaller (issue #429). Older FreeRDP builds without
+    /// that check still exercise the connect/free path cleanly.
+    /// </summary>
+    [Fact]
+    public async Task ConnectAndFree_LogsNoApplicationBug()
+    {
+        var entries = await ConnectAndFreeAgainstClosedPortAsync(TestContext.Current.CancellationToken);
+
+        entries.Should().NotContain(
+            e => e.Message.Contains("APPLICATION BUG", StringComparison.Ordinal),
+            "FreeRDP flags API misuse such as a context not based on rdpClientContext with this (issue #429)");
+    }
+
+    private async Task<(string Category, LogLevel Level, string Message)[]> ConnectAndFreeAgainstClosedPortAsync(
+        CancellationToken ct)
+    {
         SkipIfNoShim();
         Assert.SkipWhen(
             !string.IsNullOrEmpty(Environment.GetEnvironmentVariable(FreeRdpLogLevels.AppenderVariable)) ||
             !string.IsNullOrEmpty(Environment.GetEnvironmentVariable(FreeRdpLogLevels.LevelVariable)),
             "WLOG_APPENDER or WLOG_LEVEL is set, which changes what FreeRDP logs here.");
-        var ct = TestContext.Current.CancellationToken;
         int port;
         using (var listener = new TcpListener(IPAddress.Loopback, 0))
         {
@@ -57,11 +83,6 @@ public sealed class FreeRdpLogTests(FreeRdpLogCapture capture)
         FreeRdpLog.Forwarder.Should().NotBeNull();
         FreeRdpLog.Forwarder!.Flush(Timeout).Should().BeTrue();
 
-        var entries = capture.Factory.Entries.ToArray();
-        entries.Should().Contain(e => e.Category.StartsWith("FreeRDP.com.freerdp.", StringComparison.Ordinal)
-            && e.Level == LogLevel.Error);
-        entries.Should().Contain(e => e.Category.StartsWith("FreeRDP.com.", StringComparison.Ordinal)
-            && e.Level == LogLevel.Debug, "the level asked of FreeRDP follows the logger's");
-        entries.Should().NotContain(e => e.Message.Contains("not-a-real-password", StringComparison.Ordinal));
+        return capture.Factory.Entries.ToArray();
     }
 }
