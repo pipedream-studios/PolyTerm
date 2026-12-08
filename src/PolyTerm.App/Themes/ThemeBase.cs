@@ -38,9 +38,22 @@ internal sealed class ThemeBase(Func<string, bool, Color?> lookup)
         [TextMuted]          = "SystemControlForegroundBaseMediumBrush",
     };
 
-    /// <summary>The base colours of <paramref name="app"/>'s Dark and Light.</summary>
-    public static ThemeBase FromApplication(Application app) => new((key, dark) =>
-        app.TryGetResource(key, dark ? ThemeVariant.Dark : ThemeVariant.Light, out var value) ? ColorOf(value) : null);
+    /// <summary>
+    /// The base colours of <paramref name="app"/>'s Dark and Light. Call it before a theme is applied: a theme
+    /// with colours of its own replaces the app's Fluent, so Fluent's colours are read here, once. That keeps
+    /// them right for a theme that is loaded later, while another is in use (issue #561). Themes never change
+    /// the tokens' own Dark and Light values, so those can be looked up as they are needed.
+    /// </summary>
+    public static ThemeBase FromApplication(Application app)
+    {
+        var fluent = FluentNames.Values.Append(PrimaryTextKey)
+            .SelectMany(key => new[] { (Key: key, Dark: true), (Key: key, Dark: false) })
+            .ToDictionary(entry => entry, entry => Read(entry.Key, entry.Dark));
+        return new ThemeBase((key, dark) => fluent.TryGetValue((key, dark), out var color) ? color : Read(key, dark));
+
+        Color? Read(string key, bool dark) =>
+            app.TryGetResource(key, dark ? ThemeVariant.Dark : ThemeVariant.Light, out var value) ? ColorOf(value) : null;
+    }
 
     /// <summary>Whether a theme file may set <paramref name="name"/>.</summary>
     public bool IsColourName(string name) =>

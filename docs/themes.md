@@ -22,6 +22,28 @@ Fluent's: white on Dark, black on Light.
 
 **The default theme keeps the look users know.** Changing it takes a decision.
 
+## Installed themes
+
+PolyTerm also loads themes from `themes/<id>/` in its data folder, when it starts. They are listed under
+the built-in ones, by name, and go through the same loader and checks.
+
+| System | Folder |
+|---|---|
+| Windows | `%AppData%\PolyTerm\themes` |
+| macOS | `~/Library/Application Support/PolyTerm/themes` |
+| Linux | `~/.config/PolyTerm/themes` |
+
+For now a theme is installed by putting its folder there and restarting, and removed by deleting the
+folder. Doing both inside the app is planned
+([#527](https://github.com/pipedream-studios/PolyTerm/issues/527)).
+
+**An installed theme's ID** names its folder, so it has stricter rules, and a theme that breaks one is
+left out with a warning in the log:
+
+- 1 to 64 characters, only `a-z`, `0-9` and `-`.
+- The same as the folder's name.
+- Not a built-in theme's ID, and not a name Windows keeps for itself (such as `con` or `com1`).
+
 ## Dark, Light and System Default
 
 This is a separate choice, under the themes in View → Theme. A theme with both variants shows the
@@ -58,6 +80,9 @@ in `src/PolyTerm.App/Assets/Themes/`. A theme is data only. No XAML is ever load
 | `formatVersion` | Yes | `1` |
 | `id` | Yes | The theme's ID, which the settings store |
 | `name` | No | Display name; the ID if left out |
+| `author` | No | Who made the theme |
+| `license` | No | The theme's licence, such as `MIT` |
+| `description` | No | A sentence or two about the theme |
 | `icons` | No | A built-in icon set's ID, or `"./icons.json"` for the theme's own ([format](icon-sets.md)). `classic` if left out |
 | `variants` | Yes | `dark`, `light` or both |
 | `…colors` | No | Colours by name, laid over the base's own |
@@ -120,13 +145,14 @@ text colours aren't yet: its error text is just under 4.5:1 on its banner.
 
 ### Broken themes and limits
 
-The same loader (`Themes/ThemeLoader.cs`) is meant for user-supplied themes later, so it treats every
-theme as untrusted. It never throws.
+The same loader (`Themes/ThemeLoader.cs`) reads built-in and installed themes, and treats every theme as
+untrusted. It never throws.
 
 - **The whole theme is rejected,** with a warning in the log, if it isn't valid JSON, has another
   `formatVersion`, has no `id`, has neither variant, or is over a limit.
 - **One entry is dropped,** with a warning, for an unknown colour name or icon ID, an invalid colour,
-  or low contrast.
+  or low contrast, and for a name, author, licence or description that is too long or has control or
+  invisible formatting characters.
 - **The theme gets the `classic` icons** if the set it names, or its own `icons.json`, can't be used.
 
 | Limit | Value |
@@ -134,7 +160,8 @@ theme as untrusted. It never throws.
 | `theme.json` size | 256 KiB |
 | Entries in `colors` | 256 |
 | Entries in `iconColors` | 512 |
-| Characters in an ID or name | 128 |
+| Characters in an ID, name, author or licence | 128 (an installed theme's ID: 64) |
+| Characters in a description | 512 |
 | `icons.json` | [The icon set limits](icon-sets.md#limits) |
 
 ## Adding a built-in theme

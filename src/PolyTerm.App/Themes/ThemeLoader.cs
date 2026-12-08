@@ -1,3 +1,5 @@
+using System.Globalization;
+using System.Text;
 using System.Text.Json;
 using Avalonia.Media;
 using Microsoft.Extensions.Logging;
@@ -21,6 +23,8 @@ internal static class ThemeLoader
 
     /// <summary>The value of <c>icons</c> that means the icon set in the theme's own folder.</summary>
     public const string OwnIcons = "./icons.json";
+
+    public const int MaxDescriptionLength = 512;
 
     private const int MaxNameLength = IconSetLoader.MaxNameLength;
 
@@ -59,8 +63,11 @@ internal static class ThemeLoader
                 throw Reject($"formatVersion must be {FormatVersion}");
 
             var id = Name(root, "id") ?? throw Reject("it has no id, or its id isn't a short string");
-            var name = Name(root, "name") ?? id;
-            IgnoreOthers(root, "", "formatVersion", "id", "name", "icons", "variants");
+            var name = About(root, "name", MaxNameLength) ?? id;
+            var author = About(root, "author", MaxNameLength);
+            var license = About(root, "license", MaxNameLength);
+            var description = About(root, "description", MaxDescriptionLength);
+            IgnoreOthers(root, "", "formatVersion", "id", "name", "author", "license", "description", "icons", "variants");
 
             var icons = Icons(root);
 
@@ -71,8 +78,28 @@ internal static class ThemeLoader
             var light = Variant(variants, "light", false, icons);
             if (dark is null && light is null) throw Reject("it has neither a \"dark\" nor a \"light\" variant");
 
-            return new ThemeDefinition(id, name, icons, dark, light);
+            return new ThemeDefinition(id, name, icons, dark, light)
+            {
+                Author = author, License = license, Description = description,
+            };
         }
+
+        /// <summary>
+        /// Text about the theme that the user is shown, or null if it has none or it can't be used. Control and
+        /// formatting characters aren't allowed: they could break up a menu or make text read as something else.
+        /// </summary>
+        private string? About(JsonElement root, string property, int maxLength)
+        {
+            if (!root.TryGetProperty(property, out _)) return null;
+            if (Name(root, property, maxLength) is { } text && !text.EnumerateRunes().Any(IsInvisible)) return text;
+            logger.LogWarning("Theme {Source}: its {Property} isn't plain text of 1 to {Max} characters; ignored.",
+                source, property, maxLength);
+            return null;
+        }
+
+        private static bool IsInvisible(Rune rune) => Rune.GetUnicodeCategory(rune)
+            is UnicodeCategory.Control or UnicodeCategory.Format
+            or UnicodeCategory.LineSeparator or UnicodeCategory.ParagraphSeparator;
 
         /// <summary>The set the theme names, or null for the default one. A bad choice costs the theme its icons, not itself.</summary>
         private IconSet? Icons(JsonElement root)
@@ -265,11 +292,11 @@ internal static class ThemeLoader
     }
 
     /// <summary>The string property, or null if it is missing, empty, overlong or not a string.</summary>
-    private static string? Name(JsonElement owner, string property)
+    private static string? Name(JsonElement owner, string property, int maxLength = MaxNameLength)
     {
         if (!owner.TryGetProperty(property, out var value) || value.ValueKind != JsonValueKind.String) return null;
         var text = value.GetString();
-        return !string.IsNullOrWhiteSpace(text) && text.Length <= MaxNameLength ? text : null;
+        return !string.IsNullOrWhiteSpace(text) && text.Length <= maxLength ? text : null;
     }
 
     /// <summary>A colour written as #RRGGBB or #AARRGGBB, and in no other way, so the format stays small.</summary>

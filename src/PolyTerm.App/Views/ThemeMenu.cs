@@ -5,42 +5,61 @@ using PolyTerm.App.Themes;
 namespace PolyTerm.App.Views;
 
 /// <summary>
-/// View → Theme (issue #452): the themes, then the Dark, Light or System Default choice, each ticked to show
-/// what is in use. Built in code because the list comes from the themes there are. It also gives the command
-/// palette its entries for the themes.
+/// View → Theme (issue #452): the built-in themes, any installed ones, then the Dark, Light or System Default
+/// choice, each ticked to show what is in use. Built in code because the list comes from the themes there are,
+/// and built again when those change (issue #561). It also gives the command palette its entries for the themes.
 /// </summary>
 internal sealed class ThemeMenu
 {
+    private readonly MenuItem _menu;
     private readonly ThemeManager _themes;
     private readonly Action<string> _chooseTheme;
+    private readonly Action<string> _chooseAppearance;
     private readonly List<(string Id, MenuItem Item)> _themeItems = [];
     private readonly List<(string Appearance, MenuItem Item)> _appearanceItems = [];
 
     /// <summary>
     /// Fills <paramref name="menu"/>. It must be filled before the macOS menu bar mirrors it, because the
-    /// mirror follows changes to items but not new ones.
+    /// mirror only follows the items of a menu that had some to begin with.
     /// </summary>
     public ThemeMenu(MenuItem menu, ThemeManager themes, Action<string> chooseTheme, Action<string> chooseAppearance)
     {
+        _menu = menu;
         _themes = themes;
         _chooseTheme = chooseTheme;
+        _chooseAppearance = chooseAppearance;
+        Fill();
+        themes.ThemesChanged += (_, _) => Fill();
+    }
 
-        foreach (var theme in themes.Themes)
+    private void Fill()
+    {
+        _menu.Items.Clear();
+        _themeItems.Clear();
+        _appearanceItems.Clear();
+
+        var inBuiltIn = true;
+        foreach (var theme in _themes.Themes)
         {
+            if (inBuiltIn && !BuiltInThemes.Ids.Contains(theme.Id))
+            {
+                inBuiltIn = false;
+                _menu.Items.Add(new Separator());
+            }
             // An underscore in a name is doubled so that it isn't taken for an access key.
-            var item = Radio(theme.Name.Replace("_", "__", StringComparison.Ordinal), "Theme", () => chooseTheme(theme.Id));
+            var item = Radio(theme.Name.Replace("_", "__", StringComparison.Ordinal), "Theme", () => _chooseTheme(theme.Id));
             _themeItems.Add((theme.Id, item));
-            menu.Items.Add(item);
+            _menu.Items.Add(item);
         }
-        menu.Items.Add(new Separator());
+        _menu.Items.Add(new Separator());
         foreach (var (header, appearance) in new[]
                  {
                      ("_Dark", ThemeManager.Dark), ("_Light", ThemeManager.Light), ("_System Default", ThemeManager.FollowSystem),
                  })
         {
-            var item = Radio(header, "ThemeAppearance", () => chooseAppearance(appearance));
+            var item = Radio(header, "ThemeAppearance", () => _chooseAppearance(appearance));
             _appearanceItems.Add((appearance, item));
-            menu.Items.Add(item);
+            _menu.Items.Add(item);
         }
         Refresh();
     }
