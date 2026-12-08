@@ -22,8 +22,15 @@ public sealed class ClientErrorClassificationTests
     [Fact]
     public void ConnectionDropped_WithShellStillOpen_ReconnectsAtWarning()
     {
-        ClassifyClientError(SessionState.Connected, shellEnded: false)
+        ClassifyClientError(SessionState.Connected, shellEnded: false, canReconnect: true)
             .Should().Be((ClientErrorAction.Reconnect, LogLevel.Warning));
+    }
+
+    [Fact]
+    public void ConnectionDropped_WithoutRefreshDelegate_FaultsAtWarning_InsteadOfReconnecting()
+    {
+        ClassifyClientError(SessionState.Connected, shellEnded: false, canReconnect: false)
+            .Should().Be((ClientErrorAction.FaultCannotReconnect, LogLevel.Warning));
     }
 
     [Theory]

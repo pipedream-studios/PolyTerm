@@ -532,33 +532,38 @@ public sealed class SshSession : IProtocolSession
         Ignore,
         /// <summary>The remote shell ended (<c>exit</c>, logout) and the server then hung up: close, don't reconnect.</summary>
         CloseShellEnded,
-        /// <summary>The connection dropped while the shell was still open: reconnect.</summary>
+        /// <summary>The connection dropped while the shell was still open and credentials can be refreshed: reconnect.</summary>
         Reconnect,
+        /// <summary>The connection dropped while the shell was still open, but no credential-refresh delegate exists (e.g. typed login): fault with a clear error instead of looping.</summary>
+        FaultCannotReconnect,
     }
 
     /// <summary>
-    /// Decides what a connection error means, given the session state when it arrived and whether the
-    /// server had already closed the shell channel. None of these cases is logged at Error: an expected
-    /// teardown is Debug, a finished shell is Information, and a dropped connection is Warning because
-    /// the session recovers on its own. Errors are reserved for connect failures that end in
-    /// <see cref="SessionState.Faulted"/>.
+    /// Decides what a connection error means, given the session state when it arrived, whether the
+    /// server had already closed the shell channel, and whether the session can refresh credentials
+    /// for a reconnect. None of these cases is logged at Error: an expected teardown is Debug, a
+    /// finished shell is Information, and a dropped connection is Warning. Errors are reserved for
+    /// connect failures that end in <see cref="SessionState.Faulted"/>.
     /// </summary>
-    internal static (ClientErrorAction Action, LogLevel Level) ClassifyClientError(SessionState state, bool shellEnded) =>
+    internal static (ClientErrorAction Action, LogLevel Level) ClassifyClientError(
+        SessionState state, bool shellEnded, bool canReconnect = true) =>
         state != SessionState.Connected ? (ClientErrorAction.Ignore, LogLevel.Debug)
         : shellEnded                    ? (ClientErrorAction.CloseShellEnded, LogLevel.Information)
-        :                                 (ClientErrorAction.Reconnect, LogLevel.Warning);
+        : canReconnect                  ? (ClientErrorAction.Reconnect, LogLevel.Warning)
+        :                                 (ClientErrorAction.FaultCannotReconnect, LogLevel.Warning);
 
     /// <summary>
     /// SSH.NET's connection-error callback. Raised for a genuine drop, but also when the server hangs up
     /// after the shell exits and when tearing down a client ourselves; see <see cref="ClassifyClientError"/>.
-    /// Only a drop while <see cref="SessionState.Connected"/> with the shell still open starts the
-    /// reconnect loop, so reconnect loops never overlap.
+    /// Only a drop while <see cref="SessionState.Connected"/> with the shell still open and a
+    /// <see cref="SessionContext.RefreshCredentialsAsync"/> delegate starts the reconnect loop; sessions
+    /// opened with a one-off typed login have no refresh delegate and fault cleanly instead.
     /// </summary>
     private void OnClientError(object? sender, Renci.SshNet.Common.ExceptionEventArgs e)
     {
         var shellEnded = _terminal is ISshShellChannel { HasShellEnded: true };
         var state = _state;
-        var (action, level) = ClassifyClientError(state, shellEnded);
+        var (action, level) = ClassifyClientError(state, shellEnded, canReconnect: _ctx.RefreshCredentialsAsync is not null);
         switch (action)
         {
             case ClientErrorAction.Ignore:
@@ -577,7 +582,32 @@ public sealed class SshSession : IProtocolSession
                 SetState(SessionState.Reconnecting);
                 _reconnectTask = Task.Run(() => ReconnectLoopAsync(_reconnectCts.Token));
                 return;
+
+            case ClientErrorAction.FaultCannotReconnect:
+                _logger.Log(level, e.Exception, "SSH connection lost; cannot reconnect without stored credentials.");
+                BeginFaultAfterDrop(e.Exception);
+                return;
         }
+    }
+
+    /// <summary>
+    /// Ends a connected session whose credentials can't be refreshed (for example one signed in through
+    /// the login dialog): raises <see cref="ErrorOccurred"/> before moving to <see cref="SessionState.Faulted"/>
+    /// so UI listeners show the banner before closing the tab, then disposes internals off SSH.NET's listener thread.
+    /// </summary>
+    private void BeginFaultAfterDrop(Exception inner)
+    {
+        if (_state != SessionState.Connected) return;
+        if (Interlocked.Exchange(ref _shellEndHandled, 1) == 1) return;
+
+        var error = new SshConnectException("The connection was lost. Connect again to sign in.", inner);
+        ErrorOccurred?.Invoke(this, new SessionErrorEventArgs { Exception = error, IsFatal = true });
+        SetState(SessionState.Faulted);
+        _ = Task.Run(async () =>
+        {
+            try { await DisposeConnectionInternalsAsync().ConfigureAwait(false); }
+            catch (Exception ex) { _logger.LogDebug(ex, "Error tearing down the SSH session after connection loss."); }
+        });
     }
 
     private void OnShellEnded(object? sender, EventArgs e)

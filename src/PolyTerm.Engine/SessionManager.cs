@@ -77,15 +77,18 @@ internal sealed class SessionManager : ISessionManager
     }
 
     /// <summary>
-    /// A copy of <paramref name="profile"/> whose username and domain settings are <paramref name="login"/>'s.
-    /// They have to be replaced, not just the credential: a profile's username setting wins over its
-    /// credential's username (<see cref="UsernameResolver"/>), and protocols read the domain from the settings.
+    /// A copy of <paramref name="profile"/> whose username and domain settings are <paramref name="login"/>'s,
+    /// with any <c>privateKeyPath</c> stripped. Username and domain have to be replaced because a profile's
+    /// username setting wins over its credential's (<see cref="UsernameResolver"/>) and protocols read the
+    /// domain from settings; <c>privateKeyPath</c> has to be dropped because a typed login is a password
+    /// login, not a passphrase for an encrypted key file (nor should a refused key be re-offered).
     /// </summary>
     private static ConnectionProfile WithLogin(ConnectionProfile profile, TypedLogin login)
     {
         var settings = new Dictionary<string, JsonElement>(profile.Settings);
         SetOrRemove("username", login.Username);
         SetOrRemove("domain", login.Domain);
+        settings.Remove("privateKeyPath");
 
         return new ConnectionProfile
         {

@@ -152,10 +152,13 @@ public sealed class SessionManagerTests
         context!.Credential!.Secret.Should().OnlyContain(b => b == 0, "the copy is cleared once the connect is over");
         context.RefreshCredentialsAsync.Should().BeNull("a typed password isn't kept for reconnecting");
         context.Profile.Settings["tabColor"].GetString().Should().Be("#FF0000", "the other settings still apply");
+        context.Profile.Settings.Should().NotContainKey("privateKeyPath",
+            "a typed password must not be used as a passphrase for a saved private key or re-offer a refused key");
         context.Profile.Id.Should().Be(profile.Id);
 
         profile.Settings["username"].GetString().Should().Be("saved-user", "nothing typed is written to the profile");
         profile.Settings["domain"].GetString().Should().Be("SAVED");
+        profile.Settings["privateKeyPath"].GetString().Should().Be("/keys/id_ed25519", "the stored profile keeps its key path");
     }
 
     [Fact]
@@ -246,6 +249,7 @@ public sealed class SessionManagerTests
         {
             ["username"] = System.Text.Json.JsonSerializer.SerializeToElement("saved-user"),
             ["domain"] = System.Text.Json.JsonSerializer.SerializeToElement("SAVED"),
+            ["privateKeyPath"] = System.Text.Json.JsonSerializer.SerializeToElement("/keys/id_ed25519"),
             ["tabColor"] = System.Text.Json.JsonSerializer.SerializeToElement("#FF0000"),
         },
     };

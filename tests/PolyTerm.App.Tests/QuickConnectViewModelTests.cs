@@ -103,23 +103,33 @@ public sealed class QuickConnectViewModelTests
     }
 
     [Fact]
-    public void ViewModel_ReportsValidationError_AndGatesConnectCommand()
+    public void ViewModel_ValidatesOnSubmit_NotWhileTypingPartialAddresses()
     {
         var vm = new QuickConnectViewModel();
         vm.HasValidationError.Should().BeFalse("blank input shows no error");
         vm.ConnectCommand.CanExecute(null).Should().BeFalse();
 
+        // Typing a scheme character by character must not flash errors or jump the dialog height.
+        foreach (var partial in new[] { "rdp:", "rdp:/", "rdp://" })
+        {
+            vm.Input = partial;
+            vm.HasValidationError.Should().BeFalse("no error should show while typing '{0}'", partial);
+            vm.ConnectCommand.CanExecute(null).Should().BeTrue();
+        }
+
         vm.Input = "ftp://192.0.2.10";
+        vm.HasValidationError.Should().BeFalse("error appears only when submitted");
+        vm.ConnectCommand.Execute(null);
+        vm.Confirmed.Should().BeFalse();
         vm.HasValidationError.Should().BeTrue();
         vm.ValidationError.Should().Contain("Unsupported protocol 'ftp://'");
-        vm.ConnectCommand.CanExecute(null).Should().BeFalse();
 
         vm.Input = "rdp://192.0.2.10";
-        vm.HasValidationError.Should().BeFalse();
-        vm.ConnectCommand.CanExecute(null).Should().BeTrue();
+        vm.HasValidationError.Should().BeFalse("editing clears the previous error");
 
         vm.ConnectCommand.Execute(null);
         vm.Confirmed.Should().BeTrue();
+        vm.HasValidationError.Should().BeFalse();
         vm.ParsedProfile!.ProtocolId.Should().Be("rdp");
     }
 }

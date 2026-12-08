@@ -28,15 +28,17 @@ public sealed partial class QuickConnectViewModel : ViewModelBase
     private const string SupportedSchemesList = "ssh, rdp, vnc, telnet, rlogin, raw, http, https";
 
     [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(ValidationError))]
-    [NotifyPropertyChangedFor(nameof(HasValidationError))]
     [NotifyCanExecuteChangedFor(nameof(ConnectCommand))]
     private string _input = "";
 
-    /// <summary>Why <see cref="Input"/> can't be connected, or null when blank or valid.</summary>
-    public string? ValidationError => string.IsNullOrWhiteSpace(Input) ? null : Parse(Input.Trim()).Error;
+    /// <summary>Why the last submitted <see cref="Input"/> couldn't be connected, or null until submitted (clears as the user edits).</summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(HasValidationError))]
+    private string? _validationError;
 
     public bool HasValidationError => ValidationError is not null;
+
+    partial void OnInputChanged(string value) => ValidationError = null;
 
     /// <summary>Set when the user confirms; caller opens the session.</summary>
     public ConnectionProfile? ParsedProfile { get; private set; }
@@ -44,18 +46,23 @@ public sealed partial class QuickConnectViewModel : ViewModelBase
 
     public event EventHandler? RequestClose;
 
-    /// <summary>Parses <see cref="Input"/> and, if valid, stores the result in <see cref="ParsedProfile"/> and closes the dialog.</summary>
+    /// <summary>Parses <see cref="Input"/> and, if valid, stores the result in <see cref="ParsedProfile"/> and closes the dialog; otherwise shows <see cref="ValidationError"/>.</summary>
     [RelayCommand(CanExecute = nameof(CanConnect))]
     private void Connect()
     {
         var result = Parse(Input.Trim());
-        if (result.Profile is null) return;
-        ParsedProfile = result.Profile;
-        Confirmed     = true;
+        if (result.Profile is null)
+        {
+            ValidationError = result.Error ?? "Could not parse a host from that input.";
+            return;
+        }
+        ValidationError = null;
+        ParsedProfile   = result.Profile;
+        Confirmed       = true;
         RequestClose?.Invoke(this, EventArgs.Empty);
     }
 
-    private bool CanConnect() => Parse(Input.Trim()).IsSuccess;
+    private bool CanConnect() => !string.IsNullOrWhiteSpace(Input);
 
     /// <summary>Convenience wrapper around <see cref="Parse"/> returning only the parsed profile.</summary>
     internal static ConnectionProfile? ParseInput(string raw) => Parse(raw).Profile;

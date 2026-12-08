@@ -325,7 +325,12 @@ public sealed partial class ConnectionTreeViewModel : ViewModelBase
                 ?? throw new InvalidOperationException("The connection has been deleted.");
             profile.Credential = credential;
             if (!passwordOnly)
+            {
                 profile.Settings["username"] = JsonSerializer.SerializeToElement(login.Username);
+                // The user signed in with a password and chose to save it; clear any saved key path so the
+                // next connect doesn't try to decrypt or offer that key with the newly saved password.
+                profile.Settings.Remove("privateKeyPath");
+            }
             if (saveDomain)
             {
                 if (login.Domain is null) profile.Settings.Remove("domain");

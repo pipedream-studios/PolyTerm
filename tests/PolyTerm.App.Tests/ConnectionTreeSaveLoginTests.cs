@@ -310,6 +310,21 @@ public sealed class ConnectionTreeSaveLoginTests
         h.Errors.Should().BeEmpty();
     }
 
+    [Fact]
+    public async Task SavingATypedLogin_ClearsAnyExistingPrivateKeyPath()
+    {
+        var h = new Harness();
+        h.Settings["privateKeyPath"] = "/keys/refused_key";
+        h.Answer("alice");
+
+        await h.ConnectAsync();
+
+        var saved = h.Saved.Should().ContainSingle().Subject;
+        saved.Settings.Should().NotContainKey("privateKeyPath");
+        Setting(saved, "mcpPolicy").Should().Be("Allow", "other settings are left alone");
+        h.Errors.Should().BeEmpty();
+    }
+
     [AvaloniaFact]
     public async Task ASavedLogin_ConnectsNextTimeWithoutAsking()
     {
