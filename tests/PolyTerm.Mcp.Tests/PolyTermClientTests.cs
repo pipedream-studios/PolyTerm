@@ -191,7 +191,8 @@ public sealed class PolyTermClientTests
         var abandoned = client.CallAsync("slow", ct: giveUp.Token);
         var slow = await server.ReadAsync(cts.Token);
         await giveUp.CancelAsync();
-        await FluentActions.Awaiting(() => abandoned).Should().ThrowAsync<OperationCanceledException>();
+        await FluentActions.Awaiting(() => abandoned.WaitAsync(cts.Token)).Should().ThrowAsync<OperationCanceledException>();
+        cts.IsCancellationRequested.Should().BeFalse("cancelling a call must return promptly without waiting for the server to read the cancel notification");
 
         var cancel = await server.ReadNotificationAsync(cts.Token);
         cancel.Method.Should().Be("cancel");

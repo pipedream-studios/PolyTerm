@@ -61,7 +61,10 @@ internal sealed class PolyTermClient : IPolyTermClient, IDisposable
         }
         catch (OperationCanceledException) when (ct.IsCancellationRequested)
         {
-            await sentCancel.Value.ConfigureAwait(false);
+            // Ensure the cancel notification is queued even if WaitAsync unwound before the callback ran,
+            // without awaiting the pipe write itself: on Windows a zero-buffer named pipe blocks WriteAsync
+            // until the server reads, which must not hang a cancelled caller (issue #423).
+            _ = sentCancel.Value;
             throw;
         }
         finally
