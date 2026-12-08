@@ -23,7 +23,7 @@ namespace PolyTerm.App.McpBridge.Approval;
 internal sealed class ApprovalGateService : IApprovalGate
 {
     private readonly ILogger<ApprovalGateService> _logger;
-    private readonly Func<McpAction, ConnectionProfile, string, Task<ApprovalDecision>> _prompt;
+    private readonly Func<McpAction, ConnectionProfile, string, CancellationToken, Task<ApprovalDecision>> _prompt;
 
     // One approval dialog at a time (issue #414). Calls run concurrently, and a pile of modal dialogs invites
     // clicking through them without reading which one is on top.
@@ -33,7 +33,7 @@ internal sealed class ApprovalGateService : IApprovalGate
 
     /// <summary><paramref name="prompt"/> stands in for the dialog, so that <c>PolyTerm.App.Tests</c> can answer it.</summary>
     internal ApprovalGateService(ILogger<ApprovalGateService> logger,
-        Func<McpAction, ConnectionProfile, string, Task<ApprovalDecision>> prompt)
+        Func<McpAction, ConnectionProfile, string, CancellationToken, Task<ApprovalDecision>> prompt)
     {
         _logger = logger;
         _prompt = prompt;
@@ -75,18 +75,20 @@ internal sealed class ApprovalGateService : IApprovalGate
     }
 
     /// <summary>
-    /// Shows the dialog once no other approval dialog is open. <paramref name="ct"/> gives up that wait; it
-    /// doesn't close a dialog that's already open.
+    /// Shows the dialog once no other approval dialog is open. Cancelling <paramref name="ct"/> drops the wait
+    /// if the dialog hasn't opened yet, and closes it if it's already open (issue #423).
     /// </summary>
     private async Task<ApprovalDecision> PromptInTurnAsync(McpAction action, ConnectionProfile profile, string detail, CancellationToken ct)
     {
         await _dialogTurn.WaitAsync(ct).ConfigureAwait(false);
-        try { return await _prompt(action, profile, detail).ConfigureAwait(false); }
+        try { return await _prompt(action, profile, detail, ct).ConfigureAwait(false); }
         finally { _dialogTurn.Release(); }
     }
 
-    private static async Task<ApprovalDecision> PromptAsync(McpAction action, ConnectionProfile profile, string detail)
+    private static async Task<ApprovalDecision> PromptAsync(McpAction action, ConnectionProfile profile, string detail, CancellationToken ct)
     {
+        ct.ThrowIfCancellationRequested();
+
         var title   = "MCP approval required";
         var message = $"An AI agent wants to {Describe(action)} on \"{profile.Name}\":\n\n{detail}";
 
@@ -96,15 +98,38 @@ internal sealed class ApprovalGateService : IApprovalGate
         // this already awaits the dialog closing, not just the callback being dispatched.
         var approved = await Dispatcher.UIThread.InvokeAsync(() =>
         {
+            ct.ThrowIfCancellationRequested();
             var owner = (Application.Current?.ApplicationLifetime as IClassicDesktopStyleApplicationLifetime)?.MainWindow;
             return owner is null
                 ? Task.FromResult<bool?>(null) // no window to own the dialog — fail closed rather than block forever
-                : ShowAsync(new ConfirmDialog(title, message, actionLabel, destructive), owner);
+                : ShowDialogAsync(new ConfirmDialog(title, message, actionLabel, destructive), owner, ct);
         }).ConfigureAwait(false);
 
         return approved is { } answer ? ApprovalDecision.ByUser(answer) : ApprovalDecision.NoWindowToPrompt;
+    }
 
-        static async Task<bool?> ShowAsync(ConfirmDialog dialog, Avalonia.Controls.Window owner) => await dialog.ShowDialog<bool>(owner);
+    /// <summary>
+    /// Shows <paramref name="dialog"/> modally on <paramref name="owner"/>, closing it if <paramref name="ct"/> is
+    /// cancelled while it's open (issue #423). Internal so <c>PolyTerm.App.Tests</c> can test it under
+    /// <c>Avalonia.Headless</c>.
+    /// </summary>
+    internal static async Task<bool?> ShowDialogAsync(ConfirmDialog dialog, Avalonia.Controls.Window owner, CancellationToken ct)
+    {
+        ct.ThrowIfCancellationRequested();
+
+        var closed = false;
+        dialog.Closed += (_, _) => closed = true;
+
+        await using var registration = ct.Register(() =>
+            Dispatcher.UIThread.Post(() =>
+            {
+                if (!closed)
+                    dialog.Close(false);
+            }));
+
+        var answer = await dialog.ShowDialog<bool>(owner);
+        ct.ThrowIfCancellationRequested();
+        return answer;
     }
 
     private static string Describe(McpAction action) => action switch

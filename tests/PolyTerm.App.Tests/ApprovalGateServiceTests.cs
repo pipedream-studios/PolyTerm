@@ -1,7 +1,10 @@
 using System.Text.Json;
+using Avalonia.Controls;
+using Avalonia.Headless.XUnit;
 using AwesomeAssertions;
 using Microsoft.Extensions.Logging.Abstractions;
 using PolyTerm.App.McpBridge.Approval;
+using PolyTerm.App.Views;
 using PolyTerm.Engine;
 using Xunit;
 
@@ -94,11 +97,11 @@ public sealed class ApprovalGateServiceTests
 
         public ApprovalGateService Gate { get; }
 
-        public FakeDialogs() => Gate = new ApprovalGateService(NullLogger<ApprovalGateService>.Instance, (_, _, detail) =>
+        public FakeDialogs() => Gate = new ApprovalGateService(NullLogger<ApprovalGateService>.Instance, async (_, _, detail, ct) =>
         {
             var answer = new TaskCompletionSource<ApprovalDecision>(TaskCreationOptions.RunContinuationsAsynchronously);
             lock (_lock) { _shown.Add((detail, answer)); }
-            return answer.Task;
+            return await answer.Task.WaitAsync(ct);
         });
 
         public string[] Shown
@@ -176,6 +179,43 @@ public sealed class ApprovalGateServiceTests
         dialogs.Shown.Should().Equal("first", "third");
         dialogs.Answer(1, approve: true);
         await third;
+    }
+
+    [Fact]
+    public async Task CheckAsync_CancelledWhileDialogIsOpen_CancelsPrompt_AndUnblocksNextDialog()
+    {
+        var dialogs = new FakeDialogs();
+        using var cts = new CancellationTokenSource();
+        var first  = dialogs.Ask("first", cts.Token);
+        var second = dialogs.Ask("second");
+        await dialogs.WaitForShownAsync(1);
+
+        await cts.CancelAsync();
+        await FluentActions.Awaiting(() => first).Should().ThrowAsync<OperationCanceledException>();
+
+        await dialogs.WaitForShownAsync(2);
+        dialogs.Shown.Should().Equal("first", "second");
+        dialogs.Answer(1, approve: true);
+        (await second).Allowed.Should().BeTrue();
+    }
+
+    [AvaloniaFact]
+    public async Task ShowDialogAsync_WhenCancelled_ClosesOpenConfirmDialogAndThrows()
+    {
+        var owner = new Window();
+        owner.Show();
+
+        var dialog = new ConfirmDialog("MCP approval required", "Run ls?", actionLabel: "Run", destructive: false);
+        var closed = false;
+        dialog.Closed += (_, _) => closed = true;
+
+        using var cts = new CancellationTokenSource();
+        var promptTask = ApprovalGateService.ShowDialogAsync(dialog, owner, cts.Token);
+
+        await cts.CancelAsync();
+
+        await FluentActions.Awaiting(() => promptTask).Should().ThrowAsync<OperationCanceledException>();
+        closed.Should().BeTrue("cancelling the call must close the open approval dialog");
     }
 
     [Fact]
