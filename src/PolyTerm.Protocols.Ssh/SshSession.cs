@@ -163,12 +163,21 @@ public sealed class SshSession : IProtocolSession
         var profile  = _ctx.Profile;
         var host     = profile.Host ?? throw new InvalidOperationException("No host configured.");
         var port     = profile.Port ?? 22;
-        var username = UsernameResolver.Resolve(profile.Settings, credential) ?? Environment.UserName;
+        var explicitUsername = UsernameResolver.Resolve(profile.Settings, credential);
+        var username = explicitUsername ?? Environment.UserName;
         LoginUsername = username;
         var termType = GetSetting(profile.Settings, "terminalType") ?? "xterm-256color";
         var keepAlive = GetIntSetting(profile.Settings, "keepAliveSeconds") ?? 30;
 
         var authMethods = BuildAuthMethods(username, credential, profile.Settings).ToList();
+        if (authMethods.Count == 0)
+        {
+            throw new CredentialFailureException(CredentialFailure.Missing)
+            {
+                Username       = explicitUsername,
+                SupportsDomain = false,
+            };
+        }
         _logger.LogDebug("SSH auth methods: {Methods}",
             string.Join(", ", authMethods.Select(m => m.GetType().Name)));
 
@@ -187,6 +196,8 @@ public sealed class SshSession : IProtocolSession
 
             var (connectHost, connectPort) = tunnelEndpoint ?? (hopHost, hopPort);
             var hopAuth = BuildAuthMethods(hopUsername, hop.Credential, hop.Profile.Settings).ToList();
+            if (hopAuth.Count == 0)
+                throw new InvalidOperationException($"Jump host '{hopHost}' has no authentication method configured.");
             var hopConnInfo = new ConnectionInfo(connectHost, connectPort, hopUsername, [.. hopAuth]);
 
             await PreferTrustedHostKeysAsync(hopConnInfo, hopHost, hopPort, ct).ConfigureAwait(false);
@@ -230,7 +241,18 @@ public sealed class SshSession : IProtocolSession
         byte[]? acceptedHostKey = null;
         WireHostKeyVerification(_client, host, port, ct, accepted => acceptedHostKey = accepted);
 
-        await ConnectClientAsync(_client, ct).ConfigureAwait(false);
+        try
+        {
+            await ConnectClientAsync(_client, ct).ConfigureAwait(false);
+        }
+        catch (SshAuthenticationException ex)
+        {
+            throw new CredentialFailureException(CredentialFailure.Rejected, ex)
+            {
+                Username       = username,
+                SupportsDomain = false,
+            };
+        }
 
         var termCols = 80u; var termRows = 24u;
         if (GetBoolSetting(profile.Settings, "x11Forwarding"))

@@ -576,11 +576,9 @@ public sealed partial class MainWindow : Window
 
         if (!dlgVm.Confirmed || dlgVm.ParsedProfile is null) return;
 
-        var sessions = App.Services.GetRequiredService<ISessionManager>();
-        using var connecting = vm.BeginConnecting($"Connecting to {dlgVm.ParsedProfile.Name}");
         try
         {
-            await sessions.OpenDirectAsync(dlgVm.ParsedProfile);
+            await vm.ConnectionTree.ConnectDirectAsync(dlgVm.ParsedProfile);
         }
         catch (Exception ex)
         {
@@ -590,7 +588,7 @@ public sealed partial class MainWindow : Window
 
     /// <summary>
     /// Inline quick-connect box above the connection tree: on Enter, parses the same
-    /// <c>[user@]host[:port]</c>/<c>ssh://...</c> syntax as the Quick Connect dialog and opens
+    /// <c>[user@]host[:port]</c>/<c>scheme://…</c> syntax as the Quick Connect dialog and opens
     /// the session directly (no vault save), clearing the box on success.
     /// </summary>
     private async void QuickConnectInput_KeyDown(object? sender, KeyEventArgs e)
@@ -598,19 +596,21 @@ public sealed partial class MainWindow : Window
         if (e.Key != Key.Enter) return;
         if (DataContext is not MainViewModel vm || sender is not TextBox box) return;
 
-        var profile = QuickConnectViewModel.ParseInput(box.Text?.Trim() ?? "");
-        if (profile is null)
+        var raw = box.Text?.Trim() ?? "";
+        if (string.IsNullOrEmpty(raw)) return;
+
+        var parsed = QuickConnectViewModel.Parse(raw);
+        if (!parsed.IsSuccess)
         {
-            vm.ConnectionError = "Could not parse a host from that input.";
+            e.Handled = true;
+            vm.ConnectionError = parsed.Error ?? "Could not parse a host from that input.";
             return;
         }
 
         e.Handled = true;
-        var sessions = App.Services.GetRequiredService<ISessionManager>();
-        using var connecting = vm.BeginConnecting($"Connecting to {profile.Name}");
         try
         {
-            await sessions.OpenDirectAsync(profile);
+            await vm.ConnectionTree.ConnectDirectAsync(parsed.Profile!);
             box.Text = "";
         }
         catch (Exception ex)
