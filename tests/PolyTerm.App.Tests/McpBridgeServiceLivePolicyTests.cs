@@ -71,7 +71,7 @@ public sealed class McpBridgeServiceLivePolicyTests
             var h = new Harness { _profileId = Guid.NewGuid(), _sessionId = Guid.NewGuid() };
             h.Save(policy);
 
-            var gate = new ApprovalGateService(NullLogger<ApprovalGateService>.Instance, (_, profile, _) =>
+            var gate = new ApprovalGateService(NullLogger<ApprovalGateService>.Instance, (_, profile, _, _) =>
             {
                 h.Prompts.Add(profile.Name);
                 return Task.FromResult(ApprovalDecision.ByUser(false));

@@ -69,6 +69,16 @@ public sealed class PolyTermClientTests
             return (root.GetProperty("id").GetInt32(), root.GetProperty("method").GetString()!, root.GetProperty("params").Clone());
         }
 
+        public async Task<(string Method, JsonElement Params)> ReadNotificationAsync(CancellationToken ct)
+        {
+            await _connected;
+            var line = await _reader.ReadLineAsync(ct) ?? throw new EndOfStreamException();
+            using var doc = JsonDocument.Parse(line);
+            var root = doc.RootElement;
+            root.TryGetProperty("id", out _).Should().BeFalse("notifications must not carry a top-level id");
+            return (root.GetProperty("method").GetString()!, root.GetProperty("params").Clone());
+        }
+
         public async Task AnswerAsync(int id, object result, CancellationToken ct)
         {
             await _writer.WriteLineAsync(JsonSerializer.Serialize(new { id, result }).AsMemory(), ct);
@@ -170,7 +180,7 @@ public sealed class PolyTermClientTests
     }
 
     [Fact]
-    public async Task CallAsync_Cancelled_StopsWaiting_AndLeavesTheConnectionUsable()
+    public async Task CallAsync_Cancelled_SendsCancelNotification_StopsWaiting_AndLeavesTheConnectionUsable()
     {
         var pipeName = NewPipeName();
         using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(10));
@@ -183,12 +193,43 @@ public sealed class PolyTermClientTests
         await giveUp.CancelAsync();
         await FluentActions.Awaiting(() => abandoned).Should().ThrowAsync<OperationCanceledException>();
 
+        var cancel = await server.ReadNotificationAsync(cts.Token);
+        cancel.Method.Should().Be("cancel");
+        cancel.Params.GetProperty("id").GetInt32().Should().Be(slow.Id);
+
         var next = client.CallAsync("next", ct: cts.Token);
         var request = await server.ReadAsync(cts.Token);
         await server.AnswerAsync(slow.Id, new { method = "slow" }, cts.Token); // late, and ignored
         await server.AnswerAsync(request.Id, new { method = request.Method }, cts.Token);
 
         (await next).GetProperty("method").GetString().Should().Be("next");
+    }
+
+    [Fact]
+    public async Task CallAsync_CancelledBeforeSending_DoesNotWriteRequestOrCancel()
+    {
+        var pipeName = NewPipeName();
+        using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+        await using var server = new ManualServer(pipeName, cts.Token);
+        using var client = new PolyTermClient(pipeName, connectTimeoutMs: 2_000);
+
+        // Establish the connection first with a normal call.
+        var first = client.CallAsync("first", ct: cts.Token);
+        var req1 = await server.ReadAsync(cts.Token);
+        await server.AnswerAsync(req1.Id, new { method = "first" }, cts.Token);
+        await first;
+
+        using var preCancelled = new CancellationTokenSource();
+        await preCancelled.CancelAsync();
+        await FluentActions.Awaiting(() => client.CallAsync("never_sent", ct: preCancelled.Token))
+            .Should().ThrowAsync<OperationCanceledException>();
+
+        // The next message the server reads must be the subsequent real request, not never_sent or a cancel.
+        var second = client.CallAsync("second", ct: cts.Token);
+        var req2 = await server.ReadAsync(cts.Token);
+        req2.Method.Should().Be("second");
+        await server.AnswerAsync(req2.Id, new { method = "second" }, cts.Token);
+        await second;
     }
 
     /// <summary>

@@ -37,7 +37,8 @@ internal sealed class PolyTermClient : IPolyTermClient, IDisposable
     /// <summary>
     /// Sends a JSON-RPC request and returns the <c>result</c> element, connecting first if needed.
     /// Throws if PolyTerm isn't reachable or the bridge returns an error. Requests are sent in the order this
-    /// is called in. Cancelling <paramref name="ct"/> stops waiting; it doesn't stop a call already sent.
+    /// is called in. Cancelling <paramref name="ct"/> stops waiting; if the request was already written to the
+    /// pipe, it also sends a bridge <c>cancel</c> notification so PolyTerm can drop or stop it (issue #423).
     /// </summary>
     public async Task<JsonElement> CallAsync(string method, object? args = null, CancellationToken ct = default)
     {
@@ -45,13 +46,62 @@ internal sealed class PolyTermClient : IPolyTermClient, IDisposable
         var req = JsonSerializer.Serialize(new { id, method, @params = args ?? new { } });
 
         var sent = await SendInTurnAsync(id, method, req, ct).ConfigureAwait(false);
+        var sentCancel = new Lazy<Task>(
+            () => SendCancelAsync(sent.Connection, id),
+            LazyThreadSafetyMode.ExecutionAndPublication);
         try
         {
-            return await sent.Response.WaitAsync(ct).ConfigureAwait(false);
+            var response = sent.Response.WaitAsync(ct);
+            // Registered after WaitAsync so LIFO cancellation runs this first, claiming the pipe write turn
+            // ahead of any later request queued on the same caller thread.
+            await using (ct.Register(() => _ = sentCancel.Value))
+            {
+                return await response.ConfigureAwait(false);
+            }
+        }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested)
+        {
+            await sentCancel.Value.ConfigureAwait(false);
+            throw;
         }
         finally
         {
             sent.Connection.Forget(id);
+        }
+    }
+
+    /// <summary>
+    /// Best-effort bridge <c>cancel</c> notification on the same connection that carried <paramref name="targetId"/>.
+    /// Never reconnects (if that pipe already closed, the bridge saw the disconnect) and waits its turn on
+    /// <see cref="_sendOrderLock"/> so it never interleaves with another write.
+    /// </summary>
+    private async Task SendCancelAsync(Connection target, int targetId)
+    {
+        if (!target.IsOpen) return;
+
+        var done = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        Task ahead;
+        lock (_sendOrderLock)
+        {
+            ahead = _lastSend;
+            _lastSend = done.Task;
+        }
+
+        try
+        {
+            await ahead.ConfigureAwait(false);
+            if (!target.IsOpen) return;
+
+            var msg = JsonSerializer.Serialize(new { method = "cancel", @params = new { id = targetId } });
+            await target.WriteAsync(msg).ConfigureAwait(false);
+        }
+        catch (Exception ex) when (ex is IOException or ObjectDisposedException)
+        {
+            // Pipe already went away; nothing left on the bridge for this connection to cancel.
+        }
+        finally
+        {
+            done.SetResult();
         }
     }
 

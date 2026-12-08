@@ -51,8 +51,8 @@ internal sealed class McpBridgeService : IDisposable, IAsyncDisposable
     private readonly object _lock = new();
     private readonly McpSessionQueue _sessionQueue = new();
 
-    // Set for each call to the token for its client disconnecting, so that GateCheckAsync can stop waiting for
-    // an approval dialog nobody has been shown yet, without every tool method having to pass it along.
+    // Set for each call to the token for its client disconnecting, so that GateCheckAsync can cancel an approval
+    // prompt if the client leaves, without every tool method having to pass it along.
     private readonly AsyncLocal<CancellationToken> _clientGone = new();
     private CancellationTokenSource? _cts;
     private Task _loops = Task.CompletedTask;
@@ -398,7 +398,9 @@ internal sealed class McpBridgeService : IDisposable, IAsyncDisposable
         // Responses come from several tasks, and one line has to be written whole before the next starts.
         using var writeLock  = new SemaphoreSlim(1, 1);
         using var clientGone = new CancellationTokenSource();
-        var running = new List<Task>();
+        var activeLock  = new object();
+        var activeCalls = new Dictionary<int, CancelSlot>();
+        var running     = new List<Task>();
 
         try
         {
@@ -410,11 +412,24 @@ internal sealed class McpBridgeService : IDisposable, IAsyncDisposable
 
                 if (line is null || ct.IsCancellationRequested) break; // client disconnected or bridge stopping
 
-                PendingCall call;
-                try   { call = ReadCall(line); }
+                PendingCall? call;
+                int? cancelTargetId;
+                try   { (call, cancelTargetId) = ReadMessage(line); }
                 catch (Exception ex)
                 {
                     await SendResponseAsync(writer, writeLock, BuildError(0, ex.Message), ct).ConfigureAwait(false);
+                    continue;
+                }
+
+                // Bridge cancel notification: exempt from rate limiting, produces no response (issue #423).
+                if (call is null)
+                {
+                    if (cancelTargetId is { } targetId)
+                    {
+                        CancelSlot? target;
+                        lock (activeLock) { activeCalls.TryGetValue(targetId, out target); }
+                        target?.Cancel();
+                    }
                     continue;
                 }
 
@@ -433,16 +448,37 @@ internal sealed class McpBridgeService : IDisposable, IAsyncDisposable
                     continue;
                 }
 
-                // The call takes its place here, not in the task below, so that places follow the order calls arrive in.
+                // The call takes its place and registers for cancellation here, not in the task below, so that
+                // ordering and cancel lookups follow the exact order lines were read from the pipe.
                 var turn = NeedsSessionTurn(call.Method) && Guid.TryParse(call.SessionId, out var queueId)
                     ? _sessionQueue.Enter(queueId)
                     : null;
 
+                var cancelSlot = new CancelSlot();
+                lock (activeLock)
+                {
+                    if (activeCalls.TryGetValue(call.Id, out var previous))
+                        previous.Dispose();
+                    activeCalls[call.Id] = cancelSlot;
+                }
+
                 running.RemoveAll(t => t.IsCompleted);
                 running.Add(Task.Run(async () =>
                 {
-                    var response = await RunCallAsync(call, turn, clientGone.Token, ct).ConfigureAwait(false);
-                    await SendResponseAsync(writer, writeLock, response, ct).ConfigureAwait(false);
+                    try
+                    {
+                        var response = await RunCallAsync(call, turn, clientGone.Token, ct, cancelSlot.Token).ConfigureAwait(false);
+                        await SendResponseAsync(writer, writeLock, response, ct).ConfigureAwait(false);
+                    }
+                    finally
+                    {
+                        lock (activeLock)
+                        {
+                            if (activeCalls.TryGetValue(call.Id, out var current) && ReferenceEquals(current, cancelSlot))
+                                activeCalls.Remove(call.Id);
+                        }
+                        cancelSlot.Dispose();
+                    }
                 }, CancellationToken.None)); // not ct: a task that never started would never leave its session's queue
             }
         }
@@ -460,10 +496,36 @@ internal sealed class McpBridgeService : IDisposable, IAsyncDisposable
     /// <summary>One request read from the pipe, with what the audit log needs, captured as it arrived.</summary>
     internal sealed record PendingCall(int Id, string Method, JsonElement Params, string? SessionId, string? Profile, string Detail);
 
+    private (PendingCall? Call, int? CancelTargetId) ReadMessage(string requestJson)
+    {
+        using var doc = JsonDocument.Parse(requestJson);
+        var root = doc.RootElement;
+
+        if (!root.TryGetProperty("id", out _))
+        {
+            var method = root.TryGetProperty("method", out var m) && m.ValueKind == JsonValueKind.String
+                ? m.GetString()
+                : null;
+            if (method == "cancel"
+                && root.TryGetProperty("params", out var p) && p.ValueKind == JsonValueKind.Object
+                && p.TryGetProperty("id", out var targetEl) && targetEl.TryGetInt32(out var targetId))
+            {
+                return (null, targetId);
+            }
+            return (null, null);
+        }
+
+        return (ReadCall(root), null);
+    }
+
     internal PendingCall ReadCall(string requestJson)
     {
         using var doc = JsonDocument.Parse(requestJson);
-        var root   = doc.RootElement;
+        return ReadCall(doc.RootElement);
+    }
+
+    private PendingCall ReadCall(JsonElement root)
+    {
         var id     = root.GetProperty("id").GetInt32();
         var method = root.GetProperty("method").GetString()!;
         var @params = root.TryGetProperty("params", out var p) ? p.Clone() : default;
@@ -500,7 +562,7 @@ internal sealed class McpBridgeService : IDisposable, IAsyncDisposable
     /// result (or an error response on failure), and records a redacted audit entry either way (spec §4.7 rule 5).
     /// Never throws. Rate limiting (rule 4) is done as each request is read, before this.
     /// </summary>
-    internal async Task<string> RunCallAsync(PendingCall call, McpSessionQueue.Ticket? turn, CancellationToken clientGone, CancellationToken ct)
+    internal async Task<string> RunCallAsync(PendingCall call, McpSessionQueue.Ticket? turn, CancellationToken clientGone, CancellationToken ct, CancellationToken callCancelled = default)
     {
         var (id, method, @params, sessionId, profile, detail) = call;
         _clientGone.Value = clientGone;
@@ -509,25 +571,29 @@ internal sealed class McpBridgeService : IDisposable, IAsyncDisposable
         {
             if (turn is { HadToWait: true })
             {
-                using (var waiting = CancellationTokenSource.CreateLinkedTokenSource(ct, clientGone))
+                using (var waiting = CancellationTokenSource.CreateLinkedTokenSource(ct, clientGone, callCancelled))
                     await turn.WaitAsync(waiting.Token).ConfigureAwait(false);
             }
 
-            // Don't start a call once the bridge is stopping or its client has left — whether it waited
-            // for a turn (whose predecessor may have left because of the same cancellation), or never
+            // Don't start a call once the bridge is stopping, its client has left, or the call itself was cancelled —
+            // whether it waited for a turn (whose predecessor may have left because of the same cancellation), or never
             // waited at all (cancellation arrived while the call was being read or queued to run).
             ct.ThrowIfCancellationRequested();
             clientGone.ThrowIfCancellationRequested();
+            callCancelled.ThrowIfCancellationRequested();
+
+            using var callCts = CancellationTokenSource.CreateLinkedTokenSource(ct, callCancelled);
+            var callCt = callCts.Token;
 
             var result = method switch
             {
                 "session_list"       => SessionList(),
-                "connection_list"    => await ConnectionListAsync(ct).ConfigureAwait(false),
-                "connection_open"    => await ConnectionOpenAsync(@params, ct).ConfigureAwait(false),
+                "connection_list"    => await ConnectionListAsync(callCt).ConfigureAwait(false),
+                "connection_open"    => await ConnectionOpenAsync(@params, callCt).ConfigureAwait(false),
                 "connection_close"   => await ConnectionCloseAsync(@params, ct).ConfigureAwait(false),
                 "terminal_read"      => TerminalRead(@params),
-                "terminal_execute"   => await TerminalExecuteAsync(@params, ct).ConfigureAwait(false),
-                "terminal_send_keys" => await TerminalSendKeysAsync(@params, ct).ConfigureAwait(false),
+                "terminal_execute"   => await TerminalExecuteAsync(@params, callCt).ConfigureAwait(false),
+                "terminal_send_keys" => await TerminalSendKeysAsync(@params, callCt).ConfigureAwait(false),
                 "attach_start"       => await AttachStartAsync(@params, ct).ConfigureAwait(false),
                 "attach_stop"        => AttachStop(@params),
                 "attach_read"        => AttachRead(@params),
@@ -536,24 +602,29 @@ internal sealed class McpBridgeService : IDisposable, IAsyncDisposable
                 "attach_framebuffer_send_pointer" => await AttachFramebufferSendPointerAsync(@params, ct).ConfigureAwait(false),
                 "attach_framebuffer_send_key"     => await AttachFramebufferSendKeyAsync(@params, ct).ConfigureAwait(false),
                 "attach_framebuffer_resize"       => await AttachFramebufferResizeAsync(@params, ct).ConfigureAwait(false),
-                "sftp_list"          => await SftpListAsync(@params, ct).ConfigureAwait(false),
-                "sftp_read"          => await SftpReadAsync(@params, ct).ConfigureAwait(false),
-                "sftp_write"         => await SftpWriteAsync(@params, ct).ConfigureAwait(false),
-                "sftp_delete"        => await SftpDeleteAsync(@params, ct).ConfigureAwait(false),
-                "sftp_rename"        => await SftpRenameAsync(@params, ct).ConfigureAwait(false),
-                "framebuffer_screenshot" => await FramebufferScreenshotAsync(@params, ct).ConfigureAwait(false),
-                "framebuffer_click"      => await FramebufferClickAsync(@params, ct).ConfigureAwait(false),
-                "framebuffer_type"       => await FramebufferTypeAsync(@params, ct).ConfigureAwait(false),
-                "framebuffer_key"        => await FramebufferKeyAsync(@params, ct).ConfigureAwait(false),
-                "framebuffer_resize"     => await FramebufferResizeAsync(@params, ct).ConfigureAwait(false),
-                "webview_navigate"       => await WebNavigateAsync(@params, ct).ConfigureAwait(false),
+                "sftp_list"          => await SftpListAsync(@params, callCt).ConfigureAwait(false),
+                "sftp_read"          => await SftpReadAsync(@params, callCt).ConfigureAwait(false),
+                "sftp_write"         => await SftpWriteAsync(@params, callCt, ct).ConfigureAwait(false),
+                "sftp_delete"        => await SftpDeleteAsync(@params, callCt, ct).ConfigureAwait(false),
+                "sftp_rename"        => await SftpRenameAsync(@params, callCt, ct).ConfigureAwait(false),
+                "framebuffer_screenshot" => await FramebufferScreenshotAsync(@params, callCt).ConfigureAwait(false),
+                "framebuffer_click"      => await FramebufferClickAsync(@params, callCt, ct).ConfigureAwait(false),
+                "framebuffer_type"       => await FramebufferTypeAsync(@params, callCt, ct).ConfigureAwait(false),
+                "framebuffer_key"        => await FramebufferKeyAsync(@params, callCt, ct).ConfigureAwait(false),
+                "framebuffer_resize"     => await FramebufferResizeAsync(@params, callCt, ct).ConfigureAwait(false),
+                "webview_navigate"       => await WebNavigateAsync(@params, callCt).ConfigureAwait(false),
                 "webview_get_url"        => WebGetUrl(@params),
-                "webview_screenshot"     => await WebScreenshotAsync(@params, ct).ConfigureAwait(false),
-                "webview_invoke_script"  => await WebInvokeScriptAsync(@params, ct).ConfigureAwait(false),
+                "webview_screenshot"     => await WebScreenshotAsync(@params, callCt).ConfigureAwait(false),
+                "webview_invoke_script"  => await WebInvokeScriptAsync(@params, callCt).ConfigureAwait(false),
                 _ => throw new InvalidOperationException($"Unknown method '{method}'."),
             };
             _audit.Log(method, sessionId, profile, detail, success: true);
             return JsonSerializer.Serialize(new { id, result });
+        }
+        catch (OperationCanceledException) when (callCancelled.IsCancellationRequested)
+        {
+            _audit.Log(method, sessionId, profile, detail, success: false, error: "Cancelled by client.");
+            return BuildError(id, "Request cancelled.");
         }
         catch (Exception ex)
         {
@@ -690,8 +761,8 @@ internal sealed class McpBridgeService : IDisposable, IAsyncDisposable
         {
             return await _sessions.OpenAsync(profile.Id, ct).ConfigureAwait(false);
         }
-        // Not a failure to show when it's the bridge stopping. A timeout inside the connect also surfaces as a
-        // cancellation, with our token not cancelled, and that one is reported.
+        // Not a failure to show when the bridge is stopping or the call was cancelled. A timeout inside the
+        // connect also surfaces as a cancellation, with our token not cancelled, and that one is reported.
         catch (Exception ex) when (!(ex is OperationCanceledException && ct.IsCancellationRequested))
         {
             _reporter?.Failed(profile.Name, ex.Message);
@@ -1059,7 +1130,7 @@ internal sealed class McpBridgeService : IDisposable, IAsyncDisposable
         return new { path, text, size = ms.Length };
     }
 
-    private async Task<object> SftpWriteAsync(JsonElement @params, CancellationToken ct)
+    private async Task<object> SftpWriteAsync(JsonElement @params, CancellationToken callCt, CancellationToken shutdownCt)
     {
         var sessionId = GetSessionId(@params);
         var path      = @params.GetProperty("path").GetString()!;
@@ -1069,16 +1140,18 @@ internal sealed class McpBridgeService : IDisposable, IAsyncDisposable
         if (entry.Session.FileTransfer is null)
             throw new InvalidOperationException("Session has no SFTP channel.");
 
-        var approval = await GateCheckAsync(McpAction.SftpWrite, entry, $"write {path}", ct).ConfigureAwait(false);
+        var approval = await GateCheckAsync(McpAction.SftpWrite, entry, $"write {path}", callCt).ConfigureAwait(false);
+        callCt.ThrowIfCancellationRequested();
 
+        // Once the upload starts, let it finish rather than risking a partial remote file (issue #423).
         var bytes = new UTF8Encoding(false).GetBytes(content);
         using var ms = new MemoryStream(bytes);
-        await entry.Session.FileTransfer.UploadAsync(ms, path, null, ct).ConfigureAwait(false);
+        await entry.Session.FileTransfer.UploadAsync(ms, path, null, shutdownCt).ConfigureAwait(false);
 
         return new { path, bytes_written = bytes.Length, approval = approval.ToResponse() };
     }
 
-    private async Task<object> SftpDeleteAsync(JsonElement @params, CancellationToken ct)
+    private async Task<object> SftpDeleteAsync(JsonElement @params, CancellationToken callCt, CancellationToken shutdownCt)
     {
         var sessionId = GetSessionId(@params);
         var path      = @params.GetProperty("path").GetString()!;
@@ -1087,14 +1160,15 @@ internal sealed class McpBridgeService : IDisposable, IAsyncDisposable
         if (entry.Session.FileTransfer is null)
             throw new InvalidOperationException("Session has no SFTP channel.");
 
-        var approval = await GateCheckAsync(McpAction.SftpDelete, entry, $"delete {path}", ct).ConfigureAwait(false);
+        var approval = await GateCheckAsync(McpAction.SftpDelete, entry, $"delete {path}", callCt).ConfigureAwait(false);
+        callCt.ThrowIfCancellationRequested();
 
-        await entry.Session.FileTransfer.DeleteAsync(path, ct).ConfigureAwait(false);
+        await entry.Session.FileTransfer.DeleteAsync(path, shutdownCt).ConfigureAwait(false);
 
         return new { ok = true, path, approval = approval.ToResponse() };
     }
 
-    private async Task<object> SftpRenameAsync(JsonElement @params, CancellationToken ct)
+    private async Task<object> SftpRenameAsync(JsonElement @params, CancellationToken callCt, CancellationToken shutdownCt)
     {
         var sessionId   = GetSessionId(@params);
         var source      = @params.GetProperty("source").GetString()!;
@@ -1104,9 +1178,10 @@ internal sealed class McpBridgeService : IDisposable, IAsyncDisposable
         if (entry.Session.FileTransfer is null)
             throw new InvalidOperationException("Session has no SFTP channel.");
 
-        var approval = await GateCheckAsync(McpAction.SftpRename, entry, $"rename {source} -> {destination}", ct).ConfigureAwait(false);
+        var approval = await GateCheckAsync(McpAction.SftpRename, entry, $"rename {source} -> {destination}", callCt).ConfigureAwait(false);
+        callCt.ThrowIfCancellationRequested();
 
-        await entry.Session.FileTransfer.RenameAsync(source, destination, ct).ConfigureAwait(false);
+        await entry.Session.FileTransfer.RenameAsync(source, destination, shutdownCt).ConfigureAwait(false);
 
         return new { ok = true, source, destination, approval = approval.ToResponse() };
     }
@@ -1256,7 +1331,7 @@ internal sealed class McpBridgeService : IDisposable, IAsyncDisposable
         return new { ok = true, sent = true, width, height };
     }
 
-    private async Task<object> FramebufferClickAsync(JsonElement @params, CancellationToken ct)
+    private async Task<object> FramebufferClickAsync(JsonElement @params, CancellationToken callCt, CancellationToken shutdownCt)
     {
         var sessionId = GetSessionId(@params);
         var x      = @params.GetProperty("x").GetInt32();
@@ -1264,7 +1339,8 @@ internal sealed class McpBridgeService : IDisposable, IAsyncDisposable
         var button = @params.TryGetProperty("button", out var b) ? b.GetString() ?? "left" : "left";
 
         var entry = GetEntry(sessionId);
-        var approval = await GateCheckAsync(McpAction.FramebufferClick, entry, $"click ({button}) at ({x}, {y})", ct).ConfigureAwait(false);
+        var approval = await GateCheckAsync(McpAction.FramebufferClick, entry, $"click ({button}) at ({x}, {y})", callCt).ConfigureAwait(false);
+        callCt.ThrowIfCancellationRequested();
 
         var pointerButton = button.ToLowerInvariant() switch
         {
@@ -1274,22 +1350,25 @@ internal sealed class McpBridgeService : IDisposable, IAsyncDisposable
             _ => throw new InvalidOperationException($"Unknown button '{button}' — expected left, right, or middle."),
         };
 
-        await SendPointerToSessionAsync(entry, x, y, pointerButton, PointerEventKind.Press, ct).ConfigureAwait(false);
-        await SendPointerToSessionAsync(entry, x, y, pointerButton, PointerEventKind.Release, ct).ConfigureAwait(false);
+        // Keep Press+Release paired under shutdownCt so cancellation never leaves a button held down.
+        await SendPointerToSessionAsync(entry, x, y, pointerButton, PointerEventKind.Press, shutdownCt).ConfigureAwait(false);
+        await SendPointerToSessionAsync(entry, x, y, pointerButton, PointerEventKind.Release, shutdownCt).ConfigureAwait(false);
 
         return new { ok = true, approval = approval.ToResponse() };
     }
 
-    private async Task<object> FramebufferTypeAsync(JsonElement @params, CancellationToken ct)
+    private async Task<object> FramebufferTypeAsync(JsonElement @params, CancellationToken callCt, CancellationToken shutdownCt)
     {
         var sessionId = GetSessionId(@params);
         var text      = @params.GetProperty("text").GetString()!;
 
         var entry = GetEntry(sessionId);
-        var approval = await GateCheckAsync(McpAction.FramebufferType, entry, $"type {text.Length} character(s)", ct).ConfigureAwait(false);
+        var approval = await GateCheckAsync(McpAction.FramebufferType, entry, $"type {text.Length} character(s)", callCt).ConfigureAwait(false);
 
         foreach (var c in text)
         {
+            callCt.ThrowIfCancellationRequested();
+
             if (entry.Session.Framebuffer is { } vnc)
             {
                 // Latin-1 range maps directly to the character's code point; beyond that the X11
@@ -1297,14 +1376,14 @@ internal sealed class McpBridgeService : IDisposable, IAsyncDisposable
                 // conversion PolyTerm.App.Surfaces/Framebuffer/FramebufferSurface.cs uses for real
                 // keyboard input, so an agent's typed text behaves identically to a human typing it.
                 var symbol = ((int)(c <= 0xFF ? c : 0x01000000 + c)).ToString(CultureInfo.InvariantCulture);
-                await vnc.SendKeyAsync(new KeyEvent { KeySymbol = symbol, Kind = KeyEventKind.Press }, ct).ConfigureAwait(false);
-                await vnc.SendKeyAsync(new KeyEvent { KeySymbol = symbol, Kind = KeyEventKind.Release }, ct).ConfigureAwait(false);
+                await vnc.SendKeyAsync(new KeyEvent { KeySymbol = symbol, Kind = KeyEventKind.Press }, shutdownCt).ConfigureAwait(false);
+                await vnc.SendKeyAsync(new KeyEvent { KeySymbol = symbol, Kind = KeyEventKind.Release }, shutdownCt).ConfigureAwait(false);
             }
             else if (entry.Session.NativeHost is { } native)
             {
                 // RdpNativeHostChannel treats a length-1 KeySymbol as a literal Unicode character
                 // (WM_CHAR) — no separate release event needed for that path.
-                await native.SendKeyAsync(new KeyEvent { KeySymbol = c.ToString(), Kind = KeyEventKind.Press }, ct).ConfigureAwait(false);
+                await native.SendKeyAsync(new KeyEvent { KeySymbol = c.ToString(), Kind = KeyEventKind.Press }, shutdownCt).ConfigureAwait(false);
             }
             else
             {
@@ -1315,30 +1394,33 @@ internal sealed class McpBridgeService : IDisposable, IAsyncDisposable
         return new { ok = true, chars_sent = text.Length, approval = approval.ToResponse() };
     }
 
-    private async Task<object> FramebufferKeyAsync(JsonElement @params, CancellationToken ct)
+    private async Task<object> FramebufferKeyAsync(JsonElement @params, CancellationToken callCt, CancellationToken shutdownCt)
     {
         var sessionId = GetSessionId(@params);
         var key       = @params.GetProperty("key").GetString()!;
 
         var entry = GetEntry(sessionId);
-        var approval = await GateCheckAsync(McpAction.FramebufferKey, entry, $"press {key}", ct).ConfigureAwait(false);
+        var approval = await GateCheckAsync(McpAction.FramebufferKey, entry, $"press {key}", callCt).ConfigureAwait(false);
+        callCt.ThrowIfCancellationRequested();
 
-        await SendKeyToSessionAsync(entry, key, KeyEventKind.Press, ct).ConfigureAwait(false);
-        await SendKeyToSessionAsync(entry, key, KeyEventKind.Release, ct).ConfigureAwait(false);
+        // Keep Press+Release paired under shutdownCt so cancellation never leaves a key stuck down.
+        await SendKeyToSessionAsync(entry, key, KeyEventKind.Press, shutdownCt).ConfigureAwait(false);
+        await SendKeyToSessionAsync(entry, key, KeyEventKind.Release, shutdownCt).ConfigureAwait(false);
 
         return new { ok = true, approval = approval.ToResponse() };
     }
 
-    private async Task<object> FramebufferResizeAsync(JsonElement @params, CancellationToken ct)
+    private async Task<object> FramebufferResizeAsync(JsonElement @params, CancellationToken callCt, CancellationToken shutdownCt)
     {
         var sessionId = GetSessionId(@params);
         var width     = @params.GetProperty("width").GetInt32();
         var height    = @params.GetProperty("height").GetInt32();
 
         var entry = GetEntry(sessionId);
-        var approval = await GateCheckAsync(McpAction.FramebufferResize, entry, $"resize to {width}x{height}", ct).ConfigureAwait(false);
+        var approval = await GateCheckAsync(McpAction.FramebufferResize, entry, $"resize to {width}x{height}", callCt).ConfigureAwait(false);
+        callCt.ThrowIfCancellationRequested();
 
-        await ResizeSessionAsync(entry, width, height, ct).ConfigureAwait(false);
+        await ResizeSessionAsync(entry, width, height, shutdownCt).ConfigureAwait(false);
         return new { ok = true, sent = true, width, height, approval = approval.ToResponse() };
     }
 
@@ -1516,7 +1598,7 @@ internal sealed class McpBridgeService : IDisposable, IAsyncDisposable
     /// </summary>
     private async Task<ApprovalDecision> GateCheckAsync(McpAction action, ConnectionProfile profile, string detail, CancellationToken ct)
     {
-        // The gate only watches its token while the call waits for another approval dialog to close.
+        // Cancels waiting for another approval dialog and closes this call's dialog if it's already open (#423).
         using var waiting = CancellationTokenSource.CreateLinkedTokenSource(ct, _clientGone.Value);
         var decision = await _gate.CheckAsync(action, profile, detail, waiting.Token).ConfigureAwait(false);
         if (!decision.Allowed)
@@ -1530,4 +1612,34 @@ internal sealed class McpBridgeService : IDisposable, IAsyncDisposable
 
     private static string BuildError(int id, string message) =>
         JsonSerializer.Serialize(new { id, error = message });
+
+    /// <summary>
+    /// Coordinates cancelling one in-flight bridge call with disposing its <see cref="CancellationTokenSource"/>
+    /// when the call finishes, so concurrent cancellation and completion never throw <see cref="ObjectDisposedException"/>.
+    /// </summary>
+    private sealed class CancelSlot : IDisposable
+    {
+        private readonly CancellationTokenSource _cts = new();
+        private int _state; // 0 = open, 1 = cancelling, 2 = cancelled, 3 = disposed
+
+        public CancellationToken Token => _cts.Token;
+
+        public void Cancel()
+        {
+            if (Interlocked.CompareExchange(ref _state, 1, 0) != 0) return;
+            try { _cts.Cancel(); }
+            finally
+            {
+                if (Interlocked.CompareExchange(ref _state, 2, 1) != 1)
+                    _cts.Dispose();
+            }
+        }
+
+        public void Dispose()
+        {
+            var prev = Interlocked.Exchange(ref _state, 3);
+            if (prev is 0 or 2)
+                _cts.Dispose();
+        }
+    }
 }

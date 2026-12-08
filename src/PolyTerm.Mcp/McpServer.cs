@@ -9,11 +9,15 @@ namespace PolyTerm.Mcp;
 /// </summary>
 internal sealed class McpServer(IPolyTermClient client)
 {
+    private readonly object _inFlightLock = new();
+    private readonly Dictionary<object, CancelSlot> _inFlight = [];
+
     /// <summary>
     /// Reads newline-delimited JSON-RPC requests from <paramref name="stdin"/> and writes responses
     /// to <paramref name="stdout"/> until the stream ends or <paramref name="ct"/> is cancelled.
     /// Malformed requests get a JSON-RPC parse-error response rather than tearing down the loop;
-    /// notifications (messages with no <c>id</c>) are processed but produce no response.
+    /// notifications (messages with no <c>id</c>) produce no response, and <c>notifications/cancelled</c>
+    /// cancels the matching in-flight request (issue #423).
     /// <para/>
     /// It keeps reading while tool calls run, so a slow one doesn't hold up the rest (issue #414). Responses go
     /// out as calls finish, not necessarily in request order; JSON-RPC matches them by <c>id</c>. When the input
@@ -69,21 +73,87 @@ internal sealed class McpServer(IPolyTermClient client)
         using var doc = JsonDocument.Parse(line);
         var root = doc.RootElement;
 
-        // Notifications (no id) — acknowledge but don't respond
-        if (!root.TryGetProperty("id", out var idProp)) return null;
+        // Notifications (no id) — act on notifications/cancelled, never respond.
+        if (!root.TryGetProperty("id", out var idProp))
+        {
+            HandleNotification(root);
+            return null;
+        }
 
-        var id     = (object)(idProp.ValueKind == JsonValueKind.Null ? null! : idProp.GetInt32());
+        var id     = ReadId(idProp);
         var method = root.GetProperty("method").GetString()!;
         root.TryGetProperty("params", out var @params);
 
+        // Per MCP 2024-11-05, initialize must not be cancelled.
+        using var cancelSlot = id is not null && method != "initialize" ? RegisterInFlight(id) : null;
         try
         {
-            var result = await DispatchAsync(method, @params, ct).ConfigureAwait(false);
+            using var linked = cancelSlot is not null
+                ? CancellationTokenSource.CreateLinkedTokenSource(ct, cancelSlot.Token)
+                : null;
+            var requestCt = linked?.Token ?? ct;
+
+            var result = await DispatchAsync(method, @params, requestCt).ConfigureAwait(false);
+            if (cancelSlot is { IsCancelled: true }) return null; // MCP: no response for a cancelled request
             return Serialize(new { jsonrpc = "2.0", id, result });
+        }
+        catch (OperationCanceledException) when (cancelSlot is { IsCancelled: true } || ct.IsCancellationRequested)
+        {
+            return null;
         }
         catch (Exception ex)
         {
+            if (cancelSlot is { IsCancelled: true }) return null;
             return Serialize(new { jsonrpc = "2.0", id, error = new { code = -32000, message = ex.Message } });
+        }
+        finally
+        {
+            if (cancelSlot is not null && id is not null)
+                UnregisterInFlight(id, cancelSlot);
+        }
+    }
+
+    private void HandleNotification(JsonElement root)
+    {
+        if (!root.TryGetProperty("method", out var methodProp) || methodProp.ValueKind != JsonValueKind.String)
+            return;
+
+        if (methodProp.GetString() != "notifications/cancelled")
+            return;
+
+        if (!root.TryGetProperty("params", out var @params) || @params.ValueKind != JsonValueKind.Object)
+            return;
+
+        if (!@params.TryGetProperty("requestId", out var reqIdProp))
+            return;
+
+        var requestId = TryReadId(reqIdProp);
+        if (requestId is null) return;
+
+        CancelSlot? target;
+        lock (_inFlightLock)
+        {
+            _inFlight.TryGetValue(requestId, out target);
+        }
+        target?.Cancel();
+    }
+
+    private CancelSlot RegisterInFlight(object id)
+    {
+        var slot = new CancelSlot();
+        lock (_inFlightLock)
+        {
+            _inFlight[id] = slot;
+        }
+        return slot;
+    }
+
+    private void UnregisterInFlight(object id, CancelSlot slot)
+    {
+        lock (_inFlightLock)
+        {
+            if (_inFlight.TryGetValue(id, out var current) && ReferenceEquals(current, slot))
+                _inFlight.Remove(id);
         }
     }
 
@@ -379,15 +449,63 @@ internal sealed class McpServer(IPolyTermClient client)
 
     private static string Serialize(object o) => JsonSerializer.Serialize(o);
 
+    private static object? ReadId(JsonElement idProp)
+    {
+        if (idProp.ValueKind == JsonValueKind.Null) return null;
+        return TryReadId(idProp)
+            ?? throw new InvalidOperationException($"Unsupported JSON-RPC id kind: {idProp.ValueKind}");
+    }
+
+    private static object? TryReadId(JsonElement idProp) => idProp.ValueKind switch
+    {
+        JsonValueKind.Number when idProp.TryGetInt32(out var i) => i,
+        JsonValueKind.Number when idProp.TryGetInt64(out var l) => l,
+        JsonValueKind.String => idProp.GetString(),
+        _ => null,
+    };
+
     private static string? TryBuildParseError(string line, string message)
     {
         try
         {
             using var doc = JsonDocument.Parse(line);
             if (!doc.RootElement.TryGetProperty("id", out var id)) return null;
-            var idVal = (object)(id.ValueKind == JsonValueKind.Null ? null! : id.GetInt32());
+            var idVal = ReadId(id);
             return Serialize(new { jsonrpc = "2.0", id = idVal, error = new { code = -32700, message } });
         }
         catch { return null; }
+    }
+
+    /// <summary>
+    /// Coordinates cancelling one in-flight request with disposing its <see cref="CancellationTokenSource"/> when
+    /// the request finishes, so concurrent cancellation and completion never throw <see cref="ObjectDisposedException"/>.
+    /// </summary>
+    private sealed class CancelSlot : IDisposable
+    {
+        private readonly CancellationTokenSource _cts = new();
+        private int _state; // 0 = open, 1 = cancelling, 2 = cancelled, 3 = disposed
+        private volatile bool _cancelled;
+
+        public CancellationToken Token => _cts.Token;
+        public bool IsCancelled => _cancelled;
+
+        public void Cancel()
+        {
+            if (Interlocked.CompareExchange(ref _state, 1, 0) != 0) return;
+            _cancelled = true;
+            try { _cts.Cancel(); }
+            finally
+            {
+                if (Interlocked.CompareExchange(ref _state, 2, 1) != 1)
+                    _cts.Dispose();
+            }
+        }
+
+        public void Dispose()
+        {
+            var prev = Interlocked.Exchange(ref _state, 3);
+            if (prev is 0 or 2)
+                _cts.Dispose();
+        }
     }
 }

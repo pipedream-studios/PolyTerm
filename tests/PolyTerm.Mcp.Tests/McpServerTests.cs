@@ -296,6 +296,8 @@ public sealed class McpServerTests
 
         public override Task FlushAsync(CancellationToken cancellationToken) => Task.CompletedTask;
 
+        public bool HasPendingOutput => _lines.Reader.TryPeek(out _);
+
         public async Task<int> NextIdAsync()
         {
             using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(10));
@@ -380,5 +382,165 @@ public sealed class McpServerTests
         await server.RunAsync(stdin, stdout, cts.Token);
 
         stdout.ToString().Should().BeEmpty("there's no id to reply to in genuinely unparseable input");
+    }
+
+    [Fact]
+    public async Task NotificationsCancelled_CancelsInFlightToolCall_AndProducesNoResponse()
+    {
+        var started   = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var cancelled = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var client = new FakePolyTermClient
+        {
+            OnCallWithTokenAsync = async (method, ct) =>
+            {
+                if (method != "connection_open") return EmptyResult();
+                started.TrySetResult();
+                try { await Task.Delay(Timeout.Infinite, ct); }
+                catch (OperationCanceledException) { cancelled.TrySetResult(); throw; }
+                return EmptyResult();
+            },
+        };
+        var stdin = new LiveInput();
+        var stdout = new LiveOutput();
+        var running = new McpServer(client).RunAsync(stdin, stdout, TestContext.Current.CancellationToken);
+
+        stdin.Send(ToolCall(1, "connection_open"));
+        await started.Task.WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
+
+        stdin.Send(new { jsonrpc = "2.0", method = "notifications/cancelled", @params = new { requestId = 1, reason = "user cancelled" } });
+        await cancelled.Task.WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
+
+        // A later call proves only the cancelled request was suppressed and the server keeps working.
+        stdin.Send(new { id = 2, method = "ping" });
+        (await stdout.NextIdAsync()).Should().Be(2);
+
+        stdin.End();
+        await running.WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
+    }
+
+    [Fact]
+    public async Task NotificationsCancelled_SupportsStringRequestIds()
+    {
+        var started   = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var cancelled = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var client = new FakePolyTermClient
+        {
+            OnCallWithTokenAsync = async (_, ct) =>
+            {
+                started.TrySetResult();
+                try { await Task.Delay(Timeout.Infinite, ct); }
+                catch (OperationCanceledException) { cancelled.TrySetResult(); throw; }
+                return EmptyResult();
+            },
+        };
+        var stdin = new LiveInput();
+        var stdout = new LiveOutput();
+        var running = new McpServer(client).RunAsync(stdin, stdout, TestContext.Current.CancellationToken);
+
+        stdin.Send(new { id = "req-abc", method = "tools/call", @params = new { name = "terminal_execute" } });
+        await started.Task.WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
+
+        stdin.Send(new { jsonrpc = "2.0", method = "notifications/cancelled", @params = new { requestId = "req-abc" } });
+        await cancelled.Task.WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
+
+        stdin.Send(new { id = 99, method = "ping" });
+        (await stdout.NextIdAsync()).Should().Be(99);
+
+        stdin.End();
+        await running.WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
+    }
+
+    [Fact]
+    public async Task NotificationsCancelled_OnlyCancelsTheNamedRequest_NotOtherInFlightRequests()
+    {
+        var firstCancelled = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var secondRelease  = new TaskCompletionSource<JsonElement>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var bothStarted    = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var startedCount   = 0;
+
+        var client = new FakePolyTermClient
+        {
+            OnCallWithTokenAsync = async (method, ct) =>
+            {
+                if (Interlocked.Increment(ref startedCount) == 2)
+                    bothStarted.TrySetResult();
+
+                if (method == "first")
+                {
+                    try { await Task.Delay(Timeout.Infinite, ct); }
+                    catch (OperationCanceledException) { firstCancelled.TrySetResult(); throw; }
+                }
+                return await secondRelease.Task.WaitAsync(ct);
+            },
+        };
+        var stdin = new LiveInput();
+        var stdout = new LiveOutput();
+        var running = new McpServer(client).RunAsync(stdin, stdout, TestContext.Current.CancellationToken);
+
+        stdin.Send(ToolCall(1, "first"));
+        stdin.Send(ToolCall(2, "second"));
+        await bothStarted.Task.WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
+
+        stdin.Send(new { jsonrpc = "2.0", method = "notifications/cancelled", @params = new { requestId = 1 } });
+        await firstCancelled.Task.WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
+
+        secondRelease.SetResult(EmptyResult());
+        (await stdout.NextIdAsync()).Should().Be(2);
+
+        stdin.End();
+        await running.WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
+    }
+
+    [Fact]
+    public async Task NotificationsCancelled_ForUnknownOrFinishedRequest_IsIgnored()
+    {
+        var server = new McpServer(new FakePolyTermClient());
+        var input = string.Join("\n",
+            JsonSerializer.Serialize(new { id = 1, method = "ping" }),
+            JsonSerializer.Serialize(new { jsonrpc = "2.0", method = "notifications/cancelled", @params = new { requestId = 1 } }),
+            JsonSerializer.Serialize(new { jsonrpc = "2.0", method = "notifications/cancelled", @params = new { requestId = 999 } }),
+            JsonSerializer.Serialize(new { id = 2, method = "ping" })) + "\n";
+        using var stdin = new StringReader(input);
+        using var stdout = new StringWriter();
+
+        await server.RunAsync(stdin, stdout, TestContext.Current.CancellationToken);
+
+        var ids = stdout.ToString().Split('\n', StringSplitOptions.RemoveEmptyEntries)
+            .Select(line => JsonDocument.Parse(line).RootElement.GetProperty("id").GetInt32())
+            .ToArray();
+        ids.Should().BeEquivalentTo([1, 2]);
+    }
+
+    [Fact]
+    public async Task NotificationsCancelled_SuppressesResponse_EvenIfCallReturnsNormallyAfterCancel()
+    {
+        var started = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var release = new TaskCompletionSource<JsonElement>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var client = new FakePolyTermClient
+        {
+            OnCallWithTokenAsync = async (_, _) =>
+            {
+                // Deliberately ignores ct and returns a normal result after the cancel arrives.
+                started.TrySetResult();
+                return await release.Task;
+            },
+        };
+        var stdin = new LiveInput();
+        var stdout = new LiveOutput();
+        var running = new McpServer(client).RunAsync(stdin, stdout, TestContext.Current.CancellationToken);
+
+        stdin.Send(ToolCall(1, "sftp_write"));
+        await started.Task.WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
+
+        stdin.Send(new { jsonrpc = "2.0", method = "notifications/cancelled", @params = new { requestId = 1 } });
+        // Send ping after cancel so we know the read loop processed notifications/cancelled before releasing.
+        stdin.Send(new { id = 2, method = "ping" });
+        (await stdout.NextIdAsync()).Should().Be(2);
+
+        release.SetResult(EmptyResult());
+        stdin.End();
+        await running.WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
+
+        stdout.HasPendingOutput.Should().BeFalse("no response should be sent for a cancelled request");
     }
 }
