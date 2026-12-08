@@ -15,6 +15,14 @@ public sealed partial class BitwardenLoginDialog : Window
 {
     private BitwardenApiClient _controller = null!; // set by the real (non-XAML-loader) constructor below
     private bool _needsEmail;
+    private string? _rememberedEmail;
+    private bool _rememberClicked;
+
+    /// <summary>
+    /// Whether the account had a remembered device when the dialog opened (issue #553). It's checked in the background:
+    /// a found one ticks "Remember this device", unless the box has been clicked by then.
+    /// </summary>
+    internal Task<bool> RememberedAtOpen { get; private set; } = Task.FromResult(false);
 
     public BitwardenLoginDialog() => InitializeComponent();
 
@@ -33,6 +41,35 @@ public sealed partial class BitwardenLoginDialog : Window
 
         if (_needsEmail && App.Settings.BitwardenLastEmail is { Length: > 0 } lastEmail)
             EmailBox.Text = lastEmail;
+
+        // The account the dialog is for: the prefilled one when the email is asked for (after a refused auto-unlock
+        // at start-up, say), otherwise the one already logged in.
+        _rememberedEmail = _needsEmail ? App.Settings.BitwardenLastEmail : controller.AccountEmail;
+        if (!string.IsNullOrWhiteSpace(_rememberedEmail))
+            RememberedAtOpen = TickRememberIfRememberedAsync(_rememberedEmail);
+    }
+
+    private async Task<bool> TickRememberIfRememberedAsync(string email)
+    {
+        var remembered = await _controller.IsDeviceRememberedAsync(email).ConfigureAwait(true);
+        if (remembered && !_rememberClicked)
+            RememberDeviceCheckBox.IsChecked = true;
+        return remembered;
+    }
+
+    private void RememberDevice_Click(object? sender, RoutedEventArgs e) => _rememberClicked = true;
+
+    /// <summary>
+    /// Carries out "Remember this device" after a successful login or unlock (issue #553). Ticked, the session is saved,
+    /// which also replaces an entry whose token the server has revoked. Unticked, a device remembered when the dialog
+    /// opened is forgotten, so later start-ups don't keep trying it. Best-effort both ways: the login has already worked.
+    /// </summary>
+    internal async Task ApplyRememberChoiceAsync()
+    {
+        if (RememberDeviceCheckBox.IsChecked == true)
+            await _controller.RememberThisDeviceAsync().ConfigureAwait(true);
+        else if (await RememberedAtOpen.ConfigureAwait(true) && _rememberedEmail is { } email)
+            await _controller.TryForgetDeviceAsync(email).ConfigureAwait(true);
     }
 
     private async void Login_Click(object? sender, RoutedEventArgs e)
@@ -69,8 +106,7 @@ public sealed partial class BitwardenLoginDialog : Window
 
                 // Best-effort - a failure here shouldn't block a login that already succeeded. Logged
                 // internally by BitwardenApiClient itself, not surfaced as an error in this dialog.
-                if (RememberDeviceCheckBox.IsChecked == true)
-                    await _controller.RememberThisDeviceAsync().ConfigureAwait(true);
+                await ApplyRememberChoiceAsync().ConfigureAwait(true);
 
                 App.Settings.Save();
                 Close(true);

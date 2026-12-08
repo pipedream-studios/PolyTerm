@@ -488,6 +488,39 @@ public sealed class BitwardenApiClientTests
             .Should().Be(BitwardenAutoUnlockResult.NothingToTry, "the device was just forgotten - nothing should be left to restore");
     }
 
+    /// <summary>Issue #553: the login dialog ticks "Remember this device" from this, and unticking it forgets the device.</summary>
+    [Fact]
+    public async Task IsDeviceRememberedAsync_FollowsRememberThisDevice_AndTryForgetDevice()
+    {
+        Assert.SkipUnless(OsKeychainProviderTests.CanRun, PersistenceSkipReason);
+
+        var email = UniqueEmail();
+        var (_, keyEncString) = BuildUserKeyEncString(email);
+        using var server = new FakeVaultwardenServer();
+        server.TokenResponseBody = $$"""{"access_token":"fake-access-token","refresh_token":"fake-refresh-token","Key":"{{keyEncString}}"}""";
+
+        using var client = MakeClient(server.BaseUrl);
+        try
+        {
+            (await client.IsDeviceRememberedAsync(email, TestContext.Current.CancellationToken)).Should().BeFalse();
+
+            (await client.LoginAsync(email, MasterPassword, null, TestContext.Current.CancellationToken)).Success.Should().BeTrue();
+            (await client.RememberThisDeviceAsync(TestContext.Current.CancellationToken)).Should().BeTrue();
+            (await client.IsDeviceRememberedAsync(email, TestContext.Current.CancellationToken)).Should().BeTrue();
+
+            client.Lock();
+            (await client.IsDeviceRememberedAsync(email, TestContext.Current.CancellationToken))
+                .Should().BeTrue("locking leaves a remembered device alone, so the unlock dialog can show it");
+
+            (await client.TryForgetDeviceAsync(email, TestContext.Current.CancellationToken)).Should().BeTrue();
+            (await client.IsDeviceRememberedAsync(email, TestContext.Current.CancellationToken)).Should().BeFalse();
+        }
+        finally
+        {
+            await client.ForgetDeviceAsync(email, TestContext.Current.CancellationToken);
+        }
+    }
+
     /// <summary>Issue #384: only the user key and refresh token are remembered, so organization items used to be missing after auto-unlock.</summary>
     [Fact]
     public async Task TryAutoUnlockAsync_ThenBrowseAndResolve_IncludesOrganizationItems()

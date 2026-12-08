@@ -259,8 +259,7 @@ public sealed class BitwardenApiClient : IDisposable
         CredentialMaterial material;
         try
         {
-            var reference = new CredentialReference(OsKeychainProvider.Id, $"{BuildKeychainTarget(email)}|{email}");
-            material = await _keychain.ResolveAsync(reference, ct).ConfigureAwait(false);
+            material = await _keychain.ResolveAsync(RememberedDeviceReference(email), ct).ConfigureAwait(false);
         }
         catch (Exception ex) when (ex is PlatformNotSupportedException or NotSupportedException or InvalidOperationException)
         {
@@ -390,6 +389,47 @@ public sealed class BitwardenApiClient : IDisposable
     }
 
     /// <summary>
+    /// <see cref="ForgetDeviceAsync"/> for use after a login, which mustn't fail because of it (issue #553): a keychain
+    /// that can't delete the entry is logged, and false returned.
+    /// </summary>
+    public async Task<bool> TryForgetDeviceAsync(string email, CancellationToken ct = default)
+    {
+        try
+        {
+            await ForgetDeviceAsync(email, ct).ConfigureAwait(false);
+            return true;
+        }
+        catch (Exception ex) when (ex is InvalidOperationException or System.ComponentModel.Win32Exception)
+        {
+            _logger.LogWarning(ex, "Could not forget the remembered Bitwarden device in the OS keychain.");
+            return false;
+        }
+    }
+
+    /// <summary>
+    /// Whether <paramref name="email"/> has a device remembered by <see cref="RememberThisDeviceAsync"/> (issue #553), so
+    /// the login dialog can start with "Remember this device" ticked. Says nothing about whether the server still
+    /// accepts it. Never throws: a keychain that can't be read counts as nothing remembered. It reads the entry, so on
+    /// macOS it can wait on the same access prompt as <see cref="TryAutoUnlockAsync"/>.
+    /// </summary>
+    public async Task<bool> IsDeviceRememberedAsync(string email, CancellationToken ct = default)
+    {
+        try
+        {
+            using var material = await _keychain.ResolveAsync(RememberedDeviceReference(email), ct).ConfigureAwait(false);
+            return material.Secret is not null;
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            _logger.LogDebug(ex, "Couldn't check for a remembered Bitwarden device for {Email}.", email);
+            return false;
+        }
+    }
+
+    private CredentialReference RememberedDeviceReference(string email) =>
+        new(OsKeychainProvider.Id, $"{BuildKeychainTarget(email)}|{email}");
+
+    /// <summary>
     /// Exchanges a refresh token for a fresh access token via the OAuth refresh grant - the only way to
     /// get a live access token without re-deriving the master key, used by <see cref="TryAutoUnlockAsync"/>.
     /// Never throws: on failure, returns no tokens and why (issue #488): <see cref="BitwardenAutoUnlockResult.ServerUnavailable"/>
@@ -453,7 +493,7 @@ public sealed class BitwardenApiClient : IDisposable
     private sealed record RefreshedTokens(string AccessToken, string? RefreshToken);
 
     /// <summary>Stable, per-account-and-server OS keychain target - scoping by both means switching either just orphans the old entry rather than colliding with or overwriting it.</summary>
-    private string BuildKeychainTarget(string email) =>
+    internal string BuildKeychainTarget(string email) =>
         $"PolyTerm/Bitwarden/{_options.BaseUrl.TrimEnd('/')}/{email.Trim().ToLowerInvariant()}";
 
     private async Task<BitwardenAuthResult> LoginCoreAsync(string email, string masterPassword, string? twoFactorCode, CancellationToken ct)
