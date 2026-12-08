@@ -1,0 +1,76 @@
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:views="using:PolyTerm.App.Views"
+        x:Class="PolyTerm.App.Views.ManageThemesWindow"
+        Title="Manage Themes"
+        Width="560" Height="480"
+        MinWidth="420" MinHeight="320"
+        CanResize="True"
+        ShowInTaskbar="False"
+        WindowStartupLocation="CenterOwner">
+
+  <Window.Styles>
+    <!-- Only the title is tinted: the details are small print, and easiest to read in the normal text colour. -->
+    <Style Selector="Border#ResultPanel">
+      <Setter Property="Background" Value="{DynamicResource PolyTerm.Status.Success.Background}" />
+    </Style>
+    <Style Selector="Border#ResultPanel SelectableTextBlock#ResultTitle">
+      <Setter Property="Foreground" Value="{DynamicResource PolyTerm.Status.Success.Text}" />
+    </Style>
+    <Style Selector="Border#ResultPanel.warning">
+      <Setter Property="Background" Value="{DynamicResource PolyTerm.Status.Warning.Background}" />
+    </Style>
+    <Style Selector="Border#ResultPanel.warning SelectableTextBlock#ResultTitle">
+      <Setter Property="Foreground" Value="{DynamicResource PolyTerm.Status.Warning.Text}" />
+    </Style>
+    <Style Selector="Border#ResultPanel.error">
+      <Setter Property="Background" Value="{DynamicResource PolyTerm.Status.Danger.Background}" />
+    </Style>
+    <Style Selector="Border#ResultPanel.error SelectableTextBlock#ResultTitle">
+      <Setter Property="Foreground" Value="{DynamicResource PolyTerm.Status.Danger.Text}" />
+    </Style>
+  </Window.Styles>
+
+  <DockPanel Margin="16">
+
+    <DockPanel DockPanel.Dock="Bottom" Margin="0,12,0,0">
+      <Button x:Name="ImportButton" Content="Import from Zip…" Click="Import_Click" />
+      <Button Content="Close" Width="90" Click="Close_Click" IsCancel="True" HorizontalAlignment="Right" />
+    </DockPanel>
+
+    <!-- How the last import or removal went. The text can be selected, so a theme's author can copy it. -->
+    <Border x:Name="ResultPanel" DockPanel.Dock="Bottom" IsVisible="False" CornerRadius="4" Padding="10,8" Margin="0,12,0,0">
+      <ScrollViewer MaxHeight="140">
+        <StackPanel Spacing="4">
+          <SelectableTextBlock x:Name="ResultTitle" FontWeight="Bold" FontSize="12" TextWrapping="Wrap" />
+          <SelectableTextBlock x:Name="ResultDetails" FontSize="12" TextWrapping="Wrap" />
+        </StackPanel>
+      </ScrollViewer>
+    </Border>
+
+    <ListBox x:Name="ThemeList">
+      <ListBox.ItemTemplate>
+        <DataTemplate x:DataType="views:ThemeRow">
+          <Grid ColumnDefinitions="*,Auto,Auto" Margin="0,2">
+            <StackPanel Grid.Column="0" VerticalAlignment="Center" Margin="0,0,8,0">
+              <TextBlock Text="{Binding Name}" FontWeight="Bold" TextTrimming="CharacterEllipsis" />
+              <TextBlock Text="{Binding Details}" FontSize="11" TextTrimming="CharacterEllipsis"
+                         Foreground="{DynamicResource SystemControlForegroundBaseMediumBrush}" />
+              <TextBlock Text="{Binding Description}" FontSize="11" TextWrapping="Wrap"
+                         IsVisible="{Binding Description, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
+            </StackPanel>
+            <Panel Grid.Column="1" VerticalAlignment="Center">
+              <TextBlock Text="In use" FontSize="12" Margin="6,3" VerticalAlignment="Center" IsVisible="{Binding InUse}" />
+              <Button Content="Use" Padding="6,3" Click="Use_Click" IsVisible="{Binding !InUse}"
+                      AutomationProperties.Name="{Binding UseLabel}" />
+            </Panel>
+            <Button Grid.Column="2" Content="Remove…" Padding="6,3" Margin="4,0,0,0" VerticalAlignment="Center"
+                    Click="Remove_Click" IsVisible="{Binding CanRemove}"
+                    AutomationProperties.Name="{Binding RemoveLabel}" />
+          </Grid>
+        </DataTemplate>
+      </ListBox.ItemTemplate>
+    </ListBox>
+
+  </DockPanel>
+</Window>

@@ -15,15 +15,19 @@ internal sealed class ThemeMenu
     private readonly ThemeManager _themes;
     private readonly Action<string> _chooseTheme;
     private readonly Action<string> _chooseAppearance;
+    private readonly Action? _manageThemes;
     private readonly List<(string Id, MenuItem Item)> _themeItems = [];
     private readonly List<(string Appearance, MenuItem Item)> _appearanceItems = [];
 
     /// <summary>
     /// Fills <paramref name="menu"/>. It must be filled before the macOS menu bar mirrors it, because the
-    /// mirror only follows the items of a menu that had some to begin with.
+    /// mirror only follows the items of a menu that had some to begin with. Manage Themes… is only offered if
+    /// <paramref name="manageThemes"/>, which opens it, is given.
     /// </summary>
-    public ThemeMenu(MenuItem menu, ThemeManager themes, Action<string> chooseTheme, Action<string> chooseAppearance)
+    public ThemeMenu(MenuItem menu, ThemeManager themes, Action<string> chooseTheme, Action<string> chooseAppearance,
+        Action? manageThemes = null)
     {
+        _manageThemes = manageThemes;
         _menu = menu;
         _themes = themes;
         _chooseTheme = chooseTheme;
@@ -61,12 +65,24 @@ internal sealed class ThemeMenu
             _appearanceItems.Add((appearance, item));
             _menu.Items.Add(item);
         }
+        if (_manageThemes is not null)
+        {
+            var manage = new MenuItem { Header = "_Manage Themes…" };
+            manage.Click += (_, _) => _manageThemes();
+            _menu.Items.Add(new Separator());
+            _menu.Items.Add(manage);
+        }
         Refresh();
     }
 
-    /// <summary>The command palette's entry for each theme.</summary>
-    public IEnumerable<PaletteCommand> PaletteCommands() => _themes.Themes
-        .Select(theme => new PaletteCommand($"Theme: {theme.Name}", "Theme", null, () => _chooseTheme(theme.Id)));
+    /// <summary>The command palette's entry for each theme, and for Manage Themes…</summary>
+    public IEnumerable<PaletteCommand> PaletteCommands()
+    {
+        foreach (var theme in _themes.Themes)
+            yield return new PaletteCommand($"Theme: {theme.Name}", "Theme", null, () => _chooseTheme(theme.Id));
+        if (_manageThemes is not null)
+            yield return new PaletteCommand("Manage Themes…", "Theme", null, _manageThemes);
+    }
 
     /// <summary>Ticks what is in use, and greys out Dark, Light and System Default for a theme with one variant.</summary>
     public void Refresh()

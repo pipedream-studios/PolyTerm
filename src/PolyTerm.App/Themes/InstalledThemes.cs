@@ -69,6 +69,64 @@ internal sealed class InstalledThemes(string folder, ThemeBase baseColors, ILogg
         return null;
     }
 
+    /// <summary>Reads and checks the theme in a zip file, without installing it (issue #562). Never throws.</summary>
+    public ThemePackage ReadZip(Stream zip, string source) => ThemePackage.Read(zip, source, baseColors, logger);
+
+    /// <summary>Whether the folder for <paramref name="id"/> has a theme in it, even one that can't be used.</summary>
+    public bool Contains(string id) => WhyNotAnId(id) is null && File.Exists(Path.Combine(folder, id, ThemeFile));
+
+    /// <summary>
+    /// Writes a theme that was accepted to its folder, in place of any that is there. Other files in the folder
+    /// are left alone. Throws if it can't be written.
+    /// </summary>
+    public void Install(ThemePackage package)
+    {
+        var id = package.Theme?.Id ?? throw new ArgumentException("The theme was refused.", nameof(package));
+        var path = FolderOf(id);
+        // A link is someone's own copy, kept elsewhere: the theme takes the link's place, not that copy's.
+        if (IsLink(path)) Directory.Delete(path);
+        Directory.CreateDirectory(path);
+
+        var icons = Path.Combine(path, IconsFile);
+        if (package.IconsFile is { } iconsFile) Replace(icons, iconsFile);
+        Replace(Path.Combine(path, ThemeFile), package.ThemeFile);
+        if (package.IconsFile is null) File.Delete(icons);
+        logger.LogInformation("Theme {Id} was installed.", id);
+    }
+
+    /// <summary>
+    /// Deletes an installed theme's files, and its folder unless something else is in it. Throws if they can't
+    /// be deleted.
+    /// </summary>
+    public void Delete(string id)
+    {
+        var path = FolderOf(id);
+        if (IsLink(path))
+        {
+            Directory.Delete(path);
+        }
+        else if (Directory.Exists(path))
+        {
+            File.Delete(Path.Combine(path, ThemeFile));
+            File.Delete(Path.Combine(path, IconsFile));
+            if (!Directory.EnumerateFileSystemEntries(path).Any()) Directory.Delete(path);
+        }
+        logger.LogInformation("Theme {Id} was removed.", id);
+    }
+
+    private string FolderOf(string id) =>
+        WhyNotAnId(id) is { } reason ? throw new ArgumentException(reason, nameof(id)) : Path.Combine(folder, id);
+
+    private static bool IsLink(string path) => new DirectoryInfo(path) is { Exists: true, LinkTarget: not null };
+
+    /// <summary>Writes beside the file and then swaps, so that a failed write can't leave half a file.</summary>
+    private static void Replace(string path, ReadOnlyMemory<byte> contents)
+    {
+        var temporary = path + ".tmp";
+        File.WriteAllBytes(temporary, contents.Span);
+        File.Move(temporary, path, overwrite: true);
+    }
+
     /// <summary>Why <paramref name="id"/> can't be an installed theme's ID, or null if it can.</summary>
     public static string? WhyNotAnId(string id)
     {
