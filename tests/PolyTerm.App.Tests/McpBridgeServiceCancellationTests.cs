@@ -2,6 +2,7 @@ using System.Collections.Concurrent;
 using System.IO.Pipes;
 using System.Text;
 using System.Text.Json;
+using System.Text.RegularExpressions;
 using AwesomeAssertions;
 using Microsoft.Extensions.Logging.Abstractions;
 using Moq;
@@ -30,6 +31,8 @@ public sealed class McpBridgeServiceCancellationTests
 
         public ConcurrentQueue<string> Sent { get; } = new();
 
+        public Func<string, string?>? OnInput { get; set; }
+
         public const string Slow = "slow";
 
         private TaskCompletionSource Gate(string input) =>
@@ -43,6 +46,8 @@ public sealed class McpBridgeServiceCancellationTests
             Sent.Enqueue(text);
             if (text.StartsWith(Slow, StringComparison.Ordinal))
                 await Gate(text).Task.WaitAsync(ct);
+            if (OnInput?.Invoke(text) is { } reply)
+                Emit(reply);
         }
 
         public void Emit(string output) => _sink?.Invoke(Encoding.UTF8.GetBytes(output));
@@ -418,5 +423,62 @@ public sealed class McpBridgeServiceCancellationTests
         var resp = await client.ReceiveAsync();
         resp.GetProperty("id").GetInt32().Should().Be(1);
         resp.TryGetProperty("error", out _).Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task Cancel_ClearsCachedShell_SoNextTerminalExecuteReProbes()
+    {
+        await using var h = await StartAsync();
+        await using var client = await h.ConnectAsync();
+
+        var inRepl = false;
+        var probeCount = 0;
+        var probeRe  = new Regex(@"__PT_SH_([0-9a-f]+)_", RegexOptions.CultureInvariant);
+        var markerRe = new Regex(@"__PT_([0-9a-f]+)_", RegexOptions.CultureInvariant);
+
+        h.Session.Terminal.OnInput = raw =>
+        {
+            var line = raw.TrimEnd('\r');
+            if (probeRe.Match(line) is { Success: true } pm)
+            {
+                probeCount++;
+                // Before entering the REPL, answer as POSIX; once in the REPL, ignore the probe.
+                return inRepl ? "SyntaxError\r\n>>> " : $"{line}\r\n__PT_SH_{pm.Groups[1].Value}_/\r\n$ ";
+            }
+            if (line.StartsWith("echo first", StringComparison.Ordinal) && markerRe.Match(line) is { Success: true } mm)
+                return $"{line}\r\nfirst\r\n__PT_{mm.Groups[1].Value}_0__\r\n$ ";
+            if (line.StartsWith("python3 -q", StringComparison.Ordinal))
+            {
+                inRepl = true;
+                return $"{line}\r\n>>> ";
+            }
+            if (line == "print(6*7)")
+                return "print(6*7)\r\n42\r\n>>> ";
+            return null;
+        };
+
+        // 1. First command probes and caches ShellKind.Posix.
+        await client.SendAsync(1, "terminal_execute", new { session_id = h.Session.Id, command = "echo first", timeout_seconds = 10 });
+        var r1 = await client.ReceiveAsync();
+        r1.GetProperty("id").GetInt32().Should().Be(1);
+        r1.GetProperty("result").GetProperty("shell").GetString().Should().Be("posix");
+        probeCount.Should().Be(1);
+
+        // 2. Second command starts a REPL without finishing and is cancelled.
+        await client.SendAsync(2, "terminal_execute", new { session_id = h.Session.Id, command = "python3 -q", timeout_seconds = 60 });
+        await h.Session.Terminal.ReceivedAsync(s => s.Contains("python3 -q", StringComparison.Ordinal), "REPL command should be sent");
+        await client.SendCancelAsync(2);
+        var r2 = await client.ReceiveAsync();
+        r2.GetProperty("id").GetInt32().Should().Be(2);
+        r2.GetProperty("error").GetString().Should().Be("Request cancelled.");
+
+        // 3. Third command must re-probe (clearing the cached posix shell), fall back to unknown, and run unwrapped.
+        await client.SendAsync(3, "terminal_execute", new { session_id = h.Session.Id, command = "print(6*7)", timeout_seconds = 10 });
+        var r3 = await client.ReceiveAsync();
+        r3.GetProperty("id").GetInt32().Should().Be(3);
+        r3.TryGetProperty("error", out _).Should().BeFalse();
+        probeCount.Should().Be(2, "cancelling terminal_execute must clear the cached shell so the next call probes again");
+        r3.GetProperty("result").GetProperty("shell").GetString().Should().Be("unknown");
+        r3.GetProperty("result").GetProperty("text").GetString().Should().Contain("42");
     }
 }

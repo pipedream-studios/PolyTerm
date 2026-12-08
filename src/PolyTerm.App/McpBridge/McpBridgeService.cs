@@ -866,26 +866,36 @@ internal sealed class McpBridgeService : IDisposable, IAsyncDisposable
         if (switches)
             entry.Shell = null;
 
-        if (shell == ShellKind.Unknown)
+        try
         {
-            // With no marker, the prompt left after the command is the only sign it finished (or that it's
-            // waiting for input instead) - include it, as the timeout path below does (#233).
-            var settled = await WaitForQuietAsync(entry, deadline, ct).ConfigureAwait(false);
-            var output  = entry.Buffer.GetLinesSince(startLine).ToList();
-            if (entry.Buffer.VisiblePendingLine is { } prompt)
-                output.Add(prompt);
-            return new { text = string.Join('\n', output), exit_code = (int?)null, timed_out = !settled, shell = "unknown", approval = approval.ToResponse() };
-        }
-
-        while (DateTime.UtcNow < deadline)
-        {
-            await Task.Delay(100, ct).ConfigureAwait(false);
-            var lines = entry.Buffer.GetLinesSince(startLine);
-            if (ShellSentinel.TryFindMarker(lines, token, out var exitCode, out var markerLine, out var before))
+            if (shell == ShellKind.Unknown)
             {
-                var output = ShellSentinel.CleanOutput(lines, markerLine, before, wrapped.Suffix, token);
-                return new { text = string.Join('\n', output), exit_code = (int?)exitCode, timed_out = false, shell = ShellName(shell), approval = approval.ToResponse() };
+                // With no marker, the prompt left after the command is the only sign it finished (or that it's
+                // waiting for input instead) - include it, as the timeout path below does (#233).
+                var settled = await WaitForQuietAsync(entry, deadline, ct).ConfigureAwait(false);
+                var output  = entry.Buffer.GetLinesSince(startLine).ToList();
+                if (entry.Buffer.VisiblePendingLine is { } prompt)
+                    output.Add(prompt);
+                return new { text = string.Join('\n', output), exit_code = (int?)null, timed_out = !settled, shell = "unknown", approval = approval.ToResponse() };
             }
+
+            while (DateTime.UtcNow < deadline)
+            {
+                await Task.Delay(100, ct).ConfigureAwait(false);
+                var lines = entry.Buffer.GetLinesSince(startLine);
+                if (ShellSentinel.TryFindMarker(lines, token, out var exitCode, out var markerLine, out var before))
+                {
+                    var output = ShellSentinel.CleanOutput(lines, markerLine, before, wrapped.Suffix, token);
+                    return new { text = string.Join('\n', output), exit_code = (int?)exitCode, timed_out = false, shell = ShellName(shell), approval = approval.ToResponse() };
+                }
+            }
+        }
+        catch (OperationCanceledException)
+        {
+            // The command may have entered a different shell or REPL (e.g. python3 -q); probe again next time
+            // just as the timeout path below does (issue #423).
+            entry.Shell = null;
+            throw;
         }
 
         // Still running, waiting for input, or the marker was rejected by a shell other than the one probed -

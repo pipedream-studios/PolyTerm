@@ -101,10 +101,18 @@ public sealed class SshSession : IProtocolSession
             await ConnectCoreAsync(_ctx.Credential, _ctx.JumpChain, ct).ConfigureAwait(false);
             SetState(SessionState.Connected);
         }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested)
+        {
+            _logger.LogInformation("SSH connect cancelled.");
+            SetState(SessionState.Closed);
+            await DisposeConnectionInternalsAsync().ConfigureAwait(false);
+            throw;
+        }
         catch (Exception ex)
         {
             _logger.LogError(ex, "SSH connect failed.");
             SetState(SessionState.Faulted);
+            await DisposeConnectionInternalsAsync().ConfigureAwait(false);
             var reported = DescribeConnectFailure(ex);
             ErrorOccurred?.Invoke(this, new SessionErrorEventArgs { Exception = reported, IsFatal = true });
             throw reported;
@@ -184,10 +192,10 @@ public sealed class SshSession : IProtocolSession
             await PreferTrustedHostKeysAsync(hopConnInfo, hopHost, hopPort, ct).ConfigureAwait(false);
 
             var hopClient = new SshClient(hopConnInfo);
+            _jumpClients.Add(hopClient);
             hopClient.KeepAliveInterval = TimeSpan.FromSeconds(hopKeepAlive);
             WireHostKeyVerification(hopClient, hopHost, hopPort, ct);
             await ConnectClientAsync(hopClient, ct).ConfigureAwait(false);
-            _jumpClients.Add(hopClient);
 
             var (nextRealHost, nextRealPort) = i + 1 < jumpChain.Count
                 ? (jumpChain[i + 1].Profile.Host!, jumpChain[i + 1].Profile.Port ?? 22)
@@ -266,13 +274,14 @@ public sealed class SshSession : IProtocolSession
             RequireHostKey(_sftp,
                 acceptedHostKey ?? throw new InvalidOperationException("The shell connection accepted no host key."),
                 () => sftpHostKeyRefused = true);
-            await Task.Run(() => _sftp.Connect(), ct).ConfigureAwait(false);
+            await _sftp.ConnectAsync(ct).ConfigureAwait(false);
             _transfer = new SshFileTransferChannel(_sftp);
         }
-        catch (OperationCanceledException)
+        catch (Exception) when (ct.IsCancellationRequested)
         {
             _sftp?.Dispose();
             _sftp = null;
+            ct.ThrowIfCancellationRequested();
             throw;
         }
         catch (Exception ex) when (sftpHostKeyRefused)
@@ -641,7 +650,12 @@ public sealed class SshSession : IProtocolSession
     {
         try
         {
-            await Task.Run(() => client.Connect(), ct).ConfigureAwait(false);
+            await client.ConnectAsync(ct).ConfigureAwait(false);
+        }
+        catch (Exception) when (ct.IsCancellationRequested)
+        {
+            ct.ThrowIfCancellationRequested();
+            throw;
         }
         catch (Renci.SshNet.Common.SshConnectionException ex) when (_rejectedHostKeys.TryRemove(client, out var hostPort))
         {
