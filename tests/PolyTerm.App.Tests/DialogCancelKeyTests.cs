@@ -36,6 +36,7 @@ public sealed class DialogCancelKeyTests
         { typeof(InputDialog), "Cancel" },
         { typeof(LoginDialog), "Cancel" },
         { typeof(MacrosWindow), "Close" },
+        { typeof(ManageThemesWindow), "Close" },
     };
 
     [AvaloniaTheory]

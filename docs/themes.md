@@ -33,9 +33,20 @@ the built-in ones, by name, and go through the same loader and checks.
 | macOS | `~/Library/Application Support/PolyTerm/themes` |
 | Linux | `~/.config/PolyTerm/themes` |
 
-For now a theme is installed by putting its folder there and restarting, and removed by deleting the
-folder. Doing both inside the app is planned
-([#527](https://github.com/pipedream-studios/PolyTerm/issues/527)).
+**View → Theme → Manage Themes…** (also in the command palette) lists every theme, switches between
+them, imports one from a zip file and removes installed ones. Nothing needs a restart. Browsing a themes
+repository from there is planned ([#527](https://github.com/pipedream-studios/PolyTerm/issues/527)).
+
+**Import from Zip…** takes a zip of up to 16 MiB with one theme in it. `theme.json` is at the top of the
+zip or in a folder there, with any `icons.json` beside it. Only those two files are read. The window says
+why a theme was refused, or what in it was dropped or ignored, which is a way to check a theme while
+writing it. A theme with the same ID is only replaced after asking, and importing doesn't switch to the
+theme, unless it replaces the one in use.
+
+**Removing** deletes the theme's two files, and its folder if nothing else is in it. If the theme is in
+use, PolyTerm goes back to the default one. A theme folder that is a link only loses the link.
+
+A folder put there by hand works too, and is picked up at the next start.
 
 **An installed theme's ID** names its folder, so it has stricter rules, and a theme that breaks one is
 left out with a warning in the log:

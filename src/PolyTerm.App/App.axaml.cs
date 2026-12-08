@@ -183,13 +183,16 @@ public sealed partial class App : Application
     /// <summary>The themes, and which one is in use (issue #452). Set at startup, before any window.</summary>
     internal static ThemeManager Themes { get; private set; } = null!;
 
+    /// <summary>The themes in the data folder (issue #561). Set with <see cref="Themes"/>.</summary>
+    internal static InstalledThemes InstalledThemes { get; private set; } = null!;
+
     private void StartThemes(ILoggerFactory loggers)
     {
         IconLibrary.Initialise(loggers.CreateLogger(typeof(IconLibrary)));
         var baseColors = ThemeBase.FromApplication(this);
         var builtIn = BuiltInThemes.Load(baseColors, loggers.CreateLogger(typeof(BuiltInThemes)));
-        var installed = new InstalledThemes(InstalledThemes.DefaultFolder, baseColors, loggers.CreateLogger<InstalledThemes>());
-        Themes = new ThemeManager(this, [.. builtIn, .. installed.Load()],
+        InstalledThemes = new InstalledThemes(InstalledThemes.DefaultFolder, baseColors, loggers.CreateLogger<InstalledThemes>());
+        Themes = new ThemeManager(this, [.. builtIn, .. InstalledThemes.Load()],
             () => PlatformSettings?.GetColorValues().ThemeVariant == PlatformThemeVariant.Dark,
             loggers.CreateLogger<ThemeManager>());
         Themes.Apply(Settings.ThemeId, Settings.ThemeVariant);

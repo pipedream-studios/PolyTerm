@@ -39,7 +39,8 @@ public sealed partial class MainWindow : Window
     {
         InitializeComponent();
         // Before the macOS menu bar mirrors the menu, below. The window lives as long as the app does.
-        _themeMenu = new ThemeMenu(ThemeMenuItem, App.Themes, App.ChooseTheme, App.ChooseAppearance);
+        _themeMenu = new ThemeMenu(ThemeMenuItem, App.Themes, App.ChooseTheme, App.ChooseAppearance,
+            () => _ = new ManageThemesWindow(App.Themes, App.InstalledThemes, App.ChooseTheme).ShowDialog(this));
         App.Themes.Changed += (_, _) => ShowThemeState();
         App.Toolbars.Changed += (_, toolbar) =>
         {
