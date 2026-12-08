@@ -95,7 +95,8 @@
     <PackageVersion Include="Avalonia.Controls.WebView" Version="12.1.2" />
     <PackageVersion Include="CommunityToolkit.Mvvm" Version="8.4.2" />
     <!-- The Linux keyring check (issue #489) talks to the Secret Service over D-Bus with this. It's the
-         library Avalonia.FreeDesktop already brings in, so keep it at the version Avalonia uses. -->
+         library Avalonia.FreeDesktop already brings in, so keep it at the version Avalonia uses.
+         Dependabot ignores it (#558): bump it by hand when an Avalonia update moves that dependency. -->
     <PackageVersion Include="Tmds.DBus.Protocol" Version="0.94.1" />
   </ItemGroup>
 

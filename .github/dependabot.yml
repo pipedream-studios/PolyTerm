@@ -58,6 +58,10 @@ updates:
       # crashes with a TypeLoadException (#338). REMOVE THIS when switching to xunit.v3.mtp-v2.
       - dependency-name: "Microsoft.Testing.Extensions.HangDump"
         update-types: ["version-update:semver-major"]
+      # Tmds.DBus.Protocol is the D-Bus library Avalonia.FreeDesktop brings in, and the Linux keyring
+      # check (#489) uses it too, so it stays at the version Avalonia depends on (#558). Bump it by
+      # hand when an Avalonia update moves that dependency.
+      - dependency-name: "Tmds.DBus.Protocol"
 
   # GitHub Actions used by .github/workflows/ci.yml and release.yml.
   - package-ecosystem: "github-actions"
