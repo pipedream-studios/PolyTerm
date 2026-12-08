@@ -30,7 +30,7 @@
 
 typedef struct
 {
-	rdpContext parent; /* must be first member - FreeRDP casts rdpContext* <-> our type */
+	rdpClientContext common; /* must be first member - FreeRDP casts between rdpContext*, rdpClientContext* and our type */
 
 	prdp_framebuffer_cb on_framebuffer;
 	prdp_state_cb on_state;
