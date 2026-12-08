@@ -14,6 +14,15 @@ internal sealed record ThemeDefinition(
 {
     /// <summary>Whether the user's Dark, Light or System Default choice means anything for this theme.</summary>
     public bool HasBothVariants => Dark is not null && Light is not null;
+
+    /// <summary>Who made the theme, or null if it doesn't say.</summary>
+    public string? Author { get; init; }
+
+    /// <summary>The theme's licence, such as <c>MIT</c>, or null if it doesn't say.</summary>
+    public string? License { get; init; }
+
+    /// <summary>A sentence or two about the theme, or null if it has none.</summary>
+    public string? Description { get; init; }
 }
 
 /// <summary>One variant of a theme. Everything here has passed the loader's checks.</summary>

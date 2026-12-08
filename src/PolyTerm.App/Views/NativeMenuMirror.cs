@@ -16,6 +16,7 @@ namespace PolyTerm.App.Views;
 /// sender and can still read its <see cref="Control.Tag"/>, then running its <see cref="MenuItem.Command"/>
 /// if no handler did). The source MenuItem's enabled state, visibility, header, tooltip, toggle type and
 /// checked state are tracked live, so bindings on the hidden in-window menu keep driving the native one.
+/// Items added to or removed from a submenu are followed too (issue #561), if it had any to begin with.
 /// A forwarded click doesn't toggle the source's checked state; its handler has to set it.
 /// </remarks>
 internal static class NativeMenuMirror
@@ -29,7 +30,7 @@ internal static class NativeMenuMirror
     public static NativeMenu Build(Menu menu, Func<MenuItem, bool>? exclude = null, Func<KeyGesture, KeyGesture>? mapGesture = null)
     {
         var native = new NativeMenu();
-        AddItems(native, menu.Items, exclude, mapGesture);
+        AddItems(native, menu.Items, [], exclude, mapGesture);
         return native;
     }
 
@@ -58,7 +59,8 @@ internal static class NativeMenuMirror
         return sb.ToString();
     }
 
-    private static void AddItems(NativeMenu target, IEnumerable<object?> source,
+    /// <param name="made">The native items made so far, by source. Those are used again, so that each source is followed once.</param>
+    private static void AddItems(NativeMenu target, IEnumerable<object?> source, Dictionary<MenuItem, NativeMenuItem> made,
         Func<MenuItem, bool>? exclude, Func<KeyGesture, KeyGesture>? mapGesture)
     {
         foreach (var child in source)
@@ -69,8 +71,12 @@ internal static class NativeMenuMirror
                     target.Items.Add(new NativeMenuItemSeparator());
                     break;
                 case MenuItem item when exclude?.Invoke(item) != true:
-                    if (CreateItem(item, exclude, mapGesture) is { } nativeItem)
-                        target.Items.Add(nativeItem);
+                    if (made.GetValueOrDefault(item) is not { } nativeItem)
+                    {
+                        if (CreateItem(item, exclude, mapGesture) is not { } created) break;
+                        made[item] = nativeItem = created;
+                    }
+                    target.Items.Add(nativeItem);
                     break;
             }
         }
@@ -85,9 +91,16 @@ internal static class NativeMenuMirror
         if (item.ItemCount > 0)
         {
             var submenu = new NativeMenu();
-            AddItems(submenu, item.Items, exclude, mapGesture);
+            var made = new Dictionary<MenuItem, NativeMenuItem>();
+            AddItems(submenu, item.Items, made, exclude, mapGesture);
             if (submenu.Items.Count == 0) return null;
             native.Menu = submenu;
+            item.Items.CollectionChanged += (_, _) =>
+            {
+                foreach (var gone in made.Keys.Except(item.Items.OfType<MenuItem>()).ToList()) made.Remove(gone);
+                submenu.Items.Clear();
+                AddItems(submenu, item.Items, made, exclude, mapGesture);
+            };
         }
         else
         {

@@ -186,8 +186,10 @@ public sealed partial class App : Application
     private void StartThemes(ILoggerFactory loggers)
     {
         IconLibrary.Initialise(loggers.CreateLogger(typeof(IconLibrary)));
-        var themes = BuiltInThemes.Load(ThemeBase.FromApplication(this), loggers.CreateLogger(typeof(BuiltInThemes)));
-        Themes = new ThemeManager(this, themes,
+        var baseColors = ThemeBase.FromApplication(this);
+        var builtIn = BuiltInThemes.Load(baseColors, loggers.CreateLogger(typeof(BuiltInThemes)));
+        var installed = new InstalledThemes(InstalledThemes.DefaultFolder, baseColors, loggers.CreateLogger<InstalledThemes>());
+        Themes = new ThemeManager(this, [.. builtIn, .. installed.Load()],
             () => PlatformSettings?.GetColorValues().ThemeVariant == PlatformThemeVariant.Dark,
             loggers.CreateLogger<ThemeManager>());
         Themes.Apply(Settings.ThemeId, Settings.ThemeVariant);

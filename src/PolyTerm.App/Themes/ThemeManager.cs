@@ -41,7 +41,9 @@ internal sealed class ThemeManager
     private readonly Dictionary<(string Id, bool Dark), ThemeVariant> _variants = [];
     private readonly Dictionary<(string Id, bool Dark), ColorPaletteResources> _palettes = [];
     private readonly Dictionary<string, FluentTheme> _fluents = [];
+    private readonly List<ThemeDefinition> _themes;
     private readonly ThemeDefinition _default;
+    private int _registrations;
 
     // Fluent works out its controls' colours when it is first asked for them, and doesn't redo that when its
     // base palette changes. So each theme with colours of its own gets a Fluent of its own, with the palette
@@ -50,8 +52,8 @@ internal sealed class ThemeManager
     private readonly FluentTheme? _stockFluent;
     private FluentTheme? _activeFluent;
 
-    /// <summary>The themes there are to choose from, in menu order.</summary>
-    public IReadOnlyList<ThemeDefinition> Themes { get; }
+    /// <summary>The themes there are to choose from, in menu order: the built-in ones, then the installed ones by name.</summary>
+    public IReadOnlyList<ThemeDefinition> Themes => _themes;
 
     /// <summary>The theme in use.</summary>
     public ThemeDefinition Current { get; private set; }
@@ -77,6 +79,9 @@ internal sealed class ThemeManager
     /// <summary>Raised after <see cref="Apply"/>, so menus can show what is chosen.</summary>
     public event EventHandler? Changed;
 
+    /// <summary>Raised after <see cref="Themes"/> changes, so menus can list what there is.</summary>
+    public event EventHandler? ThemesChanged;
+
     /// <param name="app">The application to theme.</param>
     /// <param name="themes">The themes to offer. IDs are unique.</param>
     /// <param name="systemIsDark">Whether the system is set to Dark now.</param>
@@ -86,7 +91,7 @@ internal sealed class ThemeManager
         _app = app;
         _systemIsDark = systemIsDark;
         _logger = logger ?? NullLogger.Instance;
-        Themes = themes;
+        _themes = [.. themes];
         // Only if the built-in default couldn't be loaded: plain Dark and Light with the default icons.
         _default = themes.FirstOrDefault(t => t.Id == BuiltInThemes.DefaultId)
             ?? new ThemeDefinition(BuiltInThemes.DefaultId, "PolyTerm", null,
@@ -94,11 +99,47 @@ internal sealed class ThemeManager
         Current = _default;
         _stockFluent = _activeFluent = app.Styles.OfType<FluentTheme>().FirstOrDefault();
 
-        foreach (var theme in themes)
-        {
-            Register(theme, theme.Dark, dark: true);
-            Register(theme, theme.Light, dark: false);
-        }
+        foreach (var theme in themes) Register(theme);
+    }
+
+    /// <summary>
+    /// Adds an installed theme while the app runs (issue #561), in place of any installed one with the same ID.
+    /// If that one is in use, the new one shows at once.
+    /// </summary>
+    /// <exception cref="ArgumentException">The theme has a built-in theme's ID.</exception>
+    public void Add(ThemeDefinition theme)
+    {
+        if (BuiltInThemes.Ids.Contains(theme.Id))
+            throw new ArgumentException($"\"{theme.Id}\" is a built-in theme.", nameof(theme));
+
+        var old = _themes.FindIndex(t => t.Id == theme.Id);
+        if (old >= 0) _themes.RemoveAt(old);
+        var at = _themes.FindIndex(t => !BuiltInThemes.Ids.Contains(t.Id)
+            && StringComparer.CurrentCultureIgnoreCase.Compare(t.Name, theme.Name) > 0);
+        _themes.Insert(at < 0 ? _themes.Count : at, theme);
+
+        // The old colours go only once nothing shows them.
+        var stale = Unregister(theme.Id);
+        Register(theme);
+        ThemesChanged?.Invoke(this, EventArgs.Empty);
+        if (Current.Id == theme.Id) Apply(theme.Id, Appearance);
+        Forget(stale);
+    }
+
+    /// <summary>
+    /// Takes an installed theme away while the app runs (issue #561). If it is in use, the default theme is
+    /// applied first. Returns false, changing nothing, for a built-in theme or an ID no theme has.
+    /// </summary>
+    public bool Remove(string themeId)
+    {
+        var index = _themes.FindIndex(t => t.Id == themeId);
+        if (index < 0 || BuiltInThemes.Ids.Contains(themeId)) return false;
+
+        if (Current.Id == themeId) Apply(BuiltInThemes.DefaultId, Appearance);
+        _themes.RemoveAt(index);
+        Forget(Unregister(themeId));
+        ThemesChanged?.Invoke(this, EventArgs.Empty);
+        return true;
     }
 
     /// <summary>The theme with this ID, or the default one if there is none.</summary>
@@ -153,6 +194,32 @@ internal sealed class ThemeManager
             ?? (dark.Value ? ThemeVariant.Dark : ThemeVariant.Light);
     }
 
+    private void Register(ThemeDefinition theme)
+    {
+        // Avalonia compares variants by key, so a theme that replaces another with its ID needs new ones to be noticed.
+        _registrations++;
+        Register(theme, theme.Dark, dark: true);
+        Register(theme, theme.Light, dark: false);
+    }
+
+    /// <summary>Drops what is kept for a theme, and returns its variants, whose colours are still in the app.</summary>
+    private List<ThemeVariant> Unregister(string themeId)
+    {
+        var variants = new List<ThemeVariant>();
+        foreach (var dark in new[] { true, false })
+        {
+            if (_variants.Remove((themeId, dark), out var variant)) variants.Add(variant);
+            _palettes.Remove((themeId, dark));
+        }
+        _fluents.Remove(themeId);
+        return variants;
+    }
+
+    private void Forget(List<ThemeVariant> variants)
+    {
+        foreach (var variant in variants) _app.Resources.ThemeDictionaries.Remove(variant);
+    }
+
     private void Register(ThemeDefinition theme, ThemeVariantDefinition? definition, bool dark)
     {
         if (definition?.ChangesColours != true) return;
@@ -170,7 +237,7 @@ internal sealed class ThemeManager
         foreach (var (iconId, color) in definition.IconColors)
             dictionary[IconPresenter.OwnColourKey(iconId)] = new SolidColorBrush(color);
 
-        var variant = new ThemeVariant($"PolyTerm.{theme.Id}.{(dark ? Dark : Light)}",
+        var variant = new ThemeVariant($"PolyTerm.{theme.Id}.{(dark ? Dark : Light)}.{_registrations}",
             dark ? ThemeVariant.Dark : ThemeVariant.Light);
         _app.Resources.ThemeDictionaries[variant] = dictionary;
         _variants[(theme.Id, dark)] = variant;
