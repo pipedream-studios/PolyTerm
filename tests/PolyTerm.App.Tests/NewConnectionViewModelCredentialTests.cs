@@ -99,11 +99,12 @@ public sealed class NewConnectionViewModelCredentialTests
     public void CredentialWarningText_ForRdpAndVnc_DoesNotMentionSshKeysOrAgents(string protocolId)
     {
         var (vm, _) = MakeViewModel(extraProtocolIds: ["rdp", "vnc"]);
-        vm.CredentialWarningText.Should().Contain("SSH agent", "SSH keeps its original wording");
+        vm.CredentialWarningText.Should().Contain("ask for a login", "SSH prompts at connect time when no credential is set");
 
         vm.SelectedProtocol = vm.Protocols.Single(p => p.Id == protocolId);
 
         vm.CredentialWarningText.Should().NotContain("SSH").And.NotContain("key path");
+        vm.CredentialWarningText.Should().Contain("ask for one when connecting");
     }
 
     [AvaloniaFact]

@@ -224,43 +224,70 @@ public sealed partial class ConnectionTreeViewModel : ViewModelBase
     /// the user said it was fixed fails the connect instead of asking again. Jump hosts' credentials are resolved
     /// with the connection's, so one unlock covers the whole chain.
     /// </summary>
-    internal async Task ConnectNodeAsync(ConnectionNodeViewModel node)
+    internal Task ConnectNodeAsync(ConnectionNodeViewModel node) => ConnectCoreAsync(
+        node.Name,
+        initialConnect: () => node.IsAdHoc ? _sessions.OpenDirectAsync(node.Profile) : _sessions.OpenAsync(node.Profile.Id),
+        retryWithLogin: login => node.IsAdHoc ? _sessions.OpenDirectWithLoginAsync(node.Profile, login) : _sessions.OpenWithLoginAsync(node.Profile.Id, login),
+        savedProfileId: node.IsAdHoc ? null : node.Profile.Id);
+
+    /// <summary>
+    /// Opens a transient (unsaved) profile — such as from Quick Connect (issues #555, #556) — sharing
+    /// the status-bar progress and connect-time login prompt flow with <see cref="ConnectNodeAsync"/>,
+    /// without offering to save the login since there is no stored profile to save it to.
+    /// </summary>
+    internal Task ConnectDirectAsync(ConnectionProfile profile) => ConnectCoreAsync(
+        profile.Name,
+        initialConnect: () => _sessions.OpenDirectAsync(profile),
+        retryWithLogin: login => _sessions.OpenDirectWithLoginAsync(profile, login),
+        savedProfileId: null);
+
+    private async Task ConnectCoreAsync(
+        string name,
+        Func<Task> initialConnect,
+        Func<TypedLogin, Task> retryWithLogin,
+        Guid? savedProfileId)
     {
-        Func<Task> connect = () => node.IsAdHoc ? _sessions.OpenDirectAsync(node.Profile) : _sessions.OpenAsync(node.Profile.Id);
+        var connect = initialConnect;
         LoginPromptResult? answer = null;
+        var lastPasswordOnly = false;
+        var lastShowDomain = true;
         var vaultProblemsOffered = new HashSet<VaultProblem>();
         while (true)
         {
             try
             {
                 // Disposed on the way out of this block, so nothing shows as connecting while the dialog is up.
-                using var _ = BeginConnecting?.Invoke(node.Name);
+                using var _ = BeginConnecting?.Invoke(name);
                 await connect().ConfigureAwait(false);
                 break;
             }
-            // An ad-hoc node has no saved profile to reconnect by id. The other account failures aren't asked
-            // about: typing the same account's password again can't fix them.
-            catch (CredentialFailureException ex) when (!node.IsAdHoc && AskForLogin is { } ask
+            // The other account failures aren't asked about: typing the same account's password again can't fix them.
+            catch (CredentialFailureException ex) when (AskForLogin is { } ask
                 && ex.Failure is CredentialFailure.Missing or CredentialFailure.Rejected)
             {
-                var request = new LoginPromptRequest(node.Name, ex.Message, ex.Username, ex.Domain,
-                    CanSave: await CanSaveLoginAsync(node.Profile.Id).ConfigureAwait(false),
-                    Save: answer?.Save == true);
+                lastPasswordOnly = ex.PasswordOnly;
+                lastShowDomain   = !ex.PasswordOnly && ex.SupportsDomain;
+                var canSave = savedProfileId is { } id && await CanSaveLoginAsync(id).ConfigureAwait(false);
+                var request = new LoginPromptRequest(name, ex.Message, ex.Username, ex.Domain,
+                    CanSave: canSave,
+                    Save: canSave && answer?.Save == true,
+                    PasswordOnly: lastPasswordOnly,
+                    ShowDomain: lastShowDomain);
                 answer = await OneAtATimeAsync(() => ask(request)).ConfigureAwait(false);
                 if (answer is null)
                     throw;
                 var login = answer.Login;
-                connect = () => _sessions.OpenWithLoginAsync(node.Profile.Id, login);
+                connect = () => retryWithLogin(login);
             }
-            catch (VaultUnavailableException ex) when (FixVault is { } fix && vaultProblemsOffered.Add(ex.Problem))
+            catch (VaultUnavailableException ex) when (savedProfileId is not null && FixVault is { } fix && vaultProblemsOffered.Add(ex.Problem))
             {
                 if (!await OneAtATimeAsync(() => fix(ex)).ConfigureAwait(false))
                     throw;
             }
         }
 
-        if (answer is { Save: true })
-            await SaveLoginAsync(node.Profile.Id, node.Name, answer.Login).ConfigureAwait(false);
+        if (savedProfileId is { } profileId && answer is { Save: true })
+            await SaveLoginAsync(profileId, name, answer.Login, lastPasswordOnly, lastShowDomain).ConfigureAwait(false);
     }
 
     /// <summary>
@@ -277,10 +304,11 @@ public sealed partial class ConnectionTreeViewModel : ViewModelBase
 
     /// <summary>
     /// Saves a login that has just connected: the password to the connection's own keychain entry, and the
-    /// username and domain to its settings, because the username setting wins over the credential's and the
-    /// domain is only a setting. A failure is reported rather than thrown, since the connection itself is open.
+    /// username and domain to its settings (when those fields apply), because the username setting wins over
+    /// the credential's and the domain is only a setting. A failure is reported rather than thrown, since the
+    /// connection itself is open.
     /// </summary>
-    private async Task SaveLoginAsync(Guid profileId, string connectionName, TypedLogin login)
+    private async Task SaveLoginAsync(Guid profileId, string connectionName, TypedLogin login, bool passwordOnly, bool saveDomain)
     {
         try
         {
@@ -296,9 +324,13 @@ public sealed partial class ConnectionTreeViewModel : ViewModelBase
             var profile = await _store.GetByIdAsync(profileId).ConfigureAwait(false)
                 ?? throw new InvalidOperationException("The connection has been deleted.");
             profile.Credential = credential;
-            profile.Settings["username"] = JsonSerializer.SerializeToElement(login.Username);
-            if (login.Domain is null) profile.Settings.Remove("domain");
-            else profile.Settings["domain"] = JsonSerializer.SerializeToElement(login.Domain);
+            if (!passwordOnly)
+                profile.Settings["username"] = JsonSerializer.SerializeToElement(login.Username);
+            if (saveDomain)
+            {
+                if (login.Domain is null) profile.Settings.Remove("domain");
+                else profile.Settings["domain"] = JsonSerializer.SerializeToElement(login.Domain);
+            }
             await _store.SaveAsync(profile).ConfigureAwait(false);
 
             // The nodes hold the profiles Edit Connection opens, so they have to be read again.

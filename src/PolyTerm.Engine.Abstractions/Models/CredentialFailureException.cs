@@ -28,20 +28,34 @@ public sealed class CredentialFailureException : Exception
     /// <summary>The domain the connect tried. Null if it had none.</summary>
     public string? Domain { get; init; }
 
+    /// <summary>True when the protocol authenticates with a password only and has no username (for example classic VNC; issue #556).</summary>
+    public bool PasswordOnly { get; init; }
+
+    /// <summary>Whether the protocol has a domain field to offer in the login dialog (true for RDP, false for SSH and VNC).</summary>
+    public bool SupportsDomain { get; init; } = true;
+
     /// <param name="failure">Why the connect failed; it also decides the message.</param>
     /// <param name="innerException">The protocol library's own error, kept for the log.</param>
-    public CredentialFailureException(CredentialFailure failure, Exception? innerException = null)
-        : base(MessageFor(failure), innerException) => Failure = failure;
-
-    private static string MessageFor(CredentialFailure failure) => failure switch
+    /// <param name="passwordOnly">True for password-only protocols such as classic VNC, which have no username.</param>
+    public CredentialFailureException(CredentialFailure failure, Exception? innerException = null, bool passwordOnly = false)
+        : base(MessageFor(failure, passwordOnly), innerException)
     {
-        CredentialFailure.Missing => "The server needs a username and password before it will connect.",
-        CredentialFailure.Rejected => "The server rejected the username or password.",
-        CredentialFailure.PasswordExpired => "The password for this account has expired and must be changed.",
-        CredentialFailure.PasswordMustChange => "The password for this account must be changed before it can sign in.",
-        CredentialFailure.AccountDisabled => "This account is disabled.",
-        CredentialFailure.AccountLockedOut => "This account is locked out.",
-        CredentialFailure.AccountExpired => "This account has expired.",
+        Failure = failure;
+        PasswordOnly = passwordOnly;
+        if (passwordOnly) SupportsDomain = false;
+    }
+
+    private static string MessageFor(CredentialFailure failure, bool passwordOnly) => (failure, passwordOnly) switch
+    {
+        (CredentialFailure.Missing, true) => "The server needs a password before it will connect.",
+        (CredentialFailure.Rejected, true) => "The server rejected the password.",
+        (CredentialFailure.Missing, false) => "The server needs a username and password before it will connect.",
+        (CredentialFailure.Rejected, false) => "The server rejected the username or password.",
+        (CredentialFailure.PasswordExpired, _) => "The password for this account has expired and must be changed.",
+        (CredentialFailure.PasswordMustChange, _) => "The password for this account must be changed before it can sign in.",
+        (CredentialFailure.AccountDisabled, _) => "This account is disabled.",
+        (CredentialFailure.AccountLockedOut, _) => "This account is locked out.",
+        (CredentialFailure.AccountExpired, _) => "This account has expired.",
         _ => throw new ArgumentOutOfRangeException(nameof(failure), failure, null),
     };
 }

@@ -289,6 +289,27 @@ public sealed class ConnectionTreeSaveLoginTests
         h.VerifyNothingSaved();
     }
 
+    [Fact]
+    public async Task SavingAPasswordOnlyLogin_SavesCredentialWithoutTouchingUsernameOrDomainSettings()
+    {
+        var h = new Harness();
+        h.Settings.Clear();
+        h.Settings["shareClipboard"] = "true";
+        h.Sessions.Setup(s => s.OpenAsync(It.IsAny<Guid>(), It.IsAny<CancellationToken>()))
+            .ThrowsAsync(new CredentialFailureException(CredentialFailure.Missing, passwordOnly: true));
+        h.Answer(username: "", domain: null, save: true);
+
+        await h.ConnectAsync();
+
+        h.Prompts.Should().ContainSingle().Which.PasswordOnly.Should().BeTrue();
+        h.Writer.Verify(w => w.WriteAsync(h.Key, "", Password, It.IsAny<CancellationToken>()), Times.Once);
+        var saved = h.Saved.Should().ContainSingle().Subject;
+        saved.Credential.Should().Be(new CredentialReference("os-keychain", $"{h.Key}|"));
+        saved.Settings.Should().NotContainKey("username");
+        saved.Settings.Should().NotContainKey("domain");
+        h.Errors.Should().BeEmpty();
+    }
+
     [AvaloniaFact]
     public async Task ASavedLogin_ConnectsNextTimeWithoutAsking()
     {

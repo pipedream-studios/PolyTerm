@@ -28,9 +28,16 @@ public interface ISessionManager
 
     /// <summary>
     /// Opens a session from a transient (unsaved) profile. Used for local shell tabs
-    /// and future quick-connect flows where no vault entry exists.
+    /// and quick-connect flows where no vault entry exists.
     /// </summary>
     Task<IProtocolSession> OpenDirectAsync(ConnectionProfile profile, CancellationToken ct = default);
+
+    /// <summary>
+    /// Like <see cref="OpenDirectAsync"/>, but signs in with <paramref name="login"/>: its username, password and
+    /// domain replace any on <paramref name="profile"/> (issues #555, #556). Nothing is saved, and the session
+    /// gets no credentials to reconnect with.
+    /// </summary>
+    Task<IProtocolSession> OpenDirectWithLoginAsync(ConnectionProfile profile, TypedLogin login, CancellationToken ct = default);
 
     /// <summary>Gracefully disconnects the session with the given id, if still tracked.</summary>
     Task CloseAsync(Guid sessionId, CancellationToken ct = default);

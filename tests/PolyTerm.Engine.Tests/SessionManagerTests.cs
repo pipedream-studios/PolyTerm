@@ -190,8 +190,51 @@ public sealed class SessionManagerTests
         await manager.OpenAsync(profile.Id, ct);
         await manager.OpenWithLoginAsync(profile.Id, new TypedLogin { Username = "alice", Password = "not-a-real-password" }, ct);
         await manager.OpenDirectAsync(new ConnectionProfile { Name = "quick", ProtocolId = profile.ProtocolId }, ct);
+        await manager.OpenDirectWithLoginAsync(
+            new ConnectionProfile { Name = "quick-auth", ProtocolId = profile.ProtocolId },
+            new TypedLogin { Username = "alice", Password = "not-a-real-password" }, ct);
 
-        reported.Should().Equal(true, true, false);
+        reported.Should().Equal(true, true, false, false);
+    }
+
+    [Theory]
+    [InlineData("alice", "CORP", "alice", "CORP")]
+    [InlineData("", null, null, null)]
+    public async Task OpenDirectWithLoginAsync_UsesTypedLogin_WithoutMutatingProfileOrClearingSavedStore(
+        string typedUsername, string? typedDomain, string? expectedUsernameSetting, string? expectedDomain)
+    {
+        var profile = new ConnectionProfile
+        {
+            Name       = "quick",
+            ProtocolId = "rdp",
+            Host       = "192.0.2.11",
+            Port       = 3389,
+            Settings   =
+            {
+                ["username"] = System.Text.Json.JsonSerializer.SerializeToElement("initial"),
+            },
+        };
+
+        SessionContext? context = null;
+        string? secret = null, usernameSetting = null, domain = null;
+        var manager = ManagerFor(profile, Mock.Of<ICredentialProvider>(), onConnect: ctx =>
+        {
+            context = ctx;
+            secret = System.Text.Encoding.UTF8.GetString(ctx.Credential!.Secret!);
+            usernameSetting = ctx.Profile.Settings.TryGetValue("username", out var u) ? u.GetString() : null;
+            domain = ctx.Profile.Settings.TryGetValue("domain", out var d) ? d.GetString() : null;
+        });
+
+        await manager.OpenDirectWithLoginAsync(profile,
+            new TypedLogin { Username = typedUsername, Password = "not-a-real-password", Domain = typedDomain },
+            TestContext.Current.CancellationToken);
+
+        secret.Should().Be("not-a-real-password");
+        usernameSetting.Should().Be(expectedUsernameSetting);
+        domain.Should().Be(expectedDomain);
+        context!.Credential!.Secret.Should().OnlyContain(b => b == 0, "the copy is cleared once the connect is over");
+        context.RefreshCredentialsAsync.Should().BeNull("a typed password isn't kept for reconnecting");
+        profile.Settings["username"].GetString().Should().Be("initial", "the caller's profile is left unchanged");
     }
 
     private static ConnectionProfile ProfileWithSavedLogin() => new()

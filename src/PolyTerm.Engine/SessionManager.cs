@@ -121,6 +121,16 @@ internal sealed class SessionManager : ISessionManager
     }
 
     /// <summary>
+    /// Opens a session from a transient (unsaved) profile, signing in with <paramref name="login"/>
+    /// (issues #555, #556). The supplied profile isn't modified.
+    /// </summary>
+    public Task<IProtocolSession> OpenDirectWithLoginAsync(ConnectionProfile profile, TypedLogin login, CancellationToken ct = default)
+    {
+        _logger.LogInformation("Opening direct session ({Protocol}) with a typed login", profile.ProtocolId);
+        return OpenCoreAsync(WithLogin(profile, login), login, isSaved: false, ct);
+    }
+
+    /// <summary>
     /// Resolves the profile's protocol descriptor, credential, and jump-host chain, then creates
     /// and connects the session.
     /// </summary>

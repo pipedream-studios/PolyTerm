@@ -20,11 +20,12 @@ public sealed class LoginDialogTests
     private static T Find<T>(LoginDialog dialog, string name) where T : Control => dialog.FindControl<T>(name)!;
 
     private static (Window Owner, LoginDialog Dialog, Task<LoginPromptResult?> Result) Show(
-        string? username, string? domain, bool canSave = false, bool save = false)
+        string? username, string? domain, bool canSave = false, bool save = false,
+        bool passwordOnly = false, bool showDomain = true)
     {
         var owner = new Window();
         owner.Show();
-        var dialog = new LoginDialog(new LoginPromptRequest("win", Rejected, username, domain, canSave, save));
+        var dialog = new LoginDialog(new LoginPromptRequest("win", Rejected, username, domain, canSave, save, passwordOnly, showDomain));
         var result = dialog.ShowDialog<LoginPromptResult?>(owner);
         Dispatcher.UIThread.RunJobs();
         return (owner, dialog, result);
@@ -34,6 +35,12 @@ public sealed class LoginDialogTests
     private static void TypeUsername(LoginDialog dialog, string text)
     {
         Find<TextBox>(dialog, "UsernameBox").Text = text;
+        Dispatcher.UIThread.RunJobs();
+    }
+
+    private static void TypePassword(LoginDialog dialog, string text)
+    {
+        Find<TextBox>(dialog, "PasswordBox").Text = text;
         Dispatcher.UIThread.RunJobs();
     }
 
@@ -151,6 +158,47 @@ public sealed class LoginDialogTests
         dialog.Close();
 
         (await result).Should().BeNull();
+        owner.Close();
+    }
+
+    [AvaloniaFact]
+    public async Task PasswordOnly_HidesUsernameAndDomain_FocusesPassword_AndRequiresNonEmptyPassword()
+    {
+        var (owner, dialog, result) = Show(username: null, domain: null, canSave: true, passwordOnly: true);
+        var connect = Find<Button>(dialog, "ConnectButton");
+
+        Find<StackPanel>(dialog, "UsernamePanel").IsVisible.Should().BeFalse();
+        Find<StackPanel>(dialog, "DomainPanel").IsVisible.Should().BeFalse();
+        Find<TextBox>(dialog, "PasswordBox").IsFocused.Should().BeTrue();
+        Find<CheckBox>(dialog, "SaveBox").Content.Should().Be("Save this password to the connection");
+        connect.IsEnabled.Should().BeFalse("password-only prompts require a password");
+
+        TypePassword(dialog, " vnc-secret ");
+        connect.IsEnabled.Should().BeTrue();
+        Click(dialog, "ConnectButton");
+
+        var login = (await result)!.Login;
+        login.Username.Should().BeEmpty();
+        login.Password.Should().Be(" vnc-secret ");
+        login.Domain.Should().BeNull();
+        owner.Close();
+    }
+
+    [AvaloniaFact]
+    public async Task WithoutDomain_HidesDomainBox_AndReturnsNullDomain()
+    {
+        var (owner, dialog, result) = Show(username: "alice", domain: "IGNORED", showDomain: false);
+
+        Find<StackPanel>(dialog, "UsernamePanel").IsVisible.Should().BeTrue();
+        Find<StackPanel>(dialog, "DomainPanel").IsVisible.Should().BeFalse();
+
+        TypePassword(dialog, "ssh-secret");
+        Click(dialog, "ConnectButton");
+
+        var login = (await result)!.Login;
+        login.Username.Should().Be("alice");
+        login.Password.Should().Be("ssh-secret");
+        login.Domain.Should().BeNull();
         owner.Close();
     }
 }

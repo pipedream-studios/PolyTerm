@@ -305,15 +305,14 @@ public sealed partial class NewConnectionViewModel : ViewModelBase
     private bool IsSshKeyBoundToNonSsh => !IsSshSelected && SelectedCredentialKind == CredentialKind.SshKey;
 
     /// <summary>
-    /// Text for the <see cref="ShowCredentialWarning"/> banner. Key paths and agents only exist for SSH; RDP and
-    /// VNC send whatever password is stored (an empty one if none) and PolyTerm never prompts for one at connect
-    /// time, so for those the banner says the server must allow a password-less sign-in.
+    /// Text for the <see cref="ShowCredentialWarning"/> banner. SSH, RDP and VNC all prompt at connect time
+    /// when credentials are missing (issues #412, #555, #556), so the banner notes that PolyTerm will ask.
     /// </summary>
     public string CredentialWarningText => IsSshKeyBoundToNonSsh
         ? "The selected vault entry is an SSH key, which only SSH connections can use. Pick a password entry or clear it."
         : IsSshSelected
-        ? "No password or key path set — authentication will fail unless an SSH agent is available."
-        : "No password set — PolyTerm won't prompt for one when connecting, so the connection will fail unless the server allows sign-in without a password.";
+        ? "No password or key path set — PolyTerm will ask for a login when connecting."
+        : "No password set — PolyTerm will ask for one when connecting if the server requires it.";
 
     /// <summary>True once <see cref="SaveAsync"/> has committed the profile; checked by the view's close handler.</summary>
     public bool Saved { get; private set; }

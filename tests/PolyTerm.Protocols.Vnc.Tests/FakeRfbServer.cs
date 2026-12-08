@@ -1,5 +1,6 @@
 using System.Net;
 using System.Net.Sockets;
+using System.Security.Cryptography;
 using System.Text;
 
 namespace PolyTerm.Protocols.Vnc.Tests;
@@ -10,8 +11,8 @@ namespace PolyTerm.Protocols.Vnc.Tests;
 /// receive one crafted framebuffer update, so tests can verify PolyTerm's actual decoded output
 /// against known input bytes without needing a real VNC server. Same fake-server technique already
 /// used for Telnet's real-server verification, applied to RFB's specific handshake.
-/// Security type "None", one rectangle (Raw by default, or Tight JPEG when <see cref="TightJpegPayload"/>
-/// is set) — nothing else is implemented.
+/// Security type "None" by default, or "VNC Authentication" (type 2) when <see cref="RequiredPassword"/>
+/// is set; one rectangle (Raw by default, or Tight JPEG when <see cref="TightJpegPayload"/> is set).
 /// </summary>
 internal sealed class FakeRfbServer : IAsyncDisposable
 {
@@ -21,8 +22,18 @@ internal sealed class FakeRfbServer : IAsyncDisposable
     private readonly byte[] _pixelRgb; // one R,G,B triple, repeated for every pixel in the crafted rectangle
     private Task? _acceptTask;
     private IReadOnlyList<int>? _clientEncodings;
+    private int _challengeResponseReceived;
 
     public int Port { get; }
+
+    /// <summary>
+    /// When set, the server offers only VNC Authentication (security type 2) and verifies the client's
+    /// 16-byte DES challenge response against this password (RFC 6143 §7.2.2).
+    /// </summary>
+    public string? RequiredPassword { get; init; }
+
+    /// <summary>True if the client sent a 16-byte VNC Authentication challenge response.</summary>
+    public bool ChallengeResponseReceived => Volatile.Read(ref _challengeResponseReceived) != 0;
 
     /// <summary>
     /// Encodings advertised by the client's <c>SetEncodings</c> message, if one arrived during the
@@ -65,12 +76,43 @@ internal sealed class FakeRfbServer : IAsyncDisposable
         await stream.WriteAsync(Encoding.ASCII.GetBytes("RFB 003.008\n"), ct).ConfigureAwait(false);
         await ReadExactAsync(stream, 12, ct).ConfigureAwait(false); // client's version string, unused
 
-        // 2. Security: offer only "None" (type 1)
-        await stream.WriteAsync(new byte[] { 1, 1 }, ct).ConfigureAwait(false);
-        await ReadExactAsync(stream, 1, ct).ConfigureAwait(false); // client's chosen type, unused
+        // 2. Security negotiation: "VNC Authentication" (type 2) when RequiredPassword is set, else "None" (type 1)
+        if (RequiredPassword is { } expectedPassword)
+        {
+            await stream.WriteAsync(new byte[] { 1, 2 }, ct).ConfigureAwait(false);
+            await ReadExactAsync(stream, 1, ct).ConfigureAwait(false); // client's chosen type (2)
 
-        // 3. SecurityResult — required even for "None" under RFB 3.8
-        await stream.WriteAsync(new byte[] { 0, 0, 0, 0 }, ct).ConfigureAwait(false);
+            var challenge = new byte[16];
+            for (var i = 0; i < challenge.Length; i++)
+                challenge[i] = (byte)(i + 1);
+            await stream.WriteAsync(challenge, ct).ConfigureAwait(false);
+
+            var response = await ReadExactAsync(stream, 16, ct).ConfigureAwait(false);
+            Volatile.Write(ref _challengeResponseReceived, 1);
+
+            var expectedResponse = EncryptVncChallenge(challenge, expectedPassword);
+            if (!response.AsSpan().SequenceEqual(expectedResponse))
+            {
+                // 3. SecurityResult = 1 (failed) + RFB 3.8 reason string
+                var reason = Encoding.UTF8.GetBytes("Authentication failed");
+                var fail = new List<byte>();
+                fail.AddRange(BigEndianU32(1));
+                fail.AddRange(BigEndianU32((uint)reason.Length));
+                fail.AddRange(reason);
+                await stream.WriteAsync(fail.ToArray(), ct).ConfigureAwait(false);
+                return;
+            }
+
+            await stream.WriteAsync(new byte[] { 0, 0, 0, 0 }, ct).ConfigureAwait(false);
+        }
+        else
+        {
+            await stream.WriteAsync(new byte[] { 1, 1 }, ct).ConfigureAwait(false);
+            await ReadExactAsync(stream, 1, ct).ConfigureAwait(false); // client's chosen type, unused
+
+            // 3. SecurityResult — required even for "None" under RFB 3.8
+            await stream.WriteAsync(new byte[] { 0, 0, 0, 0 }, ct).ConfigureAwait(false);
+        }
 
         // 4. ClientInit
         await ReadExactAsync(stream, 1, ct).ConfigureAwait(false); // shared-flag, unused
@@ -170,7 +212,7 @@ internal sealed class FakeRfbServer : IAsyncDisposable
         await Task.Delay(500, ct).ConfigureAwait(false);
     }
 
-    private static async Task ReadExactAsync(NetworkStream stream, int count, CancellationToken ct)
+    private static async Task<byte[]> ReadExactAsync(NetworkStream stream, int count, CancellationToken ct)
     {
         var buffer = new byte[count];
         var read = 0;
@@ -180,6 +222,36 @@ internal sealed class FakeRfbServer : IAsyncDisposable
             if (n == 0) throw new IOException("Client closed the connection during handshake.");
             read += n;
         }
+        return buffer;
+    }
+
+    /// <summary>RFB 3.8 / RFC 6143 §7.2.2 VNC Authentication: DES-ECB over the 16-byte challenge using the 8-byte bit-reversed password key.</summary>
+    private static byte[] EncryptVncChallenge(byte[] challenge, string password)
+    {
+        var key = new byte[8];
+        var raw = Encoding.ASCII.GetBytes(password);
+        for (var i = 0; i < Math.Min(raw.Length, 8); i++)
+            key[i] = ReverseBits(raw[i]);
+
+#pragma warning disable CA5351 // DES is mandated by the RFB VNC Authentication protocol (RFC 6143 §7.2.2)
+        using var des = DES.Create();
+#pragma warning restore CA5351
+        des.Key     = key;
+        des.Mode    = CipherMode.ECB;
+        des.Padding = PaddingMode.None;
+        using var encryptor = des.CreateEncryptor();
+        return encryptor.TransformFinalBlock(challenge, 0, challenge.Length);
+    }
+
+    private static byte ReverseBits(byte value)
+    {
+        byte reversed = 0;
+        for (var i = 0; i < 8; i++)
+        {
+            reversed = (byte)((reversed << 1) | (value & 1));
+            value >>= 1;
+        }
+        return reversed;
     }
 
     private static byte[] BigEndianU16(ushort value) => [(byte)(value >> 8), (byte)value];
