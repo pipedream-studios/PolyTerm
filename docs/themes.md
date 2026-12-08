@@ -175,6 +175,27 @@ untrusted. It never throws.
 | Characters in a description | 512 |
 | `icons.json` | [The icon set limits](icon-sets.md#limits) |
 
+## Checking a theme
+
+`tools/ThemeCheck` checks a theme against the rules for the themes repository
+([#563](https://github.com/pipedream-studios/PolyTerm/issues/563)). It uses the app's own loader, so it
+needs the .NET SDK but no display. From the repository root:
+
+```bash
+dotnet run --project tools/ThemeCheck -- <a theme's folder, or a folder of theme folders>
+```
+
+It exits with 0 if every theme is good, 1 if one isn't, and 2 if there was nothing to check. It is
+stricter than the app:
+
+- Anything the app would refuse, drop or ignore is a problem, and so is an icon ID no built-in set has.
+- The [ID rules for installed themes](#installed-themes) apply.
+- `name` and `author` are required, and `license` has to be `MIT`.
+- The folder holds `theme.json` and, if the theme uses it, `icons.json`. No other files, and no links.
+- In a folder of themes, each name is used once, and a built-in theme's name isn't used.
+
+Without the SDK, importing a zip of the theme in **Manage Themes…** shows what the app makes of it.
+
 ## Adding a built-in theme
 
 1. Add `src/PolyTerm.App/Assets/Themes/<id>/theme.json`, with the folder named after the ID.

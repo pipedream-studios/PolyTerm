@@ -17,6 +17,8 @@
   <ItemGroup>
     <!-- The dev-time icon importer's flattening, for SvgPathDataTests: the tool isn't in the solution. -->
     <Compile Include="..\..\tools\IconImport\SvgPathData.cs" Link="IconImport\SvgPathData.cs" />
+    <!-- The theme checker's rules, for ThemeCheckerTests: that tool isn't in the solution either. -->
+    <Compile Include="..\..\tools\ThemeCheck\ThemeChecker.cs" Link="ThemeCheck\ThemeChecker.cs" />
   </ItemGroup>
 
   <ItemGroup>

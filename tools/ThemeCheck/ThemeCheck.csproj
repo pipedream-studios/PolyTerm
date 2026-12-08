@@ -1,0 +1,16 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- Checks themes for the PolyTerm-Themes repository (docs/themes.md). Left out of the solutions, because
+       nothing ships it; its rules, in ThemeChecker.cs, are also compiled into PolyTerm.App.Tests. -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <RootNamespace>PolyTerm.ThemeCheck</RootNamespace>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\src\PolyTerm.App\PolyTerm.App.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Avalonia.Headless" />
+  </ItemGroup>
+</Project>

@@ -111,22 +111,4 @@ internal sealed record ThemePackage(
     }
 
     private static MemoryStream AsStream(ReadOnlyMemory<byte> bytes) => new(bytes.ToArray(), writable: false);
-
-    /// <summary>Keeps what the loader logs, so it can be shown, and passes it on.</summary>
-    private sealed class ProblemLogger(ILogger inner) : ILogger
-    {
-        public List<string> Problems { get; } = [];
-
-        public IDisposable? BeginScope<TState>(TState state) where TState : notnull => inner.BeginScope(state);
-
-        public bool IsEnabled(LogLevel logLevel) => logLevel >= LogLevel.Information || inner.IsEnabled(logLevel);
-
-        public void Log<TState>(LogLevel logLevel, EventId eventId, TState state, Exception? exception,
-            Func<TState, Exception?, string> formatter)
-        {
-            // Information too: a misspelt section is only "not used by this version", and its author needs to know.
-            if (logLevel >= LogLevel.Information) Problems.Add(formatter(state, exception));
-            inner.Log(logLevel, eventId, state, exception, formatter);
-        }
-    }
 }
