@@ -239,4 +239,59 @@ public sealed class ConnectionTreeLoginPromptTests
         dialogs[1].SetResult(null);
         await second.WaitAsync(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken);
     }
+
+    [Fact]
+    public async Task DirectConnect_MissingOrRejectedLogin_AsksWithoutSave_AndRetriesDirect()
+    {
+        var h = new Harness();
+        var quick = new ConnectionProfile { Name = "192.0.2.11", ProtocolId = "rdp", Host = "192.0.2.11", Port = 3389 };
+        h.Sessions.Setup(s => s.OpenDirectAsync(quick, It.IsAny<CancellationToken>()))
+            .ThrowsAsync(Failure(CredentialFailure.Missing));
+        var login = Login();
+        h.Answers.Enqueue(Answer(login));
+        h.Sessions.Setup(s => s.OpenDirectWithLoginAsync(quick, login, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(Mock.Of<IProtocolSession>());
+
+        await h.Tree.ConnectDirectAsync(quick);
+
+        h.Prompts.Should().ContainSingle().Which.Should().Be(
+            new LoginPromptRequest("192.0.2.11", new CredentialFailureException(CredentialFailure.Missing).Message,
+                null, null, CanSave: false, Save: false, PasswordOnly: false, ShowDomain: true));
+        h.Sessions.Verify(s => s.OpenDirectWithLoginAsync(quick, login, It.IsAny<CancellationToken>()), Times.Once);
+        h.Connecting.Should().Be(0);
+    }
+
+    [Fact]
+    public async Task DirectConnect_VncPasswordOnly_AndSshWithoutDomain_PassTheirFlagsToTheDialog()
+    {
+        var h = new Harness();
+        var vnc = new ConnectionProfile { Name = "vnc-box:5901", ProtocolId = "vnc", Host = "vnc-box", Port = 5901 };
+        h.Sessions.Setup(s => s.OpenDirectAsync(vnc, It.IsAny<CancellationToken>()))
+            .ThrowsAsync(new CredentialFailureException(CredentialFailure.Missing, passwordOnly: true));
+        var vncLogin = new TypedLogin { Username = "", Password = "not-a-real-password" };
+        h.Answers.Enqueue(Answer(vncLogin));
+        h.Sessions.Setup(s => s.OpenDirectWithLoginAsync(vnc, vncLogin, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(Mock.Of<IProtocolSession>());
+
+        await h.Tree.ConnectDirectAsync(vnc);
+
+        var ssh = new ConnectionProfile { Name = "alice@ssh-box", ProtocolId = "ssh", Host = "ssh-box", Port = 22 };
+        h.Sessions.Setup(s => s.OpenDirectAsync(ssh, It.IsAny<CancellationToken>()))
+            .ThrowsAsync(new CredentialFailureException(CredentialFailure.Missing) { Username = "alice", SupportsDomain = false });
+        var sshLogin = Login("alice");
+        h.Answers.Enqueue(Answer(sshLogin));
+        h.Sessions.Setup(s => s.OpenDirectWithLoginAsync(ssh, sshLogin, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(Mock.Of<IProtocolSession>());
+
+        await h.Tree.ConnectDirectAsync(ssh);
+
+        h.Prompts.Should().HaveCount(2);
+        h.Prompts[0].PasswordOnly.Should().BeTrue();
+        h.Prompts[0].ShowDomain.Should().BeFalse();
+        h.Prompts[0].CanSave.Should().BeFalse();
+        h.Prompts[1].PasswordOnly.Should().BeFalse();
+        h.Prompts[1].ShowDomain.Should().BeFalse();
+        h.Prompts[1].Username.Should().Be("alice");
+        h.Prompts[1].CanSave.Should().BeFalse();
+    }
 }

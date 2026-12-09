@@ -4,7 +4,7 @@
         x:Class="PolyTerm.App.Views.QuickConnectWindow"
         x:DataType="vm:QuickConnectViewModel"
         Title="Quick Connect"
-        Width="480" Height="145"
+        Width="520" SizeToContent="Height"
         CanResize="False"
         ShowInTaskbar="False"
         WindowStartupLocation="CenterOwner">
@@ -24,7 +24,12 @@
       <TextBox x:Name="InputBox"
                Text="{Binding Input}"
                FontSize="15"
-               PlaceholderText="user@host  ·  host:port  ·  ssh://user@host:port" />
+               PlaceholderText="user@host  ·  rdp://host  ·  vnc://host  ·  telnet://host  ·  https://…" />
+      <TextBlock Text="{Binding ValidationError}"
+                 IsVisible="{Binding HasValidationError}"
+                 FontSize="12"
+                 TextWrapping="Wrap"
+                 Foreground="{DynamicResource PolyTerm.Status.Danger.Text}" />
       <TextBlock Text="Press Enter to connect  ·  Esc to cancel"
                  FontSize="11"
                  Foreground="{DynamicResource SystemControlForegroundBaseMediumBrush}" />

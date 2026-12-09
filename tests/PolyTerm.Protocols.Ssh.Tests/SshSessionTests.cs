@@ -334,6 +334,65 @@ public sealed class SshSessionTests
 
         await AssertRealCommandRoundTripsAsync(session, "polyterm-after-reconnect-marker", cts.Token);
     }
+
+    /// <summary>
+    /// A session opened with a one-off typed login has no <see cref="SessionContext.RefreshCredentialsAsync"/>
+    /// delegate so the password isn't kept. When the connection drops, it must fault with a clear error rather
+    /// than entering <see cref="SessionState.Reconnecting"/> and looping forever (issue #555).
+    /// </summary>
+    [Fact]
+    public async Task DroppedConnection_WithoutRefreshDelegate_FaultsWithClearError_WithoutReconnecting()
+    {
+        await using var server = await FakeSshServer.StartAsync(TestContext.Current.CancellationToken);
+        using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+
+        var settings = new Dictionary<string, JsonElement>
+        {
+            ["privateKeyPath"] = JsonSerializer.SerializeToElement(server.ClientPrivateKeyPath),
+        };
+        var profile = new ConnectionProfile
+        {
+            Name = "fake-ssh-no-refresh", ProtocolId = "ssh", Host = "127.0.0.1", Port = server.Port,
+            Settings = settings,
+        };
+        var ctx = new SessionContext
+        {
+            SessionId               = Guid.NewGuid(),
+            Profile                 = profile,
+            HostKeyPolicy           = new AlwaysTrustHostKeyPolicy(),
+            RefreshCredentialsAsync = null,
+        };
+
+        await using var session = new SshSession(ctx, NullLogger<SshSession>.Instance, NullBundledX11ServerProvider.Instance);
+        await session.ConnectAsync(cts.Token);
+        await AssertRealCommandRoundTripsAsync(session, "polyterm-before-drop-marker", cts.Token);
+
+        var states = new System.Collections.Concurrent.ConcurrentQueue<SessionState>();
+        var events = new System.Collections.Concurrent.ConcurrentQueue<string>();
+        var faulted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        Exception? reportedError = null;
+        session.ErrorOccurred += (_, e) =>
+        {
+            reportedError = e.Exception;
+            events.Enqueue("error");
+        };
+        session.StateChanged += (_, e) =>
+        {
+            states.Enqueue(e.Current);
+            events.Enqueue(e.Current.ToString());
+            if (e.Current == SessionState.Faulted) faulted.TrySetResult();
+        };
+
+        await server.StopAsync();
+
+        var completed = await Task.WhenAny(faulted.Task, Task.Delay(TimeSpan.FromSeconds(15), cts.Token));
+        completed.Should().Be(faulted.Task, "a dropped session with no refresh delegate should fault promptly");
+        states.Should().NotContain(SessionState.Reconnecting, "it cannot refresh credentials to reconnect");
+        session.State.Should().Be(SessionState.Faulted);
+        reportedError.Should().NotBeNull();
+        reportedError!.Message.Should().Be("The connection was lost. Connect again to sign in.");
+        events.ToArray().Should().ContainInOrder("error", "Faulted");
+    }
     /// <summary>
     /// Issue #264: a remote <c>exit</c> ends the shell, and the server then closes the connection.
     /// That is a normal end of session, so the session must reach <see cref="SessionState.Closed"/>

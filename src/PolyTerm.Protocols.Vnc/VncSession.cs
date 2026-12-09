@@ -1,5 +1,6 @@
 using System.Text;
 using MarcusW.VncClient;
+using MarcusW.VncClient.Protocol;
 using MarcusW.VncClient.Protocol.Implementation.Services.Transports;
 using Microsoft.Extensions.Logging;
 using PolyTerm.Engine;
@@ -40,20 +41,23 @@ public sealed class VncSession : IProtocolSession
     public async Task ConnectAsync(CancellationToken ct = default)
     {
         SetState(SessionState.Connecting);
+        PasswordAuthenticationHandler? authHandler = null;
+        VncFramebufferChannel? channel = null;
         try
         {
             var host     = _ctx.Profile.Host ?? throw new InvalidOperationException("No host configured.");
             var port     = _ctx.Profile.Port is > 0 ? _ctx.Profile.Port.Value : 5900;
-            var password = _ctx.Credential?.Secret is { Length: > 0 } secret ? Encoding.UTF8.GetString(secret) : "";
+            var password = _ctx.Credential?.Secret is { Length: > 0 } secret ? Encoding.UTF8.GetString(secret) : null;
+            authHandler  = new PasswordAuthenticationHandler(password);
 
             var shareClipboard = VncClipboard.IsShared(_ctx.Profile.Settings);
-            var channel = new VncFramebufferChannel(shareClipboard, _loggerFactory.CreateLogger<VncFramebufferChannel>());
+            channel = new VncFramebufferChannel(shareClipboard, _loggerFactory.CreateLogger<VncFramebufferChannel>());
             var client  = new VncClient(_loggerFactory, new VncProtocolImplementation());
 
             var parameters = new ConnectParameters
             {
                 TransportParameters   = new TcpTransportParameters { Host = host, Port = port },
-                AuthenticationHandler = new PasswordAuthenticationHandler(password),
+                AuthenticationHandler = authHandler,
                 InitialRenderTarget   = channel,
                 InitialOutputHandler  = shareClipboard ? channel : null,
                 AllowSharedConnection = true,
@@ -72,13 +76,52 @@ public sealed class VncSession : IProtocolSession
             _connection = connection;
             SetState(SessionState.Connected);
         }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested)
+        {
+            _logger.LogInformation("VNC connect cancelled for {Host}.", _ctx.Profile.Host);
+            channel?.Dispose();
+            SetState(SessionState.Closed);
+            throw;
+        }
         catch (Exception ex)
         {
             _logger.LogError(ex, "VNC connect failed for {Host}.", _ctx.Profile.Host);
+            channel?.Dispose();
             SetState(SessionState.Faulted);
-            ErrorOccurred?.Invoke(this, new SessionErrorEventArgs { Exception = ex, IsFatal = true });
-            throw;
+            var reported = DescribeConnectFailure(ex, authHandler?.PasswordRequested == true);
+            ErrorOccurred?.Invoke(this, new SessionErrorEventArgs { Exception = reported, IsFatal = true });
+            throw reported;
         }
+    }
+
+    /// <summary>
+    /// Maps VNC authentication failures to <see cref="CredentialFailureException"/> (password-only, issue #556)
+    /// so the App can ask for the password and retry, while leaving every other connect error unchanged.
+    /// </summary>
+    private static Exception DescribeConnectFailure(Exception ex, bool passwordRequested)
+    {
+        if (FindCredentialFailure(ex) is { } credentialFailure)
+            return credentialFailure;
+
+        if (passwordRequested && ex is HandshakeFailedException
+            && ex.Message.StartsWith("Authentication failed", StringComparison.OrdinalIgnoreCase))
+        {
+            return new CredentialFailureException(CredentialFailure.Rejected, ex, passwordOnly: true);
+        }
+
+        return ex;
+    }
+
+    private static CredentialFailureException? FindCredentialFailure(Exception ex)
+    {
+        if (ex is CredentialFailureException cfe) return cfe;
+        if (ex is AggregateException agg)
+        {
+            foreach (var inner in agg.InnerExceptions)
+                if (FindCredentialFailure(inner) is { } found)
+                    return found;
+        }
+        return ex.InnerException is { } innerEx ? FindCredentialFailure(innerEx) : null;
     }
 
     public async Task DisconnectAsync(CancellationToken ct = default)

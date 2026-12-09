@@ -152,10 +152,13 @@ public sealed class SessionManagerTests
         context!.Credential!.Secret.Should().OnlyContain(b => b == 0, "the copy is cleared once the connect is over");
         context.RefreshCredentialsAsync.Should().BeNull("a typed password isn't kept for reconnecting");
         context.Profile.Settings["tabColor"].GetString().Should().Be("#FF0000", "the other settings still apply");
+        context.Profile.Settings["privateKeyPath"].GetString().Should().Be("/keys/id_ed25519",
+            "a typed login keeps the key path for servers that require both a key and a password");
         context.Profile.Id.Should().Be(profile.Id);
 
         profile.Settings["username"].GetString().Should().Be("saved-user", "nothing typed is written to the profile");
         profile.Settings["domain"].GetString().Should().Be("SAVED");
+        profile.Settings["privateKeyPath"].GetString().Should().Be("/keys/id_ed25519", "the stored profile keeps its key path");
     }
 
     [Fact]
@@ -190,8 +193,51 @@ public sealed class SessionManagerTests
         await manager.OpenAsync(profile.Id, ct);
         await manager.OpenWithLoginAsync(profile.Id, new TypedLogin { Username = "alice", Password = "not-a-real-password" }, ct);
         await manager.OpenDirectAsync(new ConnectionProfile { Name = "quick", ProtocolId = profile.ProtocolId }, ct);
+        await manager.OpenDirectWithLoginAsync(
+            new ConnectionProfile { Name = "quick-auth", ProtocolId = profile.ProtocolId },
+            new TypedLogin { Username = "alice", Password = "not-a-real-password" }, ct);
 
-        reported.Should().Equal(true, true, false);
+        reported.Should().Equal(true, true, false, false);
+    }
+
+    [Theory]
+    [InlineData("alice", "CORP", "alice", "CORP")]
+    [InlineData("", null, null, null)]
+    public async Task OpenDirectWithLoginAsync_UsesTypedLogin_WithoutMutatingProfileOrClearingSavedStore(
+        string typedUsername, string? typedDomain, string? expectedUsernameSetting, string? expectedDomain)
+    {
+        var profile = new ConnectionProfile
+        {
+            Name       = "quick",
+            ProtocolId = "rdp",
+            Host       = "192.0.2.11",
+            Port       = 3389,
+            Settings   =
+            {
+                ["username"] = System.Text.Json.JsonSerializer.SerializeToElement("initial"),
+            },
+        };
+
+        SessionContext? context = null;
+        string? secret = null, usernameSetting = null, domain = null;
+        var manager = ManagerFor(profile, Mock.Of<ICredentialProvider>(), onConnect: ctx =>
+        {
+            context = ctx;
+            secret = System.Text.Encoding.UTF8.GetString(ctx.Credential!.Secret!);
+            usernameSetting = ctx.Profile.Settings.TryGetValue("username", out var u) ? u.GetString() : null;
+            domain = ctx.Profile.Settings.TryGetValue("domain", out var d) ? d.GetString() : null;
+        });
+
+        await manager.OpenDirectWithLoginAsync(profile,
+            new TypedLogin { Username = typedUsername, Password = "not-a-real-password", Domain = typedDomain },
+            TestContext.Current.CancellationToken);
+
+        secret.Should().Be("not-a-real-password");
+        usernameSetting.Should().Be(expectedUsernameSetting);
+        domain.Should().Be(expectedDomain);
+        context!.Credential!.Secret.Should().OnlyContain(b => b == 0, "the copy is cleared once the connect is over");
+        context.RefreshCredentialsAsync.Should().BeNull("a typed password isn't kept for reconnecting");
+        profile.Settings["username"].GetString().Should().Be("initial", "the caller's profile is left unchanged");
     }
 
     private static ConnectionProfile ProfileWithSavedLogin() => new()
@@ -203,6 +249,7 @@ public sealed class SessionManagerTests
         {
             ["username"] = System.Text.Json.JsonSerializer.SerializeToElement("saved-user"),
             ["domain"] = System.Text.Json.JsonSerializer.SerializeToElement("SAVED"),
+            ["privateKeyPath"] = System.Text.Json.JsonSerializer.SerializeToElement("/keys/id_ed25519"),
             ["tabColor"] = System.Text.Json.JsonSerializer.SerializeToElement("#FF0000"),
         },
     };

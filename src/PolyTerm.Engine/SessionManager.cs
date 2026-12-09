@@ -80,6 +80,8 @@ internal sealed class SessionManager : ISessionManager
     /// A copy of <paramref name="profile"/> whose username and domain settings are <paramref name="login"/>'s.
     /// They have to be replaced, not just the credential: a profile's username setting wins over its
     /// credential's username (<see cref="UsernameResolver"/>), and protocols read the domain from the settings.
+    /// Other settings such as <c>privateKeyPath</c> are kept so servers requiring both a key and a password
+    /// (for example <c>AuthenticationMethods publickey,password</c>) still receive the key.
     /// </summary>
     private static ConnectionProfile WithLogin(ConnectionProfile profile, TypedLogin login)
     {
@@ -118,6 +120,16 @@ internal sealed class SessionManager : ISessionManager
     {
         _logger.LogInformation("Opening direct session ({Protocol})", profile.ProtocolId);
         return OpenCoreAsync(profile, login: null, isSaved: false, ct);
+    }
+
+    /// <summary>
+    /// Opens a session from a transient (unsaved) profile, signing in with <paramref name="login"/>
+    /// (issues #555, #556). The supplied profile isn't modified.
+    /// </summary>
+    public Task<IProtocolSession> OpenDirectWithLoginAsync(ConnectionProfile profile, TypedLogin login, CancellationToken ct = default)
+    {
+        _logger.LogInformation("Opening direct session ({Protocol}) with a typed login", profile.ProtocolId);
+        return OpenCoreAsync(WithLogin(profile, login), login, isSaved: false, ct);
     }
 
     /// <summary>

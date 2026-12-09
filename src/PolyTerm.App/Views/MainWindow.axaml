@@ -206,7 +206,7 @@
           <!-- MinHeight: Fluent's 32 would pad this compact box out well past its 13 pt text (#481). -->
           <TextBox x:Name="QuickConnectInput" DockPanel.Dock="Top"
                    FontSize="13" Margin="6" Padding="6,4" MinHeight="28"
-                   PlaceholderText="user@host · host:port · ssh://user@host:port"
+                   PlaceholderText="user@host · rdp:// · vnc:// · https://…"
                    KeyDown="QuickConnectInput_KeyDown" />
           <TextBlock DockPanel.Dock="Top" Text="Connections" FontWeight="SemiBold"
                      Margin="8,6" FontSize="13" />

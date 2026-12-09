@@ -51,4 +51,29 @@ public sealed class SshLoginUsernameTests
 
         session.LoginUsername.Should().Be(expected ?? Environment.UserName);
     }
+
+    [Theory]
+    [InlineData("alice", "alice")]
+    [InlineData(null, null)]
+    public async Task ConnectAsync_WithNoAuthMethod_ThrowsMissingCredentialFailure_InsteadOfSshNetParameterError(
+        string? profileUsername, string? expectedPromptUsername)
+    {
+        var settings = new Dictionary<string, JsonElement>();
+        if (profileUsername is not null) settings["username"] = JsonSerializer.SerializeToElement(profileUsername);
+        await using var session = new SshSession(new SessionContext
+        {
+            SessionId     = Guid.NewGuid(),
+            Profile       = new ConnectionProfile { Name = "ssh-quick", ProtocolId = "ssh", Host = "127.0.0.1", Port = 22, Settings = settings },
+            Credential    = null,
+            HostKeyPolicy = new UnusedHostKeyPolicy(),
+        }, NullLogger<SshSession>.Instance, NullBundledX11ServerProvider.Instance);
+
+        var act = () => session.ConnectAsync(TestContext.Current.CancellationToken);
+        var ex = (await act.Should().ThrowAsync<CredentialFailureException>()).Which;
+
+        ex.Failure.Should().Be(CredentialFailure.Missing);
+        ex.Username.Should().Be(expectedPromptUsername);
+        ex.PasswordOnly.Should().BeFalse();
+        ex.SupportsDomain.Should().BeFalse();
+    }
 }
