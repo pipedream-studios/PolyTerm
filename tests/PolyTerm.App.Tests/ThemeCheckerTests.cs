@@ -63,7 +63,7 @@ public sealed class ThemeCheckerTests : IDisposable
     public void BadIds_Names_Icons_AndFiles_AreProblems()
     {
         Problems(Add("folder-name", Theme("other-id"))).Should().ContainSingle().Which.Should().Contain("other-id");
-        Problems(Add("nord", Theme("nord"))).Should().ContainSingle().Which.Should().Contain("built-in");
+        Problems(Add("polyterm", Theme("polyterm"))).Should().ContainSingle().Which.Should().Contain("built-in");
         Problems(Add("no-name", Theme("no-name", name: "no-name"))).Should().ContainSingle().Which.Should().Contain("name");
         Problems(Add("icon-typo", Theme("icon-typo", icons: "./icons.json"), Icons("tree.foldr")))
             .Should().ContainSingle().Which.Should().Contain("tree.foldr");
@@ -80,7 +80,7 @@ public sealed class ThemeCheckerTests : IDisposable
     {
         Add("a", Theme("a", name: "Same"));
         Add("b", Theme("b", name: "same"));
-        Add("c", Theme("c", name: "Nord"));
+        Add("c", Theme("c", name: "PolyTerm"));
         Directory.CreateDirectory(Path.Combine(_folder, "d"));
         File.WriteAllText(Path.Combine(_folder, "stray.txt"), "");
 

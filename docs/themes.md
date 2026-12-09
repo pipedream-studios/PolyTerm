@@ -11,16 +11,19 @@ tooltips, buttons, text boxes, tabs and the rest) take the theme's accent, and t
 the window, panel, toolbar and divider colours it sets ([how](#fluents-own-controls)). Text stays
 Fluent's: white on Dark, black on Light.
 
-## Built-in themes
+## The built-in theme
 
 | ID | Name | Variants | Icons |
 |---|---|---|---|
 | `polyterm` | PolyTerm (the default) | Dark and Light | `classic` |
-| `polyterm-outline` | PolyTerm Outline | Dark and Light, in PolyTerm's own colours | `lucide` |
-| `nord` | Nord | Dark | `lucide` |
-| `solarized-light` | Solarized Light | Light | `lucide` |
 
 **The default theme keeps the look users know.** Changing it takes a decision.
+
+**It is the only built-in theme** ([#526](https://github.com/pipedream-studios/PolyTerm/issues/526)).
+Every other theme is in [PolyTerm-Themes](https://github.com/pipedream-studios/PolyTerm-Themes) and is
+installed from the Browse tab (below). PolyTerm Outline, Nord and Solarized Light were built in until
+then, and kept their IDs when they moved. Someone who had chosen one of them sees the default theme until
+they install it, and then gets it back, because the saved choice isn't changed.
 
 ## Installed themes
 
@@ -209,11 +212,12 @@ stricter than the app:
 
 Without the SDK, importing a zip of the theme in **Manage Themes…** shows what the app makes of it.
 
-## Adding a built-in theme
+## Adding a theme
 
-1. Add `src/PolyTerm.App/Assets/Themes/<id>/theme.json`, with the folder named after the ID.
-2. Add the ID to `Themes/BuiltInThemes.cs`.
-3. Run `PolyTerm.App.Tests`. A built-in theme must load with nothing dropped.
+New themes go in [PolyTerm-Themes](https://github.com/pipedream-studios/PolyTerm-Themes), not in
+PolyTerm. Its CONTRIBUTING.md says how.
 
-For a theme with colours of its own, set every token and Fluent name, and add it to the readability
-tests in `BuiltInThemesTests.cs`. **Adding a token** means giving it a value in each of those themes.
+**Test themes.** `tests/PolyTerm.App.Tests/TestThemes/` holds copies of PolyTerm Outline, Nord and
+Solarized Light, which the tests load as installed themes. Nord and Solarized Light set every token and
+Fluent name, and `TestThemesTests.cs` checks that they stay readable. **Adding a token** means giving it a
+value in both, and in the themes in PolyTerm-Themes that set their own colours.

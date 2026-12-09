@@ -2,6 +2,9 @@
   "formatVersion": 1,
   "id": "solarized-light",
   "name": "Solarized Light",
+  "author": "PolyTerm contributors",
+  "license": "MIT",
+  "description": "Solarized's warm cream, Light only, with outline icons. Suggests the Solarized Light terminal colours.",
   "icons": "lucide",
   "variants": {
     "light": {

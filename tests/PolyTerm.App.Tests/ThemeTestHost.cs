@@ -1,3 +1,4 @@
+using System.Runtime.CompilerServices;
 using System.Text;
 using Avalonia;
 using Avalonia.Themes.Fluent;
@@ -36,6 +37,33 @@ internal static class ThemeTestHost
     }
 
     public static ThemeBase Base() => ThemeBase.FromApplication(FluentApp());
+
+    /// <summary>
+    /// The IDs of the themes in TestThemes: copies of the ones that were built in until issue #526 moved them
+    /// to the PolyTerm-Themes repository. Outline has PolyTerm's colours, Nord only Dark, and Solarized Light
+    /// only Light, each with the lucide icons.
+    /// </summary>
+    public static IReadOnlyList<string> TestThemeIds { get; } = ["polyterm-outline", "nord", "solarized-light"];
+
+    /// <summary>The built-in themes, then the test themes, as the app has them with those installed.</summary>
+    public static List<ThemeDefinition> BuiltInAndTestThemes(ThemeBase baseColors, ILogger logger) =>
+        [.. BuiltInThemes.Load(baseColors, logger), .. TestThemes(baseColors, logger)];
+
+    /// <summary>The themes in TestThemes, in <see cref="TestThemeIds"/> order.</summary>
+    public static List<ThemeDefinition> TestThemes(ThemeBase baseColors, ILogger logger)
+    {
+        var themes = new List<ThemeDefinition>();
+        foreach (var id in TestThemeIds)
+        {
+            using var stream = File.OpenRead(Path.Combine(TestThemesFolder(), id, "theme.json"));
+            themes.Add(ThemeLoader.Load(stream, id, () => null, IconLibrary.BuiltIn, baseColors, logger)!);
+        }
+        return themes;
+    }
+
+    /// <summary>Where the test themes are: beside this file.</summary>
+    public static string TestThemesFolder([CallerFilePath] string thisFile = "") =>
+        Path.Combine(Path.GetDirectoryName(thisFile)!, "TestThemes");
 
     public static Stream Json(string json) => new MemoryStream(Encoding.UTF8.GetBytes(json));
 

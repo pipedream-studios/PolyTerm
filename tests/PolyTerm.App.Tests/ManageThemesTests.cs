@@ -121,7 +121,7 @@ public sealed class ManageThemesTests : IDisposable
         Refused(Zip(("readme.txt", "x")), "no theme.json");
         Refused(Zip(("a/b/theme.json", Theme())), "no theme.json");
         Refused(Zip(("a/theme.json", Theme()), ("b/theme.json", Theme())), "more than one");
-        Refused(Zip(("theme.json", Theme("nord"))), "built-in");
+        Refused(Zip(("theme.json", Theme("polyterm"))), "built-in");
         Refused(Zip(("theme.json", Theme("../up"))), "a-z");
         Refused(Zip(("theme.json", new string(' ', ThemeLoader.MaxFileBytes + 1))), "larger than");
         Refused(new MemoryStream(new byte[ThemePackage.MaxZipBytes + 1]), "16 MiB");

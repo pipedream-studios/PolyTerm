@@ -73,7 +73,7 @@ public sealed class InstalledThemesTests : IDisposable
         Install("broken", "{ not json");
         Install("empty", null);
         Install("other-name", Coloured("not-the-folder"));
-        Install("nord", Coloured("nord"));
+        Install("polyterm", Coloured("polyterm"));
         Install("Upper", Coloured("Upper"));
         Install(".git", null);
 
@@ -126,7 +126,9 @@ public sealed class InstalledThemesTests : IDisposable
         (Color?, Color?)[] Read() => [.. ThemeBase.FluentNames.Keys.Select(n => (baseColors.Get(n, true), baseColors.Get(n, false)))];
         var before = Read();
 
-        Manager().Apply("nord", ThemeManager.Dark);
+        var manager = Manager();
+        manager.Add(Parse(Coloured("mine")));
+        manager.Apply("mine", ThemeManager.Dark);
         Dispatcher.UIThread.RunJobs();
 
         Read().Should().Equal(before);
@@ -163,11 +165,26 @@ public sealed class InstalledThemesTests : IDisposable
     {
         var manager = Manager();
 
-        manager.Invoking(m => m.Add(Parse(Coloured("nord")))).Should().Throw<ArgumentException>();
-        manager.Remove("nord").Should().BeFalse();
+        manager.Invoking(m => m.Add(Parse(Coloured("polyterm")))).Should().Throw<ArgumentException>();
+        manager.Remove("polyterm").Should().BeFalse();
         manager.Remove("no-such-theme").Should().BeFalse();
 
         manager.Themes.Select(t => t.Id).Should().Equal(BuiltInThemes.Ids);
+    }
+
+    [AvaloniaFact]
+    public void AThemeThatWasBuiltIn_ShowsTheDefaultUntilInstalled_ThenTheSavedChoiceFindsIt()
+    {
+        // Issue #526 moved Nord to the themes repository. Someone who had chosen it still has "nord" saved.
+        var manager = Manager();
+        manager.Apply("nord", ThemeManager.Dark);
+        manager.Current.Id.Should().Be(BuiltInThemes.DefaultId);
+
+        Install("nord", Coloured("nord"));
+        manager.Add(Installed().Load().Single());
+        manager.Apply("nord", ThemeManager.Dark);
+
+        manager.Current.Id.Should().Be("nord");
     }
 
     [AvaloniaFact]
@@ -181,7 +198,7 @@ public sealed class InstalledThemesTests : IDisposable
         var native = NativeMenuMirror.Build(new Menu { Items = { new MenuItem { Header = "_View", Items = { root } } } });
         var submenu = ((NativeMenuItem)((NativeMenuItem)native.Items[0]).Menu!.Items[0]).Menu!;
         IEnumerable<string?> Listed() => submenu.Items.Select(i => i is NativeMenuItemSeparator ? "-" : ((NativeMenuItem)i).Header);
-        string?[] builtIn = ["PolyTerm", "PolyTerm Outline", "Nord", "Solarized Light"];
+        string?[] builtIn = ["PolyTerm"];
         string?[] choices = ["-", "Dark", "Light", "System Default"];
 
         manager.Add(Parse(Coloured("zed")));
