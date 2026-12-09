@@ -1,3 +1,4 @@
+using System.Text.Json;
 using AwesomeAssertions;
 using Microsoft.Extensions.Logging.Abstractions;
 using PolyTerm.Engine;
@@ -128,34 +129,88 @@ public sealed class ProfileStoreTests : IDisposable
         resolved.Host.Should().Be("own-host");
     }
 
-    /// <summary>
-    /// Locks in a genuinely counter-intuitive, verified-by-reading-the-code behavior: when multiple
-    /// ancestors up the chain have a value, the OUTERMOST one wins, not the nearest parent — ancestors
-    /// are applied outermost-first, and each field is only filled while still null, so the nearest
-    /// parent's value never gets a chance once a further-out ancestor has already filled the slot.
-    /// </summary>
     [Fact]
-    public async Task ResolveAsync_OutermostAncestor_WinsOverNearerParent()
+    public async Task ResolveAsync_NearestAncestor_WinsOverOuterAncestor()
     {
-        var grandparent = new ConnectionProfile { Name = "Grandparent", ProtocolId = "", IsFolder = true, Host = "far-host" };
+        var farCredential  = new CredentialReference("bitwarden", "far-item");
+        var nearCredential = new CredentialReference("bitwarden", "near-item");
+
+        var grandparent = new ConnectionProfile
+        {
+            Name       = "Grandparent",
+            ProtocolId = "",
+            IsFolder   = true,
+            Host       = "far-host",
+            Port       = 2200,
+            Credential = farCredential,
+            Settings   = new Dictionary<string, JsonElement>
+            {
+                [ProfileInheritance.UsernameSettingKey] = JsonSerializer.SerializeToElement("far-user"),
+            },
+        };
         await _store.SaveAsync(grandparent, TestContext.Current.CancellationToken);
 
         var parent = new ConnectionProfile
         {
-            Name = "Parent", ProtocolId = "", IsFolder = true, ParentId = grandparent.Id, Host = "near-host",
+            Name       = "Parent",
+            ProtocolId = "",
+            IsFolder   = true,
+            ParentId   = grandparent.Id,
+            Host       = "near-host",
+            Port       = null, // unset on immediate parent -> falls back to grandparent
+            Credential = nearCredential,
+            Settings   = new Dictionary<string, JsonElement>
+            {
+                [ProfileInheritance.UsernameSettingKey] = JsonSerializer.SerializeToElement("near-user"),
+            },
+        };
+        await _store.SaveAsync(parent, TestContext.Current.CancellationToken);
+
+        var child = new ConnectionProfile
+        {
+            Name       = "Child",
+            ProtocolId = "ssh",
+            ParentId   = parent.Id,
+            Host       = null,
+            Port       = null,
+            Credential = null,
+            Inherit    = InheritanceMask.All,
+        };
+        await _store.SaveAsync(child, TestContext.Current.CancellationToken);
+
+        var resolved = await _store.ResolveAsync(child.Id, TestContext.Current.CancellationToken);
+
+        resolved.Host.Should().Be("near-host");
+        resolved.Port.Should().Be(2200);
+        resolved.Credential.Should().Be(nearCredential);
+        resolved.Settings[ProfileInheritance.UsernameSettingKey].GetString().Should().Be("near-user");
+    }
+
+    [Fact]
+    public async Task ResolveAsync_InheritsHost_WhenOwnHostIsBlank_AndSkipsBlankIntermediateFolder()
+    {
+        var grandparent = new ConnectionProfile
+        {
+            Name = "Grandparent", ProtocolId = "", IsFolder = true, Host = "gp-host",
+        };
+        await _store.SaveAsync(grandparent, TestContext.Current.CancellationToken);
+
+        var parent = new ConnectionProfile
+        {
+            Name = "Parent", ProtocolId = "", IsFolder = true, ParentId = grandparent.Id, Host = "   ",
         };
         await _store.SaveAsync(parent, TestContext.Current.CancellationToken);
 
         var child = new ConnectionProfile
         {
             Name = "Child", ProtocolId = "ssh", ParentId = parent.Id,
-            Host = null, Inherit = InheritanceMask.Host,
+            Host = "", Inherit = InheritanceMask.Host,
         };
         await _store.SaveAsync(child, TestContext.Current.CancellationToken);
 
         var resolved = await _store.ResolveAsync(child.Id, TestContext.Current.CancellationToken);
 
-        resolved.Host.Should().Be("far-host", "the outermost ancestor with a value wins, not the nearest parent");
+        resolved.Host.Should().Be("gp-host");
     }
 
     [Fact]
@@ -181,22 +236,99 @@ public sealed class ProfileStoreTests : IDisposable
         resolved.Credential.Should().Be(credential);
     }
 
-    /// <summary>
-    /// Tripwire, not a mistake: <see cref="InheritanceMask.Settings"/> is declared but
-    /// <c>ProfileStore.ApplyInheritanceAsync</c> never actually acts on it (confirmed by reading the
-    /// code — only Host/Port/Credential are handled). If this test starts failing, Settings
-    /// inheritance has been implemented for real — update this test and the corresponding notes in
-    /// docs/todos.md and docs/polyterm-spec.md rather than treating the failure as a regression.
-    /// </summary>
     [Fact]
-    public async Task ResolveAsync_DoesNotInheritSettings_KnownGap()
+    public async Task ResolveAsync_InheritsUsername_WhenSettingsFlagSet_AndPreservesOwnSettings()
     {
         var parent = new ConnectionProfile
         {
             Name = "Parent", ProtocolId = "", IsFolder = true,
-            Settings = new Dictionary<string, System.Text.Json.JsonElement>
+            Settings = new Dictionary<string, JsonElement>
             {
-                ["mcpPolicy"] = System.Text.Json.JsonSerializer.SerializeToElement("Allow"),
+                [ProfileInheritance.UsernameSettingKey] = JsonSerializer.SerializeToElement("ops"),
+            },
+        };
+        await _store.SaveAsync(parent, TestContext.Current.CancellationToken);
+
+        var child = new ConnectionProfile
+        {
+            Name = "Child", ProtocolId = "ssh", ParentId = parent.Id,
+            Settings = new Dictionary<string, JsonElement>
+            {
+                ["keepAliveSeconds"] = JsonSerializer.SerializeToElement(30),
+            },
+            Inherit = InheritanceMask.Settings,
+        };
+        await _store.SaveAsync(child, TestContext.Current.CancellationToken);
+
+        var resolved = await _store.ResolveAsync(child.Id, TestContext.Current.CancellationToken);
+
+        resolved.Settings[ProfileInheritance.UsernameSettingKey].GetString().Should().Be("ops");
+        resolved.Settings["keepAliveSeconds"].GetInt32().Should().Be(30);
+    }
+
+    [Fact]
+    public async Task ResolveAsync_DoesNotOverwriteOwnUsername_AndFillsBlankUsername()
+    {
+        var parent = new ConnectionProfile
+        {
+            Name = "Parent", ProtocolId = "", IsFolder = true,
+            Settings = new Dictionary<string, JsonElement>
+            {
+                [ProfileInheritance.UsernameSettingKey] = JsonSerializer.SerializeToElement("folder-user"),
+            },
+        };
+        await _store.SaveAsync(parent, TestContext.Current.CancellationToken);
+
+        var withOwn = new ConnectionProfile
+        {
+            Name = "WithOwn", ProtocolId = "ssh", ParentId = parent.Id,
+            Settings = new Dictionary<string, JsonElement>
+            {
+                [ProfileInheritance.UsernameSettingKey] = JsonSerializer.SerializeToElement("own-user"),
+            },
+            Inherit = InheritanceMask.Settings,
+        };
+        var withBlank = new ConnectionProfile
+        {
+            Name = "WithBlank", ProtocolId = "ssh", ParentId = parent.Id,
+            Settings = new Dictionary<string, JsonElement>
+            {
+                [ProfileInheritance.UsernameSettingKey] = JsonSerializer.SerializeToElement("  "),
+            },
+            Inherit = InheritanceMask.Settings,
+        };
+        var withoutFlag = new ConnectionProfile
+        {
+            Name = "WithoutFlag", ProtocolId = "ssh", ParentId = parent.Id,
+            Inherit = InheritanceMask.None,
+        };
+        await _store.SaveAsync(withOwn, TestContext.Current.CancellationToken);
+        await _store.SaveAsync(withBlank, TestContext.Current.CancellationToken);
+        await _store.SaveAsync(withoutFlag, TestContext.Current.CancellationToken);
+
+        var resolvedOwn     = await _store.ResolveAsync(withOwn.Id, TestContext.Current.CancellationToken);
+        var resolvedBlank   = await _store.ResolveAsync(withBlank.Id, TestContext.Current.CancellationToken);
+        var resolvedNoFlag  = await _store.ResolveAsync(withoutFlag.Id, TestContext.Current.CancellationToken);
+
+        resolvedOwn.Settings[ProfileInheritance.UsernameSettingKey].GetString().Should().Be("own-user");
+        resolvedBlank.Settings[ProfileInheritance.UsernameSettingKey].GetString().Should().Be("folder-user");
+        resolvedNoFlag.Settings.Should().NotContainKey(ProfileInheritance.UsernameSettingKey);
+    }
+
+    /// <summary>
+    /// By design in v1: <see cref="InheritanceMask.Settings"/> only inherits <c>"username"</c>;
+    /// other settings such as <c>"mcpPolicy"</c> stay local to the profile so approval-gate policy
+    /// does not unexpectedly cascade from folders.
+    /// </summary>
+    [Fact]
+    public async Task ResolveAsync_DoesNotInheritNonInheritableSettingsKeys()
+    {
+        var parent = new ConnectionProfile
+        {
+            Name = "Parent", ProtocolId = "", IsFolder = true,
+            Settings = new Dictionary<string, JsonElement>
+            {
+                ["mcpPolicy"] = JsonSerializer.SerializeToElement("Allow"),
             },
         };
         await _store.SaveAsync(parent, TestContext.Current.CancellationToken);
@@ -211,6 +343,29 @@ public sealed class ProfileStoreTests : IDisposable
         var resolved = await _store.ResolveAsync(child.Id, TestContext.Current.CancellationToken);
 
         resolved.Settings.Should().NotContainKey("mcpPolicy");
+    }
+
+    [Fact]
+    public async Task ResolveAsync_HandlesParentCycle_WithoutLooping()
+    {
+        var folderA = new ConnectionProfile { Name = "A", ProtocolId = "", IsFolder = true, Host = "host-a" };
+        var folderB = new ConnectionProfile { Name = "B", ProtocolId = "", IsFolder = true, ParentId = folderA.Id, Port = 2222 };
+        folderA.ParentId = folderB.Id;
+
+        await _store.SaveAsync(folderA, TestContext.Current.CancellationToken);
+        await _store.SaveAsync(folderB, TestContext.Current.CancellationToken);
+
+        var child = new ConnectionProfile
+        {
+            Name = "Child", ProtocolId = "ssh", ParentId = folderA.Id,
+            Inherit = InheritanceMask.Host | InheritanceMask.Port,
+        };
+        await _store.SaveAsync(child, TestContext.Current.CancellationToken);
+
+        var resolved = await _store.ResolveAsync(child.Id, TestContext.Current.CancellationToken);
+
+        resolved.Host.Should().Be("host-a");
+        resolved.Port.Should().Be(2222);
     }
 
     public void Dispose()

@@ -56,10 +56,9 @@ internal sealed class ApprovalGateService : IApprovalGate
 
     /// <summary>
     /// Per-connection <c>Settings["mcpPolicy"]</c> wins if it's explicitly "Allow"/"Deny"/"Prompt".
-    /// Otherwise falls back to the global default. Note: unlike Host/Port/Credential, profile Settings
-    /// don't currently cascade through folders (<c>InheritanceMask.Settings</c> is declared but not
-    /// implemented by <c>ProfileStore.ApplyInheritanceAsync</c>) — this only ever looks at the
-    /// resolved profile's own settings, not an ancestor folder's.
+    /// Otherwise falls back to the global default. Note: <c>InheritanceMask.Settings</c> currently
+    /// inherits <c>"username"</c> only, not <c>"mcpPolicy"</c> — this only ever looks at the
+    /// profile's own setting, not an ancestor folder's.
     /// Internal (not private) so <c>PolyTerm.App.Tests</c> can exercise it directly.
     /// </summary>
     internal static string ResolvePolicy(ConnectionProfile profile)

@@ -17,24 +17,21 @@ desktop app's profile tree, not a high-throughput service).
 
 ### Folder inheritance
 
-A profile can defer `Host`, `Port`, and/or `Credential` to its ancestor folders via
-`ConnectionProfile.Inherit` (an `InheritanceMask` flags enum). `IProfileStore.ResolveAsync` applies
-this at read time — `GetAllAsync`/`GetByIdAsync`/`GetChildrenAsync` never apply inheritance, only
-`ResolveAsync` does (and only `SessionManager.OpenAsync` calls `ResolveAsync`; direct/transient
-profiles via `OpenDirectAsync` skip it entirely since there's no stored tree to inherit from).
+A profile can defer `Host`, `Port`, `Credential`, and/or `Username` (`Settings["username"]`) to its
+ancestor folders via `ConnectionProfile.Inherit` (an `InheritanceMask` flags enum).
+`IProfileStore.ResolveAsync` applies this at read time — `GetAllAsync`/`GetByIdAsync`/
+`GetChildrenAsync` never apply inheritance, only `ResolveAsync` does (direct/transient profiles via
+`OpenDirectAsync` skip it since there's no stored tree to inherit from).
 
-**Non-obvious behavior, verified against `ProfileStore.ApplyInheritanceAsync`:** ancestors are
-walked from the immediate parent up to the root, then applied in the *opposite* order — root/outermost
-first, descending toward the immediate parent — and a field is only filled if it's still null at
-that point. The practical effect: **if more than one ancestor in the chain has a value set for the
-same inherited field, the outermost ancestor wins, not the nearest parent.** This is the reverse of
-what "inheritance" might suggest at a glance (most languages/config systems resolve nearest-wins),
-so don't assume nearest-parent-wins when reasoning about a multi-level folder tree with inheritance
-enabled at more than one level.
+Resolution is implemented in `ProfileInheritance` (`PolyTerm.Engine.Abstractions/Models/ProfileInheritance.cs`)
+and shared between `ProfileStore.ApplyInheritanceAsync` and in-memory callers:
 
-`Inherit` currently only drives `Host`/`Port`/`Credential`. `InheritanceMask.Settings` exists as a
-flag but `ApplyInheritanceAsync` does not act on it — the `Settings` dictionary is never inherited
-from a parent folder today, regardless of whether that flag is set.
+- **Nearest folder wins:** ancestors are walked from the immediate parent up to the root (stopping
+  cleanly on missing parents or parent cycles). Each inherited field takes the first non-empty value
+  encountered along that walk; the profile's own non-empty values are never overwritten.
+- **`InheritanceMask.Settings` inherits `"username"` only** in the first version (blank or missing
+  values fall through to ancestors). Other `Settings` keys — such as `"mcpPolicy"` — stay local to
+  the profile so approval-gate policy does not cascade unexpectedly from folders.
 
 ## The `Settings` dictionary pattern
 

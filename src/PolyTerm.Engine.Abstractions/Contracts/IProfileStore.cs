@@ -11,9 +11,8 @@ public interface IProfileStore
 
     /// <summary>
     /// Returns the profile with inherited values resolved from ancestors. Ancestors are walked from
-    /// the immediate parent up to the root, then applied outermost-first — so where more than one
-    /// ancestor supplies a value for the same inherited property, the outermost ancestor wins, not
-    /// the nearest parent. Throws if the profile doesn't exist.
+    /// the immediate parent up to the root, so where more than one ancestor supplies a value for the
+    /// same inherited property, the nearest ancestor wins. Throws if the profile doesn't exist.
     /// </summary>
     Task<ConnectionProfile> ResolveAsync(Guid id, CancellationToken ct = default);
 

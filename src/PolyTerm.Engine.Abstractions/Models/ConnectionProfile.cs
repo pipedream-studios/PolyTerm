@@ -15,7 +15,7 @@ public sealed class ConnectionProfile
     /// <summary>The containing folder's id, or null at the root. Also the basis for property inheritance — see <see cref="Inherit"/>.</summary>
     public Guid? ParentId { get; set; }
 
-    /// <summary>True if this node is a folder (organizational only) rather than a connectable profile.</summary>
+    /// <summary>True if this node is a folder (which may also hold inheritable defaults for its descendants) rather than a connectable profile.</summary>
     public bool IsFolder { get; init; }
     public required string Name { get; set; }
 
@@ -44,6 +44,7 @@ public enum InheritanceMask
     Host       = 1 << 0,
     Port       = 1 << 1,
     Credential = 1 << 2,
+    /// <summary>Inherits supported settings keys from ancestor folders (currently <see cref="ProfileInheritance.UsernameSettingKey"/>).</summary>
     Settings   = 1 << 3,
     All        = Host | Port | Credential | Settings,
 }
