@@ -100,12 +100,14 @@ The Customise dialog with two lists that came before
 
 ### What isn't offered
 
-The window offers the actions that aren't on the toolbar, including ones an update added. Settings that make
-little sense as a button are left out (`UiAction.OfferedOnToolbar` = false): the MCP approval policies and rate
-limit, which have no on state and are too easy to click by accident, the Dark, Light and System theme choices,
-Close Tab (every tab has its own close button), and the single Record button that turns into Pause and Resume
-(`action.recording.toggle`; the built-in Record, Pause and Resume already take each other's place). They stay in
-the command palette, and a layout in `settings.json` that names one still shows it.
+The window offers the actions that aren't on the toolbar, including ones an update added. Settings and menu-only
+items that make little sense as a button are left out (`UiAction.OfferedOnToolbar` = false): the MCP approval
+policies and rate limit, which have no on state and are too easy to click by accident, the Dark, Light and System
+theme choices, Close Tab (every tab has its own close button), the single Record button that turns into Pause and
+Resume (`action.recording.toggle`; the built-in Record, Pause and Resume already take each other's place), and the
+dialog/settings entries added for the menu bar (such as Detached Sessions, Command Palette, Terminal Appearance,
+Customise Toolbar, Copy on Select, Vault Provider, Bitwarden Login, Open Log Folder and About). They stay available
+by ID in `settings.json`, and the ones with a `PaletteTitle` stay in the command palette.
 
 ## Items
 
@@ -131,6 +133,33 @@ the command palette, and a layout in `settings.json` that names one still shows 
   rest of the settings. Toolbars this build doesn't know are written back as they were.
 - **Changes apply while the app runs.** `ToolbarLayoutStore.Set` and `Reset` save the settings and raise
   `Changed`, and the main window rebuilds. Editing `settings.json` by hand is read at the next start.
+
+## Menu bar
+
+The main window's menu bar is built from the same action registry (`ActionRegistry`) as the toolbars and command
+palette ([#529](https://github.com/pipedream-studios/PolyTerm/issues/529)).
+
+- **Structure:** `MenuBarLayout.Default` defines the menus (`File`, `Session`, `Macros`, `MCP`, `View`, `Help`)
+  declaratively using the same stable `action.<area>.<verb>` IDs. `MenuBarBuilder` turns that definition into
+  Avalonia `MenuItem`s bound to each `UiAction`'s `Command`, `IsEnabled`, `IsVisible`, `MenuText`, `ToolTip`,
+  `Gesture` and (for checkable items such as **View → Copy on Select**) `IsChecked`.
+- **Text and shortcuts:** `UiAction.MenuHeader` carries the menu wording with its `_` keyboard access key (falling
+  back to `PaletteTitle`, then `Label`), while a menu entry may override it when a placement needs shorter or
+  context-specific wording (such as **File → New Connection → Local Shell** or **View → SFTP Sidebar**). Keyboard
+  shortcuts (`UiAction.Shortcut` / `UiAction.Gesture`) drive the menu item's `InputGesture`, the command palette's
+  hint, and the window's shortcut handling from one place.
+- **Visibility vs enabled state:** menu items follow `UiAction.IsVisible` by default (hiding **Pause Recording**,
+  **Resume Recording** and **Bitwarden Login…** when they don't apply). **Start Recording…** and **Stop Recording**
+  stay visible in the **Session** menu (`AlwaysVisible`) and grey out when inapplicable, rather than swapping in
+  place as they do on the toolbar.
+- **Menu-only submenus:** **View → Theme** (`ThemeMenu`, populated dynamically from built-in and installed themes)
+  and **File → New Connection → &lt;protocol&gt;** (which passes a protocol ID until parameterised actions arrive in
+  [#530](https://github.com/pipedream-studios/PolyTerm/issues/530)) remain menu-only slots/entries inside
+  `MenuBarLayout.Default`.
+- **macOS:** `NativeMenuMirror` still hides the in-window menu bar and mirrors it into the global macOS menu bar
+  after `MenuBarBuilder` populates it, excluding `action.app.exit` and `action.help.about` (which live in the macOS
+  app menu) and mapping `Ctrl` shortcuts to `⌘`.
+- **Customisation:** menus are not yet customisable in `settings.json`; `MenuBarLayout.Default` is built in.
 
 ## SFTP toolbar
 

@@ -38,6 +38,16 @@ internal sealed class ActionTestHost : IDisposable
         ToggleConnectionTree = Note(nameof(ActionHandlers.ToggleConnectionTree)),
         CloseActiveTab = Note(nameof(ActionHandlers.CloseActiveTab)),
         SendCtrlAltDelete = Note(nameof(ActionHandlers.SendCtrlAltDelete)),
+        DetachedSessions = Note(nameof(ActionHandlers.DetachedSessions)),
+        CommandPalette = Note(nameof(ActionHandlers.CommandPalette)),
+        TerminalAppearance = Note(nameof(ActionHandlers.TerminalAppearance)),
+        CustomiseToolbar = Note(nameof(ActionHandlers.CustomiseToolbar)),
+        CustomiseSftpToolbar = Note(nameof(ActionHandlers.CustomiseSftpToolbar)),
+        ToggleCopyOnSelect = Note(nameof(ActionHandlers.ToggleCopyOnSelect)),
+        VaultSettings = Note(nameof(ActionHandlers.VaultSettings)),
+        BitwardenLogin = Note(nameof(ActionHandlers.BitwardenLogin)),
+        OpenLogFolder = Note(nameof(ActionHandlers.OpenLogFolder)),
+        About = Note(nameof(ActionHandlers.About)),
         Exit = Note(nameof(ActionHandlers.Exit)),
     };
 

@@ -57,14 +57,17 @@ public sealed class ActionRegistryTests : IDisposable
         _registry.Actions.Select(a => a.Id).Should().BeEquivalentTo(
         [
             "action.app.exit", "action.broadcast.toggle", "action.connection.new", "action.connection.quick",
-            "action.folder.new", "action.import.mobaxterm", "action.import.mremoteng", "action.macros.manage",
-            "action.mcp.policyAllow", "action.mcp.policyDeny", "action.mcp.policyPrompt", "action.mcp.rateLimit",
-            "action.recording.pause", "action.recording.resume", "action.recording.start", "action.recording.stop",
-            "action.recording.toggle", "action.session.ctrlAltDelete", "action.sftp.delete", "action.sftp.download",
-            "action.sftp.edit", "action.sftp.newFolder", "action.sftp.permissions", "action.sftp.refresh",
-            "action.sftp.rename", "action.sftp.toggle", "action.sftp.up", "action.sftp.upload", "action.shell.new",
-            "action.tab.close", "action.theme.dark", "action.theme.light", "action.theme.system",
-            "action.tree.toggle",
+            "action.folder.new", "action.help.about", "action.help.logFolder", "action.import.mobaxterm",
+            "action.import.mremoteng", "action.macros.manage", "action.mcp.policyAllow", "action.mcp.policyDeny",
+            "action.mcp.policyPrompt", "action.mcp.rateLimit", "action.palette.open", "action.recording.pause",
+            "action.recording.resume", "action.recording.start", "action.recording.stop", "action.recording.toggle",
+            "action.session.ctrlAltDelete", "action.session.detached", "action.sftp.customiseToolbar",
+            "action.sftp.delete", "action.sftp.download", "action.sftp.edit", "action.sftp.newFolder",
+            "action.sftp.permissions", "action.sftp.refresh", "action.sftp.rename", "action.sftp.toggle",
+            "action.sftp.up", "action.sftp.upload", "action.shell.new", "action.tab.close",
+            "action.terminal.appearance", "action.terminal.copyOnSelect", "action.theme.dark", "action.theme.light",
+            "action.theme.system", "action.toolbar.customise", "action.tree.toggle", "action.vault.bitwardenLogin",
+            "action.vault.settings",
         ]);
     }
 
@@ -115,6 +118,16 @@ public sealed class ActionRegistryTests : IDisposable
     [InlineData("action.tree.toggle", "ToggleConnectionTree")]
     [InlineData("action.tab.close", "CloseActiveTab")]
     [InlineData("action.session.ctrlAltDelete", "SendCtrlAltDelete")]
+    [InlineData("action.session.detached", "DetachedSessions")]
+    [InlineData("action.palette.open", "CommandPalette")]
+    [InlineData("action.terminal.appearance", "TerminalAppearance")]
+    [InlineData("action.toolbar.customise", "CustomiseToolbar")]
+    [InlineData("action.sftp.customiseToolbar", "CustomiseSftpToolbar")]
+    [InlineData("action.terminal.copyOnSelect", "ToggleCopyOnSelect")]
+    [InlineData("action.vault.settings", "VaultSettings")]
+    [InlineData("action.vault.bitwardenLogin", "BitwardenLogin")]
+    [InlineData("action.help.logFolder", "OpenLogFolder")]
+    [InlineData("action.help.about", "About")]
     [InlineData("action.app.exit", "Exit")]
     public void Command_RunsTheActionsHandler(string id, string handler)
     {
@@ -128,7 +141,9 @@ public sealed class ActionRegistryTests : IDisposable
     {
         VisibleRecordingActions().Should().Equal("start");
         Action("action.recording.start").IsEnabled.Should().BeFalse();
+        Action("action.recording.stop").IsEnabled.Should().BeFalse();
         Action("action.recording.toggle").IsEnabled.Should().BeFalse();
+        Action("action.sftp.customiseToolbar").IsEnabled.Should().BeFalse();
         Action("action.sftp.toggle").IsEnabled.Should().BeFalse("there is no session to browse (issue #463)");
         Action("action.sftp.toggle").ToolTip.Should().Be("Toggle SFTP Panel");
         Toggle().Should().Be(("Record", "Start Recording…", "⏺", "action.recording.start", "PolyTerm.Recording.Active"));
@@ -143,10 +158,12 @@ public sealed class ActionRegistryTests : IDisposable
 
         _host.StartRecording(tab);
         VisibleRecordingActions().Should().Equal("pause", "stop");
+        Action("action.recording.stop").IsEnabled.Should().BeTrue();
         Toggle().Should().Be(("Pause", "Pause Recording", "⏸", "action.recording.pause", (string?)null));
 
         tab.PauseRecording();
         VisibleRecordingActions().Should().Equal("resume", "stop");
+        Action("action.recording.stop").IsEnabled.Should().BeTrue();
         Toggle().Should().Be(("Resume", "Resume Recording", "⏵", "action.recording.resume", "PolyTerm.Recording.Active"));
 
         tab.ResumeRecording();
@@ -154,6 +171,7 @@ public sealed class ActionRegistryTests : IDisposable
 
         tab.StopRecording();
         VisibleRecordingActions().Should().Equal("start");
+        Action("action.recording.stop").IsEnabled.Should().BeFalse();
         Toggle().Should().Be(("Record", "Start Recording…", "⏺", "action.recording.start", "PolyTerm.Recording.Active"));
     }
 
@@ -359,5 +377,54 @@ public sealed class ActionRegistryTests : IDisposable
 
         static IEnumerable<string> Describe(IEnumerable<object> items) =>
             items.Select(i => i is UiAction a ? a.Id : "separator");
+    }
+
+    [Fact]
+    public void CustomiseSftpToolbar_IsEnabledOnlyWhileTheActiveTabsSftpPanelIsOpen()
+    {
+        var customise = Action("action.sftp.customiseToolbar");
+        customise.IsEnabled.Should().BeFalse();
+
+        var tab = OpenTab(sftp: true);
+        customise.IsEnabled.Should().BeFalse();
+
+        tab.ToggleSftpPanel();
+        customise.IsEnabled.Should().BeTrue();
+
+        OpenTab(sftp: true);
+        customise.IsEnabled.Should().BeFalse();
+
+        _viewModel.ActiveTab = tab;
+        customise.IsEnabled.Should().BeTrue();
+    }
+
+    [Fact]
+    public void CopyOnSelectAndBitwardenLogin_FollowStateSetters()
+    {
+        var copy = Action("action.terminal.copyOnSelect");
+        copy.IsChecked.Should().BeFalse();
+        _registry.SetCopyOnSelect(true);
+        copy.IsChecked.Should().BeTrue();
+        _registry.SetCopyOnSelect(false);
+        copy.IsChecked.Should().BeFalse();
+
+        var bitwarden = Action("action.vault.bitwardenLogin");
+        bitwarden.IsVisible.Should().BeFalse();
+        _registry.SetBitwardenLoginAvailable(true);
+        bitwarden.IsVisible.Should().BeTrue();
+        _registry.SetBitwardenLoginAvailable(false);
+        bitwarden.IsVisible.Should().BeFalse();
+    }
+
+    [Fact]
+    public void Shortcuts_ParseIntoKeyGestures_AndMenuTextFallsBackCleanly()
+    {
+        Action("action.connection.quick").Gesture.Should().Be(Avalonia.Input.KeyGesture.Parse("Ctrl+Shift+K"));
+        Action("action.palette.open").Gesture.Should().Be(Avalonia.Input.KeyGesture.Parse("Ctrl+Shift+P"));
+        Action("action.app.exit").Gesture.Should().BeNull();
+
+        Action("action.connection.quick").MenuText.Should().Be("_Quick Connect…");
+        Action("action.folder.new").MenuText.Should().Be("New Folder…");
+        Action("action.recording.toggle").MenuText.Should().Be("Record");
     }
 }

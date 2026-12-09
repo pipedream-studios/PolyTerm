@@ -27,91 +27,10 @@
 
   <DockPanel>
 
-    <!-- Top menu bar. On macOS it is hidden and mirrored into the global menu bar instead
-         (NativeMenuMirror, issue #307), so this stays the one definition of the menu. -->
-    <Menu x:Name="MainMenu" DockPanel.Dock="Top">
-      <MenuItem Header="_File">
-        <MenuItem Header="_Quick Connect…"      Click="QuickConnect_Click" InputGesture="Ctrl+Shift+K" />
-        <Separator />
-        <MenuItem Header="_New Connection">
-          <MenuItem Header="_SSH…"        Click="NewConnection_Click" Tag="ssh" />
-          <MenuItem Header="_Local Shell" Click="NewLocalShell_Click" />
-          <Separator />
-          <MenuItem Header="_RDP…"      Click="NewConnection_Click" Tag="rdp" />
-          <MenuItem Header="_VNC…"      Click="NewConnection_Click" Tag="vnc" />
-          <MenuItem Header="Se_rial…"   Click="NewConnection_Click" Tag="serial" />
-          <MenuItem Header="_Telnet…"   Click="NewConnection_Click" Tag="telnet" />
-          <MenuItem Header="Rlo_gin…"   Click="NewConnection_Click" Tag="rlogin" />
-          <MenuItem Header="Ra_w TCP…"  Click="NewConnection_Click" Tag="raw" />
-          <MenuItem Header="_HTTP…"     Click="NewConnection_Click" Tag="http" />
-          <MenuItem Header="HTTP_S…"    Click="NewConnection_Click" Tag="https" />
-        </MenuItem>
-        <Separator />
-        <MenuItem Header="_Import">
-          <MenuItem Header="_mRemoteNG (confCons.xml)…" Click="ImportMRemoteNg_Click" />
-          <MenuItem Header="Moba_Xterm (.mxtsessions)…" Click="ImportMobaXterm_Click" />
-        </MenuItem>
-        <Separator />
-        <MenuItem x:Name="ExitMenuItem" Header="E_xit" Click="Exit_Click" />
-      </MenuItem>
-      <MenuItem Header="_Session">
-        <MenuItem Header="Start _Recording…" Click="StartRecording_Click"
-                  IsEnabled="{Binding ActiveTab, Converter={x:Static ObjectConverters.IsNotNull}}" />
-        <MenuItem Header="_Pause Recording"  Click="ToggleRecordingPause_Click"
-                  IsVisible="{Binding ActiveTab.IsRecordingActive}" />
-        <MenuItem Header="_Resume Recording" Click="ToggleRecordingPause_Click"
-                  IsVisible="{Binding ActiveTab.IsRecordingPaused}" />
-        <MenuItem Header="Stop _Recording"   Click="StopRecording_Click"
-                  IsEnabled="{Binding ActiveTab.IsRecording}" />
-        <Separator />
-        <MenuItem Header="Toggle _SFTP Panel" Click="ToggleSftp_Click"
-                  IsEnabled="{Binding ActiveTab.CanOpenSftp}"
-                  ToolTip.Tip="{Binding ActiveTab.SftpUnavailableReason}"
-                  ToolTip.ShowOnDisabled="True" />
-        <MenuItem Header="Send Ctrl+Alt+Delete" Click="SendCtrlAltDelete_Click"
-                  IsEnabled="{Binding ActiveTab.CanSendCtrlAltDelete}" />
-        <Separator />
-        <MenuItem Header="_Detached Sessions…" Command="{Binding ReattachCommand}"
-                  ToolTip.Tip="Sessions kept running in the background when their tab was closed - reopen one here." />
-      </MenuItem>
-      <MenuItem Header="_Macros">
-        <MenuItem Header="_Manage Macros…" Click="Macros_Click" />
-      </MenuItem>
-      <MenuItem Header="_MCP">
-        <MenuItem Header="Default Approval Policy">
-          <MenuItem Header="_Prompt (default)" Click="McpPolicyPrompt_Click" />
-          <MenuItem Header="_Allow"             Click="McpPolicyAllow_Click" />
-          <MenuItem Header="_Deny"              Click="McpPolicyDeny_Click" />
-        </MenuItem>
-        <MenuItem Header="_Rate Limit…" Click="McpRateLimit_Click" />
-      </MenuItem>
-      <MenuItem Header="_View">
-        <MenuItem Header="_Command Palette…" Click="CommandPalette_Click" InputGesture="Ctrl+Shift+P" />
-        <Separator />
-        <MenuItem Header="_Connection Tree" Click="ToggleConnectionTree_Click" />
-        <MenuItem Header="_SFTP Sidebar" Click="ToggleSftp_Click" />
-        <Separator />
-        <!-- Filled in code from the themes there are (ThemeMenu, issue #452). -->
-        <MenuItem x:Name="ThemeMenuItem" Header="_Theme" />
-        <MenuItem Header="Terminal _Appearance…" Click="TerminalAppearance_Click" />
-        <MenuItem Header="Customise Tool_bar…" Click="CustomiseToolbar_Click"
-                  ToolTip.Tip="Drag buttons onto the toolbar, along it and off it, and choose how they look." />
-        <!-- The SFTP panel's own menu is a right-click one, which the keyboard can't reach (issue #477). -->
-        <MenuItem Header="Customise SFTP Toolbar…" Click="CustomiseSftpToolbar_Click"
-                  IsEnabled="{Binding ActiveTab.SftpPanelOpen, FallbackValue=False}"
-                  ToolTip.Tip="Change the toolbar of this tab's SFTP panel." />
-        <MenuItem x:Name="CopyOnSelectMenuItem" Header="C_opy on Select" ToggleType="CheckBox" Click="CopyOnSelect_Click"
-                  ToolTip.Tip="Copy terminal text to the clipboard as soon as you finish selecting it with the mouse." />
-        <MenuItem Header="_Vault Provider…" Click="VaultSettings_Click" />
-        <MenuItem x:Name="BitwardenQuickLoginMenuItem" Header="_Bitwarden Login…" Click="BitwardenQuickLogin_Click" IsVisible="False" />
-      </MenuItem>
-      <MenuItem Header="_Help">
-        <MenuItem x:Name="OpenLogFolderMenuItem" Header="Open _Log Folder" Click="OpenLogFolder_Click"
-                  ToolTip.Tip="Show PolyTerm's log files and crash reports." />
-        <Separator />
-        <MenuItem x:Name="AboutMenuItem" Header="_About PolyTerm" Click="About_Click" />
-      </MenuItem>
-    </Menu>
+    <!-- Top menu bar: built from the action registry (Actions/MenuBarLayout, Views/MenuBarBuilder, issue #529).
+         On macOS it is hidden and mirrored into the global menu bar instead (NativeMenuMirror, issue #307),
+         so this stays the one definition of the menu. -->
+    <Menu x:Name="MainMenu" DockPanel.Dock="Top" />
 
     <!-- Ribbon toolbar: its buttons come from the action registry (Actions/ActionRegistry). -->
     <Border DockPanel.Dock="Top" BorderThickness="0,0,0,1"

@@ -1,3 +1,4 @@
+using Avalonia.Input;
 using CommunityToolkit.Mvvm.Input;
 using CommunityToolkit.Mvvm.ComponentModel;
 using PolyTerm.App.ViewModels;
@@ -16,14 +17,16 @@ public enum CompactButton
 }
 
 /// <summary>
-/// One UI action (issue #449): what the toolbar and the command palette show for it, what it does, and its
-/// current state. The properties that follow the app's state raise change notifications, so anything bound
-/// to them updates by itself. <see cref="ActionRegistry"/> holds every action and keeps that state current.
+/// One UI action (issue #449): what the toolbar, the menu bar (issue #529) and the command palette show for it,
+/// what it does, and its current state. The properties that follow the app's state raise change notifications, so
+/// anything bound to them updates by itself. <see cref="ActionRegistry"/> holds every action and keeps that state current.
 /// </summary>
 public sealed partial class UiAction : ViewModelBase
 {
+    private string? _shortcut;
+
     /// <summary>
-    /// Stable ID, <c>action.&lt;area&gt;.&lt;verb&gt;</c>. A public contract (toolbar layouts and icon sets
+    /// Stable ID, <c>action.&lt;area&gt;.&lt;verb&gt;</c>. A public contract (toolbar layouts, menus and icon sets
     /// name actions by it): once shipped, an ID isn't renamed.
     /// </summary>
     public string Id { get; }
@@ -31,11 +34,24 @@ public sealed partial class UiAction : ViewModelBase
     /// <summary>What running the action does. It checks its own preconditions, so running it when it doesn't apply does nothing.</summary>
     public Action Execute { get; }
 
-    /// <summary><see cref="Execute"/> as a command, for buttons. Whether a button is enabled comes from <see cref="IsEnabled"/>.</summary>
+    /// <summary><see cref="Execute"/> as a command, for buttons and menu items. Whether one is enabled comes from <see cref="IsEnabled"/>.</summary>
     public IRelayCommand Command { get; }
 
     /// <summary>The short text under the toolbar icon.</summary>
-    [ObservableProperty] private string _label;
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(MenuText))]
+    private string _label;
+
+    /// <summary>
+    /// The text shown in menus, with its <c>_</c> access-key marker (issue #529). When null, <see cref="MenuText"/>
+    /// falls back to <see cref="PaletteTitle"/>, then <see cref="Label"/>.
+    /// </summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(MenuText))]
+    private string? _menuHeader;
+
+    /// <summary>The menu header to show for this action: <see cref="MenuHeader"/> if set, else <see cref="PaletteTitle"/> or <see cref="Label"/>.</summary>
+    public string MenuText => MenuHeader ?? PaletteTitle ?? Label;
 
     [ObservableProperty] private string _toolTip;
 
@@ -55,6 +71,9 @@ public sealed partial class UiAction : ViewModelBase
     /// <summary>Whether <see cref="ToolTip"/> also shows while the action is disabled, for example to say why it is.</summary>
     public bool ShowToolTipWhenDisabled { get; init; }
 
+    /// <summary>Whether a menu item built from this action shows <see cref="ToolTip"/> (beyond <see cref="ShowToolTipWhenDisabled"/>).</summary>
+    public bool ShowToolTipInMenu { get; init; }
+
     /// <summary>The UI Automation ID of the action's toolbar button.</summary>
     public string AutomationId { get; init; }
 
@@ -64,8 +83,19 @@ public sealed partial class UiAction : ViewModelBase
     /// <summary>The command palette's group for the action.</summary>
     public string Category { get; init; } = "";
 
-    /// <summary>The keyboard shortcut the command palette shows, if the action has one.</summary>
-    public string? Shortcut { get; init; }
+    /// <summary>The keyboard shortcut shown in menus and the command palette, if the action has one.</summary>
+    public string? Shortcut
+    {
+        get => _shortcut;
+        init
+        {
+            _shortcut = value;
+            Gesture = value is null ? null : KeyGesture.Parse(value);
+        }
+    }
+
+    /// <summary><see cref="Shortcut"/> parsed as an Avalonia <see cref="KeyGesture"/>, for menu items and window key handling.</summary>
+    public KeyGesture? Gesture { get; private set; }
 
     /// <summary>Lists the action in the command palette only while <see cref="IsEnabled"/> is true. Other entries are always listed.</summary>
     public bool PaletteOnlyWhenEnabled { get; init; }
