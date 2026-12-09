@@ -86,7 +86,7 @@ internal static class SkiaPainter
                 canvas.ClipPath(clip, SKClipOperation.Intersect, true);
             }
 
-            var needsGroup = n.Opacity < 1 || n.Mask is not null || n.Filter is not null;
+            var needsGroup = n.Opacity < 1 || n.Mask is not null || n.Filter is not null || n.Blend is not null;
             if (needsGroup && layers >= MaxLayerDepth) return;     // the reader's depth limit is 32; layers are the expensive part
             SKRect? box = null;
             SKRect Box() => box ??= BBox(n) ?? SKRect.Empty;
@@ -94,6 +94,7 @@ internal static class SkiaPainter
             if (needsGroup)
             {
                 using var groupPaint = new SKPaint { Color = SKColors.White.WithAlpha((byte)Math.Round(n.Opacity * 255)) };
+                if (n.Blend is not null) groupPaint.BlendMode = Blend(n.Blend);
                 ctx.Spend(canvas);
                 canvas.SaveLayer(groupPaint);
                 if (n.Filter is { } f)

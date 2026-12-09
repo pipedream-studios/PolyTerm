@@ -76,6 +76,8 @@ internal sealed class SvgNode
     public List<ClipPart>? ClipParts;
     public MaskDef? Mask;
     public FilterDef? Filter;
+    /// <summary>mix-blend-mode, when not normal.</summary>
+    public string? Blend;
     public Paint Fill = NonePaint.Instance;
     public double FillOpacity = 1;
     public Paint Stroke = NonePaint.Instance;
@@ -232,6 +234,12 @@ public sealed partial class SvgReader(SvgOptions options)
             var node = new SvgNode { Transform = ParseTransform(child.Attribute("transform")?.Value, decl) };
             if (decl.TryGetValue("opacity", out var op)) node.Opacity = Math.Clamp(Number(op), 0, 1);
             if (decl.GetValueOrDefault("clip-path") is { } clip && clip != "none") node.Clip = ResolveClip(clip, node);
+            if (decl.GetValueOrDefault("mix-blend-mode") is { } blend && blend is not ("normal" or "" or "inherit"))
+            {
+                if (!options.Filters || !BlendModes.Contains(blend)) throw new SvgRefused("mix-blend-mode");
+                node.Blend = blend;
+                _doc.Features.Add("mix-blend-mode");
+            }
             if (decl.GetValueOrDefault("mask") is { } mask && mask != "none") node.Mask = ResolveMask(mask, depth);
             if (decl.GetValueOrDefault("filter") is { } filter && filter != "none")
             {
@@ -296,7 +304,7 @@ public sealed partial class SvgReader(SvgOptions options)
         _useDepth--;
     }
 
-    private static readonly string[] RefusedProps = ["marker-start", "marker-mid", "marker-end", "mix-blend-mode"];
+    private static readonly string[] RefusedProps = ["marker-start", "marker-mid", "marker-end"];
 
     private static void RefuseUnsupportedProperties(Dictionary<string, string> decl)
     {
@@ -393,14 +401,26 @@ public sealed partial class SvgReader(SvgOptions options)
         foreach (var child in cp.Elements())
         {
             if (child.Name.Namespace != Svg) continue;
-            if (!Shapes.Contains(child.Name.LocalName)) throw new SvgRefused($"<{child.Name.LocalName}> in a clipPath");
+            var shape = child;
             var decl = Declarations(child);
+            var t = ParseTransform(child.Attribute("transform")?.Value, decl);
+            if (child.Name.LocalName == "use")
+            {
+                // A <use> in a clipPath may name a shape (not a group): it clips by that shape, moved by x, y and the use's transform.
+                var href = (child.Attribute(XLink + "href") ?? child.Attribute("href"))?.Value;
+                if (href is null || !href.StartsWith('#') || !_ids.TryGetValue(href[1..], out shape) || !Shapes.Contains(shape.Name.LocalName))
+                    throw new SvgRefused("<use> in a clipPath of something that is not a shape");
+                var sdecl = Declarations(shape);
+                var move = Matrix.CreateTranslation(Length(child.Attribute("x")?.Value) ?? 0, Length(child.Attribute("y")?.Value) ?? 0);
+                t = ParseTransform(shape.Attribute("transform")?.Value, sdecl) * move * t;
+                if (!decl.ContainsKey("clip-rule") || sdecl.ContainsKey("clip-rule")) decl = sdecl;
+            }
+            else if (!Shapes.Contains(child.Name.LocalName)) throw new SvgRefused($"<{child.Name.LocalName}> in a clipPath");
             var rule = decl.GetValueOrDefault("clip-rule") == "evenodd";
             Geometry g;
-            var cdata = ShapeData(child, child.Name.LocalName);
+            var cdata = ShapeData(shape, shape.Name.LocalName);
             try { g = Geometry.Parse((rule ? "F0 " : "F1 ") + cdata); }
             catch (FormatException ex) { throw new SvgRefused("bad clip path data: " + ex.Message); }
-            var t = ParseTransform(child.Attribute("transform")?.Value, decl);
             node.ClipParts.Add(new ClipPart(cdata, rule, t));
             if (!t.IsIdentity) g.Transform = new MatrixTransform(t);
             group.Children.Add(g);
@@ -509,9 +529,21 @@ public sealed partial class SvgReader(SvgOptions options)
         }
     }
 
+    /// <summary>
+    /// <c>var(--name, fallback)</c>: custom properties are not read, so the fallback is what the value is. Figma exports write
+    /// <c>fill="var(--fill-0, #B88CD9)"</c> and mean the colour.
+    /// </summary>
+    private static string VarFallback(string value)
+    {
+        var m = VarRx().Match(value.Trim());
+        return m.Success ? m.Groups[1].Value.Trim() : value;
+    }
+
+    [GeneratedRegex(@"^var\(\s*--[\w-]+\s*,\s*(.+)\)$")] private static partial Regex VarRx();
+
     private Paint ParsePaint(string value)
     {
-        value = value.Trim();
+        value = VarFallback(value).Trim();
         if (value == "none") return NonePaint.Instance;
         if (value.Equals("currentColor", StringComparison.OrdinalIgnoreCase)) return CurrentColorPaint.Instance;
         if (value.StartsWith("url(", StringComparison.Ordinal))
@@ -635,11 +667,16 @@ public sealed partial class SvgReader(SvgOptions options)
         double.TryParse(v.Trim(), NumberStyles.Float, CultureInfo.InvariantCulture, out var n) ? n
         : throw new SvgRefused("number '" + (v.Length > 20 ? v[..20] : v) + "'");
 
-    /// <summary>A length in px. Unitless and px only; other units (em, %, mm) are refused, so it never guesses.</summary>
+    private static readonly (string Unit, double Factor)[] AbsoluteUnits = [("mm", 96 / 25.4), ("cm", 96 / 2.54), ("in", 96), ("pt", 96 / 72.0), ("pc", 16)];
+
+    /// <summary>A length in px. Unitless, px and the absolute units; em, ex and % are refused, so it never guesses.</summary>
     private static double? Length(string? v, bool allowPercent = false)
     {
         if (string.IsNullOrWhiteSpace(v)) return null;
         v = v.Trim();
+        // Absolute units have fixed sizes at 96 per inch. em, ex and % depend on context, so those stay refused.
+        foreach (var (unit, factor) in AbsoluteUnits)
+            if (v.EndsWith(unit, StringComparison.Ordinal)) return Number(v[..^unit.Length]) * factor;
         if (v.EndsWith("px", StringComparison.Ordinal)) v = v[..^2];
         else if (v.EndsWith('%')) return allowPercent ? null : throw new SvgRefused("percentage length");
         else if (char.IsLetter(v[^1])) throw new SvgRefused("length unit " + new string(v.Where(char.IsLetter).ToArray()));
