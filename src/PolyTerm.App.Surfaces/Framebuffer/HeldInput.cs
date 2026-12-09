@@ -97,6 +97,8 @@ internal sealed class HeldInput
         return symbol;
     }
 
+    public bool IsCharacterHeld(PhysicalKey key) => _characters.Any(held => held.Key == key);
+
     /// <summary>Forgets a held character key and returns the symbol to release it with, or null if it isn't held.</summary>
     public string? ReleaseCharacter(PhysicalKey key)
     {

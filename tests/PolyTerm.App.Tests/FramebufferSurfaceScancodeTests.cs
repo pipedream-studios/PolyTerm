@@ -262,6 +262,109 @@ public sealed class FramebufferSurfaceScancodeTests
     }
 
     [AvaloniaFact]
+    public void LinuxDeadKeyRollover_CompletingKeyReleasedFirst_StillSendsDeadKeyBeforeLetter()
+    {
+        var pressedDeadKeys = new List<PhysicalKey> { PhysicalKey.Backquote };
+        var shown = Show(KeyboardHost.Linux);
+        shown.Surface.ReadPressedDeadKeys = () => pressedDeadKeys;
+
+        // Dead '^' (Backquote) down, E down (both filtered by XFilterEvent), then E up BEFORE '^' up.
+        shown.Window.KeyTextInput("ê");
+        shown.Window.KeyRelease(Key.E, RawInputModifiers.None, PhysicalKey.E, "e");
+        pressedDeadKeys.Clear();
+        shown.Window.KeyRelease(Key.None, RawInputModifiers.None, PhysicalKey.Backquote, null);
+
+        shown.Channel.Sent.Should().Equal(
+            "press key Backquote '`'", "release key Backquote '`'",
+            "press key E 'e'", "release key E 'e'");
+        shown.Window.Close();
+    }
+
+    [AvaloniaFact]
+    public void LinuxDeadKeyRollover_DeadKeyReleasedFirstWhileLetterStillHeld_SendsDeadKeyThenLetter()
+    {
+        var pressedDeadKeys = new List<PhysicalKey> { PhysicalKey.Backquote };
+        var shown = Show(KeyboardHost.Linux);
+        shown.Surface.ReadPressedDeadKeys = () => pressedDeadKeys;
+
+        // Dead '^' down, E down (both filtered), then '^' up first, then E up.
+        pressedDeadKeys.Clear();
+        shown.Window.KeyRelease(Key.None, RawInputModifiers.None, PhysicalKey.Backquote, null);
+        shown.Window.KeyTextInput("ê");
+        shown.Window.KeyRelease(Key.E, RawInputModifiers.None, PhysicalKey.E, "e");
+
+        shown.Channel.Sent.Should().Equal(
+            "press key Backquote '`'", "release key Backquote '`'",
+            "press key E 'e'", "release key E 'e'");
+        shown.Window.Close();
+    }
+
+    [AvaloniaFact]
+    public void LinuxDeadKeyRollover_DeadKeyThenShiftAndLetter_FlushesUnshiftedDeadKeyBeforeShift()
+    {
+        var pressedDeadKeys = new List<PhysicalKey> { PhysicalKey.Backquote };
+        var shown = Show(KeyboardHost.Linux);
+        shown.Surface.ReadPressedDeadKeys = () => pressedDeadKeys;
+
+        // Dead '^' down (filtered), then Shift down while '^' is still held, then E up, Shift up, '^' up.
+        shown.Window.KeyPress(Key.LeftShift, RawInputModifiers.None, PhysicalKey.ShiftLeft, null);
+        shown.Window.KeyTextInput("Ê");
+        shown.Window.KeyRelease(Key.E, RawInputModifiers.Shift, PhysicalKey.E, "E");
+        shown.Window.KeyRelease(Key.LeftShift, RawInputModifiers.Shift, PhysicalKey.ShiftLeft, null);
+        pressedDeadKeys.Clear();
+        shown.Window.KeyRelease(Key.None, RawInputModifiers.None, PhysicalKey.Backquote, null);
+
+        shown.Channel.Sent.Should().Equal(
+            "press key Backquote '`'", "release key Backquote '`'",
+            "press Shift_L",
+            "press key E 'E'", "release key E 'E'",
+            "release Shift_L");
+        shown.Window.Close();
+    }
+
+    [AvaloniaFact]
+    public void LinuxShiftedDeadKeyRollover_ShiftReleasedBeforeDeadKey_FlushesDeadKeyWhileShiftHeld()
+    {
+        var pressedDeadKeys = new List<PhysicalKey>();
+        var shown = Show(KeyboardHost.Linux);
+        shown.Surface.ReadPressedDeadKeys = () => pressedDeadKeys;
+
+        // Shift down, dead '=' down (filtered), Shift up BEFORE '=' up, then E up, then '=' up.
+        shown.Window.KeyPress(Key.LeftShift, RawInputModifiers.None, PhysicalKey.ShiftLeft, null);
+        pressedDeadKeys.Add(PhysicalKey.Equal);
+        shown.Window.KeyRelease(Key.LeftShift, RawInputModifiers.Shift, PhysicalKey.ShiftLeft, null);
+        shown.Window.KeyTextInput("è");
+        shown.Window.KeyRelease(Key.E, RawInputModifiers.None, PhysicalKey.E, "e");
+        pressedDeadKeys.Clear();
+        shown.Window.KeyRelease(Key.None, RawInputModifiers.None, PhysicalKey.Equal, null);
+
+        shown.Channel.Sent.Should().Equal(
+            "press Shift_L",
+            "press key Equal '+'", "release key Equal '+'",
+            "release Shift_L",
+            "press key E 'e'", "release key E 'e'");
+        shown.Window.Close();
+    }
+
+    [AvaloniaFact]
+    public void LinuxOverlappingOrdinaryLetters_PreservePressOrder_WithoutReadingDeadKeys()
+    {
+        var deadKeyQueries = 0;
+        var shown = Show(KeyboardHost.Linux);
+        shown.Surface.ReadPressedDeadKeys = () => { deadKeyQueries++; return []; };
+
+        shown.Window.KeyPress(Key.A, RawInputModifiers.None, PhysicalKey.A, "a");
+        shown.Window.KeyPress(Key.B, RawInputModifiers.None, PhysicalKey.B, "b");
+        shown.Window.KeyRelease(Key.B, RawInputModifiers.None, PhysicalKey.B, "b");
+        shown.Window.KeyRelease(Key.A, RawInputModifiers.None, PhysicalKey.A, "a");
+
+        shown.Channel.Sent.Should().Equal(
+            "press key A 'a'", "press key B 'b'", "release key B 'b'", "release key A 'a'");
+        deadKeyQueries.Should().Be(0);
+        shown.Window.Close();
+    }
+
+    [AvaloniaFact]
     public void LinuxUnheldKeyUpWithControlHeld_DoesNotSynthesizeTap()
     {
         var shown = Show(KeyboardHost.Linux);
@@ -410,6 +513,7 @@ public sealed class FramebufferSurfaceScancodeTests
         var (window, surface, channel, other) = FramebufferSurfaceInputTests.Show(FramebufferKeyboardMode.Scancode);
         surface.KeyboardHost = host;
         surface.ReadMessageTime = () => 1000;
+        surface.ReadPressedDeadKeys = () => [];
         var handled = new List<bool>();
         window.AddHandler(InputElement.KeyDownEvent, (_, e) => handled.Add(e.Handled),
             RoutingStrategies.Bubble, handledEventsToo: true);

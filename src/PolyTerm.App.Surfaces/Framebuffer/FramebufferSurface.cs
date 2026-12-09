@@ -61,12 +61,15 @@ public sealed class FramebufferSurface : Control, IDisposable
     internal Func<LockKeys?> ReadLocalLockKeys { get; set; } = LocalLockKeys.Read;
     /// <summary>Reads the current input event timestamp in milliseconds (Win32 GetMessageTime on Windows). Settable for tests.</summary>
     internal Func<int> ReadMessageTime { get; set; } = LocalLockKeys.ReadMessageTime;
+    /// <summary>Reads currently held X11 dead keys for Linux Scancode rollover recovery. Settable for tests.</summary>
+    internal Func<IReadOnlyList<PhysicalKey>> ReadPressedDeadKeys { get; set; } = LocalLockKeys.ReadPressedDeadKeys;
     private const uint AltGrMaxDeltaMs = 16;
     private bool IsScancodeMode => _attachedChannel?.KeyboardMode == FramebufferKeyboardMode.Scancode;
     private bool _lockKeysSyncPending = true;
     private bool _lastKeyWasNumPad;
     private bool _altGrCtrlSuppressed;
     private int _heldBackCtrlTime;
+    private readonly HashSet<PhysicalKey> _tappedOnRollover = [];
     private (int X, int Y) _lastRemotePointer;
     private WindowBase? _window;
     private FramebufferTextInputClient? _textInputClient;
@@ -492,6 +495,15 @@ public sealed class FramebufferSurface : Control, IDisposable
         }
         else
         {
+            if (KeyboardHost == KeyboardHost.Linux && IsScancodeMode
+                && key is Key.LeftShift or Key.RightShift or Key.RightAlt
+                && !_held.IsHeld(key))
+            {
+                // If an XFilterEvent-swallowed dead key is still physically down when Shift/AltGr
+                // goes down (for example dead '^' followed by Shift+E for 'Ê'), flush the dead key
+                // before pressing the modifier so the remote doesn't see a shifted dead key.
+                FlushHeldDeadKeys(PhysicalKey.None, e.KeyModifiers);
+            }
             if (!isModifier) PressHeldBackKeys(); // e.g. Option+Tab
             SendControlKey(key, e.KeyModifiers, KeyEventKind.Press, e);
         }
@@ -508,6 +520,22 @@ public sealed class FramebufferSurface : Control, IDisposable
             return;
         }
 
+        if (_tappedOnRollover.Remove(e.PhysicalKey))
+        {
+            e.Handled = true;
+            return;
+        }
+
+        if (KeyboardHost == KeyboardHost.Linux && IsScancodeMode
+            && key is Key.LeftShift or Key.RightShift or Key.RightAlt
+            && _held.IsHeld(key))
+        {
+            // If a shifted/AltGr dead key is still physically down when the modifier comes up
+            // (for example Shift+'=' for dead grave, releasing Shift before '='), flush the dead
+            // key while the modifier is still held on the remote.
+            FlushHeldDeadKeys(PhysicalKey.None, e.KeyModifiers);
+        }
+
         if (ReleaseCharacterKey(e.PhysicalKey, e.KeyModifiers))
         {
             e.Handled = true;
@@ -519,13 +547,15 @@ public sealed class FramebufferSurface : Control, IDisposable
         {
             // Avalonia's X11 event loop passes KeyPress through XFilterEvent, which consumes dead keys
             // and their completing key before OnKeyDown ever fires; KeyRelease is not filtered, so
-            // synthesize a press+release for the physical key here (issue #402).
+            // flush any still-held filtered dead key first (preserving press order on rollover) and
+            // then synthesize a press+release for this key (issue #402).
             if (_lockKeysSyncPending)
             {
                 _lockKeysSyncPending = false;
                 SyncLockKeys();
             }
             ReleaseStaleModifiers(e.KeyModifiers);
+            FlushHeldDeadKeys(e.PhysicalKey, e.KeyModifiers);
             TapFilteredCharacterKey(e);
         }
 
@@ -627,6 +657,21 @@ public sealed class FramebufferSurface : Control, IDisposable
         return true;
     }
 
+    private void FlushHeldDeadKeys(PhysicalKey excluding, KeyModifiers modifiers)
+    {
+        var channel = _attachedChannel;
+        if (channel is null) return;
+        foreach (var deadKey in ReadPressedDeadKeys())
+        {
+            if (deadKey == excluding || _held.IsCharacterHeld(deadKey) || !_tappedOnRollover.Add(deadKey))
+                continue;
+            var character = CharacterKeys.CharacterFor(Key.None, deadKey, null, modifiers.HasFlag(KeyModifiers.Shift));
+            var symbol = character is { } c ? CharToKeySymbol(c) : "";
+            SendCharacterKey(channel, deadKey, symbol, KeyEventKind.Press, modifiers);
+            SendCharacterKey(channel, deadKey, symbol, KeyEventKind.Release, modifiers);
+        }
+    }
+
     private void TapFilteredCharacterKey(KeyEventArgs e)
     {
         var channel = _attachedChannel;
@@ -668,6 +713,7 @@ public sealed class FramebufferSurface : Control, IDisposable
     private void ReleaseHeldInput()
     {
         _altGrCtrlSuppressed = false;
+        _tappedOnRollover.Clear();
         ReleaseHeldButtons(); // buttons before keys, so a modified drag ends still modified
         ReleaseHeldCharacters(); // and character keys before the modifiers held with them
         ReleaseKeys(_held.TakeKeys());
