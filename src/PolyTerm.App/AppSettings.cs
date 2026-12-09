@@ -19,6 +19,19 @@ internal sealed class AppSettings : IJsonOnDeserialized
     public string ThemeVariant { get; set; } = "Default";
 
     /// <summary>
+    /// The user's own UI font family (View → Theme → Interface Font…, issue #528), which wins over the theme's.
+    /// Null means "Match theme". A family that isn't installed is ignored, so the theme's font is used.
+    /// </summary>
+    [JsonPropertyName("interfaceFontFamily")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? InterfaceFontFamily { get; set; }
+
+    /// <summary>The user's own UI font size, from 11 to 16 (issue #528), which wins over the theme's. Null means "Match theme".</summary>
+    [JsonPropertyName("interfaceFontSize")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public double? InterfaceFontSize { get; set; }
+
+    /// <summary>
     /// Saved toolbar layouts by toolbar name (<c>"main"</c>), each a list of action IDs plus <c>"separator"</c> and
     /// <c>"spacer"</c> (issue #453). A toolbar with no entry has its built-in layout. Kept as raw JSON so an entry
     /// this build can't read, or a toolbar a newer build has, is written back as it was. Read and change it

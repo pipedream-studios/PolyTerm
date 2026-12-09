@@ -93,14 +93,14 @@ public sealed class ThemeLoaderTests
     public void IgnoresUnknownSections_WithALogLine()
     {
         var theme = Load("""
-            { "formatVersion": 1, "id": "x", "fonts": { "ui": "Inter" },
+            { "formatVersion": 1, "id": "x", "sounds": { "bell": "ding" },
               "variants": { "dark": { "spacing": 4 }, "highContrast": {} } }
             """, _log);
 
         theme.Should().NotBeNull();
         theme!.Name.Should().Be("x", "the ID stands in for a missing name");
         _log.Entries.Should().HaveCount(3).And.OnlyContain(e => e.Level == LogLevel.Information);
-        _log.Messages.Should().Contain(m => m.Contains("\"fonts\"", StringComparison.Ordinal))
+        _log.Messages.Should().Contain(m => m.Contains("\"sounds\"", StringComparison.Ordinal))
             .And.Contain(m => m.Contains("\"variants.dark.spacing\"", StringComparison.Ordinal))
             .And.Contain(m => m.Contains("\"variants.highContrast\"", StringComparison.Ordinal));
     }
