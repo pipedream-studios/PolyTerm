@@ -23,7 +23,19 @@ internal sealed record ThemeDefinition(
 
     /// <summary>A sentence or two about the theme, or null if it has none.</summary>
     public string? Description { get; init; }
+
+    /// <summary>The UI font the theme asks for (issue #528), or null if it leaves the font alone.</summary>
+    public ThemeFont? Font { get; init; }
 }
+
+/// <summary>
+/// A theme's UI font (issue #528), for both variants. Either part may be left out. The loader has checked the
+/// family's name and that the size is within <see cref="InterfaceFont.MinSize"/> to <see cref="InterfaceFont.MaxSize"/>;
+/// whether the family is installed is only known where the theme is used.
+/// </summary>
+/// <param name="Family">An installed font family's name, or null to keep the default.</param>
+/// <param name="Size">The size of normal text, or null to keep the default.</param>
+internal sealed record ThemeFont(string? Family, double? Size);
 
 /// <summary>One variant of a theme. Everything here has passed the loader's checks.</summary>
 /// <param name="Overrides">

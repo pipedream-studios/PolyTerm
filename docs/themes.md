@@ -92,6 +92,7 @@ in `src/PolyTerm.App/Assets/Themes/`. A theme is data only. No XAML is ever load
   "id": "example",
   "name": "Example",
   "icons": "lucide",
+  "fonts": { "ui": { "family": "Fira Sans", "size": 13 } },
   "variants": {
     "dark": {
       "colors": { "Fluent.Accent": "#5E81AC", "PolyTerm.Recording.Active": "#D9848C" },
@@ -111,13 +112,44 @@ in `src/PolyTerm.App/Assets/Themes/`. A theme is data only. No XAML is ever load
 | `license` | No | The theme's licence, such as `MIT` |
 | `description` | No | A sentence or two about the theme |
 | `icons` | No | A built-in icon set's ID, or `"./icons.json"` for the theme's own ([format](icon-sets.md)). `classic` if left out |
+| `fonts.ui` | No | The UI's font, for both variants ([below](#fonts)) |
+| `…family` | No | An installed font family's name. Inter if left out |
+| `…size` | No | The size of normal text, from 11 to 16. 14 if left out |
 | `variants` | Yes | `dark`, `light` or both |
 | `…colors` | No | Colours by name, laid over the base's own |
 | `…iconColors` | No | A colour for single icons, by [icon ID](icon-sets.md#ids) |
 | `…suggestedTerminalScheme` | No | The name of a built-in terminal scheme that suits the variant. New terminals use it when no scheme is chosen (View → Terminal Appearance set to Match theme, and none on the connection). A name that isn't a built-in scheme is ignored, with a log line |
 
 Colours are written `#RRGGBB` or `#AARRGGBB`. Unknown sections are ignored with a log line, so that
-later additions (such as `fonts`) don't break older versions.
+later additions don't break older versions. Versions before `fonts` ignore it in the same way.
+
+### Fonts
+
+A theme can set the UI's font and its size
+([#528](https://github.com/pipedream-studios/PolyTerm/issues/528)): menus, dialogs and the connection
+tree. It can't change:
+
+- **Terminals**, which have their own font (View → Terminal Appearance).
+- **Icons**, which keep their own fonts: Inter, then the colour emoji font, then the system's default.
+- **Fixed-width text** in dialogs, such as the SFTP and Macros windows and host keys.
+- **Text with a size of its own**, such as toolbar labels, headings and secondary text: `size` is the size
+  of normal text. Such text still takes the theme's font.
+- **Toolbar spacing**, which is chosen per toolbar ([#478](https://github.com/pipedream-studios/PolyTerm/issues/478)).
+
+**Only installed fonts.** A theme names a font and doesn't carry one. A font that isn't installed on the
+machine is replaced by Inter, with a line in the log, so a theme that names one should say so in its
+description. The theme's font is followed by the colour emoji font and the system's default, so that
+emoji stay in colour.
+
+**The user's choice wins.** View → Theme → **Interface Font…** (also in the command palette) sets a font
+and a size of the user's own. Each is "Match theme" until chosen, and the theme's font, or Inter, is used
+for the rest. In `settings.json` they are `interfaceFontFamily` and `interfaceFontSize`; a size outside 11
+to 16 is ignored.
+
+The loader drops, with a log line, a `family` that isn't one font's name of up to 128 characters
+(a `,`, `#`, `:`, `/` or `\` isn't allowed, since they could name a list of fonts or a file), and a `size`
+that isn't a number from 11 to 16. While the font is Inter at 14 the app leaves Fluent's own font alone,
+so the default look doesn't change.
 
 ### Colour names
 

@@ -67,9 +67,10 @@ internal static class ThemeLoader
             var author = About(root, "author", MaxNameLength);
             var license = About(root, "license", MaxNameLength);
             var description = About(root, "description", MaxDescriptionLength);
-            IgnoreOthers(root, "", "formatVersion", "id", "name", "author", "license", "description", "icons", "variants");
+            IgnoreOthers(root, "", "formatVersion", "id", "name", "author", "license", "description", "icons", "fonts", "variants");
 
             var icons = Icons(root);
+            var font = Font(root);
 
             if (!root.TryGetProperty("variants", out var variants) || variants.ValueKind != JsonValueKind.Object)
                 throw Reject("it has no \"variants\" object");
@@ -80,8 +81,56 @@ internal static class ThemeLoader
 
             return new ThemeDefinition(id, name, icons, dark, light)
             {
-                Author = author, License = license, Description = description,
+                Author = author, License = license, Description = description, Font = font,
             };
+        }
+
+        /// <summary>
+        /// The theme's UI font (issue #528), or null if it sets none it can use. A bad family or size is dropped on
+        /// its own, with a log line. Whether the family is installed isn't checked here: that depends on the machine.
+        /// </summary>
+        private ThemeFont? Font(JsonElement root)
+        {
+            if (!root.TryGetProperty("fonts", out var fonts)) return null;
+            if (fonts.ValueKind != JsonValueKind.Object)
+            {
+                logger.LogWarning("Theme {Source}: \"fonts\" isn't a JSON object; ignored.", source);
+                return null;
+            }
+            IgnoreOthers(fonts, "fonts.", "ui");
+            if (!fonts.TryGetProperty("ui", out var ui)) return null;
+            if (ui.ValueKind != JsonValueKind.Object)
+            {
+                logger.LogWarning("Theme {Source}: \"fonts.ui\" isn't a JSON object; ignored.", source);
+                return null;
+            }
+            IgnoreOthers(ui, "fonts.ui.", "family", "size");
+
+            string? family = null;
+            if (ui.TryGetProperty("family", out _))
+            {
+                family = Name(ui, "family")?.Trim();
+                if (family is null || !InterfaceFont.IsUsableFamilyName(family))
+                {
+                    logger.LogWarning(
+                        "Theme {Source}: fonts.ui.family isn't one font's name of 1 to {Max} characters, without , # : / or \\; ignored.",
+                        source, MaxNameLength);
+                    family = null;
+                }
+            }
+
+            double? size = null;
+            if (ui.TryGetProperty("size", out var sizeValue))
+            {
+                if (sizeValue.ValueKind == JsonValueKind.Number && sizeValue.TryGetDouble(out var number)
+                    && number >= InterfaceFont.MinSize && number <= InterfaceFont.MaxSize)
+                    size = number;
+                else
+                    logger.LogWarning("Theme {Source}: fonts.ui.size isn't a number from {Min} to {Max}; ignored.",
+                        source, InterfaceFont.MinSize, InterfaceFont.MaxSize);
+            }
+
+            return family is null && size is null ? null : new ThemeFont(family, size);
         }
 
         /// <summary>

@@ -199,7 +199,27 @@ public sealed partial class App : Application
         // Avalonia follows the system by itself only for its own Dark and Light, not for a theme's variants.
         if (PlatformSettings is { } platform)
             platform.ColorValuesChanged += (_, _) => Dispatcher.UIThread.Post(Themes.SystemColoursChanged);
+
+        Font = new InterfaceFont(this, logger: loggers.CreateLogger<InterfaceFont>());
+        ApplyInterfaceFont();
+        // Every switch, whatever made it: the menu, the palette, Manage Themes, or an update to the theme in use.
+        Themes.Changed += (_, _) => ApplyInterfaceFont();
     }
+
+    /// <summary>The UI's font (issue #528). Set with <see cref="Themes"/>.</summary>
+    internal static InterfaceFont Font { get; private set; } = null!;
+
+    /// <summary>Saves the user's own UI font and size (null for "Match theme"), and applies them.</summary>
+    internal static void SetInterfaceFont(string? family, double? size)
+    {
+        Settings.InterfaceFontFamily = family;
+        Settings.InterfaceFontSize = size;
+        Settings.Save();
+        ApplyInterfaceFont();
+    }
+
+    private static void ApplyInterfaceFont() =>
+        Font.Apply(Themes.Current.Font, Settings.InterfaceFontFamily, Settings.InterfaceFontSize);
 
     /// <summary>Switches to a theme from <see cref="Themes"/> while the app runs, and saves the choice.</summary>
     internal static void ChooseTheme(string themeId)

@@ -16,18 +16,20 @@ internal sealed class ThemeMenu
     private readonly Action<string> _chooseTheme;
     private readonly Action<string> _chooseAppearance;
     private readonly Action? _manageThemes;
+    private readonly Action? _interfaceFont;
     private readonly List<(string Id, MenuItem Item)> _themeItems = [];
     private readonly List<(string Appearance, MenuItem Item)> _appearanceItems = [];
 
     /// <summary>
     /// Fills <paramref name="menu"/>. It must be filled before the macOS menu bar mirrors it, because the
     /// mirror only follows the items of a menu that had some to begin with. Manage Themes… is only offered if
-    /// <paramref name="manageThemes"/>, which opens it, is given.
+    /// <paramref name="manageThemes"/>, which opens it, is given, and Interface Font… (issue #528) likewise.
     /// </summary>
     public ThemeMenu(MenuItem menu, ThemeManager themes, Action<string> chooseTheme, Action<string> chooseAppearance,
-        Action? manageThemes = null)
+        Action? manageThemes = null, Action? interfaceFont = null)
     {
         _manageThemes = manageThemes;
+        _interfaceFont = interfaceFont;
         _menu = menu;
         _themes = themes;
         _chooseTheme = chooseTheme;
@@ -70,23 +72,32 @@ internal sealed class ThemeMenu
             _appearanceItems.Add((appearance, item));
             _menu.Items.Add(item);
         }
+        if (_manageThemes is not null || _interfaceFont is not null)
+            _menu.Items.Add(new Separator());
         if (_manageThemes is not null)
         {
             var manage = new MenuItem { Header = "_Manage Themes…" };
             manage.Click += (_, _) => _manageThemes();
-            _menu.Items.Add(new Separator());
             _menu.Items.Add(manage);
+        }
+        if (_interfaceFont is not null)
+        {
+            var font = new MenuItem { Header = "Interface _Font…" };
+            font.Click += (_, _) => _interfaceFont();
+            _menu.Items.Add(font);
         }
         Refresh();
     }
 
-    /// <summary>The command palette's entry for each theme, and for Manage Themes…</summary>
+    /// <summary>The command palette's entry for each theme, and for Manage Themes… and Interface Font…</summary>
     public IEnumerable<PaletteCommand> PaletteCommands()
     {
         foreach (var theme in _themes.Themes)
             yield return new PaletteCommand($"Theme: {theme.Name}", "Theme", null, () => _chooseTheme(theme.Id));
         if (_manageThemes is not null)
             yield return new PaletteCommand("Manage Themes…", "Theme", null, _manageThemes);
+        if (_interfaceFont is not null)
+            yield return new PaletteCommand("Interface Font…", "Theme", null, _interfaceFont);
     }
 
     /// <summary>Ticks what is in use, and greys out Dark, Light and System Default for a theme with one variant.</summary>
