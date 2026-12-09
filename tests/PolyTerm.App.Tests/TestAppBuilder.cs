@@ -37,7 +37,10 @@ public static class TestAppBuilder
 /// <summary>A plain <see cref="Application"/> plus the app's colour tokens, so views find their colours as they do in the app.</summary>
 public sealed class TestApp : Application
 {
-    public override void Initialize() =>
+    public override void Initialize()
+    {
+        OpenWindowTracker.Start();
         Resources.MergedDictionaries.Add(
             (IResourceProvider)AvaloniaXamlLoader.Load(new Uri("avares://PolyTerm/Themes/Tokens.axaml")));
+    }
 }
