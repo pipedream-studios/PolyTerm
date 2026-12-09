@@ -18,6 +18,20 @@ if (args.Length > 0 && args[0] == "defaults") return Defaults.Run();
 if (args.Length > 1 && args[0] == "stats") return Stats.Run(args[1]);
 if (args.Length > 0 && args[0] == "recolour") return Recolour.Run();
 if (args.Length > 0 && args[0] == "montage") { Montage.Make(args[1], args[2].Split(','), args[3..]); return 0; }
+if (args.Length > 2 && args[0] == "fxcost") { OwnRenderer.EnsureStarted(); return FxStats.Cost(args[1], int.Parse(args[2])); }
+if (args.Length > 1 && args[0] == "fxstats") { OwnRenderer.EnsureStarted(); return FxStats.Run(args[1]); }
+if (args.Length > 3 && args[0] == "compare")
+{
+    // compare <dirA> <dirB> <id>...: the share of pixels that differ by more than 48, for PNGs of the same name in two folders.
+    foreach (var id in args[3..])
+    {
+        using var a = SKBitmap.Decode(Path.Combine(args[1], id + ".png"));
+        using var b = SKBitmap.Decode(Path.Combine(args[2], id + ".png"));
+        var (d, m) = Compare(a, b);
+        Console.WriteLine($"{d:0.00}\t{m:0.00}\t{id}");
+    }
+    return 0;
+}
 if (args.Length < 5) { Console.Error.WriteLine("usage: own|skia <tsv> <refdir> <outdir> <results> [level]"); return 2; }
 var (mode, tsv, refDir, outDir, results) = (args[0], args[1], args[2], args[3], args[4]);
 Directory.CreateDirectory(outDir);
@@ -26,7 +40,7 @@ if (mode == "own")
     OwnRenderer.EnsureStarted();
 
 var level = args.Length > 5 ? int.Parse(args[5]) : 3;
-var options = new SvgOptions { Gradients = level >= 1, Use = level >= 2, ClipPath = level >= 3, CurrentColorFromFile = Environment.GetEnvironmentVariable("SPIKE_THEME_COLOUR") != "1" };
+var options = new SvgOptions { Gradients = level >= 1, Use = level >= 2, ClipPath = level >= 3, Masks = level >= 4, Filters = level >= 5, CurrentColorFromFile = Environment.GetEnvironmentVariable("SPIKE_THEME_COLOUR") != "1" };
 
 using var log = new StreamWriter(results);
 log.WriteLine("id\tstatus\tms\tdiffPct\tmeanDiff\tdetail");
@@ -46,7 +60,7 @@ foreach (var line in File.ReadLines(tsv))
         {
             var doc = new SvgReader(options).Read(File.ReadAllText(file));
             png = OwnRenderer.Render(doc, reference.Width, reference.Height);
-            detail = string.Join(',', doc.Features.Order()) + (doc.HadDoctype ? ",doctype" : "");
+            detail = string.Join(',', doc.Features.Order()) + (doc.HadDoctype ? ",doctype" : "") + (doc.BudgetExceeded ? ",BUDGET-EXCEEDED" : "");
         }
         else png = SvgSkiaRunner.Render(file, reference.Width, reference.Height);
         sw.Stop();

@@ -21,6 +21,21 @@ public sealed class SvgOptions
     public bool Gradients { get; init; }
     public bool Use { get; init; }
     public bool ClipPath { get; init; }
+    /// <summary>Luminance and alpha masks. Needs the Skia painter.</summary>
+    public bool Masks { get; init; }
+    /// <summary>Filter effects (blur, offset, flood, colour matrix, blend, composite, merge). Needs the Skia painter.</summary>
+    public bool Filters { get; init; }
+    public int MaxFilterPrimitives { get; init; } = 24;
+    public double MaxBlur { get; init; } = 256;
+    /// <summary>Largest blur as a multiple of the viewBox's longer side.</summary>
+    public double MaxBlurPerViewBox { get; init; } = 1;
+    public double MaxMorphology { get; init; } = 4;
+    /// <summary>How many filtered elements may sit inside each other (each is a layer, and the costs multiply).</summary>
+    public int MaxFilterNesting { get; init; } = 4;
+    /// <summary>Size of a filter graph counted as a tree (a result used twice counts twice).</summary>
+    public int MaxFilterGraph { get; init; } = 128;
+    public int MaxFilterUses { get; init; } = 128;
+    public int MaxMaskUses { get; init; } = 128;
     /// <summary>False refuses any file with a DOCTYPE. True ignores the DTD (entities in it are not expanded).</summary>
     public bool AllowDoctype { get; init; } = true;
     /// <summary>True resolves currentColor from the file's own <c>color</c> property, as a browser does. False leaves it to the theme.</summary>
@@ -55,6 +70,12 @@ internal sealed class SvgNode
     public double Opacity = 1;
     public Geometry? Clip;
     public Geometry? Shape;
+    /// <summary>The same shape as normalised path data, for the Skia painter (which does not use Avalonia's parser).</summary>
+    public string? Data;
+    public bool EvenOdd, StrokeFirst, Crisp;
+    public List<ClipPart>? ClipParts;
+    public MaskDef? Mask;
+    public FilterDef? Filter;
     public Paint Fill = NonePaint.Instance;
     public double FillOpacity = 1;
     public Paint Stroke = NonePaint.Instance;
@@ -76,6 +97,13 @@ public sealed class SvgDocument
     public Rect ViewBox;
     public bool PreserveNone;
     public int Elements, MaxDepthSeen;
+    /// <summary>Counts for choosing limits: filtered elements, masked elements, the largest filter graph (as a tree), the largest blur and morphology radius.</summary>
+    public int FilterUses, MaskUses, MaxFilterGraph;
+    /// <summary>Set by the Skia painter when a draw stopped because the layers it needed cost more than the budget.</summary>
+    public bool BudgetExceeded;
+    /// <summary>The layer cost of the last draw (device pixels times filter primitives), for choosing the budget.</summary>
+    public long LayerCost;
+    public double MaxBlur, MaxMorph;
     public bool HadDoctype;
     /// <summary>Features seen that were drawn (not refused), for the census.</summary>
     public HashSet<string> Features { get; } = [];
@@ -89,7 +117,7 @@ public sealed partial class SvgReader(SvgOptions options)
     private readonly Dictionary<string, XElement> _ids = new(StringComparer.Ordinal);
     private readonly List<CssRule> _rules = [];
     private SvgDocument _doc = new();
-    private int _useDepth;
+    private int _useDepth, _filterNest;
 
     private sealed record CssRule(string? Tag, string? Id, string[] Classes, Dictionary<string, string> Declarations, int Order)
     {
@@ -102,7 +130,7 @@ public sealed partial class SvgReader(SvgOptions options)
         public Paint Fill = new SolidPaint(Colors.Black);
         public Paint Stroke = NonePaint.Instance;
         public double FillOpacity = 1, StrokeOpacity = 1, StrokeWidth = 1, MiterLimit = 4, DashOffset;
-        public bool EvenOdd, ClipEvenOdd;
+        public bool EvenOdd, ClipEvenOdd, StrokeFirst, Crisp;
         public PenLineCap Cap = PenLineCap.Flat;
         public PenLineJoin Join = PenLineJoin.Miter;
         public double[]? Dashes;
@@ -203,7 +231,15 @@ public sealed partial class SvgReader(SvgOptions options)
             ApplyDeclarations(style, decl, child);
             var node = new SvgNode { Transform = ParseTransform(child.Attribute("transform")?.Value, decl) };
             if (decl.TryGetValue("opacity", out var op)) node.Opacity = Math.Clamp(Number(op), 0, 1);
-            if (decl.GetValueOrDefault("clip-path") is { } clip && clip != "none") node.Clip = ResolveClip(clip);
+            if (decl.GetValueOrDefault("clip-path") is { } clip && clip != "none") node.Clip = ResolveClip(clip, node);
+            if (decl.GetValueOrDefault("mask") is { } mask && mask != "none") node.Mask = ResolveMask(mask, depth);
+            if (decl.GetValueOrDefault("filter") is { } filter && filter != "none")
+            {
+                node.Filter = ResolveFilter(filter);
+                if (_filterNest + 1 > options.MaxFilterNesting) throw new SvgRefused($"filters nested deeper than {options.MaxFilterNesting}");
+            }
+            var nested = node.Filter is not null;
+            if (nested) _filterNest++;
 
             switch (name)
             {
@@ -223,6 +259,8 @@ public sealed partial class SvgReader(SvgOptions options)
                     break;
                 case "svg":
                     throw new SvgRefused("nested <svg>");
+                case "mask" when options.Masks: continue;       // only used by reference
+                case "filter" when options.Filters: continue;
                 case "symbol" or "marker" or "pattern" or "mask" or "filter" or "image" or "text" or "foreignObject"
                     or "animate" or "set" or "animateTransform" or "animateMotion" or "tspan" or "textPath" or "view" or "cursor":
                     throw new SvgRefused($"<{name}>");
@@ -237,6 +275,7 @@ public sealed partial class SvgReader(SvgOptions options)
                     ReadShape(child, name, style, node);
                     break;
             }
+            if (nested) _filterNest--;
             into.Children.Add(node);
         }
     }
@@ -257,7 +296,7 @@ public sealed partial class SvgReader(SvgOptions options)
         _useDepth--;
     }
 
-    private static readonly string[] RefusedProps = ["mask", "filter", "marker-start", "marker-mid", "marker-end", "mix-blend-mode"];
+    private static readonly string[] RefusedProps = ["marker-start", "marker-mid", "marker-end", "mix-blend-mode"];
 
     private static void RefuseUnsupportedProperties(Dictionary<string, string> decl)
     {
@@ -270,7 +309,12 @@ public sealed partial class SvgReader(SvgOptions options)
 
     private void ReadShape(XElement e, string name, Style style, SvgNode node)
     {
-        try { node.Shape = Geometry.Parse((style.EvenOdd ? "F0 " : "F1 ") + ShapeData(e, name)); }
+        var data = ShapeData(e, name);
+        node.Data = data;
+        node.EvenOdd = style.EvenOdd;
+        node.StrokeFirst = style.StrokeFirst;
+        node.Crisp = style.Crisp;
+        try { node.Shape = Geometry.Parse((style.EvenOdd ? "F0 " : "F1 ") + data); }
         catch (FormatException ex) { throw new SvgRefused("bad path data: " + ex.Message); }
         node.Fill = Resolve(style.Fill, style);
         node.FillOpacity = style.FillOpacity;
@@ -318,7 +362,8 @@ public sealed partial class SvgReader(SvgOptions options)
 
     private static string Ellipse(double cx, double cy, double rx, double ry) =>
         rx <= 0 || ry <= 0 ? "M0 0"
-        : $"M{F(cx - rx)} {F(cy)}A{F(rx)} {F(ry)} 0 1 0 {F(cx + rx)} {F(cy)}A{F(rx)} {F(ry)} 0 1 0 {F(cx - rx)} {F(cy)}Z";
+        // As the SVG spec: start at the right-most point and go clockwise, so dashes begin where a browser starts them.
+        : $"M{F(cx + rx)} {F(cy)}A{F(rx)} {F(ry)} 0 1 1 {F(cx - rx)} {F(cy)}A{F(rx)} {F(ry)} 0 1 1 {F(cx + rx)} {F(cy)}Z";
 
     private static string Rect(XElement e)
     {
@@ -335,7 +380,7 @@ public sealed partial class SvgReader(SvgOptions options)
 
     // ---- clip paths ------------------------------------------------------------------------------------
 
-    private Geometry ResolveClip(string value)
+    private Geometry ResolveClip(string value, SvgNode node)
     {
         if (!options.ClipPath) throw new SvgRefused("clip-path");
         var id = UrlId(value) ?? throw new SvgRefused("clip-path value");
@@ -344,6 +389,7 @@ public sealed partial class SvgReader(SvgOptions options)
         if (cp.Attribute("clip-path") is not null) throw new SvgRefused("clipPath with its own clip-path");
         _doc.Features.Add("clipPath");
         var group = new GeometryGroup { FillRule = FillRule.NonZero };
+        node.ClipParts = [];
         foreach (var child in cp.Elements())
         {
             if (child.Name.Namespace != Svg) continue;
@@ -351,9 +397,11 @@ public sealed partial class SvgReader(SvgOptions options)
             var decl = Declarations(child);
             var rule = decl.GetValueOrDefault("clip-rule") == "evenodd";
             Geometry g;
-            try { g = Geometry.Parse((rule ? "F0 " : "F1 ") + ShapeData(child, child.Name.LocalName)); }
+            var cdata = ShapeData(child, child.Name.LocalName);
+            try { g = Geometry.Parse((rule ? "F0 " : "F1 ") + cdata); }
             catch (FormatException ex) { throw new SvgRefused("bad clip path data: " + ex.Message); }
             var t = ParseTransform(child.Attribute("transform")?.Value, decl);
+            node.ClipParts.Add(new ClipPart(cdata, rule, t));
             if (!t.IsIdentity) g.Transform = new MatrixTransform(t);
             group.Children.Add(g);
         }
@@ -450,6 +498,13 @@ public sealed partial class SvgReader(SvgOptions options)
                     break;
                 case "stroke-dashoffset": s.DashOffset = Length(value) ?? 0; break;
                 case "visibility": s.Visible = value == "visible"; break;
+                case "shape-rendering": s.Crisp = value is "crispEdges" or "optimizeSpeed"; break;
+                case "paint-order":
+                    // Missing keywords follow in the default order (fill, stroke, markers); stroke before fill means stroke first.
+                    var order = value.Split(' ', StringSplitOptions.RemoveEmptyEntries).ToList();
+                    foreach (var k in new[] { "fill", "stroke", "markers" }) if (!order.Contains(k)) order.Add(k);
+                    s.StrokeFirst = value != "normal" && order.IndexOf("stroke") < order.IndexOf("fill");
+                    break;
             }
         }
     }
@@ -642,10 +697,19 @@ public sealed class SvgDrawing : Control
     public SvgDocument? Document { get; set; }
     public int Draws { get; private set; }
 
+    /// <summary>True draws through SkiaSharp in a custom draw operation (needed for masks and filters); false uses DrawingContext.</summary>
+    public static bool UseSkia { get; set; } = Environment.GetEnvironmentVariable("SPIKE_SKIA") == "1";
+
     public override void Render(DrawingContext context)
     {
         if (Document is not { } doc) return;
         Draws++;
+        if (UseSkia)
+        {
+            var c = (Foreground as ISolidColorBrush)?.Color ?? Colors.Black;
+            context.Custom(new SkiaDrawOperation(doc, new Rect(0, 0, Bounds.Width, Bounds.Height), c));
+            return;
+        }
         double tw = Bounds.Width, th = Bounds.Height;
         double sx = tw / doc.Width, sy = th / doc.Height;
         var vb = doc.ViewBox;

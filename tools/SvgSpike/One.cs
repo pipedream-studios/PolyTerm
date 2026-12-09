@@ -10,11 +10,15 @@ public static class One
         var sw = Stopwatch.StartNew();
         try
         {
-            if (engine.StartsWith("skia")) SvgSkiaRunner.Render(file, 64, 64, engine == "skia-hard");
+            var size = int.TryParse(Environment.GetEnvironmentVariable("SPIKE_SIZE"), out var sz) ? sz : 64;
+            if (engine.StartsWith("skia")) SvgSkiaRunner.Render(file, size, size, engine == "skia-hard");
             else
             {
-                var options = new SvgOptions { Gradients = true, Use = true, ClipPath = true };
-                OwnRenderer.Render(new SvgReader(options).Read(File.ReadAllText(file)), 64, 64);
+                // "own-fx" adds masks and filters and draws through the Skia painter; "own" is the earlier reader.
+                var fx = engine == "own-fx";
+                if (fx) SvgDrawing.UseSkia = true;
+                var options = new SvgOptions { Gradients = true, Use = true, ClipPath = true, Masks = fx, Filters = fx };
+                OwnRenderer.Render(new SvgReader(options).Read(File.ReadAllText(file)), size, size);
             }
             Console.WriteLine($"{engine}: drew in {sw.ElapsedMilliseconds} ms");
             return 0;
