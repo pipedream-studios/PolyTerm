@@ -146,6 +146,7 @@ public sealed class ActionRegistryTests : IDisposable
         Action("action.sftp.customiseToolbar").IsEnabled.Should().BeFalse();
         Action("action.sftp.toggle").IsEnabled.Should().BeFalse("there is no session to browse (issue #463)");
         Action("action.sftp.toggle").ToolTip.Should().Be("Toggle SFTP Panel");
+        Action("action.sftp.toggle").DisabledToolTip.Should().BeNull();
         Toggle().Should().Be(("Record", "Start Recording…", "⏺", "action.recording.start", "PolyTerm.Recording.Active"));
     }
 
@@ -216,14 +217,21 @@ public sealed class ActionRegistryTests : IDisposable
     {
         var sftp = Action("action.sftp.toggle");
 
+        OpenTab();
+        sftp.IsEnabled.Should().BeFalse();
+        sftp.ToolTip.Should().Be("Toggle SFTP Panel");
+        sftp.DisabledToolTip.Should().BeNull();
+
         OpenTab(sftpUnavailable: "The server has no SFTP subsystem.");
         sftp.IsEnabled.Should().BeFalse();
         sftp.ToolTip.Should().Be("The server has no SFTP subsystem.");
+        sftp.DisabledToolTip.Should().Be("The server has no SFTP subsystem.");
         sftp.ShowToolTipWhenDisabled.Should().BeTrue();
 
         OpenTab(sftp: true);
         sftp.IsEnabled.Should().BeTrue();
         sftp.ToolTip.Should().Be("Toggle SFTP Panel");
+        sftp.DisabledToolTip.Should().BeNull();
     }
 
     [Fact]

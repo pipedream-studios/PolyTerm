@@ -141,8 +141,9 @@ palette ([#529](https://github.com/pipedream-studios/PolyTerm/issues/529)).
 
 - **Structure:** `MenuBarLayout.Default` defines the menus (`File`, `Session`, `Macros`, `MCP`, `View`, `Help`)
   declaratively using the same stable `action.<area>.<verb>` IDs. `MenuBarBuilder` turns that definition into
-  Avalonia `MenuItem`s bound to each `UiAction`'s `Command`, `IsEnabled`, `IsVisible`, `MenuText`, `ToolTip`,
-  `Gesture` and (for checkable items such as **View → Copy on Select**) `IsChecked`.
+  Avalonia `MenuItem`s bound to each `UiAction`'s `Command`, `IsEnabled`, `IsVisible`, `MenuText`, `ToolTip`
+  (or `DisabledToolTip` when only shown while disabled), `Gesture` and (for checkable items such as
+  **View → Copy on Select**) `IsChecked`.
 - **Text and shortcuts:** `UiAction.MenuHeader` carries the menu wording with its `_` keyboard access key (falling
   back to `PaletteTitle`, then `Label`), while a menu entry may override it when a placement needs shorter or
   context-specific wording (such as **File → New Connection → Local Shell** or **View → SFTP Sidebar**). Keyboard

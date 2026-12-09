@@ -55,6 +55,12 @@ public sealed partial class UiAction : ViewModelBase
 
     [ObservableProperty] private string _toolTip;
 
+    /// <summary>
+    /// Tooltip shown in menus while the action is disabled (for example why SFTP is unavailable), or null when the
+    /// action is enabled or has no disabled explanation (issue #581).
+    /// </summary>
+    [ObservableProperty] private string? _disabledToolTip;
+
     /// <summary>The fallback glyph, shown if no icon set has <see cref="IconId"/>.</summary>
     [ObservableProperty] private string _glyph;
 
@@ -68,7 +74,10 @@ public sealed partial class UiAction : ViewModelBase
     [ObservableProperty] private bool _isVisible = true;
     [ObservableProperty] private bool _isChecked;
 
-    /// <summary>Whether <see cref="ToolTip"/> also shows while the action is disabled, for example to say why it is.</summary>
+    /// <summary>
+    /// Whether the action shows a tooltip while disabled, for example to say why it is. Toolbar buttons show
+    /// <see cref="ToolTip"/>; menu items without <see cref="ShowToolTipInMenu"/> show <see cref="DisabledToolTip"/>.
+    /// </summary>
     public bool ShowToolTipWhenDisabled { get; init; }
 
     /// <summary>Whether a menu item built from this action shows <see cref="ToolTip"/> (beyond <see cref="ShowToolTipWhenDisabled"/>).</summary>
