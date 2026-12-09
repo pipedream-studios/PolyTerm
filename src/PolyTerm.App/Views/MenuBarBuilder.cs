@@ -106,8 +106,10 @@ internal sealed class MenuBarBuilder
         if (action.Gesture is { } gesture)
             item.InputGesture = gesture;
 
-        if (action.ShowToolTipWhenDisabled || action.ShowToolTipInMenu)
+        if (action.ShowToolTipInMenu)
             item.Bind(ToolTip.TipProperty, new Binding(nameof(UiAction.ToolTip)) { Source = action });
+        else if (action.ShowToolTipWhenDisabled)
+            item.Bind(ToolTip.TipProperty, new Binding(nameof(UiAction.DisabledToolTip)) { Source = action });
 
         if (action.ShowToolTipWhenDisabled)
             ToolTip.SetShowOnDisabled(item, true);

@@ -4,6 +4,7 @@ using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.Threading;
 using AwesomeAssertions;
+using Microsoft.Extensions.Logging;
 using PolyTerm.App.Actions;
 using PolyTerm.App.ViewModels;
 using PolyTerm.App.Views;
@@ -156,6 +157,14 @@ public sealed class MenuBarBuilderTests : IDisposable
         customiseSftp.IsEnabled.Should().BeFalse();
         ToolTip.GetShowOnDisabled(sessionSftp).Should().BeTrue();
         ToolTip.GetShowOnDisabled(viewSftp).Should().BeTrue();
+        ToolTip.GetTip(sessionSftp).Should().BeNull("no tab is open, so there is no unavailable reason to show (issue #581)");
+        ToolTip.GetTip(viewSftp).Should().BeNull();
+
+        OpenTab();
+        Dispatcher.UIThread.RunJobs();
+        sessionSftp.IsEnabled.Should().BeFalse();
+        ToolTip.GetTip(sessionSftp).Should().BeNull("a protocol that never offers SFTP has no unavailable reason");
+        ToolTip.GetTip(viewSftp).Should().BeNull();
 
         OpenTab(sftpUnavailable: "No SFTP on this server.");
         Dispatcher.UIThread.RunJobs();
@@ -170,7 +179,12 @@ public sealed class MenuBarBuilderTests : IDisposable
         viewSftp.IsEnabled.Should().BeTrue();
         ctrlAltDel.IsEnabled.Should().BeTrue();
         customiseSftp.IsEnabled.Should().BeFalse();
-        ToolTip.GetTip(sessionSftp).Should().Be("Toggle SFTP Panel");
+        ToolTip.GetTip(sessionSftp).Should().BeNull("enabled SFTP menu items shouldn't repeat their own label (issue #581)");
+        ToolTip.GetTip(viewSftp).Should().BeNull();
+        _registry["action.sftp.toggle"].ToolTip.Should().Be("Toggle SFTP Panel", "the toolbar button keeps its own tooltip");
+
+        // Items that explicitly opt into menu tooltips still show them while enabled.
+        ToolTip.GetTip(FindItem(menu, "_Help", "Open _Log Folder")).Should().Be("Show PolyTerm's log files and crash reports.");
 
         sftpTab.ToggleSftpPanel();
         Dispatcher.UIThread.RunJobs();
@@ -343,5 +357,77 @@ public sealed class MenuBarBuilderTests : IDisposable
         Dispatcher.UIThread.RunJobs();
 
         item.Header.Should().Be("Pause");
+    }
+
+    [AvaloniaFact]
+    public void TryRunShortcut_RunsEnabledAction_AndLeavesDisabledActionUnhandled()
+    {
+        var quick = _registry["action.connection.quick"];
+        var matchingKey = new KeyEventArgs
+        {
+            Key = Key.K,
+            KeyModifiers = KeyModifiers.Control | KeyModifiers.Shift,
+        };
+
+        MainWindow.TryRunShortcut(_registry, matchingKey).Should().BeTrue();
+        _host.Ran.Should().Equal("QuickConnect");
+
+        quick.IsEnabled = false;
+        MainWindow.TryRunShortcut(_registry, matchingKey).Should().BeFalse(
+            "a disabled action's shortcut must stay unhandled so the key still reaches the terminal (issue #581)");
+        _host.Ran.Should().Equal("QuickConnect");
+
+        var unrelatedKey = new KeyEventArgs
+        {
+            Key = Key.X,
+            KeyModifiers = KeyModifiers.Control | KeyModifiers.Shift,
+        };
+        MainWindow.TryRunShortcut(_registry, unrelatedKey).Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task ObserveActionAsync_LogsAndShowsBannerOnAsyncAndSyncFailures()
+    {
+        var logger = new RecordingLogger();
+
+        await MainWindow.ObserveActionAsync(() => Task.CompletedTask, "No-op", _viewModel, logger);
+        _viewModel.ConnectionError.Should().BeNull();
+        logger.Errors.Should().BeEmpty();
+
+        await MainWindow.ObserveActionAsync(
+            () => Task.FromCanceled(new CancellationToken(canceled: true)),
+            "Cancelled", _viewModel, logger);
+        _viewModel.ConnectionError.Should().BeNull();
+        logger.Errors.Should().BeEmpty();
+
+        await MainWindow.ObserveActionAsync(
+            async () =>
+            {
+                await Task.Yield();
+                throw new InvalidOperationException("disk full");
+            },
+            "Start Recording", _viewModel, logger);
+        _viewModel.ConnectionError.Should().Be("Start Recording failed: disk full");
+        logger.Errors.Should().ContainSingle().Which.Exception.Should().BeOfType<InvalidOperationException>()
+            .Which.Message.Should().Be("disk full");
+
+        await MainWindow.ObserveActionAsync(
+            () => throw new IOException("access denied"),
+            "Import mRemoteNG", _viewModel, logger);
+        _viewModel.ConnectionError.Should().Be("Import mRemoteNG failed: access denied");
+        logger.Errors.Should().HaveCount(2);
+        logger.Errors[1].Exception.Should().BeOfType<IOException>().Which.Message.Should().Be("access denied");
+    }
+
+    private sealed class RecordingLogger : ILogger
+    {
+        public List<(LogLevel Level, Exception? Exception, string Message)> Errors { get; } = [];
+
+        public IDisposable? BeginScope<TState>(TState state) where TState : notnull => null;
+        public bool IsEnabled(LogLevel logLevel) => true;
+
+        public void Log<TState>(LogLevel logLevel, EventId eventId, TState state, Exception? exception,
+            Func<TState, Exception?, string> formatter) =>
+            Errors.Add((logLevel, exception, formatter(state, exception)));
     }
 }

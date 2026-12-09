@@ -70,16 +70,16 @@ public sealed partial class MainWindow : Window
             onCustom: (key, parameter) =>
             {
                 if (key == MenuBarLayout.NewConnectionProtocol)
-                    _ = OpenNewConnectionAsync(parameter);
+                    RunAction(() => OpenNewConnectionAsync(parameter), "New Connection");
             },
             fillSlot: (slotId, item) =>
             {
                 if (slotId == MenuBarLayout.ThemeSlot)
                 {
                     _themeMenu = new ThemeMenu(item, App.Themes, App.ChooseTheme, App.ChooseAppearance,
-                        () => _ = new ManageThemesWindow(App.Themes, App.InstalledThemes, App.ChooseTheme).ShowDialog(this),
-                        () => _ = new InterfaceFontWindow(App.Themes.Current.Font, App.Settings.InterfaceFontFamily,
-                            App.Settings.InterfaceFontSize, Themes.InterfaceFont.Installed(), App.SetInterfaceFont).ShowDialog(this));
+                        () => RunAction(() => new ManageThemesWindow(App.Themes, App.InstalledThemes, App.ChooseTheme).ShowDialog(this), "Manage Themes"),
+                        () => RunAction(() => new InterfaceFontWindow(App.Themes.Current.Font, App.Settings.InterfaceFontFamily,
+                            App.Settings.InterfaceFontSize, Themes.InterfaceFont.Installed(), App.SetInterfaceFont).ShowDialog(this), "Interface Font"));
                 }
             });
 
@@ -185,7 +185,7 @@ public sealed partial class MainWindow : Window
         var store = App.Toolbars;
         _sftpToolbarLayout = ToolbarLayout.Build(_actions, store.Get(ToolbarLayoutStore.Sftp, ToolbarLayout.DefaultSftp));
         SftpBrowserView.SetToolbar(this, new ToolbarContext(_sftpToolbarLayout, store.GetOptions(ToolbarLayoutStore.Sftp),
-            Customise: panel => _ = EditToolbarAsync(ToolbarLayoutStore.Sftp, ToolbarLayout.DefaultSftp, panel.BeginEdit, panel.EndEdit),
+            Customise: panel => RunAction(() => EditToolbarAsync(ToolbarLayoutStore.Sftp, ToolbarLayout.DefaultSftp, panel.BeginEdit, panel.EndEdit), "Customise SFTP Toolbar"),
             Reset: () => store.Reset(ToolbarLayoutStore.Sftp),
             CanReset: IsToolbarSaved(ToolbarLayoutStore.Sftp)));
         previous?.Dispose();
@@ -201,7 +201,7 @@ public sealed partial class MainWindow : Window
     private void CustomiseToolbar_Click(object? sender, RoutedEventArgs e) => CustomiseToolbar();
 
     private void CustomiseToolbar() =>
-        _ = EditToolbarAsync(ToolbarLayoutStore.Main, ToolbarLayout.DefaultMain, Toolbar.BeginEdit, Toolbar.EndEdit);
+        RunAction(() => EditToolbarAsync(ToolbarLayoutStore.Main, ToolbarLayout.DefaultMain, Toolbar.BeginEdit, Toolbar.EndEdit), "Customise Toolbar");
 
     /// <summary>Customises the SFTP toolbar of the shown tab's panel (issue #477), as its right-click menu does.</summary>
     private void CustomiseSftpToolbar() =>
@@ -300,7 +300,7 @@ public sealed partial class MainWindow : Window
     private void ConnectionNode_DoubleTapped(object? sender, TappedEventArgs e)
     {
         if (sender is StyledElement { DataContext: ConnectionNodeViewModel { CanConnect: true } node })
-            _ = node.ConnectCommand.ExecuteAsync(null);
+            RunAction(() => node.ConnectCommand.ExecuteAsync(null), "Connect");
     }
 
     /// <summary>Runs the matching registry action shortcut (such as Ctrl+Shift+K for quick connect and Ctrl+Shift+P for the command palette).</summary>
@@ -309,14 +309,60 @@ public sealed partial class MainWindow : Window
         base.OnKeyDown(e);
         if (e.Handled || _actions is null) return;
 
-        foreach (var action in _actions.Actions)
+        if (TryRunShortcut(_actions, e))
+            e.Handled = true;
+    }
+
+    /// <summary>
+    /// Runs the first enabled action in <paramref name="actions"/> whose <see cref="UiAction.Gesture"/> matches
+    /// <paramref name="e"/>. Disabled actions are ignored so their keystrokes still reach the focused control
+    /// (such as the terminal, issue #581).
+    /// </summary>
+    internal static bool TryRunShortcut(ActionRegistry actions, KeyEventArgs e)
+    {
+        foreach (var action in actions.Actions)
         {
-            if (action.Gesture is { } gesture && gesture.Matches(e))
+            if (action.IsEnabled && action.Gesture is { } gesture && gesture.Matches(e))
             {
-                e.Handled = true;
-                if (action.IsEnabled) action.Execute();
-                return;
+                action.Execute();
+                return true;
             }
+        }
+
+        return false;
+    }
+
+    /// <summary>
+    /// Runs an async UI action from a synchronous handler (menu, toolbar or shortcut) and observes any
+    /// unexpected failure immediately instead of letting it wait for GC as an unobserved task (issue #581).
+    /// </summary>
+    private void RunAction(Func<Task> action, string actionName) =>
+        _ = ObserveActionAsync(action, actionName, DataContext as MainViewModel,
+            App.Services.GetService<ILogger<MainWindow>>());
+
+    /// <summary>
+    /// Awaits <paramref name="action"/>, logging any unexpected failure immediately and showing it in
+    /// <see cref="MainViewModel.ConnectionError"/> so menu and toolbar actions never fail silently (issue #581).
+    /// </summary>
+    internal static async Task ObserveActionAsync(
+        Func<Task> action,
+        string actionName,
+        MainViewModel? vm,
+        ILogger? logger)
+    {
+        try
+        {
+            await action().ConfigureAwait(true);
+        }
+        catch (OperationCanceledException)
+        {
+            // Cancellation (such as closing a dialog or picker) isn't an error.
+        }
+        catch (Exception ex)
+        {
+            logger?.LogError(ex, "Action {ActionName} failed.", actionName);
+            if (vm is not null)
+                vm.ConnectionError = $"{actionName} failed: {ex.Message}";
         }
     }
 
@@ -337,25 +383,25 @@ public sealed partial class MainWindow : Window
     /// </summary>
     private ActionHandlers ActionHandlersFor(MainViewModel vm) => new()
     {
-        NewConnection        = () => _ = OpenNewConnectionAsync(null),
-        QuickConnect         = () => _ = ShowQuickConnectAsync(),
-        NewLocalShell        = () => _ = OpenNewLocalShellAsync(),
+        NewConnection        = () => RunAction(() => OpenNewConnectionAsync(null), "New Connection"),
+        QuickConnect         = () => RunAction(ShowQuickConnectAsync, "Quick Connect"),
+        NewLocalShell        = () => RunAction(OpenNewLocalShellAsync, "New Local Shell"),
         ToggleSftp           = () => vm.ActiveTab?.ToggleSftpPanel(),
-        StartRecording       = () => _ = StartRecordingAsync(),
+        StartRecording       = () => RunAction(StartRecordingAsync, "Start Recording"),
         StopRecording        = () => vm.ActiveTab?.StopRecording(),
         ToggleRecordingPause = ToggleRecordingPause,
         ToggleBroadcast      = () => vm.ToggleBroadcastCommand.Execute(null),
         ManageMacros         = OpenMacrosWindow,
-        NewFolder            = () => _ = NewFolderAsync(),
-        ImportMRemoteNg      = () => _ = ImportMRemoteNgAsync(),
-        ImportMobaXterm      = () => _ = ImportMobaXtermAsync(),
+        NewFolder            = () => RunAction(NewFolderAsync, "New Folder"),
+        ImportMRemoteNg      = () => RunAction(ImportMRemoteNgAsync, "Import mRemoteNG"),
+        ImportMobaXterm      = () => RunAction(ImportMobaXtermAsync, "Import MobaXterm"),
         ThemeDark            = () => App.ChooseAppearance(ThemeManager.Dark),
         ThemeLight           = () => App.ChooseAppearance(ThemeManager.Light),
         ThemeSystem          = () => App.ChooseAppearance(ThemeManager.FollowSystem),
         McpPolicyPrompt      = () => SetAndSaveMcpPolicy("Prompt"),
         McpPolicyAllow       = () => SetAndSaveMcpPolicy("Allow"),
         McpPolicyDeny        = () => SetAndSaveMcpPolicy("Deny"),
-        McpRateLimit         = () => _ = PromptMcpRateLimitAsync(),
+        McpRateLimit         = () => RunAction(PromptMcpRateLimitAsync, "MCP Rate Limit"),
         ToggleConnectionTree = () => vm.ConnectionTreeVisible = !vm.ConnectionTreeVisible,
         CloseActiveTab       = () =>
         {
@@ -364,18 +410,18 @@ public sealed partial class MainWindow : Window
         SendCtrlAltDelete    = () =>
         {
             if (vm.ActiveTab is { CanSendCtrlAltDelete: true } tab)
-                _ = tab.SendCtrlAltDeleteAsync();
+                RunAction(tab.SendCtrlAltDeleteAsync, "Send Ctrl+Alt+Delete");
         },
         DetachedSessions     = () => vm.ReattachCommand.Execute(null),
-        CommandPalette       = () => _ = ShowCommandPaletteAsync(),
-        TerminalAppearance   = () => _ = new TerminalAppearanceWindow().ShowDialog(this),
+        CommandPalette       = () => RunAction(ShowCommandPaletteAsync, "Command Palette"),
+        TerminalAppearance   = () => RunAction(() => new TerminalAppearanceWindow().ShowDialog(this), "Terminal Appearance"),
         CustomiseToolbar     = CustomiseToolbar,
         CustomiseSftpToolbar = CustomiseSftpToolbar,
         ToggleCopyOnSelect   = ToggleCopyOnSelect,
-        VaultSettings        = () => _ = RunVaultActionAsync(VaultAction.OpenVaultProvider),
-        BitwardenLogin       = () => _ = BitwardenQuickLoginAsync(),
-        OpenLogFolder        = () => _ = OpenLogFolderAsync(),
-        About                = () => _ = new AboutWindow().ShowDialog(this),
+        VaultSettings        = () => RunAction(() => RunVaultActionAsync(VaultAction.OpenVaultProvider), "Vault Provider"),
+        BitwardenLogin       = () => RunAction(BitwardenQuickLoginAsync, "Bitwarden Login"),
+        OpenLogFolder        = () => RunAction(OpenLogFolderAsync, "Open Log Folder"),
+        About                = () => RunAction(() => new AboutWindow().ShowDialog(this), "About PolyTerm"),
         Exit                 = ExitApp,
     };
 
@@ -395,7 +441,7 @@ public sealed partial class MainWindow : Window
             // clicking a tree row actually does. Folders and protocol-unavailable entries (e.g. RDP on
             // non-Windows) are excluded, matching CanConnect's existing gate on the tree UI itself.
             foreach (var node in FlattenConnectableNodes(vm.ConnectionTree.RootNodes))
-                commands.Add(new(node.Name, "Connect", null, () => _ = node.ConnectCommand.ExecuteAsync(null)));
+                commands.Add(new(node.Name, "Connect", null, () => RunAction(() => node.ConnectCommand.ExecuteAsync(null), "Connect")));
         }
 
         return commands;
@@ -648,7 +694,7 @@ public sealed partial class MainWindow : Window
     }
 
     /// <summary>Prompts for a name and creates a new folder profile at the vault root.</summary>
-    private void TreeNewFolder_Click(object? sender, RoutedEventArgs e) => _ = NewFolderAsync();
+    private void TreeNewFolder_Click(object? sender, RoutedEventArgs e) => RunAction(NewFolderAsync, "New Folder");
 
     private async Task NewFolderAsync()
     {
@@ -669,7 +715,7 @@ public sealed partial class MainWindow : Window
 
     /// <summary>Opens the New Connection dialog from the connection tree context menu (defaulting to SSH).</summary>
     private void NewConnection_Click(object? sender, RoutedEventArgs e) =>
-        _ = OpenNewConnectionAsync((sender as Control)?.Tag as string);
+        RunAction(() => OpenNewConnectionAsync((sender as Control)?.Tag as string), "New Connection");
 
     /// <summary>
     /// Opens the New Connection dialog for creating a fresh profile, optionally pre-selecting
@@ -823,7 +869,9 @@ public sealed partial class MainWindow : Window
     private void TabHeader_Loaded(object? sender, RoutedEventArgs e)
     {
         if (sender is Control { DataContext: SessionTabViewModel tab } header)
-            header.ContextMenu = TabHeaderMenu.Build(tab, t => _ = RenameTabAsync(t), t => _ = CopyTabErrorAsync(t));
+            header.ContextMenu = TabHeaderMenu.Build(tab,
+                t => RunAction(() => RenameTabAsync(t), "Rename Tab"),
+                t => RunAction(() => CopyTabErrorAsync(t), "Copy Error"));
     }
 
     private async Task CopyTabErrorAsync(SessionTabViewModel tab)
@@ -836,7 +884,7 @@ public sealed partial class MainWindow : Window
     private void TabHeader_DoubleTapped(object? sender, TappedEventArgs e)
     {
         if (sender is Control { DataContext: SessionTabViewModel tab })
-            _ = RenameTabAsync(tab);
+            RunAction(() => RenameTabAsync(tab), "Rename Tab");
     }
 
     /// <summary>Prompts for a tab name; clearing it (empty) goes back to the automatic title. Cancel leaves it unchanged.</summary>

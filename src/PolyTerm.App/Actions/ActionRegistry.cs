@@ -351,6 +351,7 @@ public sealed class ActionRegistry
             or nameof(SessionTabViewModel.IsRecordingPaused)
             or nameof(SessionTabViewModel.IsRecordingActive)
             or nameof(SessionTabViewModel.CanOpenSftp)
+            or nameof(SessionTabViewModel.SftpUnavailableReason)
             or nameof(SessionTabViewModel.SftpToolTip))
             UpdateState();
     }
@@ -392,10 +393,11 @@ public sealed class ActionRegistry
 
     private void UpdateState()
     {
-        _sftp.IsEnabled = _tab?.CanOpenSftp == true;
-        _sftp.ToolTip   = _tab?.SftpToolTip ?? SftpDefaultToolTip;
+        _sftp.IsEnabled       = _tab?.CanOpenSftp == true;
+        _sftp.ToolTip         = _tab?.SftpToolTip ?? SftpDefaultToolTip;
+        _sftp.DisabledToolTip = _tab?.SftpUnavailableReason;
         // An action that toggles something shows when it's on (issue #483): SFTP for the active tab's panel.
-        _sftp.IsChecked = _tab?.SftpPanelOpen == true;
+        _sftp.IsChecked       = _tab?.SftpPanelOpen == true;
 
         _recordStart.IsEnabled  = _tab is not null;
         _recordStart.IsVisible  = _tab?.IsRecording != true;
