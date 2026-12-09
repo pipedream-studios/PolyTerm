@@ -61,6 +61,7 @@ public sealed class FramebufferSurface : Control, IDisposable
     internal Func<LockKeys?> ReadLocalLockKeys { get; set; } = LocalLockKeys.Read;
     private bool IsScancodeMode => _attachedChannel?.KeyboardMode == FramebufferKeyboardMode.Scancode;
     private bool _lockKeysSyncPending = true;
+    private bool _lastKeyWasNumPad;
     private bool _altGrCtrlSuppressed;
     private (int X, int Y) _lastRemotePointer;
     private WindowBase? _window;
@@ -295,6 +296,10 @@ public sealed class FramebufferSurface : Control, IDisposable
     {
         base.OnPointerPressed(e);
         Focus();
+        // Clicking into a remote window (for example after an xrdp login dialog transitions into a
+        // fresh desktop session without PolyTerm ever losing focus) re-arms lock-key sync for the
+        // next keystroke.
+        _lockKeysSyncPending = true;
         ReleaseStaleModifiers(e.KeyModifiers); // first, or the remote reads the click as e.g. Super+click
         SendPointer(e.GetPosition(this), ToPointerButton(e.GetCurrentPoint(this).Properties.PointerUpdateKind), PointerEventKind.Press);
     }
@@ -404,7 +409,8 @@ public sealed class FramebufferSurface : Control, IDisposable
     {
         base.OnKeyDown(e);
         var key = ResolveKey(e);
-        if (_lockKeysSyncPending)
+        var isNumPadKey = IsNumPadKey(e.PhysicalKey);
+        if (_lockKeysSyncPending || (isNumPadKey && !_lastKeyWasNumPad))
         {
             _lockKeysSyncPending = false;
             // Don't sync right before a lock key itself: the local OS has already toggled it, so
@@ -412,6 +418,7 @@ public sealed class FramebufferSurface : Control, IDisposable
             if (key is not (Key.CapsLock or Key.NumLock or Key.Scroll))
                 SyncLockKeys();
         }
+        _lastKeyWasNumPad = isNumPadKey;
 
         // Not for a modifier's own press: X11 reports the state from before it, so it'd look unheld.
         // This runs for every other key, mapped or not, ahead of any text it goes on to type.
@@ -614,6 +621,11 @@ public sealed class FramebufferSurface : Control, IDisposable
         {
             KeySymbol = symbol, PhysicalKey = key.ToString(), Kind = kind, Modifiers = ToModifiers(modifiers),
         }).AsTask();
+
+    private static bool IsNumPadKey(PhysicalKey key) => key is
+        PhysicalKey.NumPad0 or PhysicalKey.NumPad1 or PhysicalKey.NumPad2 or PhysicalKey.NumPad3 or
+        PhysicalKey.NumPad4 or PhysicalKey.NumPad5 or PhysicalKey.NumPad6 or PhysicalKey.NumPad7 or
+        PhysicalKey.NumPad8 or PhysicalKey.NumPad9 or PhysicalKey.NumPadDecimal;
 
     /// <summary>PolyTerm's own window shortcuts (<c>MainWindow.OnKeyDown</c>), which keep working while a remote desktop has focus.</summary>
     private static bool IsAppShortcut(Key key, KeyModifiers modifiers) =>

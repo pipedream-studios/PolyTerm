@@ -1,4 +1,5 @@
 using Avalonia.Controls;
+using Avalonia;
 using Avalonia.Headless;
 using Avalonia.Headless.XUnit;
 using Avalonia.Input;
@@ -289,6 +290,40 @@ public sealed class FramebufferSurfaceScancodeTests
         window.KeyRelease(Key.A, RawInputModifiers.None, PhysicalKey.A, "a");
 
         channel.SyncedLocks.Should().BeEmpty();
+        window.Close();
+    }
+
+    [AvaloniaFact]
+    public void LockKeys_ResyncOnFirstNumPadKeyAfterNonNumPadKey_AndAfterPointerClick()
+    {
+        var (window, surface, channel, _) = FramebufferSurfaceInputTests.Show(FramebufferKeyboardMode.Scancode);
+        surface.KeyboardHost = KeyboardHost.Linux;
+        surface.ReadLocalLockKeys = () => LockKeys.NumLock;
+        channel.SyncedLocks.Clear();
+
+        // Simulate submitting an xrdp login prompt without ever unfocusing PolyTerm: Enter consumes
+        // the initial post-focus sync while xrdp is still on the login dialog.
+        window.KeyPress(Key.Enter, RawInputModifiers.None, PhysicalKey.Enter, null);
+        window.KeyRelease(Key.Enter, RawInputModifiers.None, PhysicalKey.Enter, null);
+        channel.SyncedLocks.Should().Equal(LockKeys.NumLock);
+
+        // Next key is a NumPad digit (without clicking or refocusing): re-syncs once before the
+        // first NumPad key, not on every digit in the run.
+        window.KeyPress(Key.NumPad1, RawInputModifiers.None, PhysicalKey.NumPad1, "1");
+        window.KeyRelease(Key.NumPad1, RawInputModifiers.None, PhysicalKey.NumPad1, "1");
+        window.KeyPress(Key.NumPad2, RawInputModifiers.None, PhysicalKey.NumPad2, "2");
+        window.KeyRelease(Key.NumPad2, RawInputModifiers.None, PhysicalKey.NumPad2, "2");
+        channel.SyncedLocks.Should().Equal(LockKeys.NumLock, LockKeys.NumLock);
+
+        // Clicking inside the framebuffer while already focused re-arms lock-key sync for the next
+        // keystroke (for example after logging into a fresh remote desktop session).
+        window.MouseDown(new Point(20, 20), MouseButton.Left);
+        window.MouseUp(new Point(20, 20), MouseButton.Left);
+        channel.SyncedLocks.Should().Equal(LockKeys.NumLock, LockKeys.NumLock);
+
+        window.KeyPress(Key.A, RawInputModifiers.None, PhysicalKey.A, "a");
+        window.KeyRelease(Key.A, RawInputModifiers.None, PhysicalKey.A, "a");
+        channel.SyncedLocks.Should().Equal(LockKeys.NumLock, LockKeys.NumLock, LockKeys.NumLock);
         window.Close();
     }
 
