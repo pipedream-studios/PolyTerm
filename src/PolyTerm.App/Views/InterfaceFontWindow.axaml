@@ -16,13 +16,16 @@
       (View → Terminal Appearance).
     </TextBlock>
 
-    <Grid ColumnDefinitions="*,12,190" RowDefinitions="Auto,Auto">
+    <Grid ColumnDefinitions="*,12,190" RowDefinitions="Auto,Auto,Auto">
       <TextBlock Grid.Row="0" Grid.Column="0" Text="Font" FontSize="12" />
-      <ComboBox Grid.Row="1" Grid.Column="0" x:Name="FamilyCombo" HorizontalAlignment="Stretch" Margin="0,2,0,12"
+      <ComboBox Grid.Row="1" Grid.Column="0" x:Name="FamilyCombo" HorizontalAlignment="Stretch" Margin="0,2,0,2"
                 MaxDropDownHeight="420" SelectionChanged="Input_Changed" />
       <TextBlock Grid.Row="0" Grid.Column="2" Text="Size" FontSize="12" />
-      <ComboBox Grid.Row="1" Grid.Column="2" x:Name="SizeCombo" HorizontalAlignment="Stretch" Margin="0,2,0,12"
+      <ComboBox Grid.Row="1" Grid.Column="2" x:Name="SizeCombo" HorizontalAlignment="Stretch" Margin="0,2,0,2"
                 SelectionChanged="Input_Changed" />
+      <TextBlock Grid.Row="2" Grid.Column="0" Grid.ColumnSpan="3" x:Name="ThemeFontNote" IsVisible="False"
+                 TextWrapping="Wrap" FontSize="11" Margin="0,0,0,10"
+                 Foreground="{DynamicResource SystemControlForegroundBaseMediumBrush}" />
     </Grid>
 
     <TextBlock Text="Preview" FontSize="12" />

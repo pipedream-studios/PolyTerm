@@ -262,6 +262,7 @@ public sealed class InterfaceFontTests : IDisposable
         sizes.Items.Select(i => i!.ToString()).Should().Equal("Match theme (13)", "11", "12", "13", "14", "15", "16");
         families.SelectedIndex.Should().Be(0);
         sizes.SelectedIndex.Should().Be(0);
+        window.FindControl<TextBlock>("ThemeFontNote")!.IsVisible.Should().BeFalse("the theme's font is installed");
 
         Click(window, "Save");
         saved.Should().Equal((null, null));
@@ -292,8 +293,10 @@ public sealed class InterfaceFontTests : IDisposable
         var window = Window(new ThemeFont("Georgia", 16), null, null, []);
         Open(window);
 
-        window.FindControl<ComboBox>("FamilyCombo")!.SelectedItem!.ToString()
-            .Should().Be("Match theme (Georgia, not installed)");
+        window.FindControl<ComboBox>("FamilyCombo")!.SelectedItem!.ToString().Should().Be("Match theme (Georgia)");
+        var note = window.FindControl<TextBlock>("ThemeFontNote")!;
+        note.IsVisible.Should().BeTrue("the list is too narrow to say it");
+        note.Text.Should().Contain("Georgia").And.Contain("isn't installed");
         window.PreviewFamily.Should().Be("Inter", "the app uses Inter then, and a missing font isn't asked for");
 
         window.FindControl<ComboBox>("FamilyCombo")!.SelectedIndex = 2; // Fira Sans

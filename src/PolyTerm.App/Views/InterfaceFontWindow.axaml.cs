@@ -40,13 +40,16 @@ public sealed partial class InterfaceFontWindow : Window
         _save = save;
         _installed = new HashSet<string>(installed, StringComparer.OrdinalIgnoreCase);
 
-        // "Match theme" says which font that gives, including when the theme's isn't installed here.
-        var themeLabel = themeFont?.Family is not { } themeFamily ? InterfaceFont.DefaultFamily
-            : Usable(themeFamily) is not null ? themeFamily
-            : $"{themeFamily}, not installed";
+        // A note under the list says when the theme's font isn't installed here: in the list itself it was cut off.
+        var themeFamily = themeFont?.Family ?? InterfaceFont.DefaultFamily;
+        if (Usable(themeFamily) is null)
+        {
+            ThemeFontNote.Text = $"The theme's font, {themeFamily}, isn't installed, so \"Match theme\" uses {InterfaceFont.DefaultFamily}.";
+            ThemeFontNote.IsVisible = true;
+        }
         var families = new List<Choice>
         {
-            new($"Match theme ({themeLabel})"),
+            new($"Match theme ({themeFamily})"),
             new($"{InterfaceFont.DefaultFamily} (built in)", InterfaceFont.DefaultFamily),
         };
         var saved = family is { Length: > 0 } && !Same(family, InterfaceFont.DefaultFamily)
