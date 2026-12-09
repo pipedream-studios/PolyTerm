@@ -311,18 +311,54 @@ public sealed class ConnectionTreeSaveLoginTests
     }
 
     [Fact]
-    public async Task SavingATypedLogin_ClearsAnyExistingPrivateKeyPath()
+    public async Task SavingATypedLogin_KeepsAnyExistingPrivateKeyPath()
     {
         var h = new Harness();
-        h.Settings["privateKeyPath"] = "/keys/refused_key";
+        h.Settings["privateKeyPath"] = "/keys/id_ed25519";
         h.Answer("alice");
 
         await h.ConnectAsync();
 
         var saved = h.Saved.Should().ContainSingle().Subject;
-        saved.Settings.Should().NotContainKey("privateKeyPath");
+        Setting(saved, "privateKeyPath").Should().Be("/keys/id_ed25519",
+            "saving a password must not silently remove the connection's key file setting");
         Setting(saved, "mcpPolicy").Should().Be("Allow", "other settings are left alone");
         h.Errors.Should().BeEmpty();
+    }
+
+    [AvaloniaFact]
+    public async Task TypedLogin_WhenServerRequiresBothKeyAndPassword_ConnectsAndKeepsKeyPath()
+    {
+        const string keyPath = "/keys/id_ed25519";
+        using var app = new RealStoreApp(requiredKeyPath: keyPath);
+        var profile = await app.Store.SaveAsync(new ConnectionProfile
+        {
+            Name       = "dual-auth",
+            ProtocolId = "fake",
+            Host       = "ssh.example",
+            Settings   = { ["privateKeyPath"] = JsonSerializer.SerializeToElement(keyPath) },
+        }, TestContext.Current.CancellationToken);
+
+        var asked = 0;
+        app.Tree.AskForLogin = _ =>
+        {
+            asked++;
+            var save = asked == 2;
+            return Task.FromResult<LoginPromptResult?>(
+                new LoginPromptResult(new TypedLogin { Username = "alice", Password = Password }, Save: save));
+        };
+        var errors = new List<string>();
+        app.Tree.ErrorOccurred += (_, message) => errors.Add(message);
+
+        await app.ConnectTheOnlyNodeAsync(); // typed login without saving: must keep privateKeyPath
+        await app.ConnectTheOnlyNodeAsync(); // typed login with Save: must keep privateKeyPath
+        await app.ConnectTheOnlyNodeAsync(); // saved login: connects without prompting, still with privateKeyPath
+
+        errors.Should().BeEmpty();
+        asked.Should().Be(2);
+        app.Connected.Should().Equal("alice", "alice", "alice");
+        var stored = await app.Store.GetByIdAsync(profile.Id, TestContext.Current.CancellationToken);
+        Setting(stored!, "privateKeyPath").Should().Be(keyPath);
     }
 
     [AvaloniaFact]
@@ -368,7 +404,7 @@ public sealed class ConnectionTreeSaveLoginTests
         public IProfileStore Store => _services.GetRequiredService<IProfileStore>();
         public ConnectionTreeViewModel Tree { get; }
 
-        public RealStoreApp()
+        public RealStoreApp(string? requiredKeyPath = null)
         {
             var services = new ServiceCollection();
             services.AddLogging();
@@ -378,7 +414,7 @@ public sealed class ConnectionTreeSaveLoginTests
             services.RemoveAll<ICredentialWriter>();
             services.AddSingleton<ICredentialProvider>(keychain);
             services.AddSingleton<ICredentialWriter>(keychain);
-            services.AddSingleton(Descriptor());
+            services.AddSingleton(Descriptor(requiredKeyPath));
             services.AddSingleton<IComPortWatcher>(new FakeComPortWatcher());
             services.AddTransient<ConnectionTreeViewModel>();
             _services = services.BuildServiceProvider();
@@ -394,7 +430,7 @@ public sealed class ConnectionTreeSaveLoginTests
             Dispatcher.UIThread.RunJobs();
         }
 
-        private IProtocolDescriptor Descriptor()
+        private IProtocolDescriptor Descriptor(string? requiredKeyPath)
         {
             var descriptor = new Mock<IProtocolDescriptor>();
             descriptor.Setup(d => d.Id).Returns("fake");
@@ -407,9 +443,13 @@ public sealed class ConnectionTreeSaveLoginTests
                 session.Setup(s => s.ConnectAsync(It.IsAny<CancellationToken>())).Returns(() =>
                 {
                     var username = UsernameResolver.Resolve(context.Profile.Settings, context.Credential);
+                    var keyPath = context.Profile.Settings.TryGetValue("privateKeyPath", out var kp) ? kp.GetString() : null;
+                    if (requiredKeyPath is not null && keyPath != requiredKeyPath)
+                        return Task.FromException(new CredentialFailureException(CredentialFailure.Rejected));
                     if (username != "alice" || context.Credential?.Secret is not { } secret
                         || System.Text.Encoding.UTF8.GetString(secret) != Password)
-                        return Task.FromException(new CredentialFailureException(CredentialFailure.Missing));
+                        return Task.FromException(new CredentialFailureException(
+                            requiredKeyPath is not null ? CredentialFailure.Rejected : CredentialFailure.Missing));
                     Connected.Add(username);
                     return Task.CompletedTask;
                 });

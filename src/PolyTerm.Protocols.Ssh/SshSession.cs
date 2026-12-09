@@ -169,7 +169,7 @@ public sealed class SshSession : IProtocolSession
         var termType = GetSetting(profile.Settings, "terminalType") ?? "xterm-256color";
         var keepAlive = GetIntSetting(profile.Settings, "keepAliveSeconds") ?? 30;
 
-        var authMethods = BuildAuthMethods(username, credential, profile.Settings).ToList();
+        var authMethods = BuildAuthMethods(username, credential, profile.Settings, _logger).ToList();
         if (authMethods.Count == 0)
         {
             throw new CredentialFailureException(CredentialFailure.Missing)
@@ -195,7 +195,7 @@ public sealed class SshSession : IProtocolSession
             var hopKeepAlive = GetIntSetting(hop.Profile.Settings, "keepAliveSeconds") ?? 30;
 
             var (connectHost, connectPort) = tunnelEndpoint ?? (hopHost, hopPort);
-            var hopAuth = BuildAuthMethods(hopUsername, hop.Credential, hop.Profile.Settings).ToList();
+            var hopAuth = BuildAuthMethods(hopUsername, hop.Credential, hop.Profile.Settings, _logger).ToList();
             if (hopAuth.Count == 0)
                 throw new InvalidOperationException($"Jump host '{hopHost}' has no authentication method configured.");
             var hopConnInfo = new ConnectionInfo(connectHost, connectPort, hopUsername, [.. hopAuth]);
@@ -720,20 +720,38 @@ public sealed class SshSession : IProtocolSession
     /// <summary>
     /// Builds the ordered set of auth methods SSH.NET will try: key file path, in-memory key bytes,
     /// then password/keyboard-interactive — the latter two only offered when <paramref name="cred"/> has a secret.
+    /// When a secret is present and opening the key file with it fails (for example, an encrypted key file
+    /// when the secret is a typed or saved account password rather than the key's passphrase), the key is
+    /// skipped so password authentication can still proceed.
     /// </summary>
     internal static IEnumerable<AuthenticationMethod> BuildAuthMethods(
-        string username, CredentialMaterial? cred, Dictionary<string, JsonElement> settings)
+        string username, CredentialMaterial? cred, Dictionary<string, JsonElement> settings, ILogger? logger = null)
     {
         // 1. Key file path (from profile settings or credential material)
         var keyPath = GetSetting(settings, "privateKeyPath") ?? cred?.PrivateKeyPath;
         if (keyPath is not null && File.Exists(keyPath))
         {
-            PrivateKeyFile keyFile;
+            PrivateKeyFile? keyFile = null;
             if (cred?.Secret is { Length: > 0 } passphrase)
-                keyFile = new PrivateKeyFile(keyPath, Encoding.UTF8.GetString(passphrase));
+            {
+                try
+                {
+                    keyFile = new PrivateKeyFile(keyPath, Encoding.UTF8.GetString(passphrase));
+                }
+                catch (Exception ex)
+                {
+                    logger?.LogWarning(
+                        "Could not open private key '{KeyPath}' with the supplied secret ({Error}); continuing with password authentication.",
+                        keyPath, ex.Message);
+                }
+            }
             else
+            {
                 keyFile = new PrivateKeyFile(keyPath);
-            yield return new PrivateKeyAuthenticationMethod(username, keyFile);
+            }
+
+            if (keyFile is not null)
+                yield return new PrivateKeyAuthenticationMethod(username, keyFile);
         }
 
         // 2. In-memory private key bytes from credential provider
