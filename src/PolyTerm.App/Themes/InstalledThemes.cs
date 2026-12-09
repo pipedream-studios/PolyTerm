@@ -72,8 +72,44 @@ internal sealed class InstalledThemes(string folder, ThemeBase baseColors, ILogg
     /// <summary>Reads and checks the theme in a zip file, without installing it (issue #562). Never throws.</summary>
     public ThemePackage ReadZip(Stream zip, string source) => ThemePackage.Read(zip, source, baseColors, logger);
 
+    /// <summary>Reads and checks the themes in the themes repository's zip, without installing any (issue #564).</summary>
+    /// <exception cref="InvalidDataException">It isn't a zip file, or it has no themes.</exception>
+    public IReadOnlyList<ThemePackage> ReadRepository(byte[] zip) => ThemePackage.ReadRepository(zip, baseColors, logger);
+
+    /// <summary>What installed themes' colours are laid over.</summary>
+    public ThemeBase BaseColors => baseColors;
+
     /// <summary>Whether the folder for <paramref name="id"/> has a theme in it, even one that can't be used.</summary>
     public bool Contains(string id) => WhyNotAnId(id) is null && File.Exists(Path.Combine(folder, id, ThemeFile));
+
+    /// <summary>
+    /// Whether the installed theme with <paramref name="package"/>'s ID has the same files as it. False if there
+    /// is none, or it can't be read. Never throws.
+    /// </summary>
+    public bool Matches(ThemePackage package)
+    {
+        if (package.Theme is not { } theme || !Contains(theme.Id)) return false;
+        try
+        {
+            var path = Path.Combine(folder, theme.Id);
+            var icons = Path.Combine(path, IconsFile);
+            return Same(Path.Combine(path, ThemeFile), package.ThemeFile, ThemeLoader.MaxFileBytes)
+                && (package.IconsFile is { } iconsFile
+                    ? File.Exists(icons) && Same(icons, iconsFile, IconSetLoader.MaxFileBytes)
+                    : !File.Exists(icons));
+        }
+        catch (Exception ex)
+        {
+            logger.LogWarning("Installed theme {Source} couldn't be compared: {Reason}", theme.Id, ex.Message);
+            return false;
+        }
+
+        static bool Same(string path, ReadOnlyMemory<byte> contents, int maxBytes)
+        {
+            using var stream = File.OpenRead(path);
+            return DataFile.ReadCapped(stream, maxBytes).Span.SequenceEqual(contents.Span);
+        }
+    }
 
     /// <summary>
     /// Writes a theme that was accepted to its folder, in place of any that is there. Other files in the folder

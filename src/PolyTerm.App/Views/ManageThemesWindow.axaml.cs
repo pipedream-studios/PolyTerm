@@ -1,5 +1,7 @@
 using Avalonia.Controls;
 using Avalonia.Interactivity;
+using Avalonia.Media;
+using Avalonia.Media.Immutable;
 using Avalonia.Platform.Storage;
 using CommunityToolkit.Mvvm.ComponentModel;
 using PolyTerm.App.Themes;
@@ -8,7 +10,8 @@ namespace PolyTerm.App.Views;
 
 /// <summary>
 /// View → Theme → Manage Themes… (issue #562): every theme there is, with switching to one, importing one from
-/// a zip file and removing an installed one. Each takes effect at once.
+/// a zip file and removing an installed one. Its Browse tab installs and updates themes from the themes
+/// repository (issue #564). Each takes effect at once.
 /// </summary>
 public sealed partial class ManageThemesWindow : Window
 {
@@ -16,6 +19,8 @@ public sealed partial class ManageThemesWindow : Window
     private readonly InstalledThemes? _installed;
     private readonly Action<string>? _chooseTheme;
     private List<ThemeRow> _rows = [];
+    private List<BrowseRow> _browseRows = [];
+    private bool _browsed;
 
     /// <summary>For the XAML loader. The window lists nothing.</summary>
     public ManageThemesWindow()
@@ -45,6 +50,9 @@ public sealed partial class ManageThemesWindow : Window
         };
     }
 
+    /// <summary>Gets the themes repository's zip. Tests replace it, so that they don't use the network.</summary>
+    internal Func<CancellationToken, Task<byte[]>> Download { get; set; } = cancel => ThemeRepository.DownloadAsync(cancel);
+
     /// <summary>Asks the user a yes or no question: title, message and the confirming button's text. Tests replace it.</summary>
     internal Func<string, string, string, Task<bool>> Confirm { get; set; } = (_, _, _) => Task.FromResult(false);
 
@@ -60,11 +68,18 @@ public sealed partial class ManageThemesWindow : Window
     private void MarkTheOneInUse(object? sender, EventArgs e)
     {
         foreach (var row in _rows) row.InUse = row.Id == _themes!.Current.Id;
+        MarkWhatIsInstalled();
     }
 
     private void Use_Click(object? sender, RoutedEventArgs e)
     {
-        if ((sender as Control)?.DataContext is ThemeRow row) _chooseTheme?.Invoke(row.Id);
+        var id = (sender as Control)?.DataContext switch
+        {
+            ThemeRow row  => row.Id,
+            BrowseRow row => row.Id,
+            _             => null,
+        };
+        if (id is not null) _chooseTheme?.Invoke(id);
     }
 
     private async void Remove_Click(object? sender, RoutedEventArgs e)
@@ -129,22 +144,120 @@ public sealed partial class ManageThemesWindow : Window
             && !await Confirm("Replace Theme", $"A theme with the ID \"{theme.Id}\" is already installed. Replace it with \"{theme.Name}\" from {fileName}?", "Replace"))
             return;
 
+        // From the Browse tab too: an imported theme is only sure to be in the other one's list.
+        if (Install(package, theme, "installed")) Tabs.SelectedIndex = 0;
+    }
+
+    /// <summary>Installs a theme that was accepted, without switching to it, and says how it went.</summary>
+    private bool Install(ThemePackage package, ThemeDefinition theme, string done)
+    {
         try
         {
-            _installed.Install(package);
+            _installed!.Install(package);
         }
         catch (Exception ex)
         {
-            ShowResult("error", $"\"{theme.Name}\" couldn't be installed.", [ex.Message]);
-            return;
+            ShowResult("error", $"\"{theme.Name}\" couldn't be {done}.", [ex.Message]);
+            return false;
         }
         _themes!.Add(theme);
 
         var row = _rows.Find(r => r.Id == theme.Id);
         ThemeList.SelectedItem = row;
         if (row is not null) ThemeList.ScrollIntoView(row);
-        if (package.Problems.Count == 0) ShowResult(null, $"\"{theme.Name}\" was installed.", []);
-        else ShowResult("warning", $"\"{theme.Name}\" was installed, but not everything in it can be used:", package.Problems);
+        if (package.Problems.Count == 0) ShowResult(null, $"\"{theme.Name}\" was {done}.", []);
+        else ShowResult("warning", $"\"{theme.Name}\" was {done}, but not everything in it can be used:", package.Problems);
+        return true;
+    }
+
+    private async void Tabs_SelectionChanged(object? sender, SelectionChangedEventArgs e)
+    {
+        // The lists' own selections bubble up to here too.
+        if (ReferenceEquals(e.Source, Tabs) && BrowseTab is { IsSelected: true } && !_browsed) await BrowseAsync();
+    }
+
+    private async void TryAgain_Click(object? sender, RoutedEventArgs e) => await BrowseAsync();
+
+    /// <summary>
+    /// Downloads the themes repository and lists what is in it (issue #564). The list is kept until the window
+    /// closes, and a download that failed is only tried again when the user asks.
+    /// </summary>
+    internal async Task BrowseAsync()
+    {
+        if (_installed is null) return;
+        _browsed = true;
+        ShowBrowse(LoadingPanel);
+        using var closed = new CancellationTokenSource();
+        void Stop(object? sender, EventArgs e) => closed.Cancel();
+        Closed += Stop;
+        try
+        {
+            var zip = await Download(closed.Token);
+            if (closed.IsCancellationRequested) return;
+            var packages = _installed.ReadRepository(zip);
+
+            _browseRows =
+            [
+                .. packages.Where(package => package.Theme is not null)
+                    .Select(package => new BrowseRow(package, package.Theme!, _installed.BaseColors))
+                    .OrderBy(row => row.Name, StringComparer.CurrentCultureIgnoreCase),
+            ];
+            MarkWhatIsInstalled();
+            BrowseList.ItemsSource = _browseRows;
+
+            var leftOut = packages.Count - _browseRows.Count;
+            LeftOutText.Text = leftOut == 1
+                ? "1 theme isn't listed, because this version of PolyTerm can't use it."
+                : $"{leftOut} themes aren't listed, because this version of PolyTerm can't use them.";
+            LeftOutText.IsVisible = leftOut > 0;
+            ShowBrowse(BrowseList);
+        }
+        catch (Exception ex)
+        {
+            if (closed.IsCancellationRequested) return;
+            FailedText.Text = ex is InvalidDataException ? $"The download can't be used: {ex.Message}." : ex.Message;
+            ShowBrowse(FailedPanel);
+        }
+        finally
+        {
+            Closed -= Stop;
+        }
+    }
+
+    private void ShowBrowse(Control shown)
+    {
+        foreach (var control in new Control[] { LoadingPanel, FailedPanel, BrowseList }) control.IsVisible = control == shown;
+    }
+
+    private void MarkWhatIsInstalled()
+    {
+        foreach (var row in _browseRows)
+        {
+            var loaded = _themes!.Themes.Any(theme => theme.Id == row.Id);
+            var same = _installed!.Matches(row.Package);
+            row.CanUpdate = !same && _installed.Contains(row.Id);
+            // Also for files that were put there by hand since PolyTerm started, which it hasn't loaded.
+            row.CanInstall = !row.CanUpdate && !(same && loaded);
+            row.InUse = !row.CanInstall && loaded && _themes.Current.Id == row.Id;
+            row.CanUse = !row.CanInstall && loaded && !row.InUse;
+        }
+    }
+
+    private async void Install_Click(object? sender, RoutedEventArgs e)
+    {
+        if ((sender as Control)?.DataContext is BrowseRow row) await InstallAsync(row);
+    }
+
+    /// <summary>Installs a theme from the repository, or updates the installed one after asking.</summary>
+    internal async Task InstallAsync(BrowseRow row)
+    {
+        // Compared again, in case the files have changed since they were listed.
+        var replaces = _installed!.Contains(row.Id) && !_installed.Matches(row.Package);
+        if (replaces && !await Confirm("Update Theme",
+                $"Replace the installed \"{row.Name}\" with the copy in the themes repository? Any changes made to the installed copy will be lost.",
+                "Update"))
+            return;
+        Install(row.Package, row.Theme, replaces ? "updated" : "installed");
     }
 
     /// <param name="kind">The panel's style class: <c>warning</c>, <c>error</c>, or null when all went well.</param>
@@ -174,9 +287,11 @@ internal sealed partial class ThemeRow(ThemeDefinition theme) : ObservableObject
     public bool CanRemove { get; } = !BuiltInThemes.Ids.Contains(theme.Id);
 
     /// <summary>Where it comes from, its variants, and what it says about its author and licence.</summary>
-    public string Details => string.Join(" · ", new[]
+    public string Details => DetailsOf(theme, CanRemove ? "Installed" : "Built-in");
+
+    internal static string DetailsOf(ThemeDefinition theme, string? origin) => string.Join(" · ", new[]
     {
-        CanRemove ? "Installed" : "Built-in",
+        origin,
         theme.HasBothVariants ? "Dark and Light" : theme.Dark is not null ? "Dark" : "Light",
         theme.Author is { } author ? $"by {author}" : null,
         theme.License,
@@ -189,4 +304,64 @@ internal sealed partial class ThemeRow(ThemeDefinition theme) : ObservableObject
 
     [ObservableProperty]
     private bool _inUse;
+}
+
+/// <summary>A theme in the themes repository, in the Browse list (issue #564).</summary>
+internal sealed partial class BrowseRow(ThemePackage package, ThemeDefinition theme, ThemeBase baseColors) : ObservableObject
+{
+    public ThemePackage Package => package;
+
+    public ThemeDefinition Theme => theme;
+
+    public string Id => theme.Id;
+
+    public string Name => theme.Name;
+
+    public string? Description => theme.Description;
+
+    public string Details => ThemeRow.DetailsOf(theme, null);
+
+    /// <summary>One strip of colours for each variant the theme has.</summary>
+    public IReadOnlyList<VariantPreview> Previews { get; } =
+    [
+        .. new[] { (Variant: theme.Dark, Dark: true), (Variant: theme.Light, Dark: false) }
+            .Where(v => v.Variant is not null)
+            .Select(v => VariantPreview.Of(v.Variant!, v.Dark, baseColors)),
+    ];
+
+    public string InstallLabel => $"Install {Name}";
+
+    public string UpdateLabel => $"Update {Name}";
+
+    public string UseLabel => $"Use {Name}";
+
+    [ObservableProperty]
+    private bool _canInstall;
+
+    /// <summary>It is installed, but its files differ from the repository's.</summary>
+    [ObservableProperty]
+    private bool _canUpdate;
+
+    [ObservableProperty]
+    private bool _canUse;
+
+    [ObservableProperty]
+    private bool _inUse;
+}
+
+/// <summary>A variant's main colours, as they look: what the theme leaves out is the base's, and nothing is see-through.</summary>
+internal sealed record VariantPreview(string Label, IReadOnlyList<IBrush> Colours)
+{
+    private static readonly string[] s_shown =
+        [ThemeBase.WindowBackground, ThemeBase.ChromeBackground, ThemeBase.Divider, ThemeBase.Accent, ThemeBase.TextMuted];
+
+    public static VariantPreview Of(ThemeVariantDefinition variant, bool dark, ThemeBase baseColors)
+    {
+        var window = ColorContrast.Over(ColourOf(ThemeBase.WindowBackground), baseColors.Window(dark));
+        return new VariantPreview(dark ? "Dark" : "Light",
+            [.. s_shown.Select(name => new ImmutableSolidColorBrush(ColorContrast.Over(ColourOf(name), window)))]);
+
+        Color ColourOf(string name) =>
+            variant.Overrides.TryGetValue(name, out var own) ? own : baseColors.Get(name, dark) ?? baseColors.Window(dark);
+    }
 }

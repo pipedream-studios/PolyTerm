@@ -10,6 +10,12 @@
         WindowStartupLocation="CenterOwner">
 
   <Window.Styles>
+    <!-- As the main window's tabs: Fluent's own are oversized here too. -->
+    <Style Selector="TabItem">
+      <Setter Property="FontSize" Value="14" />
+      <Setter Property="MinHeight" Value="32" />
+      <Setter Property="Padding" Value="10,0" />
+    </Style>
     <!-- Only the title is tinted: the details are small print, and easiest to read in the normal text colour. -->
     <Style Selector="Border#ResultPanel">
       <Setter Property="Background" Value="{DynamicResource PolyTerm.Status.Success.Background}" />
@@ -38,7 +44,7 @@
       <Button Content="Close" Width="90" Click="Close_Click" IsCancel="True" HorizontalAlignment="Right" />
     </DockPanel>
 
-    <!-- How the last import or removal went. The text can be selected, so a theme's author can copy it. -->
+    <!-- How the last install, import or removal went. The text can be selected, so a theme's author can copy it. -->
     <Border x:Name="ResultPanel" DockPanel.Dock="Bottom" IsVisible="False" CornerRadius="4" Padding="10,8" Margin="0,12,0,0">
       <ScrollViewer MaxHeight="140">
         <StackPanel Spacing="4">
@@ -48,29 +54,106 @@
       </ScrollViewer>
     </Border>
 
-    <ListBox x:Name="ThemeList">
-      <ListBox.ItemTemplate>
-        <DataTemplate x:DataType="views:ThemeRow">
-          <Grid ColumnDefinitions="*,Auto,Auto" Margin="0,2">
-            <StackPanel Grid.Column="0" VerticalAlignment="Center" Margin="0,0,8,0">
-              <TextBlock Text="{Binding Name}" FontWeight="Bold" TextTrimming="CharacterEllipsis" />
-              <TextBlock Text="{Binding Details}" FontSize="11" TextTrimming="CharacterEllipsis"
-                         Foreground="{DynamicResource SystemControlForegroundBaseMediumBrush}" />
-              <TextBlock Text="{Binding Description}" FontSize="11" TextWrapping="Wrap"
-                         IsVisible="{Binding Description, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
+    <TabControl x:Name="Tabs" Padding="0,8,0,0" SelectionChanged="Tabs_SelectionChanged">
+
+      <TabItem Header="Installed">
+        <ListBox x:Name="ThemeList">
+          <ListBox.ItemTemplate>
+            <DataTemplate x:DataType="views:ThemeRow">
+              <Grid ColumnDefinitions="*,Auto,Auto" Margin="0,2">
+                <StackPanel Grid.Column="0" VerticalAlignment="Center" Margin="0,0,8,0">
+                  <TextBlock Text="{Binding Name}" FontWeight="Bold" TextTrimming="CharacterEllipsis" />
+                  <TextBlock Text="{Binding Details}" FontSize="11" TextTrimming="CharacterEllipsis"
+                             Foreground="{DynamicResource SystemControlForegroundBaseMediumBrush}" />
+                  <TextBlock Text="{Binding Description}" FontSize="11" TextWrapping="Wrap"
+                             IsVisible="{Binding Description, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
+                </StackPanel>
+                <Panel Grid.Column="1" VerticalAlignment="Center">
+                  <TextBlock Text="In use" FontSize="12" Margin="6,3" VerticalAlignment="Center" IsVisible="{Binding InUse}" />
+                  <Button Content="Use" Padding="6,3" Click="Use_Click" IsVisible="{Binding !InUse}"
+                          AutomationProperties.Name="{Binding UseLabel}" />
+                </Panel>
+                <Button Grid.Column="2" Content="Remove…" Padding="6,3" Margin="4,0,0,0" VerticalAlignment="Center"
+                        Click="Remove_Click" IsVisible="{Binding CanRemove}"
+                        AutomationProperties.Name="{Binding RemoveLabel}" />
+              </Grid>
+            </DataTemplate>
+          </ListBox.ItemTemplate>
+        </ListBox>
+      </TabItem>
+
+      <!-- The themes repository (issue #564). Nothing is downloaded until this tab is opened. -->
+      <TabItem x:Name="BrowseTab" Header="Browse">
+        <DockPanel>
+          <TextBlock x:Name="LeftOutText" DockPanel.Dock="Bottom" IsVisible="False" FontSize="11" TextWrapping="Wrap" Margin="0,8,0,0"
+                     Foreground="{DynamicResource SystemControlForegroundBaseMediumBrush}" />
+          <Panel>
+            <StackPanel x:Name="LoadingPanel" IsVisible="False" Spacing="12" VerticalAlignment="Center" HorizontalAlignment="Center">
+              <TextBlock Text="Getting the themes from GitHub…" HorizontalAlignment="Center" />
+              <ProgressBar IsIndeterminate="{Binding #LoadingPanel.IsVisible}" Width="200" />
             </StackPanel>
-            <Panel Grid.Column="1" VerticalAlignment="Center">
-              <TextBlock Text="In use" FontSize="12" Margin="6,3" VerticalAlignment="Center" IsVisible="{Binding InUse}" />
-              <Button Content="Use" Padding="6,3" Click="Use_Click" IsVisible="{Binding !InUse}"
-                      AutomationProperties.Name="{Binding UseLabel}" />
-            </Panel>
-            <Button Grid.Column="2" Content="Remove…" Padding="6,3" Margin="4,0,0,0" VerticalAlignment="Center"
-                    Click="Remove_Click" IsVisible="{Binding CanRemove}"
-                    AutomationProperties.Name="{Binding RemoveLabel}" />
-          </Grid>
-        </DataTemplate>
-      </ListBox.ItemTemplate>
-    </ListBox>
+            <StackPanel x:Name="FailedPanel" IsVisible="False" Spacing="12" VerticalAlignment="Center" HorizontalAlignment="Center">
+              <TextBlock Text="The themes couldn't be downloaded." FontWeight="Bold" TextWrapping="Wrap" TextAlignment="Center" />
+              <SelectableTextBlock x:Name="FailedText" FontSize="12" TextWrapping="Wrap" TextAlignment="Center" />
+              <Button x:Name="TryAgainButton" Content="Try Again" HorizontalAlignment="Center" Click="TryAgain_Click" />
+            </StackPanel>
+            <ListBox x:Name="BrowseList" IsVisible="False">
+              <ListBox.ItemTemplate>
+                <DataTemplate x:DataType="views:BrowseRow">
+                  <Grid ColumnDefinitions="*,Auto,Auto" Margin="0,2">
+                    <StackPanel Grid.Column="0" VerticalAlignment="Center" Margin="0,0,8,0">
+                      <TextBlock Text="{Binding Name}" FontWeight="Bold" TextTrimming="CharacterEllipsis" />
+                      <TextBlock Text="{Binding Details}" FontSize="11" TextTrimming="CharacterEllipsis"
+                                 Foreground="{DynamicResource SystemControlForegroundBaseMediumBrush}" />
+                      <TextBlock Text="{Binding Description}" FontSize="11" TextWrapping="Wrap"
+                                 IsVisible="{Binding Description, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
+                      <ItemsControl ItemsSource="{Binding Previews}" Margin="0,5,0,1">
+                        <ItemsControl.ItemsPanel>
+                          <ItemsPanelTemplate>
+                            <StackPanel Orientation="Horizontal" Spacing="8" />
+                          </ItemsPanelTemplate>
+                        </ItemsControl.ItemsPanel>
+                        <ItemsControl.ItemTemplate>
+                          <DataTemplate x:DataType="views:VariantPreview">
+                            <Border BorderThickness="1" CornerRadius="3" ClipToBounds="True" ToolTip.Tip="{Binding Label}"
+                                    BorderBrush="{DynamicResource SystemControlForegroundBaseMediumBrush}">
+                              <ItemsControl ItemsSource="{Binding Colours}">
+                                <ItemsControl.ItemsPanel>
+                                  <ItemsPanelTemplate>
+                                    <StackPanel Orientation="Horizontal" />
+                                  </ItemsPanelTemplate>
+                                </ItemsControl.ItemsPanel>
+                                <ItemsControl.ItemTemplate>
+                                  <DataTemplate x:DataType="IBrush">
+                                    <Border Width="20" Height="14" Background="{Binding}" />
+                                  </DataTemplate>
+                                </ItemsControl.ItemTemplate>
+                              </ItemsControl>
+                            </Border>
+                          </DataTemplate>
+                        </ItemsControl.ItemTemplate>
+                      </ItemsControl>
+                    </StackPanel>
+                    <Button Grid.Column="1" Content="Update…" Padding="6,3" Margin="0,0,4,0" VerticalAlignment="Center"
+                            Click="Install_Click" IsVisible="{Binding CanUpdate}"
+                            ToolTip.Tip="The themes repository's copy differs from the installed one"
+                            AutomationProperties.Name="{Binding UpdateLabel}" />
+                    <Panel Grid.Column="2" VerticalAlignment="Center">
+                      <Button Content="Install" Padding="6,3" Click="Install_Click" IsVisible="{Binding CanInstall}"
+                              AutomationProperties.Name="{Binding InstallLabel}" />
+                      <Button Content="Use" Padding="6,3" Click="Use_Click" IsVisible="{Binding CanUse}"
+                              AutomationProperties.Name="{Binding UseLabel}" />
+                      <TextBlock Text="In use" FontSize="12" Margin="6,3" VerticalAlignment="Center" IsVisible="{Binding InUse}" />
+                    </Panel>
+                  </Grid>
+                </DataTemplate>
+              </ListBox.ItemTemplate>
+            </ListBox>
+          </Panel>
+        </DockPanel>
+      </TabItem>
+
+    </TabControl>
 
   </DockPanel>
 </Window>

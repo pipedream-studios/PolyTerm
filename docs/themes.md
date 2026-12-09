@@ -34,8 +34,21 @@ the built-in ones, by name, and go through the same loader and checks.
 | Linux | `~/.config/PolyTerm/themes` |
 
 **View → Theme → Manage Themes…** (also in the command palette) lists every theme, switches between
-them, imports one from a zip file and removes installed ones. Nothing needs a restart. Browsing a themes
-repository from there is planned ([#527](https://github.com/pipedream-studios/PolyTerm/issues/527)).
+them, installs one from the themes repository or a zip file, and removes installed ones. Nothing needs a
+restart.
+
+**The Browse tab** lists the themes in
+[PolyTerm-Themes](https://github.com/pipedream-studios/PolyTerm-Themes), with a strip of each variant's
+main colours: window, toolbar, dividers, accent and secondary text.
+
+- Opening the tab downloads the repository's zip from GitHub. PolyTerm doesn't contact GitHub for themes
+  at any other time. The download is kept in memory until the window closes, and is limited to 16 MiB and
+  30 seconds.
+- **Install** doesn't switch to the theme. The button then becomes **Use**.
+- **Update…** is offered when the installed theme's files differ from the repository's, and asks before
+  replacing them. Files are compared, not versions, so it is also offered for a theme you have changed
+  yourself. Nothing updates by itself.
+- A theme this version can't use isn't listed. The tab says how many there are, and the log says why.
 
 **Import from Zip…** takes a zip of up to 16 MiB with one theme in it. `theme.json` is at the top of the
 zip or in a folder there, with any `icons.json` beside it. Only those two files are read. The window says

@@ -30,30 +30,66 @@ internal sealed record ThemePackage(
         try
         {
             using var archive = OpenZip(ReadZip(zip));
-            var themeEntry = FindTheme(archive);
-            var themeFile = Read(themeEntry, ThemeLoader.MaxFileBytes);
-
-            var iconsPath = themeEntry.FullName[..^InstalledThemes.ThemeFile.Length] + InstalledThemes.IconsFile;
-            ReadOnlyMemory<byte>? iconsFile = null;
-            var theme = ThemeLoader.Load(AsStream(themeFile), source, () =>
-            {
-                if (archive.Entries.FirstOrDefault(e => e.FullName == iconsPath) is not { } entry) return null;
-                iconsFile = Read(entry, IconSetLoader.MaxFileBytes);
-                return AsStream(iconsFile.Value);
-            }, IconLibrary.BuiltIn, baseColors, problems);
-
-            if (theme is not null && InstalledThemes.WhyNotAnId(theme.Id) is { } reason)
-            {
-                problems.LogWarning("Theme {Source} was rejected: its ID is \"{Id}\", and {Reason}", source, theme.Id, reason);
-                theme = null;
-            }
-            return new ThemePackage(theme, themeFile, iconsFile, problems.Problems);
+            return Read(archive, FindTheme(archive), source, baseColors, problems);
         }
         catch (Exception ex)
         {
-            problems.LogWarning("Theme {Source} was rejected: {Reason}", source, ex.Message);
-            return new ThemePackage(null, default, null, problems.Problems);
+            return Refused(source, ex.Message, problems);
         }
+    }
+
+    /// <summary>
+    /// Reads every theme in the themes repository's own zip (issue #564), where they are at
+    /// <c>&lt;top folder&gt;/themes/&lt;id&gt;/</c>. One that can't be used is in the list too, without its
+    /// <see cref="Theme"/>. UI thread only, as the loader is.
+    /// </summary>
+    /// <exception cref="InvalidDataException">It isn't a zip file, or it has no themes.</exception>
+    public static IReadOnlyList<ThemePackage> ReadRepository(byte[] zip, ThemeBase baseColors, ILogger logger)
+    {
+        using var archive = OpenZip(zip);
+        var packages = new List<ThemePackage>();
+        foreach (var entry in archive.Entries)
+        {
+            if (entry.FullName.Split('/') is not [_, "themes", var folder, InstalledThemes.ThemeFile]) continue;
+            var problems = new ProblemLogger(logger);
+            try
+            {
+                var package = Read(archive, entry, folder, baseColors, problems);
+                // Folders are unique, so this also keeps two themes from having the same ID.
+                packages.Add(package.Theme is { } theme && theme.Id != folder
+                    ? Refused(folder, $"its ID is \"{theme.Id}\", which isn't its folder's name", problems)
+                    : package);
+            }
+            catch (Exception ex)
+            {
+                packages.Add(Refused(folder, ex.Message, problems));
+            }
+        }
+        return packages.Count > 0 ? packages : throw new InvalidDataException("it has no themes");
+    }
+
+    private static ThemePackage Read(ZipArchive archive, ZipArchiveEntry themeEntry, string source, ThemeBase baseColors, ProblemLogger problems)
+    {
+        var themeFile = Read(themeEntry, ThemeLoader.MaxFileBytes);
+
+        var iconsPath = themeEntry.FullName[..^InstalledThemes.ThemeFile.Length] + InstalledThemes.IconsFile;
+        ReadOnlyMemory<byte>? iconsFile = null;
+        var theme = ThemeLoader.Load(AsStream(themeFile), source, () =>
+        {
+            if (archive.Entries.FirstOrDefault(e => e.FullName == iconsPath) is not { } entry) return null;
+            iconsFile = Read(entry, IconSetLoader.MaxFileBytes);
+            return AsStream(iconsFile.Value);
+        }, IconLibrary.BuiltIn, baseColors, problems);
+
+        if (theme is not null && InstalledThemes.WhyNotAnId(theme.Id) is { } reason)
+            return Refused(source, $"its ID is \"{theme.Id}\", and {reason}", problems);
+        return new ThemePackage(theme, themeFile, iconsFile, problems.Problems);
+    }
+
+    private static ThemePackage Refused(string source, string reason, ProblemLogger problems)
+    {
+        problems.LogWarning("Theme {Source} was rejected: {Reason}", source, reason);
+        return new ThemePackage(null, default, null, problems.Problems);
     }
 
     /// <summary>The one <c>theme.json</c>, at the top of the zip or in a folder there, which is how most tools zip a folder.</summary>
@@ -102,7 +138,9 @@ internal sealed record ThemePackage(
         try
         {
             using var stream = entry.Open();
-            return DataFile.ReadCapped(stream, maxBytes);
+            // A copy of its own size: what ReadCapped returns holds on to a buffer as large as the limit, which
+            // adds up over a repository's worth of themes.
+            return DataFile.ReadCapped(stream, maxBytes).ToArray();
         }
         catch (Exception ex)
         {
