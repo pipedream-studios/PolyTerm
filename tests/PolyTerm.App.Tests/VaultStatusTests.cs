@@ -576,7 +576,10 @@ public sealed class VaultStatusTests
 
                 ctx.Response.StatusCode = status;
                 var bytes = Encoding.UTF8.GetBytes(response);
-                await ctx.Response.OutputStream.WriteAsync(bytes, _cts.Token).ConfigureAwait(false);
+                // Content-Length, and no zero-length write: see FakeVaultwardenServer.RespondAsync (issue #584).
+                ctx.Response.ContentLength64 = bytes.Length;
+                if (bytes.Length > 0)
+                    await ctx.Response.OutputStream.WriteAsync(bytes, _cts.Token).ConfigureAwait(false);
                 ctx.Response.Close();
             }
         }
