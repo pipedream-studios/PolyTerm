@@ -35,6 +35,12 @@ public interface IFramebufferChannel
     ValueTask SendKeyAsync(KeyEvent e, CancellationToken ct = default);
 
     /// <summary>
+    /// Synchronizes the remote desktop's lock-key toggle states (CapsLock, NumLock, ScrollLock) with the
+    /// local computer. Protocols that don't have a synchronize message ignore this.
+    /// </summary>
+    ValueTask SyncLockKeysAsync(LockKeys locks, CancellationToken ct = default) => ValueTask.CompletedTask;
+
+    /// <summary>
     /// Sends the Ctrl+Alt+Del key combination to the remote desktop. Physical Ctrl+Alt+Del can never
     /// reach this (or any) app — the local OS intercepts it before any application sees it — so this
     /// exists as a dedicated action rather than something reachable via <see cref="SendKeyAsync"/>

@@ -115,7 +115,7 @@ public sealed class FramebufferSurfaceScancodeTests
     }
 
     [AvaloniaFact]
-    public void WindowsAltGr_SendsModifiersAndPhysicalKey()
+    public void WindowsAltGr_DropsSyntheticLeftCtrl_AndSendsRightAltAndPhysicalKey()
     {
         var shown = Show(KeyboardHost.Windows);
         var altGr = RawInputModifiers.Control | RawInputModifiers.Alt;
@@ -125,13 +125,171 @@ public sealed class FramebufferSurfaceScancodeTests
         shown.Window.KeyPress(Key.E, altGr, PhysicalKey.E, "€");
         shown.Window.KeyTextInput("€");
         shown.Window.KeyRelease(Key.E, altGr, PhysicalKey.E, "€");
+        shown.Window.KeyRelease(Key.LeftCtrl, RawInputModifiers.Alt, PhysicalKey.ControlLeft, null);
+        shown.Window.KeyRelease(Key.RightAlt, RawInputModifiers.None, PhysicalKey.AltRight, null);
+
+        shown.Channel.Sent.Should().Equal(
+            "press Alt_R", "press key E 'e'", "release key E 'e'", "release Alt_R");
+        shown.Window.Close();
+    }
+
+    [AvaloniaFact]
+    public void WindowsAltGr_AutoRepeatAndReverseRelease_NeverSendsControl()
+    {
+        var shown = Show(KeyboardHost.Windows);
+        var altGr = RawInputModifiers.Control | RawInputModifiers.Alt;
+
+        shown.Window.KeyPress(Key.LeftCtrl, RawInputModifiers.Control, PhysicalKey.ControlLeft, null);
+        shown.Window.KeyPress(Key.RightAlt, altGr, PhysicalKey.AltRight, null);
+        // Holding AltGr long enough on Windows auto-repeats synthetic LeftCtrl before RightAlt.
+        shown.Window.KeyPress(Key.LeftCtrl, altGr, PhysicalKey.ControlLeft, null);
+        shown.Window.KeyPress(Key.E, altGr, PhysicalKey.E, "€");
+        shown.Window.KeyRelease(Key.E, altGr, PhysicalKey.E, "€");
         shown.Window.KeyRelease(Key.RightAlt, RawInputModifiers.Control, PhysicalKey.AltRight, null);
         shown.Window.KeyRelease(Key.LeftCtrl, RawInputModifiers.None, PhysicalKey.ControlLeft, null);
 
         shown.Channel.Sent.Should().Equal(
-            "press Control_L", "press Alt_R", "press key E 'e'", "release key E 'e'",
-            "release Alt_R", "release Control_L");
+            "press Alt_R", "press key E 'e'", "release key E 'e'", "release Alt_R");
         shown.Window.Close();
+    }
+
+    [AvaloniaFact]
+    public void WindowsCtrlShortcutsAndTap_StillSendLeftCtrlInOrder()
+    {
+        var shown = Show(KeyboardHost.Windows);
+
+        // Ctrl+C
+        shown.Window.KeyPress(Key.LeftCtrl, RawInputModifiers.Control, PhysicalKey.ControlLeft, null);
+        shown.Window.KeyPress(Key.C, RawInputModifiers.Control, PhysicalKey.C, null);
+        shown.Window.KeyRelease(Key.C, RawInputModifiers.Control, PhysicalKey.C, null);
+        shown.Window.KeyRelease(Key.LeftCtrl, RawInputModifiers.None, PhysicalKey.ControlLeft, null);
+
+        // Ctrl+Shift+A
+        shown.Window.KeyPress(Key.LeftCtrl, RawInputModifiers.Control, PhysicalKey.ControlLeft, null);
+        shown.Window.KeyPress(Key.LeftShift, RawInputModifiers.Control | RawInputModifiers.Shift, PhysicalKey.ShiftLeft, null);
+        shown.Window.KeyPress(Key.A, RawInputModifiers.Control | RawInputModifiers.Shift, PhysicalKey.A, null);
+        shown.Window.KeyRelease(Key.A, RawInputModifiers.Control | RawInputModifiers.Shift, PhysicalKey.A, null);
+        shown.Window.KeyRelease(Key.LeftShift, RawInputModifiers.Control, PhysicalKey.ShiftLeft, null);
+        shown.Window.KeyRelease(Key.LeftCtrl, RawInputModifiers.None, PhysicalKey.ControlLeft, null);
+
+        // Tapping LeftCtrl on its own
+        shown.Window.KeyPress(Key.LeftCtrl, RawInputModifiers.Control, PhysicalKey.ControlLeft, null);
+        shown.Window.KeyRelease(Key.LeftCtrl, RawInputModifiers.None, PhysicalKey.ControlLeft, null);
+
+        shown.Channel.Sent.Should().Equal(
+            "press Control_L", "press key C 'c'", "release key C 'c'", "release Control_L",
+            "press Control_L", "press Shift_L", "press key A 'A'", "release key A 'A'", "release Shift_L", "release Control_L",
+            "press Control_L", "release Control_L");
+        shown.Window.Close();
+    }
+
+    [AvaloniaFact]
+    public void WindowsCtrlClick_FlushesLeftCtrlBeforeClick()
+    {
+        var shown = Show(KeyboardHost.Windows);
+        shown.Window.KeyPress(Key.LeftCtrl, RawInputModifiers.Control, PhysicalKey.ControlLeft, null);
+
+        var middle = new Avalonia.Point(50, 50);
+        shown.Window.MouseDown(middle, MouseButton.Left, RawInputModifiers.Control);
+        shown.Window.MouseUp(middle, MouseButton.Left, RawInputModifiers.Control);
+        shown.Window.KeyRelease(Key.LeftCtrl, RawInputModifiers.None, PhysicalKey.ControlLeft, null);
+
+        shown.Channel.SentExceptMoves.Should().Equal(
+            "press Control_L", "press Left", "release Left", "release Control_L");
+        shown.Window.Close();
+    }
+
+    [AvaloniaFact]
+    public void LinuxDeadKeySequenceFilteredByX11_SynthesizesPhysicalPressAndReleaseOnKeyUp()
+    {
+        var shown = Show(KeyboardHost.Linux);
+
+        // Avalonia's X11 XFilterEvent swallows KeyPress for dead_acute (Equal) and the completing E,
+        // letting KeyRelease through and raising OnTextInput for the composed character.
+        shown.Window.KeyRelease(Key.None, RawInputModifiers.None, PhysicalKey.Equal, null);
+        shown.Window.KeyPress(Key.None, RawInputModifiers.None, PhysicalKey.None, null);
+        shown.Window.KeyTextInput("é");
+        shown.Window.KeyRelease(Key.E, RawInputModifiers.None, PhysicalKey.E, "e");
+
+        shown.Channel.Sent.Should().Equal(
+            "press key Equal '='", "release key Equal '='",
+            "press key E 'e'", "release key E 'e'");
+        shown.Window.Close();
+    }
+
+    [AvaloniaFact]
+    public void LinuxShiftedDeadKey_PreservesShiftAroundSynthesizedPhysicalKey()
+    {
+        var shown = Show(KeyboardHost.Linux);
+
+        shown.Window.KeyPress(Key.LeftShift, RawInputModifiers.Shift, PhysicalKey.ShiftLeft, null);
+        shown.Window.KeyRelease(Key.None, RawInputModifiers.Shift, PhysicalKey.Equal, null);
+        shown.Window.KeyRelease(Key.LeftShift, RawInputModifiers.None, PhysicalKey.ShiftLeft, null);
+        shown.Window.KeyTextInput("è");
+        shown.Window.KeyRelease(Key.E, RawInputModifiers.None, PhysicalKey.E, "e");
+
+        shown.Channel.Sent.Should().Equal(
+            "press Shift_L",
+            "press key Equal '+'", "release key Equal '+'",
+            "release Shift_L",
+            "press key E 'e'", "release key E 'e'");
+        shown.Window.Close();
+    }
+
+    [AvaloniaFact]
+    public void LinuxUnheldKeyUpWithControlHeld_DoesNotSynthesizeTap()
+    {
+        var shown = Show(KeyboardHost.Linux);
+
+        shown.Window.KeyRelease(Key.K, RawInputModifiers.Control, PhysicalKey.K, "k");
+
+        shown.Channel.Sent.Should().BeEmpty();
+        shown.Window.Close();
+    }
+
+    [AvaloniaFact]
+    public void LockKeys_SyncOnFocusAndBeforeFirstKey_NotOnEveryKey_AndNotBeforeLockKeyItself()
+    {
+        var (window, surface, channel, other) = FramebufferSurfaceInputTests.Show(FramebufferKeyboardMode.Scancode);
+        surface.KeyboardHost = KeyboardHost.Windows;
+        var currentLocks = LockKeys.NumLock;
+        surface.ReadLocalLockKeys = () => currentLocks;
+        channel.SyncedLocks.Clear();
+
+        // First key after focus syncs once; second key doesn't spam sync.
+        window.KeyPress(Key.NumPad1, RawInputModifiers.None, PhysicalKey.NumPad1, "1");
+        window.KeyRelease(Key.NumPad1, RawInputModifiers.None, PhysicalKey.NumPad1, "1");
+        window.KeyPress(Key.NumPad2, RawInputModifiers.None, PhysicalKey.NumPad2, "2");
+        window.KeyRelease(Key.NumPad2, RawInputModifiers.None, PhysicalKey.NumPad2, "2");
+        channel.SyncedLocks.Should().Equal(LockKeys.NumLock);
+
+        // Toggling CapsLock while unfocused and returning syncs the new state on focus.
+        other.Focus();
+        currentLocks = LockKeys.NumLock | LockKeys.CapsLock;
+        surface.Focus();
+        channel.SyncedLocks.Should().Equal(LockKeys.NumLock, LockKeys.NumLock | LockKeys.CapsLock);
+
+        // Pressing NumLock right after focus must not sync again right before the key itself.
+        window.KeyPress(Key.NumLock, RawInputModifiers.None, PhysicalKey.NumLock, null);
+        window.KeyRelease(Key.NumLock, RawInputModifiers.None, PhysicalKey.NumLock, null);
+        channel.SyncedLocks.Should().Equal(LockKeys.NumLock, LockKeys.NumLock | LockKeys.CapsLock);
+        window.Close();
+    }
+
+    [AvaloniaFact]
+    public void LockKeys_SkippedWhenLocalStateCannotBeRead()
+    {
+        var (window, surface, channel, other) = FramebufferSurfaceInputTests.Show(FramebufferKeyboardMode.Scancode);
+        surface.ReadLocalLockKeys = () => null;
+        channel.SyncedLocks.Clear();
+
+        other.Focus();
+        surface.Focus();
+        window.KeyPress(Key.A, RawInputModifiers.None, PhysicalKey.A, "a");
+        window.KeyRelease(Key.A, RawInputModifiers.None, PhysicalKey.A, "a");
+
+        channel.SyncedLocks.Should().BeEmpty();
+        window.Close();
     }
 
     [AvaloniaTheory]

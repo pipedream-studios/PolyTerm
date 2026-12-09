@@ -57,7 +57,11 @@ public sealed class FramebufferSurface : Control, IDisposable
 
     /// <summary>Whose keyboard rules to follow. Settable so tests can cover each from any OS.</summary>
     internal KeyboardHost KeyboardHost { get; set; } = CharacterKeys.CurrentHost;
+    /// <summary>Reads the local lock-key toggle states for RDP synchronize events. Settable for tests.</summary>
+    internal Func<LockKeys?> ReadLocalLockKeys { get; set; } = LocalLockKeys.Read;
     private bool IsScancodeMode => _attachedChannel?.KeyboardMode == FramebufferKeyboardMode.Scancode;
+    private bool _lockKeysSyncPending = true;
+    private bool _altGrCtrlSuppressed;
     private (int X, int Y) _lastRemotePointer;
     private WindowBase? _window;
     private FramebufferTextInputClient? _textInputClient;
@@ -163,18 +167,35 @@ public sealed class FramebufferSurface : Control, IDisposable
     {
         base.OnGotFocus(e);
         SendLocalClipboard();
+        _lockKeysSyncPending = true;
+        SyncLockKeys();
     }
 
-    private void OnWindowActivated(object? sender, EventArgs e) => SendLocalClipboard();
+    private void OnWindowActivated(object? sender, EventArgs e)
+    {
+        SendLocalClipboard();
+        _lockKeysSyncPending = true;
+        if (IsFocused) SyncLockKeys();
+    }
+
+    private void SyncLockKeys()
+    {
+        var channel = _attachedChannel;
+        if (channel is null || ReadLocalLockKeys() is not { } locks) return;
+        _ = channel.SyncLockKeysAsync(locks).AsTask();
+    }
 
     private void Reattach(IFramebufferChannel? channel)
     {
         ReleaseHeldInput(); // to the old channel, which is the one that saw the presses
         Detach();
         _attachedChannel = channel;
+        _lockKeysSyncPending = true;
         if (channel is null) return;
         channel.RegionUpdated += OnRegionUpdated;
         PaintCurrentFrame(channel); // after subscribing, so no update can fall between the two
+        if (IsFocused && _window is { IsActive: true })
+            SyncLockKeys();
     }
 
     /// <summary>
@@ -383,6 +404,15 @@ public sealed class FramebufferSurface : Control, IDisposable
     {
         base.OnKeyDown(e);
         var key = ResolveKey(e);
+        if (_lockKeysSyncPending)
+        {
+            _lockKeysSyncPending = false;
+            // Don't sync right before a lock key itself: the local OS has already toggled it, so
+            // syncing first and then forwarding the press would flip the remote twice.
+            if (key is not (Key.CapsLock or Key.NumLock or Key.Scroll))
+                SyncLockKeys();
+        }
+
         // Not for a modifier's own press: X11 reports the state from before it, so it'd look unheld.
         // This runs for every other key, mapped or not, ahead of any text it goes on to type.
         var isModifier = HeldInput.ModifierFor(key) != KeyModifiers.None;
@@ -390,6 +420,34 @@ public sealed class FramebufferSurface : Control, IDisposable
         {
             ReleaseStaleModifiers(e.KeyModifiers);
             _held.UseHeldBack();
+        }
+
+        // Windows reports AltGr as synthetic LeftCtrl followed immediately by RightAlt. Holding back
+        // LeftCtrl in Scancode mode lets us discard it when RightAlt follows (so xrdp sees only AltGr,
+        // not Ctrl+AltGr), while flushing it ahead of any other key, modifier, or click (issue #402).
+        if (KeyboardHost == KeyboardHost.Windows && IsScancodeMode)
+        {
+            if (key == Key.LeftCtrl)
+            {
+                if (_attachedChannel is null) return;
+                if (_altGrCtrlSuppressed && _held.IsHeld(Key.RightAlt))
+                {
+                    e.Handled = true;
+                    return;
+                }
+                _altGrCtrlSuppressed = false;
+                _held.HoldBack(Key.LeftCtrl);
+                e.Handled = true;
+                return;
+            }
+            if (key == Key.RightAlt && _held.DiscardHeldBack(Key.LeftCtrl))
+            {
+                _altGrCtrlSuppressed = true;
+            }
+            else if (isModifier && key != Key.RightAlt)
+            {
+                PressHeldBackKeys();
+            }
         }
 
         if (!ControlKeyMap.ContainsKey(key))
@@ -413,12 +471,38 @@ public sealed class FramebufferSurface : Control, IDisposable
     {
         base.OnKeyUp(e);
         var key = ResolveKey(e);
-        if (ReleaseCharacterKey(e.PhysicalKey, e.KeyModifiers))
+        if (key == Key.LeftCtrl && _altGrCtrlSuppressed)
+        {
+            _altGrCtrlSuppressed = false;
             e.Handled = true;
+            return;
+        }
+
+        if (ReleaseCharacterKey(e.PhysicalKey, e.KeyModifiers))
+        {
+            e.Handled = true;
+        }
+        else if (KeyboardHost == KeyboardHost.Linux && IsScancodeMode
+                 && !ControlKeyMap.ContainsKey(key)
+                 && CharacterKeys.All.Contains(e.PhysicalKey)
+                 && e.KeyModifiers is KeyModifiers.None or KeyModifiers.Shift)
+        {
+            // Avalonia's X11 event loop passes KeyPress through XFilterEvent, which consumes dead keys
+            // and their completing key before OnKeyDown ever fires; KeyRelease is not filtered, so
+            // synthesize a press+release for the physical key here (issue #402).
+            if (_lockKeysSyncPending)
+            {
+                _lockKeysSyncPending = false;
+                SyncLockKeys();
+            }
+            ReleaseStaleModifiers(e.KeyModifiers);
+            TapFilteredCharacterKey(e);
+        }
+
         if (_held.ReleaseHeldBack(key) is { } tapped)
         {
             e.Handled = true;
-            if (tapped) // Option on its own, which the remote gets as a tap of Alt
+            if (tapped) // Option on its own, or LeftCtrl on its own (Windows Scancode mode)
             {
                 SendControlKey(key, e.KeyModifiers, KeyEventKind.Press, e);
                 SendControlKey(key, e.KeyModifiers, KeyEventKind.Release, e);
@@ -513,6 +597,17 @@ public sealed class FramebufferSurface : Control, IDisposable
         return true;
     }
 
+    private void TapFilteredCharacterKey(KeyEventArgs e)
+    {
+        var channel = _attachedChannel;
+        if (channel is null || IsAppShortcut(e.Key, e.KeyModifiers)) return;
+        var character = CharacterKeys.CharacterFor(e.Key, e.PhysicalKey, e.KeySymbol, e.KeyModifiers.HasFlag(KeyModifiers.Shift));
+        var symbol = character is { } c ? CharToKeySymbol(c) : "";
+        e.Handled = true;
+        SendCharacterKey(channel, e.PhysicalKey, symbol, KeyEventKind.Press, e.KeyModifiers);
+        SendCharacterKey(channel, e.PhysicalKey, symbol, KeyEventKind.Release, e.KeyModifiers);
+    }
+
     private static void SendCharacterKey(IFramebufferChannel channel, PhysicalKey key, string symbol,
         KeyEventKind kind, KeyModifiers modifiers) =>
         _ = channel.SendKeyAsync(new KeyEvent
@@ -537,6 +632,7 @@ public sealed class FramebufferSurface : Control, IDisposable
     /// <summary>Releases everything the remote still thinks is down, for when the real releases may not reach this surface.</summary>
     private void ReleaseHeldInput()
     {
+        _altGrCtrlSuppressed = false;
         ReleaseHeldButtons(); // buttons before keys, so a modified drag ends still modified
         ReleaseHeldCharacters(); // and character keys before the modifiers held with them
         ReleaseKeys(_held.TakeKeys());

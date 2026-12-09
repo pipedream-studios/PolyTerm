@@ -542,6 +542,13 @@ void prdp_send_unicode_key(prdp_handle* handle, int32_t down, uint16_t unicode_c
 	freerdp_input_send_unicode_keyboard_event(handle->context->input, flags, unicode_code_point);
 }
 
+void prdp_sync_lock_keys(prdp_handle* handle, uint32_t flags)
+{
+	if (handle == NULL || handle->context == NULL)
+		return;
+	freerdp_input_send_synchronize_event(handle->context->input, flags);
+}
+
 void prdp_set_clipboard_text(prdp_handle* handle, const uint8_t* data, int32_t length)
 {
 	if (handle == NULL || handle->context == NULL)

@@ -121,6 +121,9 @@ internal static partial class NativeMethods
     public static partial void prdp_send_unicode_key(nint handle, int down, ushort unicodeCodePoint);
 
     [LibraryImport(LibraryName)]
+    public static partial void prdp_sync_lock_keys(nint handle, uint flags);
+
+    [LibraryImport(LibraryName)]
     public static partial void prdp_set_clipboard_text(nint handle, byte[] data, int length);
 
     [LibraryImport(LibraryName)]

@@ -424,6 +424,13 @@ internal sealed class RdpFreerdpFramebufferChannel : IFramebufferChannel, IDispo
         return ValueTask.CompletedTask;
     }
 
+    public ValueTask SyncLockKeysAsync(LockKeys locks, CancellationToken ct = default)
+    {
+        if (_handle == 0) return ValueTask.CompletedTask;
+        NativeMethods.prdp_sync_lock_keys(_handle, (uint)locks);
+        return ValueTask.CompletedTask;
+    }
+
     /// <summary>
     /// Unlike RDP's own MSTSC ActiveX path (which has native SAS support via <c>AdvancedSettings2.SasSequence</c>),
     /// the FreeRDP client API this shim binds has no equivalent "send the real SAS" primitive exposed at

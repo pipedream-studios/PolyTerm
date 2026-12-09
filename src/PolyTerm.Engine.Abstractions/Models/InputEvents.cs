@@ -53,5 +53,18 @@ public enum FramebufferKeyboardMode
     Scancode = 1,
 }
 
+/// <summary>
+/// Lock-key toggle states synchronized with a remote desktop (matches MS-RDPBCGR
+/// <c>TS_SYNC_EVENT</c> / FreeRDP <c>KBD_SYNC_*</c> bit positions).
+/// </summary>
+[Flags]
+public enum LockKeys
+{
+    None       = 0,
+    ScrollLock = 1 << 0,
+    NumLock    = 1 << 1,
+    CapsLock   = 1 << 2,
+}
+
 /// <summary>Pixel format of framebuffer data delivered by an <see cref="IFramebufferChannel"/>.</summary>
 public enum FramebufferFormat { Bgra32, Rgba32, Rgb24 }

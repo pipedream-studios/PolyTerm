@@ -255,6 +255,7 @@ public sealed class FramebufferSurfaceInputTests
     internal sealed class RecordingChannel : IFramebufferChannel
     {
         public List<string> Sent { get; } = [];
+        public List<LockKeys> SyncedLocks { get; } = [];
         public IEnumerable<string> SentExceptMoves => Sent.Where(s => !s.StartsWith("move", StringComparison.Ordinal));
 
         public int Width => 100;
@@ -288,6 +289,11 @@ public sealed class FramebufferSurfaceInputTests
         }
 
         public ValueTask SendCtrlAltDeleteAsync(CancellationToken ct = default) => ValueTask.CompletedTask;
+        public ValueTask SyncLockKeysAsync(LockKeys locks, CancellationToken ct = default)
+        {
+            SyncedLocks.Add(locks);
+            return ValueTask.CompletedTask;
+        }
         public ValueTask<FramebufferResizeResult> ResizeAsync(int width, int height, CancellationToken ct = default) => ValueTask.FromResult(FramebufferResizeResult.RequestSent);
         public ValueTask SendClipboardAsync(ClipboardPayload payload, CancellationToken ct = default) => ValueTask.CompletedTask;
         public byte[]? CaptureSnapshot() => null;
