@@ -18,6 +18,13 @@ public interface IFramebufferChannel
     /// </summary>
     bool SharesClipboard { get; }
 
+    /// <summary>
+    /// How typed character keys should be sent to this channel (issue #402). Defaults to
+    /// <see cref="FramebufferKeyboardMode.Unicode"/>; RDP profiles can switch to
+    /// <see cref="FramebufferKeyboardMode.Scancode"/> so the remote layout interprets physical keys.
+    /// </summary>
+    FramebufferKeyboardMode KeyboardMode => FramebufferKeyboardMode.Unicode;
+
     /// <summary>Fires when the remote clipboard changes. Raised on an engine thread.</summary>
     event EventHandler<ClipboardPayload> ClipboardReceived;
 
@@ -26,6 +33,12 @@ public interface IFramebufferChannel
 
     /// <summary>Sends a key press/release event to the remote desktop.</summary>
     ValueTask SendKeyAsync(KeyEvent e, CancellationToken ct = default);
+
+    /// <summary>
+    /// Synchronizes the remote desktop's lock-key toggle states (CapsLock, NumLock, ScrollLock) with the
+    /// local computer. Protocols that don't have a synchronize message ignore this.
+    /// </summary>
+    ValueTask SyncLockKeysAsync(LockKeys locks, CancellationToken ct = default) => ValueTask.CompletedTask;
 
     /// <summary>
     /// Sends the Ctrl+Alt+Del key combination to the remote desktop. Physical Ctrl+Alt+Del can never

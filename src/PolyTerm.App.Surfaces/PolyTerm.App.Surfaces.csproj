@@ -2,6 +2,8 @@
   <PropertyGroup>
     <AssemblyName>PolyTerm.App.Surfaces</AssemblyName>
     <RootNamespace>PolyTerm.App.Surfaces</RootNamespace>
+    <!-- LibraryImport's source-generated marshalling (LocalLockKeys) needs this. -->
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
   </PropertyGroup>
 
   <ItemGroup>

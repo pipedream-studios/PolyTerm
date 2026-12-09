@@ -225,9 +225,10 @@ public sealed class FramebufferSurfaceInputTests
         window.Close();
     }
 
-    internal static (Window Window, FramebufferSurface Surface, RecordingChannel Channel, Button Other) Show()
+    internal static (Window Window, FramebufferSurface Surface, RecordingChannel Channel, Button Other) Show(
+        FramebufferKeyboardMode keyboardMode = FramebufferKeyboardMode.Unicode)
     {
-        var channel = new RecordingChannel();
+        var channel = new RecordingChannel { KeyboardMode = keyboardMode };
         var surface = new FramebufferSurface { Width = 100, Height = 100, Channel = channel };
         var other = new Button { Width = 100, Height = 20 };
         var window = new Window { Width = 100, Height = 120, Content = new StackPanel { Children = { surface, other } } };
@@ -254,6 +255,7 @@ public sealed class FramebufferSurfaceInputTests
     internal sealed class RecordingChannel : IFramebufferChannel
     {
         public List<string> Sent { get; } = [];
+        public List<LockKeys> SyncedLocks { get; } = [];
         public IEnumerable<string> SentExceptMoves => Sent.Where(s => !s.StartsWith("move", StringComparison.Ordinal));
 
         public int Width => 100;
@@ -261,6 +263,7 @@ public sealed class FramebufferSurfaceInputTests
         public FramebufferFormat Format => FramebufferFormat.Rgba32;
         public event EventHandler<FramebufferRegionUpdatedEventArgs>? RegionUpdated;
         public bool SharesClipboard => false;
+        public FramebufferKeyboardMode KeyboardMode { get; init; } = FramebufferKeyboardMode.Unicode;
         public event EventHandler<ClipboardPayload>? ClipboardReceived { add { } remove { } }
 
         public void PaintFrame() => RegionUpdated?.Invoke(this,
@@ -274,15 +277,23 @@ public sealed class FramebufferSurfaceInputTests
 
         public ValueTask SendKeyAsync(KeyEvent e, CancellationToken ct = default)
         {
-            // A character key sent as a key shows as its position and character, e.g. "press key C 'c'".
+            // A character key sent as a key shows as its position and character, e.g. "press key C 'c'",
+            // or just its position ("press key IntlBackslash") when there's no character (e.g. a dead key).
             var key = e.PhysicalKey is { } physical
-                ? $"key {physical} '{(char)int.Parse(e.KeySymbol, CultureInfo.InvariantCulture)}'"
+                ? string.IsNullOrEmpty(e.KeySymbol)
+                    ? $"key {physical}"
+                    : $"key {physical} '{(char)int.Parse(e.KeySymbol, CultureInfo.InvariantCulture)}'"
                 : e.KeySymbol;
             Sent.Add($"{e.Kind.ToString().ToLowerInvariant()} {key}");
             return ValueTask.CompletedTask;
         }
 
         public ValueTask SendCtrlAltDeleteAsync(CancellationToken ct = default) => ValueTask.CompletedTask;
+        public ValueTask SyncLockKeysAsync(LockKeys locks, CancellationToken ct = default)
+        {
+            SyncedLocks.Add(locks);
+            return ValueTask.CompletedTask;
+        }
         public ValueTask<FramebufferResizeResult> ResizeAsync(int width, int height, CancellationToken ct = default) => ValueTask.FromResult(FramebufferResizeResult.RequestSent);
         public ValueTask SendClipboardAsync(ClipboardPayload payload, CancellationToken ct = default) => ValueTask.CompletedTask;
         public byte[]? CaptureSnapshot() => null;

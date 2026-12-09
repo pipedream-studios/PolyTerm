@@ -176,6 +176,21 @@
                     ToolTip.Tip="Copy and paste text between this computer and the remote session. Turn it off to keep the two clipboards separate. Takes effect the next time you connect." />
 
           <StackPanel IsVisible="{Binding IsRdpSelected}">
+            <TextBlock Text="Keyboard Mode" FontSize="12"
+                       ToolTip.Tip="How typed keys are sent to the remote desktop. Unicode sends characters and works across layouts on Windows. Scancode sends physical key presses so the remote desktop's own layout interprets them — use this for non-ASCII characters or non-US layouts on xrdp. Takes effect the next time you connect." />
+            <ComboBox ItemsSource="{Binding KeyboardModeOptions}"
+                      SelectedItem="{Binding SelectedKeyboardMode}"
+                      HorizontalAlignment="Stretch"
+                      Margin="0,2,0,12"
+                      AutomationProperties.AutomationId="RdpKeyboardModeCombo"
+                      ToolTip.Tip="How typed keys are sent to the remote desktop. Unicode sends characters and works across layouts on Windows. Scancode sends physical key presses so the remote desktop's own layout interprets them — use this for non-ASCII characters or non-US layouts on xrdp. Takes effect the next time you connect.">
+              <ComboBox.ItemTemplate>
+                <DataTemplate x:DataType="vm:KeyboardModeItem">
+                  <TextBlock Text="{Binding DisplayName}" />
+                </DataTemplate>
+              </ComboBox.ItemTemplate>
+            </ComboBox>
+
             <TextBlock Text="Shared Folders" FontSize="12"
                        ToolTip.Tip="Local folders the remote session can open. Each one shows up there as a drive named '&lt;share name&gt; on &lt;this computer&gt;'. Share nothing to turn drive redirection off." />
             <TextBlock Text="No folders shared."

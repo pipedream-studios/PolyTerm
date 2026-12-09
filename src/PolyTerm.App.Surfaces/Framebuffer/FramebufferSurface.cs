@@ -57,16 +57,30 @@ public sealed class FramebufferSurface : Control, IDisposable
 
     /// <summary>Whose keyboard rules to follow. Settable so tests can cover each from any OS.</summary>
     internal KeyboardHost KeyboardHost { get; set; } = CharacterKeys.CurrentHost;
+    /// <summary>Reads the local lock-key toggle states for Scancode-mode RDP synchronize events. Settable for tests.</summary>
+    internal Func<LockKeys?> ReadLocalLockKeys { get; set; } = LocalLockKeys.Read;
+    /// <summary>Reads the current input event timestamp in milliseconds (Win32 GetMessageTime on Windows). Settable for tests.</summary>
+    internal Func<int> ReadMessageTime { get; set; } = LocalLockKeys.ReadMessageTime;
+    /// <summary>Reads currently held X11 dead keys for Linux Scancode rollover recovery. Settable for tests.</summary>
+    internal Func<IReadOnlyList<PhysicalKey>> ReadPressedDeadKeys { get; set; } = LocalLockKeys.ReadPressedDeadKeys;
+    private const uint AltGrMaxDeltaMs = 16;
+    private bool IsScancodeMode => _attachedChannel?.KeyboardMode == FramebufferKeyboardMode.Scancode;
+    private bool _lockKeysSyncPending = true;
+    private bool _lastKeyWasNumPad;
+    private bool _altGrCtrlSuppressed;
+    private int _heldBackCtrlTime;
+    private readonly HashSet<PhysicalKey> _tappedOnRollover = [];
     private (int X, int Y) _lastRemotePointer;
     private WindowBase? _window;
     private FramebufferTextInputClient? _textInputClient;
 
     static FramebufferSurface()
     {
-        // Only on macOS, where dead keys need it. Elsewhere it would also turn input methods on.
+        // Only on macOS in Unicode mode, where dead keys need local composition. Elsewhere it would
+        // turn input methods on; in Scancode mode dead keys are composed by the remote OS instead.
         TextInputMethodClientRequestedEvent.AddClassHandler<FramebufferSurface>((surface, e) =>
         {
-            if (surface.KeyboardHost == KeyboardHost.MacOS)
+            if (surface.KeyboardHost == KeyboardHost.MacOS && !surface.IsScancodeMode)
                 e.Client = surface._textInputClient ??= new FramebufferTextInputClient(surface);
         });
     }
@@ -161,18 +175,38 @@ public sealed class FramebufferSurface : Control, IDisposable
     {
         base.OnGotFocus(e);
         SendLocalClipboard();
+        _lockKeysSyncPending = true;
+        SyncLockKeys();
     }
 
-    private void OnWindowActivated(object? sender, EventArgs e) => SendLocalClipboard();
+    private void OnWindowActivated(object? sender, EventArgs e)
+    {
+        SendLocalClipboard();
+        _lockKeysSyncPending = true;
+        if (IsFocused) SyncLockKeys();
+    }
+
+    private void SyncLockKeys()
+    {
+        // Only sync in Scancode mode: in Unicode mode characters already carry their resolved case
+        // and numpad digits arrive as text, while turning remote CapsLock on causes xrdp to invert
+        // the case of Unicode letters (issue #402).
+        var channel = _attachedChannel;
+        if (channel is null || !IsScancodeMode || ReadLocalLockKeys() is not { } locks) return;
+        _ = channel.SyncLockKeysAsync(locks).AsTask();
+    }
 
     private void Reattach(IFramebufferChannel? channel)
     {
         ReleaseHeldInput(); // to the old channel, which is the one that saw the presses
         Detach();
         _attachedChannel = channel;
+        _lockKeysSyncPending = true;
         if (channel is null) return;
         channel.RegionUpdated += OnRegionUpdated;
         PaintCurrentFrame(channel); // after subscribing, so no update can fall between the two
+        if (IsFocused && _window is { IsActive: true })
+            SyncLockKeys();
     }
 
     /// <summary>
@@ -272,6 +306,10 @@ public sealed class FramebufferSurface : Control, IDisposable
     {
         base.OnPointerPressed(e);
         Focus();
+        // Clicking into a remote window (for example after an xrdp login dialog transitions into a
+        // fresh desktop session without PolyTerm ever losing focus) re-arms lock-key sync for the
+        // next keystroke.
+        _lockKeysSyncPending = true;
         ReleaseStaleModifiers(e.KeyModifiers); // first, or the remote reads the click as e.g. Super+click
         SendPointer(e.GetPosition(this), ToPointerButton(e.GetCurrentPoint(this).Properties.PointerUpdateKind), PointerEventKind.Press);
     }
@@ -362,6 +400,9 @@ public sealed class FramebufferSurface : Control, IDisposable
         var channel = _attachedChannel;
         if (channel is null || string.IsNullOrEmpty(e.Text)) return;
         e.Handled = true;
+        // In Scancode mode every character key goes through OnKeyDown/OnKeyUp as a physical key;
+        // ignore any text event an OS or IME still raises so characters aren't typed twice (issue #402).
+        if (channel.KeyboardMode == FramebufferKeyboardMode.Scancode) return;
         // The remote drops text while it holds Alt, which it does if Option was used for e.g. an arrow key.
         if (KeyboardHost == KeyboardHost.MacOS)
             ReleaseKeys(_held.HoldBackAgain(KeyModifiers.Alt));
@@ -377,54 +418,186 @@ public sealed class FramebufferSurface : Control, IDisposable
     protected override void OnKeyDown(KeyEventArgs e)
     {
         base.OnKeyDown(e);
+        var key = ResolveKey(e);
+        var isNumPadKey = IsNumPadKey(e.PhysicalKey);
+        if (_lockKeysSyncPending || (isNumPadKey && !_lastKeyWasNumPad))
+        {
+            _lockKeysSyncPending = false;
+            // Don't sync right before a lock key itself: the local OS has already toggled it, so
+            // syncing first and then forwarding the press would flip the remote twice.
+            if (key is not (Key.CapsLock or Key.NumLock or Key.Scroll))
+                SyncLockKeys();
+        }
+        _lastKeyWasNumPad = isNumPadKey;
+
         // Not for a modifier's own press: X11 reports the state from before it, so it'd look unheld.
         // This runs for every other key, mapped or not, ahead of any text it goes on to type.
-        var isModifier = HeldInput.ModifierFor(e.Key) != KeyModifiers.None;
+        var isModifier = HeldInput.ModifierFor(key) != KeyModifiers.None;
         if (!isModifier)
         {
             ReleaseStaleModifiers(e.KeyModifiers);
             _held.UseHeldBack();
         }
 
-        if (!ControlKeyMap.ContainsKey(e.Key))
+        // Windows reports AltGr as synthetic LeftCtrl followed immediately by RightAlt with the same
+        // Win32 message timestamp. Holding back LeftCtrl in Scancode mode lets us discard it when
+        // RightAlt arrives within the same tick (so xrdp sees only AltGr, not Ctrl+AltGr), while
+        // flushing Control_L for a real Ctrl+RightAlt shortcut, any other key, modifier, or click (issue #402).
+        if (KeyboardHost == KeyboardHost.Windows && IsScancodeMode)
+        {
+            if (key == Key.LeftCtrl)
+            {
+                if (_attachedChannel is null) return;
+                if (_altGrCtrlSuppressed && _held.IsHeld(Key.RightAlt))
+                {
+                    e.Handled = true;
+                    return;
+                }
+                _altGrCtrlSuppressed = false;
+                if (_held.IsHeld(Key.LeftCtrl))
+                {
+                    SendControlKey(key, e.KeyModifiers, KeyEventKind.Press, e);
+                    return;
+                }
+                if (!_held.IsHeldBack(Key.LeftCtrl))
+                    _heldBackCtrlTime = ReadMessageTime();
+                _held.HoldBack(Key.LeftCtrl);
+                e.Handled = true;
+                return;
+            }
+            if (key == Key.RightAlt)
+            {
+                if (unchecked((uint)(ReadMessageTime() - _heldBackCtrlTime)) <= AltGrMaxDeltaMs
+                    && _held.DiscardHeldBack(Key.LeftCtrl))
+                {
+                    _altGrCtrlSuppressed = true;
+                }
+                else
+                {
+                    PressHeldBackKeys();
+                }
+            }
+            else if (isModifier)
+            {
+                PressHeldBackKeys();
+            }
+        }
+
+        if (!ControlKeyMap.ContainsKey(key))
         {
             PressCharacterKey(e);
         }
-        else if (KeyboardHost == KeyboardHost.MacOS && e.Key is Key.LeftAlt or Key.RightAlt)
+        else if (KeyboardHost == KeyboardHost.MacOS && !IsScancodeMode && key is Key.LeftAlt or Key.RightAlt)
         {
             if (_attachedChannel is null) return;
-            _held.HoldBack(e.Key);
+            _held.HoldBack(key);
             e.Handled = true;
         }
         else
         {
+            if (KeyboardHost == KeyboardHost.Linux && IsScancodeMode
+                && key is Key.LeftShift or Key.RightShift or Key.RightAlt
+                && !_held.IsHeld(key))
+            {
+                // If an XFilterEvent-swallowed dead key is still physically down when Shift/AltGr
+                // goes down (for example dead '^' followed by Shift+E for 'Ê'), flush the dead key
+                // before pressing the modifier so the remote doesn't see a shifted dead key.
+                FlushHeldDeadKeys(PhysicalKey.None, e.KeyModifiers);
+            }
             if (!isModifier) PressHeldBackKeys(); // e.g. Option+Tab
-            SendControlKey(e.Key, e.KeyModifiers, KeyEventKind.Press, e);
+            SendControlKey(key, e.KeyModifiers, KeyEventKind.Press, e);
         }
     }
 
     protected override void OnKeyUp(KeyEventArgs e)
     {
         base.OnKeyUp(e);
-        if (ReleaseCharacterKey(e.PhysicalKey, e.KeyModifiers))
+        var key = ResolveKey(e);
+        if (key == Key.LeftCtrl && _altGrCtrlSuppressed)
+        {
+            _altGrCtrlSuppressed = false;
             e.Handled = true;
-        if (_held.ReleaseHeldBack(e.Key) is { } tapped)
+            return;
+        }
+
+        if (_tappedOnRollover.Remove(e.PhysicalKey))
         {
             e.Handled = true;
-            if (tapped) // Option on its own, which the remote gets as a tap of Alt
+            return;
+        }
+
+        if (KeyboardHost == KeyboardHost.Linux && IsScancodeMode
+            && key is Key.LeftShift or Key.RightShift or Key.RightAlt
+            && _held.IsHeld(key))
+        {
+            // If a shifted/AltGr dead key is still physically down when the modifier comes up
+            // (for example Shift+'=' for dead grave, releasing Shift before '='), flush the dead
+            // key while the modifier is still held on the remote.
+            FlushHeldDeadKeys(PhysicalKey.None, e.KeyModifiers);
+        }
+
+        if (ReleaseCharacterKey(e.PhysicalKey, e.KeyModifiers))
+        {
+            e.Handled = true;
+        }
+        else if (KeyboardHost == KeyboardHost.Linux && IsScancodeMode
+                 && !ControlKeyMap.ContainsKey(key)
+                 && CharacterKeys.All.Contains(e.PhysicalKey)
+                 && e.KeyModifiers is KeyModifiers.None or KeyModifiers.Shift)
+        {
+            // Avalonia's X11 event loop passes KeyPress through XFilterEvent, which consumes dead keys
+            // and their completing key before OnKeyDown ever fires; KeyRelease is not filtered, so
+            // flush any still-held filtered dead key first (preserving press order on rollover) and
+            // then synthesize a press+release for this key (issue #402).
+            if (_lockKeysSyncPending)
             {
-                SendControlKey(e.Key, e.KeyModifiers, KeyEventKind.Press, e);
-                SendControlKey(e.Key, e.KeyModifiers, KeyEventKind.Release, e);
+                _lockKeysSyncPending = false;
+                SyncLockKeys();
+            }
+            ReleaseStaleModifiers(e.KeyModifiers);
+            FlushHeldDeadKeys(e.PhysicalKey, e.KeyModifiers);
+            TapFilteredCharacterKey(e);
+        }
+
+        if (_held.ReleaseHeldBack(key) is { } tapped)
+        {
+            e.Handled = true;
+            if (tapped) // Option on its own, or LeftCtrl on its own (Windows Scancode mode)
+            {
+                SendControlKey(key, e.KeyModifiers, KeyEventKind.Press, e);
+                SendControlKey(key, e.KeyModifiers, KeyEventKind.Release, e);
             }
         }
         else
         {
-            SendControlKey(e.Key, e.KeyModifiers, KeyEventKind.Release, e);
+            SendControlKey(key, e.KeyModifiers, KeyEventKind.Release, e);
         }
         // macOS raises one key-up for a pair of modifier keys, once both are up, and names only the
         // last. With both Shifts down, for example, this is where the other one gets released.
-        if (HeldInput.ModifierFor(e.Key) != KeyModifiers.None)
+        if (HeldInput.ModifierFor(key) != KeyModifiers.None)
             ReleaseStaleModifiers(e.KeyModifiers);
+    }
+
+    /// <summary>
+    /// Resolves the logical key for <paramref name="e"/>. In Scancode mode, maps physical modifier keys
+    /// whose logical key is <see cref="Key.None"/> (such as Linux X11's <c>ISO_Level3_Shift</c> / AltGr)
+    /// so they still reach the remote as the corresponding modifier scancode.
+    /// </summary>
+    private Key ResolveKey(KeyEventArgs e)
+    {
+        if (e.Key != Key.None || !IsScancodeMode) return e.Key;
+        return e.PhysicalKey switch
+        {
+            PhysicalKey.AltLeft      => Key.LeftAlt,
+            PhysicalKey.AltRight     => Key.RightAlt,
+            PhysicalKey.ShiftLeft    => Key.LeftShift,
+            PhysicalKey.ShiftRight   => Key.RightShift,
+            PhysicalKey.ControlLeft  => Key.LeftCtrl,
+            PhysicalKey.ControlRight => Key.RightCtrl,
+            PhysicalKey.MetaLeft     => Key.LWin,
+            PhysicalKey.MetaRight    => Key.RWin,
+            _ => Key.None,
+        };
     }
 
     private void SendControlKey(Key key, KeyModifiers modifiers, KeyEventKind kind, RoutedEventArgs e)
@@ -439,22 +612,37 @@ public sealed class FramebufferSurface : Control, IDisposable
 
     // ─── Shortcuts on character keys (issue #398) ─────────────────────────────
 
-    /// <summary>Sends a character key as a key if it's part of a shortcut; otherwise leaves it to type its text.</summary>
+    /// <summary>
+    /// Sends a character key as a physical key when the channel is in Scancode mode (issue #402) or
+    /// when it's part of a shortcut in Unicode mode (issue #398); otherwise leaves it to type its text.
+    /// </summary>
     private void PressCharacterKey(KeyEventArgs e)
     {
         var channel = _attachedChannel;
         if (channel is null || IsAppShortcut(e.Key, e.KeyModifiers)) return;
-        if (!CharacterKeys.SendsAsKey(e.PhysicalKey, e.KeyModifiers, e.KeySymbol, KeyboardHost)
-            || CharacterKeys.CharacterFor(e.Key, e.PhysicalKey, e.KeySymbol, e.KeyModifiers.HasFlag(KeyModifiers.Shift)) is not { } character)
+
+        string keySymbol;
+        if (channel.KeyboardMode == FramebufferKeyboardMode.Scancode)
         {
-            // It types text now, e.g. auto-repeating after Ctrl came up, so it isn't down as a key any more.
-            ReleaseCharacterKey(e.PhysicalKey, e.KeyModifiers);
-            return;
+            if (!CharacterKeys.All.Contains(e.PhysicalKey)) return;
+            var character = CharacterKeys.CharacterFor(e.Key, e.PhysicalKey, e.KeySymbol, e.KeyModifiers.HasFlag(KeyModifiers.Shift));
+            keySymbol = character is { } c ? CharToKeySymbol(c) : "";
+        }
+        else
+        {
+            if (!CharacterKeys.SendsAsKey(e.PhysicalKey, e.KeyModifiers, e.KeySymbol, KeyboardHost)
+                || CharacterKeys.CharacterFor(e.Key, e.PhysicalKey, e.KeySymbol, e.KeyModifiers.HasFlag(KeyModifiers.Shift)) is not { } character)
+            {
+                // It types text now, e.g. auto-repeating after Ctrl came up, so it isn't down as a key any more.
+                ReleaseCharacterKey(e.PhysicalKey, e.KeyModifiers);
+                return;
+            }
+            keySymbol = CharToKeySymbol(character);
         }
 
         e.Handled = true;
         PressHeldBackKeys(); // Option is part of this shortcut, e.g. Ctrl+Option+T
-        var symbol = _held.PressCharacter(e.PhysicalKey, CharToKeySymbol(character));
+        var symbol = _held.PressCharacter(e.PhysicalKey, keySymbol);
         SendCharacterKey(channel, e.PhysicalKey, symbol, KeyEventKind.Press, e.KeyModifiers);
         // macOS may not report a key-up while Command is down, so the key is let go straight away.
         if (KeyboardHost == KeyboardHost.MacOS && e.KeyModifiers.HasFlag(KeyModifiers.Meta))
@@ -469,12 +657,43 @@ public sealed class FramebufferSurface : Control, IDisposable
         return true;
     }
 
+    private void FlushHeldDeadKeys(PhysicalKey excluding, KeyModifiers modifiers)
+    {
+        var channel = _attachedChannel;
+        if (channel is null) return;
+        foreach (var deadKey in ReadPressedDeadKeys())
+        {
+            if (deadKey == excluding || _held.IsCharacterHeld(deadKey) || !_tappedOnRollover.Add(deadKey))
+                continue;
+            var character = CharacterKeys.CharacterFor(Key.None, deadKey, null, modifiers.HasFlag(KeyModifiers.Shift));
+            var symbol = character is { } c ? CharToKeySymbol(c) : "";
+            SendCharacterKey(channel, deadKey, symbol, KeyEventKind.Press, modifiers);
+            SendCharacterKey(channel, deadKey, symbol, KeyEventKind.Release, modifiers);
+        }
+    }
+
+    private void TapFilteredCharacterKey(KeyEventArgs e)
+    {
+        var channel = _attachedChannel;
+        if (channel is null || IsAppShortcut(e.Key, e.KeyModifiers)) return;
+        var character = CharacterKeys.CharacterFor(e.Key, e.PhysicalKey, e.KeySymbol, e.KeyModifiers.HasFlag(KeyModifiers.Shift));
+        var symbol = character is { } c ? CharToKeySymbol(c) : "";
+        e.Handled = true;
+        SendCharacterKey(channel, e.PhysicalKey, symbol, KeyEventKind.Press, e.KeyModifiers);
+        SendCharacterKey(channel, e.PhysicalKey, symbol, KeyEventKind.Release, e.KeyModifiers);
+    }
+
     private static void SendCharacterKey(IFramebufferChannel channel, PhysicalKey key, string symbol,
         KeyEventKind kind, KeyModifiers modifiers) =>
         _ = channel.SendKeyAsync(new KeyEvent
         {
             KeySymbol = symbol, PhysicalKey = key.ToString(), Kind = kind, Modifiers = ToModifiers(modifiers),
         }).AsTask();
+
+    private static bool IsNumPadKey(PhysicalKey key) => key is
+        PhysicalKey.NumPad0 or PhysicalKey.NumPad1 or PhysicalKey.NumPad2 or PhysicalKey.NumPad3 or
+        PhysicalKey.NumPad4 or PhysicalKey.NumPad5 or PhysicalKey.NumPad6 or PhysicalKey.NumPad7 or
+        PhysicalKey.NumPad8 or PhysicalKey.NumPad9 or PhysicalKey.NumPadDecimal;
 
     /// <summary>PolyTerm's own window shortcuts (<c>MainWindow.OnKeyDown</c>), which keep working while a remote desktop has focus.</summary>
     private static bool IsAppShortcut(Key key, KeyModifiers modifiers) =>
@@ -493,6 +712,8 @@ public sealed class FramebufferSurface : Control, IDisposable
     /// <summary>Releases everything the remote still thinks is down, for when the real releases may not reach this surface.</summary>
     private void ReleaseHeldInput()
     {
+        _altGrCtrlSuppressed = false;
+        _tappedOnRollover.Clear();
         ReleaseHeldButtons(); // buttons before keys, so a modified drag ends still modified
         ReleaseHeldCharacters(); // and character keys before the modifiers held with them
         ReleaseKeys(_held.TakeKeys());

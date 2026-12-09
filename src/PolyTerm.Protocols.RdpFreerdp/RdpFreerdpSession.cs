@@ -91,7 +91,8 @@ internal sealed class RdpFreerdpSession : IProtocolSession
             // Before anything in FreeRDP runs, so nothing it logs goes straight to stdout (issue #355).
             if (_installLog)
                 FreeRdpLog.Install(_loggerFactory);
-            channel = new RdpFreerdpFramebufferChannel(_logger);
+            var keyboardMode = RdpKeyboardMode.FromSettings(_ctx.Profile.Settings);
+            channel = new RdpFreerdpFramebufferChannel(_logger, keyboardMode: keyboardMode);
             // Subscribed before connecting so a server disconnect arriving right after state=1 isn't missed.
             channel.Disconnected += OnChannelDisconnected;
             await _connectChannel(channel, host, port, username, password, domain, DefaultWidth, DefaultHeight,

@@ -58,6 +58,7 @@ internal sealed class RdpFreerdpFramebufferChannel : IFramebufferChannel, IDispo
     /// </summary>
     private readonly object _clipboardSendLock = new();
     private readonly ILogger _logger;
+    private readonly FramebufferKeyboardMode _keyboardMode;
     private nint _handle;
     private bool _shareClipboard;
     private int _width;
@@ -83,6 +84,8 @@ internal sealed class RdpFreerdpFramebufferChannel : IFramebufferChannel, IDispo
 
     public bool SharesClipboard => _shareClipboard;
 
+    public FramebufferKeyboardMode KeyboardMode => _keyboardMode;
+
     /// <summary>
     /// New text was copied on the remote (issue #389), with this platform's line endings. Raised on one
     /// of the shim's own threads, which <see cref="Dispose"/> waits for - so a handler must not block on
@@ -103,10 +106,12 @@ internal sealed class RdpFreerdpFramebufferChannel : IFramebufferChannel, IDispo
     /// </summary>
     internal Task Released => _released.Task;
 
-    public RdpFreerdpFramebufferChannel(ILogger? logger = null, TimeSpan? connectTimeout = null)
+    public RdpFreerdpFramebufferChannel(ILogger? logger = null, TimeSpan? connectTimeout = null,
+        FramebufferKeyboardMode keyboardMode = FramebufferKeyboardMode.Unicode)
     {
         _logger = logger ?? NullLogger.Instance;
         _connectTimeout = connectTimeout ?? DefaultConnectTimeout;
+        _keyboardMode = keyboardMode;
         // Kept as fields so these delegates - and the native thunks the CLR creates for them - stay
         // alive for the channel's whole lifetime; letting them get GC'd while the shim might still
         // call back would corrupt the process.
@@ -416,6 +421,13 @@ internal sealed class RdpFreerdpFramebufferChannel : IFramebufferChannel, IDispo
             return ValueTask.CompletedTask;
 
         NativeMethods.prdp_send_key(_handle, down, scancode);
+        return ValueTask.CompletedTask;
+    }
+
+    public ValueTask SyncLockKeysAsync(LockKeys locks, CancellationToken ct = default)
+    {
+        if (_handle == 0) return ValueTask.CompletedTask;
+        NativeMethods.prdp_sync_lock_keys(_handle, (uint)locks);
         return ValueTask.CompletedTask;
     }
 

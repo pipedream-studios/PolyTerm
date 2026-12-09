@@ -140,6 +140,12 @@ void prdp_send_key(prdp_handle* handle, int32_t down, uint32_t rdp_scancode);
 void prdp_send_unicode_key(prdp_handle* handle, int32_t down, uint16_t unicode_code_point);
 
 /*
+ * Sends an RDP input synchronize event (KBD_SYNC_SCROLL_LOCK=0x01, KBD_SYNC_NUM_LOCK=0x02,
+ * KBD_SYNC_CAPS_LOCK=0x04) to align the remote session's lock-key toggles with the local client.
+ */
+void prdp_sync_lock_keys(prdp_handle* handle, uint32_t flags);
+
+/*
  * Requests disconnect; on_state(0, ...) fires once the background thread has actually stopped. One
  * sent just as a connect starts can be lost - prdp_free is what makes sure the thread stops.
  */

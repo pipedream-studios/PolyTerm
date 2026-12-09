@@ -23,6 +23,10 @@ internal sealed class HeldInput
 
     public void Release(Key key) => _keys.Remove(key);
 
+    public bool IsHeld(Key key) => _keys.Contains(key);
+
+    public bool IsHeldBack(Key key) => _heldBack.Contains(key);
+
     // Modifiers that are down here and that the remote hasn't been told about (macOS's Option).
     private readonly List<Key> _heldBack = [];
     private bool _heldBackWasUsed;
@@ -55,6 +59,9 @@ internal sealed class HeldInput
     /// it, or null if it wasn't being held back.
     /// </summary>
     public bool? ReleaseHeldBack(Key key) => _heldBack.Remove(key) ? !_heldBackWasUsed : null;
+
+    /// <summary>Drops a held-back key without sending it (e.g. Windows' synthetic LeftCtrl before AltGr).</summary>
+    public bool DiscardHeldBack(Key key) => _heldBack.Remove(key);
 
     /// <summary>
     /// Goes back to holding back any <paramref name="modifier"/> keys that have been pressed, and returns
@@ -89,6 +96,8 @@ internal sealed class HeldInput
         _characters.Add((key, symbol));
         return symbol;
     }
+
+    public bool IsCharacterHeld(PhysicalKey key) => _characters.Any(held => held.Key == key);
 
     /// <summary>Forgets a held character key and returns the symbol to release it with, or null if it isn't held.</summary>
     public string? ReleaseCharacter(PhysicalKey key)
