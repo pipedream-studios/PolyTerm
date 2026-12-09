@@ -227,7 +227,10 @@ public sealed class VaultSettingsWindowTests
             var ctx = await listener.GetContextAsync();
             ctx.Response.StatusCode = statusCode;
             var bytes = System.Text.Encoding.UTF8.GetBytes(body);
-            await ctx.Response.OutputStream.WriteAsync(bytes);
+            // Content-Length, and no zero-length write: see FakeVaultwardenServer.RespondAsync (issue #584).
+            ctx.Response.ContentLength64 = bytes.Length;
+            if (bytes.Length > 0)
+                await ctx.Response.OutputStream.WriteAsync(bytes);
             ctx.Response.Close();
         });
 
@@ -411,7 +414,10 @@ public sealed class VaultSettingsWindowTests
                 };
                 ctx.Response.StatusCode = status;
                 var bytes = Encoding.UTF8.GetBytes(resp);
-                await ctx.Response.OutputStream.WriteAsync(bytes, cts.Token).ConfigureAwait(false);
+                // Content-Length, and no zero-length write: see FakeVaultwardenServer.RespondAsync (issue #584).
+                ctx.Response.ContentLength64 = bytes.Length;
+                if (bytes.Length > 0)
+                    await ctx.Response.OutputStream.WriteAsync(bytes, cts.Token).ConfigureAwait(false);
                 ctx.Response.Close();
             }
         }, TestContext.Current.CancellationToken);

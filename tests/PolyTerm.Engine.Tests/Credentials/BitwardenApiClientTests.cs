@@ -1556,11 +1556,18 @@ file sealed class FakeVaultwardenServer : IDisposable
         await RespondAsync(ctx, status, response).ConfigureAwait(false);
     }
 
+    /// <summary>
+    /// Sends the body with a Content-Length, and writes nothing for an empty one. A zero-length write makes
+    /// the managed HttpListener (macOS, Linux) end a chunked response twice; the spare terminator left on
+    /// the kept-alive connection is then read as the next response's status line (issue #584).
+    /// </summary>
     private async Task RespondAsync(HttpListenerContext ctx, int status, string response)
     {
         ctx.Response.StatusCode = status;
         var bytes = Encoding.UTF8.GetBytes(response);
-        await ctx.Response.OutputStream.WriteAsync(bytes, _cts.Token).ConfigureAwait(false);
+        ctx.Response.ContentLength64 = bytes.Length;
+        if (bytes.Length > 0)
+            await ctx.Response.OutputStream.WriteAsync(bytes, _cts.Token).ConfigureAwait(false);
         ctx.Response.Close();
     }
 
