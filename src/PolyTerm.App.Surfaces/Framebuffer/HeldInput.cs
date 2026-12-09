@@ -25,6 +25,8 @@ internal sealed class HeldInput
 
     public bool IsHeld(Key key) => _keys.Contains(key);
 
+    public bool IsHeldBack(Key key) => _heldBack.Contains(key);
+
     // Modifiers that are down here and that the remote hasn't been told about (macOS's Option).
     private readonly List<Key> _heldBack = [];
     private bool _heldBackWasUsed;

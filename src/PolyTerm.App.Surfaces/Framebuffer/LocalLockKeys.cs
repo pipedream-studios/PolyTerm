@@ -4,8 +4,8 @@ using PolyTerm.Engine;
 namespace PolyTerm.App.Surfaces.Framebuffer;
 
 /// <summary>
-/// Reads the local computer's lock-key toggle states (CapsLock, NumLock, ScrollLock) so RDP
-/// sessions can be synchronized on focus and first input (issue #402). Returns <see langword="null"/>
+/// Reads the local computer's lock-key toggle states (CapsLock, NumLock, ScrollLock) so Scancode-mode
+/// RDP sessions can be synchronized on focus and input (issue #402). Returns <see langword="null"/>
 /// if the state can't be read (for example on a headless or non-X11 Linux display), so the caller
 /// skips syncing instead of sending a guess.
 /// </summary>
@@ -70,8 +70,19 @@ internal static partial class LocalLockKeys
         }
     }
 
+    /// <summary>
+    /// Returns the Win32 message timestamp (milliseconds) of the event currently being dispatched,
+    /// or <see cref="Environment.TickCount"/> off Windows. Used to tell Windows' synthetic AltGr
+    /// pair (LeftCtrl + RightAlt in the same tick) apart from a real Ctrl+RightAlt shortcut.
+    /// </summary>
+    public static int ReadMessageTime() =>
+        OperatingSystem.IsWindows() ? GetMessageTime() : Environment.TickCount;
+
     [LibraryImport("user32.dll")]
     private static partial short GetKeyState(int nVirtKey);
+
+    [LibraryImport("user32.dll")]
+    private static partial int GetMessageTime();
 
     [LibraryImport("/System/Library/Frameworks/CoreGraphics.framework/CoreGraphics")]
     private static partial ulong CGEventSourceFlagsState(int stateId);

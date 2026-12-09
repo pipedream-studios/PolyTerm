@@ -57,12 +57,16 @@ public sealed class FramebufferSurface : Control, IDisposable
 
     /// <summary>Whose keyboard rules to follow. Settable so tests can cover each from any OS.</summary>
     internal KeyboardHost KeyboardHost { get; set; } = CharacterKeys.CurrentHost;
-    /// <summary>Reads the local lock-key toggle states for RDP synchronize events. Settable for tests.</summary>
+    /// <summary>Reads the local lock-key toggle states for Scancode-mode RDP synchronize events. Settable for tests.</summary>
     internal Func<LockKeys?> ReadLocalLockKeys { get; set; } = LocalLockKeys.Read;
+    /// <summary>Reads the current input event timestamp in milliseconds (Win32 GetMessageTime on Windows). Settable for tests.</summary>
+    internal Func<int> ReadMessageTime { get; set; } = LocalLockKeys.ReadMessageTime;
+    private const uint AltGrMaxDeltaMs = 16;
     private bool IsScancodeMode => _attachedChannel?.KeyboardMode == FramebufferKeyboardMode.Scancode;
     private bool _lockKeysSyncPending = true;
     private bool _lastKeyWasNumPad;
     private bool _altGrCtrlSuppressed;
+    private int _heldBackCtrlTime;
     private (int X, int Y) _lastRemotePointer;
     private WindowBase? _window;
     private FramebufferTextInputClient? _textInputClient;
@@ -181,8 +185,11 @@ public sealed class FramebufferSurface : Control, IDisposable
 
     private void SyncLockKeys()
     {
+        // Only sync in Scancode mode: in Unicode mode characters already carry their resolved case
+        // and numpad digits arrive as text, while turning remote CapsLock on causes xrdp to invert
+        // the case of Unicode letters (issue #402).
         var channel = _attachedChannel;
-        if (channel is null || ReadLocalLockKeys() is not { } locks) return;
+        if (channel is null || !IsScancodeMode || ReadLocalLockKeys() is not { } locks) return;
         _ = channel.SyncLockKeysAsync(locks).AsTask();
     }
 
@@ -429,9 +436,10 @@ public sealed class FramebufferSurface : Control, IDisposable
             _held.UseHeldBack();
         }
 
-        // Windows reports AltGr as synthetic LeftCtrl followed immediately by RightAlt. Holding back
-        // LeftCtrl in Scancode mode lets us discard it when RightAlt follows (so xrdp sees only AltGr,
-        // not Ctrl+AltGr), while flushing it ahead of any other key, modifier, or click (issue #402).
+        // Windows reports AltGr as synthetic LeftCtrl followed immediately by RightAlt with the same
+        // Win32 message timestamp. Holding back LeftCtrl in Scancode mode lets us discard it when
+        // RightAlt arrives within the same tick (so xrdp sees only AltGr, not Ctrl+AltGr), while
+        // flushing Control_L for a real Ctrl+RightAlt shortcut, any other key, modifier, or click (issue #402).
         if (KeyboardHost == KeyboardHost.Windows && IsScancodeMode)
         {
             if (key == Key.LeftCtrl)
@@ -443,15 +451,30 @@ public sealed class FramebufferSurface : Control, IDisposable
                     return;
                 }
                 _altGrCtrlSuppressed = false;
+                if (_held.IsHeld(Key.LeftCtrl))
+                {
+                    SendControlKey(key, e.KeyModifiers, KeyEventKind.Press, e);
+                    return;
+                }
+                if (!_held.IsHeldBack(Key.LeftCtrl))
+                    _heldBackCtrlTime = ReadMessageTime();
                 _held.HoldBack(Key.LeftCtrl);
                 e.Handled = true;
                 return;
             }
-            if (key == Key.RightAlt && _held.DiscardHeldBack(Key.LeftCtrl))
+            if (key == Key.RightAlt)
             {
-                _altGrCtrlSuppressed = true;
+                if (unchecked((uint)(ReadMessageTime() - _heldBackCtrlTime)) <= AltGrMaxDeltaMs
+                    && _held.DiscardHeldBack(Key.LeftCtrl))
+                {
+                    _altGrCtrlSuppressed = true;
+                }
+                else
+                {
+                    PressHeldBackKeys();
+                }
             }
-            else if (isModifier && key != Key.RightAlt)
+            else if (isModifier)
             {
                 PressHeldBackKeys();
             }

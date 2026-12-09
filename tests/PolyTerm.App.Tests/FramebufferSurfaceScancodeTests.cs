@@ -201,6 +201,30 @@ public sealed class FramebufferSurfaceScancodeTests
     }
 
     [AvaloniaFact]
+    public void WindowsRealCtrlPlusRightAlt_FlushesControlWhenSeparatedInTime()
+    {
+        var clock = 1000;
+        var shown = Show(KeyboardHost.Windows);
+        shown.Surface.ReadMessageTime = () => clock;
+        var ctrlAlt = RawInputModifiers.Control | RawInputModifiers.Alt;
+
+        // Real Ctrl+RightAlt shortcut (for example on a US layout without AltGr): LeftCtrl and
+        // RightAlt arrive in separate ticks, so Control_L must be flushed rather than dropped.
+        shown.Window.KeyPress(Key.LeftCtrl, RawInputModifiers.Control, PhysicalKey.ControlLeft, null);
+        clock = 1100;
+        shown.Window.KeyPress(Key.RightAlt, ctrlAlt, PhysicalKey.AltRight, null);
+        shown.Window.KeyPress(Key.T, ctrlAlt, PhysicalKey.T, null);
+        shown.Window.KeyRelease(Key.T, ctrlAlt, PhysicalKey.T, null);
+        shown.Window.KeyRelease(Key.RightAlt, RawInputModifiers.Control, PhysicalKey.AltRight, null);
+        shown.Window.KeyRelease(Key.LeftCtrl, RawInputModifiers.None, PhysicalKey.ControlLeft, null);
+
+        shown.Channel.Sent.Should().Equal(
+            "press Control_L", "press Alt_R", "press key T 't'", "release key T 't'",
+            "release Alt_R", "release Control_L");
+        shown.Window.Close();
+    }
+
+    [AvaloniaFact]
     public void LinuxDeadKeySequenceFilteredByX11_SynthesizesPhysicalPressAndReleaseOnKeyUp()
     {
         var shown = Show(KeyboardHost.Linux);
@@ -327,6 +351,29 @@ public sealed class FramebufferSurfaceScancodeTests
         window.Close();
     }
 
+    [AvaloniaFact]
+    public void UnicodeMode_NeverSyncsLockKeys()
+    {
+        var (window, surface, channel, other) = FramebufferSurfaceInputTests.Show(FramebufferKeyboardMode.Unicode);
+        surface.KeyboardHost = KeyboardHost.Linux;
+        surface.ReadLocalLockKeys = () => LockKeys.CapsLock | LockKeys.NumLock;
+        channel.SyncedLocks.Clear();
+
+        other.Focus();
+        surface.Focus();
+        window.MouseDown(new Point(20, 20), MouseButton.Left);
+        window.MouseUp(new Point(20, 20), MouseButton.Left);
+        window.KeyPress(Key.A, RawInputModifiers.None, PhysicalKey.A, "A");
+        window.KeyTextInput("A");
+        window.KeyRelease(Key.A, RawInputModifiers.None, PhysicalKey.A, "A");
+        window.KeyPress(Key.NumPad1, RawInputModifiers.None, PhysicalKey.NumPad1, "1");
+        window.KeyTextInput("1");
+        window.KeyRelease(Key.NumPad1, RawInputModifiers.None, PhysicalKey.NumPad1, "1");
+
+        channel.SyncedLocks.Should().BeEmpty();
+        window.Close();
+    }
+
     [AvaloniaTheory]
     [InlineData(Key.K, PhysicalKey.K)]
     [InlineData(Key.P, PhysicalKey.P)]
@@ -355,16 +402,17 @@ public sealed class FramebufferSurfaceScancodeTests
         shown.Window.Close();
     }
 
-    private sealed record Shown(Window Window, Button Other, FramebufferSurfaceInputTests.RecordingChannel Channel,
-        List<bool> Handled);
+    private sealed record Shown(Window Window, FramebufferSurface Surface, Button Other,
+        FramebufferSurfaceInputTests.RecordingChannel Channel, List<bool> Handled);
 
     private static Shown Show(KeyboardHost host)
     {
         var (window, surface, channel, other) = FramebufferSurfaceInputTests.Show(FramebufferKeyboardMode.Scancode);
         surface.KeyboardHost = host;
+        surface.ReadMessageTime = () => 1000;
         var handled = new List<bool>();
         window.AddHandler(InputElement.KeyDownEvent, (_, e) => handled.Add(e.Handled),
             RoutingStrategies.Bubble, handledEventsToo: true);
-        return new Shown(window, other, channel, handled);
+        return new Shown(window, surface, other, channel, handled);
     }
 }
