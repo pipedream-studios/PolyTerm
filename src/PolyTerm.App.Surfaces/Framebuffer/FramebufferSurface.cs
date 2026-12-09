@@ -57,16 +57,18 @@ public sealed class FramebufferSurface : Control, IDisposable
 
     /// <summary>Whose keyboard rules to follow. Settable so tests can cover each from any OS.</summary>
     internal KeyboardHost KeyboardHost { get; set; } = CharacterKeys.CurrentHost;
+    private bool IsScancodeMode => _attachedChannel?.KeyboardMode == FramebufferKeyboardMode.Scancode;
     private (int X, int Y) _lastRemotePointer;
     private WindowBase? _window;
     private FramebufferTextInputClient? _textInputClient;
 
     static FramebufferSurface()
     {
-        // Only on macOS, where dead keys need it. Elsewhere it would also turn input methods on.
+        // Only on macOS in Unicode mode, where dead keys need local composition. Elsewhere it would
+        // turn input methods on; in Scancode mode dead keys are composed by the remote OS instead.
         TextInputMethodClientRequestedEvent.AddClassHandler<FramebufferSurface>((surface, e) =>
         {
-            if (surface.KeyboardHost == KeyboardHost.MacOS)
+            if (surface.KeyboardHost == KeyboardHost.MacOS && !surface.IsScancodeMode)
                 e.Client = surface._textInputClient ??= new FramebufferTextInputClient(surface);
         });
     }
@@ -362,6 +364,9 @@ public sealed class FramebufferSurface : Control, IDisposable
         var channel = _attachedChannel;
         if (channel is null || string.IsNullOrEmpty(e.Text)) return;
         e.Handled = true;
+        // In Scancode mode every character key goes through OnKeyDown/OnKeyUp as a physical key;
+        // ignore any text event an OS or IME still raises so characters aren't typed twice (issue #402).
+        if (channel.KeyboardMode == FramebufferKeyboardMode.Scancode) return;
         // The remote drops text while it holds Alt, which it does if Option was used for e.g. an arrow key.
         if (KeyboardHost == KeyboardHost.MacOS)
             ReleaseKeys(_held.HoldBackAgain(KeyModifiers.Alt));
@@ -377,54 +382,78 @@ public sealed class FramebufferSurface : Control, IDisposable
     protected override void OnKeyDown(KeyEventArgs e)
     {
         base.OnKeyDown(e);
+        var key = ResolveKey(e);
         // Not for a modifier's own press: X11 reports the state from before it, so it'd look unheld.
         // This runs for every other key, mapped or not, ahead of any text it goes on to type.
-        var isModifier = HeldInput.ModifierFor(e.Key) != KeyModifiers.None;
+        var isModifier = HeldInput.ModifierFor(key) != KeyModifiers.None;
         if (!isModifier)
         {
             ReleaseStaleModifiers(e.KeyModifiers);
             _held.UseHeldBack();
         }
 
-        if (!ControlKeyMap.ContainsKey(e.Key))
+        if (!ControlKeyMap.ContainsKey(key))
         {
             PressCharacterKey(e);
         }
-        else if (KeyboardHost == KeyboardHost.MacOS && e.Key is Key.LeftAlt or Key.RightAlt)
+        else if (KeyboardHost == KeyboardHost.MacOS && !IsScancodeMode && key is Key.LeftAlt or Key.RightAlt)
         {
             if (_attachedChannel is null) return;
-            _held.HoldBack(e.Key);
+            _held.HoldBack(key);
             e.Handled = true;
         }
         else
         {
             if (!isModifier) PressHeldBackKeys(); // e.g. Option+Tab
-            SendControlKey(e.Key, e.KeyModifiers, KeyEventKind.Press, e);
+            SendControlKey(key, e.KeyModifiers, KeyEventKind.Press, e);
         }
     }
 
     protected override void OnKeyUp(KeyEventArgs e)
     {
         base.OnKeyUp(e);
+        var key = ResolveKey(e);
         if (ReleaseCharacterKey(e.PhysicalKey, e.KeyModifiers))
             e.Handled = true;
-        if (_held.ReleaseHeldBack(e.Key) is { } tapped)
+        if (_held.ReleaseHeldBack(key) is { } tapped)
         {
             e.Handled = true;
             if (tapped) // Option on its own, which the remote gets as a tap of Alt
             {
-                SendControlKey(e.Key, e.KeyModifiers, KeyEventKind.Press, e);
-                SendControlKey(e.Key, e.KeyModifiers, KeyEventKind.Release, e);
+                SendControlKey(key, e.KeyModifiers, KeyEventKind.Press, e);
+                SendControlKey(key, e.KeyModifiers, KeyEventKind.Release, e);
             }
         }
         else
         {
-            SendControlKey(e.Key, e.KeyModifiers, KeyEventKind.Release, e);
+            SendControlKey(key, e.KeyModifiers, KeyEventKind.Release, e);
         }
         // macOS raises one key-up for a pair of modifier keys, once both are up, and names only the
         // last. With both Shifts down, for example, this is where the other one gets released.
-        if (HeldInput.ModifierFor(e.Key) != KeyModifiers.None)
+        if (HeldInput.ModifierFor(key) != KeyModifiers.None)
             ReleaseStaleModifiers(e.KeyModifiers);
+    }
+
+    /// <summary>
+    /// Resolves the logical key for <paramref name="e"/>. In Scancode mode, maps physical modifier keys
+    /// whose logical key is <see cref="Key.None"/> (such as Linux X11's <c>ISO_Level3_Shift</c> / AltGr)
+    /// so they still reach the remote as the corresponding modifier scancode.
+    /// </summary>
+    private Key ResolveKey(KeyEventArgs e)
+    {
+        if (e.Key != Key.None || !IsScancodeMode) return e.Key;
+        return e.PhysicalKey switch
+        {
+            PhysicalKey.AltLeft      => Key.LeftAlt,
+            PhysicalKey.AltRight     => Key.RightAlt,
+            PhysicalKey.ShiftLeft    => Key.LeftShift,
+            PhysicalKey.ShiftRight   => Key.RightShift,
+            PhysicalKey.ControlLeft  => Key.LeftCtrl,
+            PhysicalKey.ControlRight => Key.RightCtrl,
+            PhysicalKey.MetaLeft     => Key.LWin,
+            PhysicalKey.MetaRight    => Key.RWin,
+            _ => Key.None,
+        };
     }
 
     private void SendControlKey(Key key, KeyModifiers modifiers, KeyEventKind kind, RoutedEventArgs e)
@@ -439,22 +468,37 @@ public sealed class FramebufferSurface : Control, IDisposable
 
     // ─── Shortcuts on character keys (issue #398) ─────────────────────────────
 
-    /// <summary>Sends a character key as a key if it's part of a shortcut; otherwise leaves it to type its text.</summary>
+    /// <summary>
+    /// Sends a character key as a physical key when the channel is in Scancode mode (issue #402) or
+    /// when it's part of a shortcut in Unicode mode (issue #398); otherwise leaves it to type its text.
+    /// </summary>
     private void PressCharacterKey(KeyEventArgs e)
     {
         var channel = _attachedChannel;
         if (channel is null || IsAppShortcut(e.Key, e.KeyModifiers)) return;
-        if (!CharacterKeys.SendsAsKey(e.PhysicalKey, e.KeyModifiers, e.KeySymbol, KeyboardHost)
-            || CharacterKeys.CharacterFor(e.Key, e.PhysicalKey, e.KeySymbol, e.KeyModifiers.HasFlag(KeyModifiers.Shift)) is not { } character)
+
+        string keySymbol;
+        if (channel.KeyboardMode == FramebufferKeyboardMode.Scancode)
         {
-            // It types text now, e.g. auto-repeating after Ctrl came up, so it isn't down as a key any more.
-            ReleaseCharacterKey(e.PhysicalKey, e.KeyModifiers);
-            return;
+            if (!CharacterKeys.All.Contains(e.PhysicalKey)) return;
+            var character = CharacterKeys.CharacterFor(e.Key, e.PhysicalKey, e.KeySymbol, e.KeyModifiers.HasFlag(KeyModifiers.Shift));
+            keySymbol = character is { } c ? CharToKeySymbol(c) : "";
+        }
+        else
+        {
+            if (!CharacterKeys.SendsAsKey(e.PhysicalKey, e.KeyModifiers, e.KeySymbol, KeyboardHost)
+                || CharacterKeys.CharacterFor(e.Key, e.PhysicalKey, e.KeySymbol, e.KeyModifiers.HasFlag(KeyModifiers.Shift)) is not { } character)
+            {
+                // It types text now, e.g. auto-repeating after Ctrl came up, so it isn't down as a key any more.
+                ReleaseCharacterKey(e.PhysicalKey, e.KeyModifiers);
+                return;
+            }
+            keySymbol = CharToKeySymbol(character);
         }
 
         e.Handled = true;
         PressHeldBackKeys(); // Option is part of this shortcut, e.g. Ctrl+Option+T
-        var symbol = _held.PressCharacter(e.PhysicalKey, CharToKeySymbol(character));
+        var symbol = _held.PressCharacter(e.PhysicalKey, keySymbol);
         SendCharacterKey(channel, e.PhysicalKey, symbol, KeyEventKind.Press, e.KeyModifiers);
         // macOS may not report a key-up while Command is down, so the key is let go straight away.
         if (KeyboardHost == KeyboardHost.MacOS && e.KeyModifiers.HasFlag(KeyModifiers.Meta))

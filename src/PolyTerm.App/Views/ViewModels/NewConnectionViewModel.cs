@@ -26,6 +26,9 @@ public sealed record CredentialPickResult(CredentialSummary Summary, string Prov
 /// <summary>A serial "Flow Control" choice: the <see cref="System.IO.Ports.Handshake"/> name stored on the profile, and the label shown for it.</summary>
 public sealed record FlowControlItem(string Value, string DisplayName);
 
+/// <summary>An RDP "Keyboard Mode" choice (issue #402): the setting value stored on the profile, and the label shown for it.</summary>
+public sealed record KeyboardModeItem(string Value, string DisplayName);
+
 /// <summary>
 /// One row in the RDP "Shared Folders" list: a local folder the remote session sees as a drive named
 /// <see cref="Name"/> (FreeRDP's <c>/drive:&lt;Name&gt;,&lt;Path&gt;</c>, shown remotely as "Name on &lt;client&gt;").
@@ -109,6 +112,20 @@ public sealed partial class NewConnectionViewModel : ViewModelBase
     /// (issues #390, #393). On by default; only "off" is saved, as <c>shareClipboard: false</c>.
     /// </summary>
     [ObservableProperty] private bool _shareClipboard = true;
+
+    /// <summary>
+    /// RDP-only: how typed keys are sent to the remote desktop (issue #402). Defaults to Unicode; only
+    /// "scancode" is saved, as <c>keyboardMode: "scancode"</c>.
+    /// </summary>
+    [ObservableProperty] private KeyboardModeItem _selectedKeyboardMode = KeyboardModeChoices[0];
+
+    public IReadOnlyList<KeyboardModeItem> KeyboardModeOptions { get; } = KeyboardModeChoices;
+
+    private static readonly KeyboardModeItem[] KeyboardModeChoices =
+    [
+        new("unicode", "Unicode (characters)"),
+        new("scancode", "Scancode (physical keys)"),
+    ];
 
     /// <summary>HTTP/S-only: opens the connection in the OS default browser instead of an embedded WebView tab.</summary>
     [ObservableProperty] private bool _openExternally;
@@ -357,6 +374,9 @@ public sealed partial class NewConnectionViewModel : ViewModelBase
             // Anything but an explicit false means on, matching how the RDP module reads it at connect time.
             _shareClipboard = !(existing.Settings.TryGetValue("shareClipboard", out var share)
                                 && share.ValueKind == JsonValueKind.False);
+            var keyboardMode = GetSetting(existing.Settings, "keyboardMode");
+            _selectedKeyboardMode = KeyboardModeChoices.FirstOrDefault(c => string.Equals(c.Value, keyboardMode, StringComparison.OrdinalIgnoreCase))
+                                    ?? KeyboardModeChoices[0];
             _tunnels        = existing.Settings.GetTunnels();
             _serialPortName = GetSetting(existing.Settings, "portName") ?? existing.Host ?? "";
             _baudRateText   = GetNumberSetting(existing.Settings, "baudRate")?.ToString(CultureInfo.InvariantCulture) ?? "9600";
@@ -619,6 +639,9 @@ public sealed partial class NewConnectionViewModel : ViewModelBase
         {
             if (!string.IsNullOrWhiteSpace(Domain))
                 settings["domain"] = JsonSerializer.SerializeToElement(Domain.Trim());
+
+            if (string.Equals(SelectedKeyboardMode.Value, "scancode", StringComparison.OrdinalIgnoreCase))
+                settings["keyboardMode"] = JsonSerializer.SerializeToElement("scancode");
 
             // Sharing at least one folder is what turns drive redirection on; there's no separate
             // master switch. The old redirectDrives/redirectedDrives keys aren't written back, so an

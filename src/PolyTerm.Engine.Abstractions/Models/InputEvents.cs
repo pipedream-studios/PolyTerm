@@ -42,5 +42,16 @@ public enum ModifierKeys
     Meta    = 1 << 3,
 }
 
+/// <summary>
+/// How typed character keys are sent to a graphical-desktop channel (issue #402).
+/// </summary>
+public enum FramebufferKeyboardMode
+{
+    /// <summary>Send composed characters as typed text (default; shortcuts still go as physical keys).</summary>
+    Unicode = 0,
+    /// <summary>Send every physical key press and release as a key position so the remote desktop's layout interprets it.</summary>
+    Scancode = 1,
+}
+
 /// <summary>Pixel format of framebuffer data delivered by an <see cref="IFramebufferChannel"/>.</summary>
 public enum FramebufferFormat { Bgra32, Rgba32, Rgb24 }

@@ -18,6 +18,13 @@ public interface IFramebufferChannel
     /// </summary>
     bool SharesClipboard { get; }
 
+    /// <summary>
+    /// How typed character keys should be sent to this channel (issue #402). Defaults to
+    /// <see cref="FramebufferKeyboardMode.Unicode"/>; RDP profiles can switch to
+    /// <see cref="FramebufferKeyboardMode.Scancode"/> so the remote layout interprets physical keys.
+    /// </summary>
+    FramebufferKeyboardMode KeyboardMode => FramebufferKeyboardMode.Unicode;
+
     /// <summary>Fires when the remote clipboard changes. Raised on an engine thread.</summary>
     event EventHandler<ClipboardPayload> ClipboardReceived;
 
