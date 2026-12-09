@@ -33,8 +33,13 @@ internal sealed class ThemeMenu
         _chooseTheme = chooseTheme;
         _chooseAppearance = chooseAppearance;
         Fill();
-        themes.ThemesChanged += (_, _) => Fill();
+        themes.ThemesChanged += OnThemesChanged;
     }
+
+    /// <summary>Stops following <see cref="ThemeManager.ThemesChanged"/> when the menu bar is rebuilt.</summary>
+    public void Detach() => _themes.ThemesChanged -= OnThemesChanged;
+
+    private void OnThemesChanged(object? sender, EventArgs e) => Fill();
 
     private void Fill()
     {

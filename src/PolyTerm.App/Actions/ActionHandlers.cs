@@ -1,8 +1,8 @@
 namespace PolyTerm.App.Actions;
 
 /// <summary>
-/// What the actions in <see cref="ActionRegistry"/> do. The main window supplies these from the same
-/// handlers its menu uses, so a menu item and its action can't drift apart.
+/// What the actions in <see cref="ActionRegistry"/> do. The main window supplies these once so the menu bar,
+/// toolbar and command palette all run the same code.
 /// </summary>
 public sealed record ActionHandlers
 {
@@ -28,5 +28,15 @@ public sealed record ActionHandlers
     public required Action ToggleConnectionTree { get; init; }
     public required Action CloseActiveTab { get; init; }
     public required Action SendCtrlAltDelete { get; init; }
+    public required Action DetachedSessions { get; init; }
+    public required Action CommandPalette { get; init; }
+    public required Action TerminalAppearance { get; init; }
+    public required Action CustomiseToolbar { get; init; }
+    public required Action CustomiseSftpToolbar { get; init; }
+    public required Action ToggleCopyOnSelect { get; init; }
+    public required Action VaultSettings { get; init; }
+    public required Action BitwardenLogin { get; init; }
+    public required Action OpenLogFolder { get; init; }
+    public required Action About { get; init; }
     public required Action Exit { get; init; }
 }

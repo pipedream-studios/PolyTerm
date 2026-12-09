@@ -5,9 +5,9 @@ using PolyTerm.App.ViewModels;
 namespace PolyTerm.App.Actions;
 
 /// <summary>
-/// Every UI action, by stable ID (issue #449). The main toolbar and the command palette both read from
-/// here. The registry follows the main view model and its active tab, and updates each action's state when
-/// they change.
+/// Every UI action, by stable ID (issue #449). The main toolbar, the menu bar (issue #529) and the command
+/// palette all read from here. The registry follows the main view model and its active tab, and updates each
+/// action's state when they change.
 /// </summary>
 public sealed class ActionRegistry
 {
@@ -17,7 +17,8 @@ public sealed class ActionRegistry
     private readonly MainViewModel _viewModel;
     private readonly Dictionary<string, UiAction> _byId;
     private readonly UiAction _sftp, _recordStart, _recordPause, _recordResume, _recordStop, _recordToggle,
-        _broadcast, _tree, _ctrlAltDelete, _themeDark, _themeLight, _themeSystem;
+        _broadcast, _tree, _ctrlAltDelete, _themeDark, _themeLight, _themeSystem,
+        _sftpCustomiseToolbar, _copyOnSelect, _bitwardenLogin;
     private readonly UiAction _sftpUp, _sftpRefresh, _sftpNewFolder, _sftpEdit, _sftpRename, _sftpPermissions,
         _sftpDelete, _sftpDownload, _sftpUpload;
     private SessionTabViewModel? _tab;
@@ -41,24 +42,26 @@ public sealed class ActionRegistry
 
         _sftp = new("action.sftp.toggle", "SFTP", SftpDefaultToolTip, "📁", handlers.ToggleSftp)
         {
-            PaletteTitle = "Toggle SFTP Panel", Category = "Session", ShowToolTipWhenDisabled = true,
+            MenuHeader = "Toggle _SFTP Panel", PaletteTitle = "Toggle SFTP Panel", Category = "Session",
+            ShowToolTipWhenDisabled = true,
         };
         _recordStart = new("action.recording.start", "Record", "Start Recording…", "⏺", handlers.StartRecording)
         {
-            PaletteTitle = "Start Recording…", Category = "Session", ColorKey = RecordingActiveColor,
+            MenuHeader = "Start _Recording…", PaletteTitle = "Start Recording…", Category = "Session",
+            ColorKey = RecordingActiveColor,
         };
         _recordStop = new("action.recording.stop", "Stop", "Stop Recording", "⏹", handlers.StopRecording)
         {
-            PaletteTitle = "Stop Recording", Category = "Session",
+            MenuHeader = "Stop _Recording", PaletteTitle = "Stop Recording", Category = "Session",
         };
         // The palette has one entry for pausing and resuming; it sits on this action.
         _recordPause = new("action.recording.pause", "Pause", "Pause Recording", "⏸", handlers.ToggleRecordingPause)
         {
-            PaletteTitle = "Pause/Resume Recording", Category = "Session",
+            MenuHeader = "_Pause Recording", PaletteTitle = "Pause/Resume Recording", Category = "Session",
         };
         _recordResume = new("action.recording.resume", "Resume", "Resume Recording", "⏵", handlers.ToggleRecordingPause)
         {
-            ColorKey = RecordingActiveColor,
+            MenuHeader = "_Resume Recording", ColorKey = RecordingActiveColor,
         };
         // One button for the start of a recording and its pauses. It looks like whichever of Record, Pause and
         // Resume applies, and runs that one. Stopping stays a separate action. The built-in layout already has
@@ -74,12 +77,29 @@ public sealed class ActionRegistry
         };
         _tree = new("action.tree.toggle", "Tree", "Toggle Connection Tree", "🌳", handlers.ToggleConnectionTree)
         {
-            PaletteTitle = "Toggle Connection Tree", Category = "View",
+            MenuHeader = "_Connection Tree", PaletteTitle = "Toggle Connection Tree", Category = "View",
         };
         _ctrlAltDelete = new("action.session.ctrlAltDelete", "Ctrl+Alt+Del", "Send Ctrl+Alt+Delete", "⌨",
             handlers.SendCtrlAltDelete)
         {
-            PaletteTitle = "Send Ctrl+Alt+Delete", Category = "Session", PaletteOnlyWhenEnabled = true,
+            MenuHeader = "Send Ctrl+Alt+Delete", PaletteTitle = "Send Ctrl+Alt+Delete", Category = "Session",
+            PaletteOnlyWhenEnabled = true,
+        };
+        _sftpCustomiseToolbar = new("action.sftp.customiseToolbar", "SFTP Toolbar",
+            "Change the toolbar of this tab's SFTP panel.", "🛠️", handlers.CustomiseSftpToolbar)
+        {
+            MenuHeader = "Customise SFTP Toolbar…", ShowToolTipInMenu = true, OfferedOnToolbar = false,
+        };
+        _copyOnSelect = new("action.terminal.copyOnSelect", "Copy on Select",
+            "Copy terminal text to the clipboard as soon as you finish selecting it with the mouse.", "📋",
+            handlers.ToggleCopyOnSelect)
+        {
+            MenuHeader = "C_opy on Select", ShowToolTipInMenu = true, OfferedOnToolbar = false,
+        };
+        _bitwardenLogin = new("action.vault.bitwardenLogin", "Bitwarden", "Bitwarden Login…", "🔑",
+            handlers.BitwardenLogin)
+        {
+            MenuHeader = "_Bitwarden Login…", IsVisible = false, OfferedOnToolbar = false,
         };
         // These pick between a theme's two variants, so a theme with one has no use for them.
         _themeDark = new("action.theme.dark", "Dark", "Theme: Dark", "🌙", handlers.ThemeDark)
@@ -164,12 +184,13 @@ public sealed class ActionRegistry
             },
             new("action.connection.quick", "Quick", "Quick Connect (Ctrl+Shift+K)", "⚡", handlers.QuickConnect)
             {
-                PaletteTitle = "Quick Connect…", Category = "Session", Shortcut = "Ctrl+Shift+K",
-                AutomationId = "QuickConnectButton",
+                MenuHeader = "_Quick Connect…", PaletteTitle = "Quick Connect…", Category = "Session",
+                Shortcut = "Ctrl+Shift+K", AutomationId = "QuickConnectButton",
             },
             new("action.shell.new", "Shell", "New Local Shell", "🐚", handlers.NewLocalShell)
             {
-                PaletteTitle = "New Local Shell", Category = "Session", AutomationId = "NewLocalShellButton",
+                MenuHeader = "_New Local Shell", PaletteTitle = "New Local Shell", Category = "Session",
+                AutomationId = "NewLocalShellButton",
             },
             _sftp,
             _recordStart,
@@ -179,7 +200,7 @@ public sealed class ActionRegistry
             _recordToggle,
             new("action.macros.manage", "Macros", "Manage Macros", "📜", handlers.ManageMacros)
             {
-                PaletteTitle = "Manage Macros…", Category = "Session",
+                MenuHeader = "_Manage Macros…", PaletteTitle = "Manage Macros…", Category = "Session",
             },
             new("action.folder.new", "Folder", "New Folder…", "🗂", handlers.NewFolder)
             {
@@ -187,30 +208,34 @@ public sealed class ActionRegistry
             },
             new("action.import.mremoteng", "mRemoteNG", "Import mRemoteNG…", "📥", handlers.ImportMRemoteNg)
             {
-                PaletteTitle = "Import mRemoteNG…", Category = "Import",
+                MenuHeader = "_mRemoteNG (confCons.xml)…", PaletteTitle = "Import mRemoteNG…", Category = "Import",
             },
             new("action.import.mobaxterm", "MobaXterm", "Import MobaXterm…", "📥", handlers.ImportMobaXterm)
             {
-                PaletteTitle = "Import MobaXterm…", Category = "Import",
+                MenuHeader = "Moba_Xterm (.mxtsessions)…", PaletteTitle = "Import MobaXterm…", Category = "Import",
             },
             _themeDark,
             _themeLight,
             _themeSystem,
             new("action.mcp.policyPrompt", "MCP Prompt", "MCP Approval Policy: Prompt", "❓", handlers.McpPolicyPrompt)
             {
-                PaletteTitle = "MCP Approval Policy: Prompt", Category = "MCP", OfferedOnToolbar = false,
+                MenuHeader = "_Prompt (default)", PaletteTitle = "MCP Approval Policy: Prompt", Category = "MCP",
+                OfferedOnToolbar = false,
             },
             new("action.mcp.policyAllow", "MCP Allow", "MCP Approval Policy: Allow", "✅", handlers.McpPolicyAllow)
             {
-                PaletteTitle = "MCP Approval Policy: Allow", Category = "MCP", OfferedOnToolbar = false,
+                MenuHeader = "_Allow", PaletteTitle = "MCP Approval Policy: Allow", Category = "MCP",
+                OfferedOnToolbar = false,
             },
             new("action.mcp.policyDeny", "MCP Deny", "MCP Approval Policy: Deny", "⛔", handlers.McpPolicyDeny)
             {
-                PaletteTitle = "MCP Approval Policy: Deny", Category = "MCP", OfferedOnToolbar = false,
+                MenuHeader = "_Deny", PaletteTitle = "MCP Approval Policy: Deny", Category = "MCP",
+                OfferedOnToolbar = false,
             },
             new("action.mcp.rateLimit", "Rate Limit", "MCP Rate Limit…", "⏱", handlers.McpRateLimit)
             {
-                PaletteTitle = "MCP Rate Limit…", Category = "MCP", OfferedOnToolbar = false,
+                MenuHeader = "_Rate Limit…", PaletteTitle = "MCP Rate Limit…", Category = "MCP",
+                OfferedOnToolbar = false,
             },
             _tree,
             _broadcast,
@@ -219,9 +244,48 @@ public sealed class ActionRegistry
                 PaletteTitle = "Close Active Tab", Category = "Session", OfferedOnToolbar = false, // every tab has its own close button
             },
             _ctrlAltDelete,
+            new("action.session.detached", "Detached",
+                "Sessions kept running in the background when their tab was closed - reopen one here.", "📌",
+                handlers.DetachedSessions)
+            {
+                MenuHeader = "_Detached Sessions…", ShowToolTipInMenu = true, OfferedOnToolbar = false,
+            },
+            new("action.palette.open", "Palette", "Command Palette (Ctrl+Shift+P)", "🔍", handlers.CommandPalette)
+            {
+                MenuHeader = "_Command Palette…", Shortcut = "Ctrl+Shift+P", OfferedOnToolbar = false,
+            },
+            new("action.terminal.appearance", "Appearance", "Terminal Appearance…", "🎨", handlers.TerminalAppearance)
+            {
+                MenuHeader = "Terminal _Appearance…", OfferedOnToolbar = false,
+            },
+            new("action.toolbar.customise", "Toolbar",
+                "Drag buttons onto the toolbar, along it and off it, and choose how they look.", "🛠️",
+                handlers.CustomiseToolbar)
+            {
+                MenuHeader = "Customise Tool_bar…", ShowToolTipInMenu = true, OfferedOnToolbar = false,
+            },
+            _sftpCustomiseToolbar,
+            _copyOnSelect,
+            new("action.vault.settings", "Vault", "Vault Provider…", "🔐", handlers.VaultSettings)
+            {
+                MenuHeader = "_Vault Provider…", OfferedOnToolbar = false,
+            },
+            _bitwardenLogin,
+            new("action.help.logFolder", "Logs", "Show PolyTerm's log files and crash reports.", "📂",
+                handlers.OpenLogFolder)
+            {
+                MenuHeader = "Open _Log Folder", ShowToolTipInMenu = true, OfferedOnToolbar = false,
+            },
+            new("action.help.about", "About", "About PolyTerm", "ℹ️", handlers.About)
+            {
+                MenuHeader = "_About PolyTerm", OfferedOnToolbar = false,
+            },
             _sftpUp, _sftpRefresh, _sftpNewFolder, _sftpEdit, _sftpRename, _sftpPermissions, _sftpDelete, _sftpDownload,
             _sftpUpload,
-            new("action.app.exit", "Exit", "Exit", "🚪", handlers.Exit),
+            new("action.app.exit", "Exit", "Exit", "🚪", handlers.Exit)
+            {
+                MenuHeader = "E_xit",
+            },
         ];
         _byId = Actions.ToDictionary(a => a.Id, StringComparer.Ordinal);
 
@@ -251,6 +315,12 @@ public sealed class ActionRegistry
     /// </summary>
     public void SetAppearanceChoice(bool available) =>
         _themeDark.IsEnabled = _themeLight.IsEnabled = _themeSystem.IsEnabled = available;
+
+    /// <summary>Updates the checked state of the Copy on Select action to match the saved setting.</summary>
+    public void SetCopyOnSelect(bool enabled) => _copyOnSelect.IsChecked = enabled;
+
+    /// <summary>Shows or hides the Bitwarden Login action (visible only when Bitwarden is the active provider).</summary>
+    public void SetBitwardenLoginAvailable(bool available) => _bitwardenLogin.IsVisible = available;
 
     /// <summary>Stops following the view model. The actions keep their last state.</summary>
     public void Detach()
@@ -331,6 +401,7 @@ public sealed class ActionRegistry
         _recordStart.IsVisible  = _tab?.IsRecording != true;
         _recordPause.IsVisible  = _tab?.IsRecordingActive == true;
         _recordResume.IsVisible = _tab?.IsRecordingPaused == true;
+        _recordStop.IsEnabled   = _tab?.IsRecording == true;
         _recordStop.IsVisible   = _tab?.IsRecording == true;
 
         var step = RecordingStep();
@@ -344,7 +415,8 @@ public sealed class ActionRegistry
         _broadcast.IsChecked = _viewModel.BroadcastEnabled;
         _tree.IsChecked      = _viewModel.ConnectionTreeVisible;
 
-        _ctrlAltDelete.IsEnabled = _tab?.CanSendCtrlAltDelete == true;
+        _ctrlAltDelete.IsEnabled        = _tab?.CanSendCtrlAltDelete == true;
+        _sftpCustomiseToolbar.IsEnabled = _tab?.SftpPanelOpen == true;
 
         UpdateSftpState();
     }

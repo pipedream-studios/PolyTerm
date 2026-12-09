@@ -33,14 +33,11 @@ public sealed partial class MainWindow : Window
     private bool _awaitingFrameSize;
     private ActionRegistry? _actions;
     private ToolbarLayout? _toolbarLayout, _sftpToolbarLayout;
-    private readonly ThemeMenu _themeMenu;
+    private ThemeMenu? _themeMenu;
 
     public MainWindow()
     {
         InitializeComponent();
-        // Before the macOS menu bar mirrors the menu, below. The window lives as long as the app does.
-        _themeMenu = new ThemeMenu(ThemeMenuItem, App.Themes, App.ChooseTheme, App.ChooseAppearance,
-            () => _ = new ManageThemesWindow(App.Themes, App.InstalledThemes, App.ChooseTheme).ShowDialog(this));
         App.Themes.Changed += (_, _) => ShowThemeState();
         App.Toolbars.Changed += (_, toolbar) =>
         {
@@ -52,16 +49,37 @@ public sealed partial class MainWindow : Window
         var sidebar = MainContentGrid.ColumnDefinitions[0];
         _sidebarColumn = new CollapsibleColumn(sidebar, sidebar.Width.Value, sidebar.MinWidth);
 
-        // Only shown when Bitwarden is the currently active saved provider - that's exactly the
-        // condition under which a live BitwardenApiClient exists in this running instance's DI
-        // container at all (AppCompositionRoot only registers it then; see VaultSettingsWindow's own
-        // comment on the same gate). A URL typed into Settings but not yet saved/active wouldn't have
-        // a running client to log into either, so checking the live registration is more accurate
-        // than just checking whether a URL string happens to be set.
-        BitwardenQuickLoginMenuItem.IsVisible = App.Services.GetService<BitwardenApiClient>() is not null;
-        CopyOnSelectMenuItem.IsChecked = App.Settings.TerminalCopyOnSelect;
         // Bubbles up from whichever terminal tab did the copying.
         AddHandler(TerminalSurface.TextCopiedEvent, (_, e) => (DataContext as MainViewModel)?.ShowCopiedNotice(e.CharacterCount));
+    }
+
+    /// <summary>
+    /// Builds the menu bar from <see cref="ActionRegistry"/> and <see cref="MenuBarLayout.Default"/> (issue #529),
+    /// fills the dynamic Theme submenu, and on macOS mirrors it into the global menu bar (issue #307).
+    /// </summary>
+    private void ShowMenuBar()
+    {
+        if (_actions is null) return;
+        _themeMenu?.Detach();
+        _themeMenu = null;
+
+        MenuBarBuilder.Populate(
+            MainMenu,
+            _actions,
+            MenuBarLayout.Default,
+            onCustom: (key, parameter) =>
+            {
+                if (key == MenuBarLayout.NewConnectionProtocol)
+                    _ = OpenNewConnectionAsync(parameter);
+            },
+            fillSlot: (slotId, item) =>
+            {
+                if (slotId == MenuBarLayout.ThemeSlot)
+                {
+                    _themeMenu = new ThemeMenu(item, App.Themes, App.ChooseTheme, App.ChooseAppearance,
+                        () => _ = new ManageThemesWindow(App.Themes, App.InstalledThemes, App.ChooseTheme).ShowDialog(this));
+                }
+            });
 
         if (OperatingSystem.IsMacOS())
             UseNativeMenuBar();
@@ -69,15 +87,15 @@ public sealed partial class MainWindow : Window
 
     /// <summary>
     /// macOS: moves the menu into the global menu bar (issue #307). The in-window menu is hidden but kept,
-    /// because it is what the native menu mirrors: its bindings and the Bitwarden item's visibility keep
-    /// driving the native items. Exit and About are left out, since the app menu built in
-    /// <see cref="App"/> provides About PolyTerm and Quit PolyTerm (⌘Q). Ctrl shortcuts become ⌘ ones.
+    /// because it is what the native menu mirrors: its action bindings keep driving the native items. Exit
+    /// and About are left out, since the app menu built in <see cref="App"/> provides About PolyTerm and
+    /// Quit PolyTerm (⌘Q). Ctrl shortcuts become ⌘ ones.
     /// </summary>
     private void UseNativeMenuBar()
     {
         NativeMenu.SetMenu(this, NativeMenuMirror.Build(
             MainMenu,
-            exclude: item => item == ExitMenuItem || item == AboutMenuItem,
+            exclude: item => MenuBarBuilder.GetActionId(item) is "action.app.exit" or "action.help.about",
             mapGesture: NativeMenuMirror.ToMacGesture));
         MainMenu.IsVisible = false;
     }
@@ -178,11 +196,13 @@ public sealed partial class MainWindow : Window
     private bool _editingToolbar;
 
     /// <summary>Customises the main toolbar by dragging on it (issue #473), see <see cref="EditToolbarAsync"/>.</summary>
-    private void CustomiseToolbar_Click(object? sender, RoutedEventArgs e) =>
+    private void CustomiseToolbar_Click(object? sender, RoutedEventArgs e) => CustomiseToolbar();
+
+    private void CustomiseToolbar() =>
         _ = EditToolbarAsync(ToolbarLayoutStore.Main, ToolbarLayout.DefaultMain, Toolbar.BeginEdit, Toolbar.EndEdit);
 
     /// <summary>Customises the SFTP toolbar of the shown tab's panel (issue #477), as its right-click menu does.</summary>
-    private void CustomiseSftpToolbar_Click(object? sender, RoutedEventArgs e) =>
+    private void CustomiseSftpToolbar() =>
         this.GetVisualDescendants().OfType<SftpBrowserView>().FirstOrDefault(v => v.IsEffectivelyVisible)?.CustomiseToolbar();
 
     /// <summary>
@@ -228,7 +248,7 @@ public sealed partial class MainWindow : Window
     private void ToolbarMenu_Opening(object? sender, System.ComponentModel.CancelEventArgs e) =>
         ResetToolbarMenuItem.IsEnabled = IsToolbarSaved(ToolbarLayoutStore.Main);
 
-    /// <summary>Builds the toolbar, and wires up tree edit/rename requests and the close/reattach dialogs (issue #77 Phase 1), once the <see cref="MainViewModel"/> is bound.</summary>
+    /// <summary>Builds the menu bar and toolbars, and wires up tree edit/rename requests and the close/reattach dialogs (issue #77 Phase 1), once the <see cref="MainViewModel"/> is bound.</summary>
     protected override void OnDataContextChanged(EventArgs e)
     {
         base.OnDataContextChanged(e);
@@ -236,6 +256,15 @@ public sealed partial class MainWindow : Window
         {
             _actions?.Detach();
             _actions = new ActionRegistry(vm, ActionHandlersFor(vm));
+            // Only shown when Bitwarden is the currently active saved provider - that's exactly the
+            // condition under which a live BitwardenApiClient exists in this running instance's DI
+            // container at all (AppCompositionRoot only registers it then; see VaultSettingsWindow's own
+            // comment on the same gate). A URL typed into Settings but not yet saved/active wouldn't have
+            // a running client to log into either, so checking the live registration is more accurate
+            // than just checking whether a URL string happens to be set.
+            _actions.SetBitwardenLoginAvailable(App.Services.GetService<BitwardenApiClient>() is not null);
+            _actions.SetCopyOnSelect(App.Settings.TerminalCopyOnSelect);
+            ShowMenuBar();
             ShowThemeState();
             ShowToolbar();
             ShowSftpToolbar();
@@ -272,25 +301,22 @@ public sealed partial class MainWindow : Window
             _ = node.ConnectCommand.ExecuteAsync(null);
     }
 
-    /// <summary>Ctrl+Shift+K opens quick-connect; Ctrl+Shift+P opens the command palette — both global shortcuts.</summary>
+    /// <summary>Runs the matching registry action shortcut (such as Ctrl+Shift+K for quick connect and Ctrl+Shift+P for the command palette).</summary>
     protected override void OnKeyDown(KeyEventArgs e)
     {
         base.OnKeyDown(e);
-        if (e.Handled || e.KeyModifiers != (KeyModifiers.Control | KeyModifiers.Shift)) return;
+        if (e.Handled || _actions is null) return;
 
-        if (e.Key == Key.K)
+        foreach (var action in _actions.Actions)
         {
-            e.Handled = true;
-            _ = ShowQuickConnectAsync();
-        }
-        else if (e.Key == Key.P)
-        {
-            e.Handled = true;
-            _ = ShowCommandPaletteAsync();
+            if (action.Gesture is { } gesture && gesture.Matches(e))
+            {
+                e.Handled = true;
+                if (action.IsEnabled) action.Execute();
+                return;
+            }
         }
     }
-
-    private void CommandPalette_Click(object? sender, RoutedEventArgs e) => _ = ShowCommandPaletteAsync();
 
     /// <summary>Opens the command palette (Ctrl+Shift+P) and runs whichever command the user confirms.</summary>
     private async Task ShowCommandPaletteAsync()
@@ -304,43 +330,52 @@ public sealed partial class MainWindow : Window
     }
 
     /// <summary>
-    /// What each action does (<see cref="ActionRegistry"/>). Most reuse the exact click handlers wired to
-    /// the menu (calling them with this window as sender and an empty <see cref="RoutedEventArgs"/> — none
-    /// of them need more than that), so an action can't drift out of sync with its menu item.
+    /// What each action does (<see cref="ActionRegistry"/>). The menu bar, toolbars and command palette
+    /// all invoke these handlers through the registry.
     /// </summary>
-    private ActionHandlers ActionHandlersFor(MainViewModel vm)
+    private ActionHandlers ActionHandlersFor(MainViewModel vm) => new()
     {
-        var e = new RoutedEventArgs();
-        return new ActionHandlers
+        NewConnection        = () => _ = OpenNewConnectionAsync(null),
+        QuickConnect         = () => _ = ShowQuickConnectAsync(),
+        NewLocalShell        = () => _ = OpenNewLocalShellAsync(),
+        ToggleSftp           = () => vm.ActiveTab?.ToggleSftpPanel(),
+        StartRecording       = () => _ = StartRecordingAsync(),
+        StopRecording        = () => vm.ActiveTab?.StopRecording(),
+        ToggleRecordingPause = ToggleRecordingPause,
+        ToggleBroadcast      = () => vm.ToggleBroadcastCommand.Execute(null),
+        ManageMacros         = OpenMacrosWindow,
+        NewFolder            = () => _ = NewFolderAsync(),
+        ImportMRemoteNg      = () => _ = ImportMRemoteNgAsync(),
+        ImportMobaXterm      = () => _ = ImportMobaXtermAsync(),
+        ThemeDark            = () => App.ChooseAppearance(ThemeManager.Dark),
+        ThemeLight           = () => App.ChooseAppearance(ThemeManager.Light),
+        ThemeSystem          = () => App.ChooseAppearance(ThemeManager.FollowSystem),
+        McpPolicyPrompt      = () => SetAndSaveMcpPolicy("Prompt"),
+        McpPolicyAllow       = () => SetAndSaveMcpPolicy("Allow"),
+        McpPolicyDeny        = () => SetAndSaveMcpPolicy("Deny"),
+        McpRateLimit         = () => _ = PromptMcpRateLimitAsync(),
+        ToggleConnectionTree = () => vm.ConnectionTreeVisible = !vm.ConnectionTreeVisible,
+        CloseActiveTab       = () =>
         {
-            NewConnection        = () => NewConnection_Click(this, e),
-            QuickConnect         = () => QuickConnect_Click(this, e),
-            NewLocalShell        = () => NewLocalShell_Click(this, e),
-            ToggleSftp           = () => ToggleSftp_Click(this, e),
-            StartRecording       = () => StartRecording_Click(this, e),
-            StopRecording        = () => StopRecording_Click(this, e),
-            ToggleRecordingPause = () => ToggleRecordingPause_Click(this, e),
-            ToggleBroadcast      = () => vm.ToggleBroadcastCommand.Execute(null),
-            ManageMacros         = () => Macros_Click(this, e),
-            NewFolder            = () => TreeNewFolder_Click(this, e),
-            ImportMRemoteNg      = () => ImportMRemoteNg_Click(this, e),
-            ImportMobaXterm      = () => ImportMobaXterm_Click(this, e),
-            ThemeDark            = () => App.ChooseAppearance(ThemeManager.Dark),
-            ThemeLight           = () => App.ChooseAppearance(ThemeManager.Light),
-            ThemeSystem          = () => App.ChooseAppearance(ThemeManager.FollowSystem),
-            McpPolicyPrompt      = () => McpPolicyPrompt_Click(this, e),
-            McpPolicyAllow       = () => McpPolicyAllow_Click(this, e),
-            McpPolicyDeny        = () => McpPolicyDeny_Click(this, e),
-            McpRateLimit         = () => McpRateLimit_Click(this, e),
-            ToggleConnectionTree = () => ToggleConnectionTree_Click(this, e),
-            CloseActiveTab       = () =>
-            {
-                if (vm.ActiveTab is { } tab) vm.CloseTabCommand.Execute(tab);
-            },
-            SendCtrlAltDelete    = () => SendCtrlAltDelete_Click(this, e),
-            Exit                 = () => Exit_Click(this, e),
-        };
-    }
+            if (vm.ActiveTab is { } tab) vm.CloseTabCommand.Execute(tab);
+        },
+        SendCtrlAltDelete    = () =>
+        {
+            if (vm.ActiveTab is { CanSendCtrlAltDelete: true } tab)
+                _ = tab.SendCtrlAltDeleteAsync();
+        },
+        DetachedSessions     = () => vm.ReattachCommand.Execute(null),
+        CommandPalette       = () => _ = ShowCommandPaletteAsync(),
+        TerminalAppearance   = () => _ = new TerminalAppearanceWindow().ShowDialog(this),
+        CustomiseToolbar     = CustomiseToolbar,
+        CustomiseSftpToolbar = CustomiseSftpToolbar,
+        ToggleCopyOnSelect   = ToggleCopyOnSelect,
+        VaultSettings        = () => _ = RunVaultActionAsync(VaultAction.OpenVaultProvider),
+        BitwardenLogin       = () => _ = BitwardenQuickLoginAsync(),
+        OpenLogFolder        = () => _ = OpenLogFolderAsync(),
+        About                = () => _ = new AboutWindow().ShowDialog(this),
+        Exit                 = ExitApp,
+    };
 
     /// <summary>
     /// Every entry in the command palette: the registry's actions, the themes, then the saved connections. A
@@ -348,7 +383,7 @@ public sealed partial class MainWindow : Window
     /// </summary>
     private List<PaletteCommand> BuildPaletteCommands()
     {
-        List<PaletteCommand> commands = [.. _actions?.PaletteCommands() ?? [], .. _themeMenu.PaletteCommands()];
+        List<PaletteCommand> commands = [.. _actions?.PaletteCommands() ?? [], .. _themeMenu?.PaletteCommands() ?? []];
 
         if (DataContext is MainViewModel vm)
         {
@@ -381,7 +416,7 @@ public sealed partial class MainWindow : Window
     /// fails to decrypt anything), writes any decrypted passwords to the OS keychain, persists the
     /// resulting profiles (folders before their children), reloads the tree, and reports a summary.
     /// </summary>
-    private async void ImportMRemoteNg_Click(object? sender, RoutedEventArgs e)
+    private async Task ImportMRemoteNgAsync()
     {
         if (DataContext is not MainViewModel vm) return;
 
@@ -461,7 +496,7 @@ public sealed partial class MainWindow : Window
     /// persists the resulting profiles (folders before their children), reloads the tree, and
     /// reports a summary (imported/skipped counts; passwords are never imported).
     /// </summary>
-    private async void ImportMobaXterm_Click(object? sender, RoutedEventArgs e)
+    private async Task ImportMobaXtermAsync()
     {
         if (DataContext is not MainViewModel vm) return;
 
@@ -512,7 +547,7 @@ public sealed partial class MainWindow : Window
     /// verbatim), then prompts for a save path and starts recording the active tab (asciicast v2 or
     /// raw log, by extension).
     /// </summary>
-    private async void StartRecording_Click(object? sender, RoutedEventArgs e)
+    private async Task StartRecordingAsync()
     {
         if (DataContext is not MainViewModel vm) return;
         var tab = vm.ActiveTab;
@@ -546,14 +581,8 @@ public sealed partial class MainWindow : Window
         tab.StartRecording(path, asciicast);
     }
 
-    private void StopRecording_Click(object? sender, RoutedEventArgs e)
-    {
-        if (DataContext is MainViewModel vm)
-            vm.ActiveTab?.StopRecording();
-    }
-
     /// <summary>Toggles pause/resume on the active tab's in-progress recording.</summary>
-    private void ToggleRecordingPause_Click(object? sender, RoutedEventArgs e)
+    private void ToggleRecordingPause()
     {
         if (DataContext is not MainViewModel vm) return;
         var tab = vm.ActiveTab;
@@ -562,9 +591,6 @@ public sealed partial class MainWindow : Window
         if (tab.IsRecordingPaused) tab.ResumeRecording();
         else tab.PauseRecording();
     }
-
-    private void QuickConnect_Click(object? sender, RoutedEventArgs e) =>
-        _ = ShowQuickConnectAsync();
 
     /// <summary>Shows the quick-connect dialog and, if confirmed, opens the parsed profile directly (no vault save).</summary>
     private async Task ShowQuickConnectAsync()
@@ -620,7 +646,9 @@ public sealed partial class MainWindow : Window
     }
 
     /// <summary>Prompts for a name and creates a new folder profile at the vault root.</summary>
-    private async void TreeNewFolder_Click(object? sender, RoutedEventArgs e)
+    private void TreeNewFolder_Click(object? sender, RoutedEventArgs e) => _ = NewFolderAsync();
+
+    private async Task NewFolderAsync()
     {
         var name = await new InputDialog("New Folder", "").ShowDialog<string?>(this);
         if (string.IsNullOrWhiteSpace(name)) return;
@@ -637,17 +665,17 @@ public sealed partial class MainWindow : Window
             await vm.ConnectionTree.LoadCommand.ExecuteAsync(null);
     }
 
+    /// <summary>Opens the New Connection dialog from the connection tree context menu (defaulting to SSH).</summary>
+    private void NewConnection_Click(object? sender, RoutedEventArgs e) =>
+        _ = OpenNewConnectionAsync((sender as Control)?.Tag as string);
+
     /// <summary>
-    /// Opens the New Connection dialog for creating a fresh profile. Each File &gt; New Connection &gt;
-    /// &lt;protocol&gt; submenu item stashes its protocol id in its own <see cref="Control.Tag"/> so this
-    /// one handler can pre-select the right protocol — other call sites (the connection tree's context
-    /// menu, and the toolbar and command palette through the action) leave <c>Tag</c> unset and get the
-    /// dialog's own default (SSH) instead.
+    /// Opens the New Connection dialog for creating a fresh profile, optionally pre-selecting
+    /// <paramref name="protocolId"/> (used by File &gt; New Connection &gt; &lt;protocol&gt;).
     /// </summary>
-    private async void NewConnection_Click(object? sender, RoutedEventArgs e)
+    private async Task OpenNewConnectionAsync(string? protocolId)
     {
         if (DataContext is not MainViewModel vm) return;
-        var protocolId = (sender as Control)?.Tag as string;
         var store      = App.Services.GetRequiredService<IProfileStore>();
         var registry   = App.Services.GetRequiredService<IProtocolRegistry>();
         var credWriter = App.Services.GetService<ICredentialWriter>();
@@ -710,7 +738,7 @@ public sealed partial class MainWindow : Window
     }
 
     /// <summary>Opens a new local shell session directly, without going through the vault.</summary>
-    private async void NewLocalShell_Click(object? sender, RoutedEventArgs e)
+    private async Task OpenNewLocalShellAsync()
     {
         if (DataContext is not MainViewModel vm) return;
         var sessions = App.Services.GetRequiredService<ISessionManager>();
@@ -730,30 +758,12 @@ public sealed partial class MainWindow : Window
         }
     }
 
-    private void ToggleSftp_Click(object? sender, RoutedEventArgs e)
-    {
-        if (DataContext is MainViewModel vm)
-            vm.ActiveTab?.ToggleSftpPanel();
-    }
-
-    private void ToggleConnectionTree_Click(object? sender, RoutedEventArgs e)
-    {
-        if (DataContext is MainViewModel vm)
-            vm.ConnectionTreeVisible = !vm.ConnectionTreeVisible;
-    }
-
-    private void SendCtrlAltDelete_Click(object? sender, RoutedEventArgs e)
-    {
-        if (DataContext is MainViewModel { ActiveTab.CanSendCtrlAltDelete: true } vm)
-            _ = vm.ActiveTab!.SendCtrlAltDeleteAsync();
-    }
-
     /// <summary>
     /// Opens the non-modal Macros window, wiring its run/broadcast delegates to the active tab
     /// and the existing broadcast pipeline. Variables always expand against whichever tab is
     /// active at the moment a macro is run, not whichever was active when this window was opened.
     /// </summary>
-    private void Macros_Click(object? sender, RoutedEventArgs e)
+    private void OpenMacrosWindow()
     {
         if (DataContext is not MainViewModel vm) return;
 
@@ -782,9 +792,7 @@ public sealed partial class MainWindow : Window
         new MacrosWindow { DataContext = macrosVm }.Show(this);
     }
 
-    private void About_Click(object? sender, RoutedEventArgs e) => new AboutWindow().ShowDialog(this);
-
-    private async void OpenLogFolder_Click(object? sender, RoutedEventArgs e)
+    private async Task OpenLogFolderAsync()
     {
         var directory = CrashLog.ResolveLogDirectory();
         try
@@ -838,17 +846,12 @@ public sealed partial class MainWindow : Window
         tab.CustomTitle = string.IsNullOrWhiteSpace(name) ? null : name.Trim();
     }
 
-    private void TerminalAppearance_Click(object? sender, RoutedEventArgs e) => new TerminalAppearanceWindow().ShowDialog(this);
-
-    // Flips the saved value, then sets IsChecked from it, so it doesn't matter whether the click already toggled
-    // the item. A click forwarded from the macOS menu bar doesn't (see NativeMenuMirror).
-    private void CopyOnSelect_Click(object? sender, RoutedEventArgs e)
+    // Flips the saved value, then updates the action's IsChecked so both in-window and macOS menus stay in sync.
+    private void ToggleCopyOnSelect()
     {
         App.SetTerminalCopyOnSelect(!App.Settings.TerminalCopyOnSelect);
-        CopyOnSelectMenuItem.IsChecked = App.Settings.TerminalCopyOnSelect;
+        _actions?.SetCopyOnSelect(App.Settings.TerminalCopyOnSelect);
     }
-
-    private async void VaultSettings_Click(object? sender, RoutedEventArgs e) => await RunVaultActionAsync(VaultAction.OpenVaultProvider);
 
     private async void VaultStatus_ActionRequested(object? sender, VaultAction action) => await RunVaultActionAsync(action);
 
@@ -985,11 +988,10 @@ public sealed partial class MainWindow : Window
 
     /// <summary>
     /// Opens <see cref="BitwardenLoginDialog"/> directly from the menu bar, without going through the
-    /// full Vault Provider settings window first - only reachable when
-    /// <see cref="BitwardenQuickLoginMenuItem"/> is visible (Bitwarden is the active provider), so
-    /// <c>BitwardenApiClient</c> is guaranteed registered here.
+    /// full Vault Provider settings window first - only reachable when the Bitwarden Login action is
+    /// visible (Bitwarden is the active provider), so <c>BitwardenApiClient</c> is guaranteed registered here.
     /// </summary>
-    private async void BitwardenQuickLogin_Click(object? sender, RoutedEventArgs e)
+    private async Task BitwardenQuickLoginAsync()
     {
         var controller = App.Services.GetRequiredService<BitwardenApiClient>();
         var status = await controller.CheckStatusAsync().ConfigureAwait(true);
@@ -999,13 +1001,9 @@ public sealed partial class MainWindow : Window
     /// <summary>Brings View → Theme and the Dark, Light and System actions up to date with the theme in use.</summary>
     private void ShowThemeState()
     {
-        _themeMenu.Refresh();
+        _themeMenu?.Refresh();
         _actions?.SetAppearanceChoice(App.Themes.Current.HasBothVariants);
     }
-
-    private void McpPolicyPrompt_Click(object? sender, RoutedEventArgs e) => SetAndSaveMcpPolicy("Prompt");
-    private void McpPolicyAllow_Click(object? sender, RoutedEventArgs e)  => SetAndSaveMcpPolicy("Allow");
-    private void McpPolicyDeny_Click(object? sender, RoutedEventArgs e)   => SetAndSaveMcpPolicy("Deny");
 
     /// <summary>
     /// Sets the global default MCP approval policy — takes effect immediately for future tool calls
@@ -1019,7 +1017,7 @@ public sealed partial class MainWindow : Window
     }
 
     /// <summary>Prompts for a new per-connection MCP calls-per-minute limit and persists it. Blank/non-numeric input leaves the setting unchanged; 0 or less disables the limit.</summary>
-    private async void McpRateLimit_Click(object? sender, RoutedEventArgs e)
+    private async Task PromptMcpRateLimitAsync()
     {
         var input = await new InputDialog(
             "MCP Rate Limit (calls/minute per connection, 0 = unlimited)",
@@ -1032,6 +1030,6 @@ public sealed partial class MainWindow : Window
         App.Settings.Save();
     }
 
-    private static void Exit_Click(object? sender, RoutedEventArgs e) =>
+    private static void ExitApp() =>
         (Application.Current?.ApplicationLifetime as IClassicDesktopStyleApplicationLifetime)?.Shutdown();
 }
