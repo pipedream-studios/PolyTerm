@@ -57,8 +57,11 @@ The per-project notes below are from the 2026-07-09 snapshot. The counts in them
 they describe what each suite covers rather than the current totals.
 
 - **`tests/PolyTerm.Engine.Tests`** (12 tests) — `ProfileStoreTests.cs`: save/retrieve, delete, folder
-  children, update, plus 6 folder-inheritance cases (including a deliberate tripwire proving
-  `Settings` inheritance doesn't actually work — see `ResolveAsync_DoesNotInheritSettings_KnownGap`).
+  children, update, plus the folder-inheritance cases (nearest folder wins, blank values fall through,
+  `username` is inherited under `InheritanceMask.Settings`, other settings keys such as `mcpPolicy`
+  stay local — see `ResolveAsync_DoesNotInheritNonInheritableSettingsKeys` — and parent cycles are
+  safe). `ProfileInheritanceTests.cs`: the shared in-memory resolver (source folders, cycles, and
+  `Resolve` not mutating its input).
   `SessionManagerTests.cs`: jump-host cycle detection via the public `OpenAsync` contract, and broadcast
   input reaching only protocols that declare `InputBroadcast`.
 - **`tests/PolyTerm.Terminal.Tests`** (13 tests) — unchanged: the VT state machine and cell grid.
