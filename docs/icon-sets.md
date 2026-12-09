@@ -20,7 +20,8 @@ Both are in `src/PolyTerm.App/Assets/IconSets/`, and both have every icon (a tes
 
 **Classic stays the default for a new install**, because it is the look users know. That may be
 revisited, but changing it takes a decision. Users pick a [theme](themes.md), which brings its
-icons with it: **PolyTerm Outline** is PolyTerm's own colours with the `lucide` icons.
+icons with it: **PolyTerm Outline**, in the themes repository, is PolyTerm's own colours with the
+`lucide` icons.
 
 ## IDs
 

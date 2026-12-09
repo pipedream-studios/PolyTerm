@@ -2,6 +2,9 @@
   "formatVersion": 1,
   "id": "nord",
   "name": "Nord",
+  "author": "PolyTerm contributors",
+  "license": "MIT",
+  "description": "Nord's arctic blues, Dark only, with outline icons. Suggests the Nord terminal colours.",
   "icons": "lucide",
   "variants": {
     "dark": {

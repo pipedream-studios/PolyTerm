@@ -36,11 +36,11 @@ public sealed class ThemeManagerTests : IDisposable
 
     private static Color ColorOf(IBrush? brush) => ((ISolidColorBrush)brush!).Color;
 
-    /// <summary>The built-in themes, and any extra ones given as theme file text.</summary>
+    /// <summary>The built-in and test themes, and any extra ones given as theme file text.</summary>
     private ThemeManager Manager(params string[] extraThemes)
     {
         var app = ThemeTestHost.FluentApp();
-        var themes = BuiltInThemes.Load(ThemeBase.FromApplication(app), new ListLogger()).ToList();
+        var themes = ThemeTestHost.BuiltInAndTestThemes(ThemeBase.FromApplication(app), new ListLogger());
         themes.AddRange(extraThemes.Select(json => ThemeTestHost.Load(json, new ListLogger())!));
         return _manager = new ThemeManager(app, themes, () => _systemIsDark);
     }
@@ -125,7 +125,7 @@ public sealed class ThemeManagerTests : IDisposable
     }
 
     [AvaloniaFact]
-    public void SwitchingThroughEveryBuiltInTheme_RecoloursWhatIsOnScreen_AndBack()
+    public void SwitchingThroughTheThemes_RecoloursWhatIsOnScreen_AndBack()
     {
         var manager = Manager();
         var probe = new Probe();
@@ -309,7 +309,7 @@ public sealed class ThemeManagerTests : IDisposable
     {
         var logger = new ListLogger();
         var app = ThemeTestHost.FluentApp();
-        _manager = new ThemeManager(app, BuiltInThemes.Load(ThemeBase.FromApplication(app), new ListLogger()),
+        _manager = new ThemeManager(app, ThemeTestHost.BuiltInAndTestThemes(ThemeBase.FromApplication(app), new ListLogger()),
             () => _systemIsDark, logger);
 
         _manager.Apply("nord", ThemeManager.FollowSystem);

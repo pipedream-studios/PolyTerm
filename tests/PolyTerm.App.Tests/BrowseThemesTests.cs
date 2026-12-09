@@ -129,7 +129,7 @@ public sealed class BrowseThemesTests : IDisposable
         var window = OpenBrowse(Repository(
             ("README.md", "x"), ("theme.json", Theme("top")), ("other/c/theme.json", Theme("c")),
             ("themes/b/theme.json", Theme("b")), ("themes/a/theme.json", Theme("a")),
-            ("themes/broken/theme.json", "{"), ("themes/renamed/theme.json", Theme("a")), ("themes/nord/theme.json", Theme("nord")),
+            ("themes/broken/theme.json", "{"), ("themes/renamed/theme.json", Theme("a")), ("themes/polyterm/theme.json", Theme("polyterm")),
             ("themes/newer/theme.json", Theme("newer").Replace("\"formatVersion\": 1", "\"formatVersion\": 2"))));
 
         Rows(window).Select(r => r.Id).Should().Equal("a", "b");

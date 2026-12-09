@@ -2,6 +2,9 @@
   "formatVersion": 1,
   "id": "polyterm-outline",
   "name": "PolyTerm Outline",
+  "author": "PolyTerm contributors",
+  "license": "MIT",
+  "description": "PolyTerm's own colours in Dark and Light, with outline icons.",
   "icons": "lucide",
   "variants": {
     "dark": {},
