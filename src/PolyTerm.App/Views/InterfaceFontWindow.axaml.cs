@@ -1,6 +1,7 @@
 using System.Globalization;
 using Avalonia.Controls;
 using Avalonia.Interactivity;
+using Avalonia.Threading;
 using PolyTerm.App.Themes;
 
 namespace PolyTerm.App.Views;
@@ -19,6 +20,7 @@ public sealed partial class InterfaceFontWindow : Window
 
     private readonly ThemeFont? _themeFont;
     private readonly Action<string?, double?> _save;
+    private readonly HashSet<string> _installed;
 
     /// <summary>For the XAML previewer and loader only.</summary>
     public InterfaceFontWindow() : this(null, null, null, [], (_, _) => { })
@@ -36,20 +38,40 @@ public sealed partial class InterfaceFontWindow : Window
         InitializeComponent();
         _themeFont = themeFont;
         _save = save;
+        _installed = new HashSet<string>(installed, StringComparer.OrdinalIgnoreCase);
 
+        // "Match theme" says which font that gives, including when the theme's isn't installed here.
+        var themeLabel = themeFont?.Family is not { } themeFamily ? InterfaceFont.DefaultFamily
+            : Usable(themeFamily) is not null ? themeFamily
+            : $"{themeFamily}, not installed";
         var families = new List<Choice>
         {
-            new($"Match theme ({themeFont?.Family ?? InterfaceFont.DefaultFamily})"),
+            new($"Match theme ({themeLabel})"),
             new($"{InterfaceFont.DefaultFamily} (built in)", InterfaceFont.DefaultFamily),
         };
-        families.AddRange(installed
-            .Where(name => !name.Equals(InterfaceFont.DefaultFamily, StringComparison.OrdinalIgnoreCase))
-            .Select(name => new Choice(name, name)));
-        // A saved font that has since gone stays selected, so that Save doesn't change it unasked.
-        if (family is { Length: > 0 } && !families.Any(c => Same(c.Family, family)))
-            families.Add(new Choice($"{family} (not installed)", family));
+        var saved = family is { Length: > 0 } && !Same(family, InterfaceFont.DefaultFamily)
+            // A saved font that has since gone stays selected, so that Save doesn't change it unasked.
+            ? (installed.FirstOrDefault(n => Same(n, family)) is { } name
+                ? new Choice(name, name)
+                : new Choice($"{family} (not installed)", family))
+            : null;
+        if (saved is not null) families.Add(saved);
         FamilyCombo.ItemsSource = families;
         FamilyCombo.SelectedItem = families.FirstOrDefault(c => Same(c.Family, family)) ?? families[0];
+
+        // The window opens with the choices above, and the other installed fonts are added once it is up: a list
+        // of a few hundred took about half a second to set up on the Linux test VM, the most of opening the window.
+        Dispatcher.UIThread.Post(() =>
+        {
+            var selected = FamilyCombo.SelectedItem;
+            var all = families.Where(c => c != saved).ToList();
+            all.AddRange(installed
+                .Where(name => !Same(name, InterfaceFont.DefaultFamily))
+                .Select(name => saved is not null && Same(name, saved.Family) ? saved : new Choice(name, name)));
+            if (saved is not null && !all.Contains(saved)) all.Add(saved);
+            FamilyCombo.ItemsSource = all;
+            FamilyCombo.SelectedItem = selected;
+        }, DispatcherPriority.Background);
 
         var sizes = new List<Choice> { new($"Match theme ({Format(themeFont?.Size ?? InterfaceFont.DefaultSize)})") };
         for (var s = InterfaceFont.MinSize; s <= InterfaceFont.MaxSize; s++)
@@ -76,10 +98,25 @@ public sealed partial class InterfaceFontWindow : Window
 
     private void Input_Changed(object? sender, SelectionChangedEventArgs e) => UpdatePreview();
 
+    /// <summary><paramref name="family"/> if it can be drawn here (Inter or an installed font), else null.</summary>
+    private string? Usable(string? family) =>
+        family is null ? null
+        : family.Equals(InterfaceFont.DefaultFamily, StringComparison.OrdinalIgnoreCase) ? InterfaceFont.DefaultFamily
+        : _installed.Contains(family) ? family
+        : null;
+
+    /// <summary>
+    /// The family the preview is drawn in: the font the app would use with this choice, falling back as
+    /// <see cref="InterfaceFont.Apply"/> does. A missing font is never asked for: on the Linux test VM Avalonia
+    /// then drew the preview in another installed font, which isn't what the app would use.
+    /// </summary>
+    internal string PreviewFamily =>
+        Usable(SelectedFamily) ?? Usable(_themeFont?.Family) ?? InterfaceFont.DefaultFamily;
+
     private void UpdatePreview()
     {
         if (Preview is null || FamilyCombo is null || SizeCombo is null) return; // events can fire during InitializeComponent
-        Preview.FontFamily = InterfaceFont.FontFamilyFor(SelectedFamily ?? _themeFont?.Family ?? InterfaceFont.DefaultFamily);
+        Preview.FontFamily = InterfaceFont.FontFamilyFor(PreviewFamily);
         Preview.FontSize = SelectedSize ?? _themeFont?.Size ?? InterfaceFont.DefaultSize;
     }
 

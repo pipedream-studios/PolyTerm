@@ -186,6 +186,41 @@ public sealed class InterfaceFontTests : IDisposable
         window.Close();
     }
 
+    /// <summary>Counts its layouts. Its own font and size don't change, so only a forced layout measures it again.</summary>
+    private sealed class MeasureCounter : Control
+    {
+        public int Measures { get; private set; }
+
+        protected override Size MeasureOverride(Size availableSize)
+        {
+            Measures++;
+            return new Size(10, 10);
+        }
+    }
+
+    [AvaloniaFact]
+    public void AChange_LaysOutOpenWindowsAgain()
+    {
+        var counter = new MeasureCounter();
+        var window = new Window { Content = counter };
+        var font = new InterfaceFont(FluentApp(), _installed.Contains, _log, () => [window]);
+        window.Show();
+        Dispatcher.UIThread.RunJobs();
+        var before = counter.Measures;
+
+        font.Apply(new ThemeFont("Fira Sans", 15), null, null);
+        Dispatcher.UIThread.RunJobs();
+        window.UpdateLayout();
+        counter.Measures.Should().BeGreaterThan(before, "a control can keep the size it measured in the old font");
+
+        before = counter.Measures;
+        font.Apply(new ThemeFont("Fira Sans", 15), null, null);
+        Dispatcher.UIThread.RunJobs();
+        window.UpdateLayout();
+        counter.Measures.Should().Be(before, "nothing changed");
+        window.Close();
+    }
+
     [AvaloniaFact]
     public void TheThemeManager_TakesTheFontWithTheTheme()
     {
@@ -206,12 +241,19 @@ public sealed class InterfaceFontTests : IDisposable
     private static InterfaceFontWindow Window(ThemeFont? themeFont, string? family, double? size, List<(string?, double?)> saved) =>
         new(themeFont, family, size, ["Fira Sans", "Inter", "Ubuntu"], (f, s) => saved.Add((f, s)));
 
+    /// <summary>Shows the window, and lets it add the installed fonts, which it does once it is up.</summary>
+    private static void Open(Window window)
+    {
+        window.Show();
+        Dispatcher.UIThread.RunJobs();
+    }
+
     [AvaloniaFact]
     public void TheWindow_StartsOnMatchTheme_AndSavesNullForIt()
     {
         var saved = new List<(string?, double?)>();
         var window = Window(new ThemeFont("Fira Sans", 13), null, null, saved);
-        window.Show();
+        Open(window);
 
         var families = window.FindControl<ComboBox>("FamilyCombo")!;
         var sizes = window.FindControl<ComboBox>("SizeCombo")!;
@@ -231,6 +273,9 @@ public sealed class InterfaceFontTests : IDisposable
         var saved = new List<(string?, double?)>();
         var window = Window(null, "ubuntu", 15, saved);
         window.Show();
+        window.SelectedFamily.Should().Be("Ubuntu", "the saved font is there before the other installed ones");
+        Dispatcher.UIThread.RunJobs();
+        window.FindControl<ComboBox>("FamilyCombo")!.Items.Should().HaveCount(4, "Ubuntu is listed once");
 
         window.SelectedFamily.Should().Be("Ubuntu");
         window.SelectedSize.Should().Be(15);
@@ -242,11 +287,26 @@ public sealed class InterfaceFontTests : IDisposable
     }
 
     [AvaloniaFact]
+    public void TheWindow_PreviewsTheFontInUse_WhenTheThemesIsntInstalled()
+    {
+        var window = Window(new ThemeFont("Georgia", 16), null, null, []);
+        Open(window);
+
+        window.FindControl<ComboBox>("FamilyCombo")!.SelectedItem!.ToString()
+            .Should().Be("Match theme (Georgia, not installed)");
+        window.PreviewFamily.Should().Be("Inter", "the app uses Inter then, and a missing font isn't asked for");
+
+        window.FindControl<ComboBox>("FamilyCombo")!.SelectedIndex = 2; // Fira Sans
+        window.PreviewFamily.Should().Be("Fira Sans");
+        window.Close();
+    }
+
+    [AvaloniaFact]
     public void TheWindow_KeepsASavedFontThatIsntInstalled()
     {
         var saved = new List<(string?, double?)>();
         var window = Window(null, "Gone Sans", null, saved);
-        window.Show();
+        Open(window);
 
         window.FindControl<ComboBox>("FamilyCombo")!.SelectedItem!.ToString().Should().Be("Gone Sans (not installed)");
         Click(window, "Cancel");

@@ -1,7 +1,12 @@
 using System.Globalization;
 using System.Text;
 using Avalonia;
+using Avalonia.Controls;
+using Avalonia.Controls.ApplicationLifetimes;
+using Avalonia.Layout;
 using Avalonia.Media;
+using Avalonia.Threading;
+using Avalonia.VisualTree;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using PolyTerm.App.Icons;
@@ -38,15 +43,19 @@ internal sealed class InterfaceFont
     private readonly Application _app;
     private readonly Func<string, bool> _isInstalled;
     private readonly ILogger _logger;
+    private readonly Func<IEnumerable<TopLevel>> _openWindows;
 
     /// <param name="app">The application whose font is set.</param>
     /// <param name="isInstalled">Whether a font family is installed; null to ask Avalonia's font manager.</param>
     /// <param name="logger">Gets the font in use, and why a font couldn't be used.</param>
-    public InterfaceFont(Application app, Func<string, bool>? isInstalled = null, ILogger? logger = null)
+    /// <param name="openWindows">The windows to lay out again after a change; null for the app's open windows.</param>
+    public InterfaceFont(Application app, Func<string, bool>? isInstalled = null, ILogger? logger = null,
+        Func<IEnumerable<TopLevel>>? openWindows = null)
     {
         _app = app;
         _isInstalled = isInstalled ?? IsInstalled;
         _logger = logger ?? NullLogger.Instance;
+        _openWindows = openWindows ?? OpenWindows;
     }
 
     /// <summary>The family in use: <see cref="DefaultFamily"/> or an installed font's name.</summary>
@@ -95,10 +104,32 @@ internal sealed class InterfaceFont
             _app.Resources[SizeKey] = size;
 
         if (family != Family || size != Size)
+        {
             _logger.LogInformation("Interface font {Family} at {Size} in use.", family, size);
+            // Once the new font has reached every control.
+            Dispatcher.UIThread.Post(() => Remeasure(_openWindows()), DispatcherPriority.Loaded);
+        }
         Family = family;
         Size = size;
     }
+
+    /// <summary>
+    /// Lays out everything in <paramref name="windows"/> again. Some controls keep the size they measured in the old
+    /// font, such as a tab's header: on the Linux test VM, Manage Themes' "Installed" was cut short after a switch to
+    /// a wider font, and was whole in a window opened afterwards.
+    /// </summary>
+    internal static void Remeasure(IEnumerable<TopLevel> windows)
+    {
+        foreach (var window in windows)
+        {
+            foreach (var layoutable in window.GetVisualDescendants().OfType<Layoutable>())
+                layoutable.InvalidateMeasure();
+            window.InvalidateMeasure();
+        }
+    }
+
+    private IEnumerable<TopLevel> OpenWindows() =>
+        (_app.ApplicationLifetime as IClassicDesktopStyleApplicationLifetime)?.Windows ?? [];
 
     /// <summary>
     /// The font family text is drawn in for <paramref name="family"/>: Fluent's own for the default, and otherwise
