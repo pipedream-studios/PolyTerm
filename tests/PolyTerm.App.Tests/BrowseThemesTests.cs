@@ -291,6 +291,18 @@ public sealed class BrowseThemesTests : IDisposable
     }
 
     [AvaloniaFact]
+    public void ThePreview_BlendsASeeThroughWindowColourOnce()
+    {
+        var json = ThemeTestHost.Theme(light: """ "colors": { "Fluent.WindowBackground": "#80C0A0E0" } """, id: "a");
+        var package = _installed.ReadRepository(Repository(("themes/a/theme.json", json))).Single();
+
+        var light = new BrowseRow(package, package.Theme!, _installed.BaseColors).Previews.Single();
+
+        light.Colours.Cast<ISolidColorBrush>().First().Color.Should()
+            .Be(ColorContrast.Over(Color.Parse("#80C0A0E0"), _installed.BaseColors.Window(dark: false)));
+    }
+
+    [AvaloniaFact]
     public async Task TheDownload_ReturnsWhatGitHubSends()
     {
         HttpRequestMessage? sent = null;

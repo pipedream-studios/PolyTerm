@@ -359,7 +359,8 @@ internal sealed record VariantPreview(string Label, IReadOnlyList<IBrush> Colour
     {
         var window = ColorContrast.Over(ColourOf(ThemeBase.WindowBackground), baseColors.Window(dark));
         return new VariantPreview(dark ? "Dark" : "Light",
-            [.. s_shown.Select(name => new ImmutableSolidColorBrush(ColorContrast.Over(ColourOf(name), window)))]);
+            [.. s_shown.Select(name => new ImmutableSolidColorBrush(
+                name == ThemeBase.WindowBackground ? window : ColorContrast.Over(ColourOf(name), window)))]);
 
         Color ColourOf(string name) =>
             variant.Overrides.TryGetValue(name, out var own) ? own : baseColors.Get(name, dark) ?? baseColors.Window(dark);
