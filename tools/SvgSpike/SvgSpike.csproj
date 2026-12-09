@@ -1,0 +1,22 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- Throwaway spike for #571 (how to read SVG icon files in themes). Not part of any solution, never
+       shipped, not for merging. It sets its own package versions so it can try Svg.Skia versions. -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <ManagePackageVersionsCentrally>false</ManagePackageVersionsCentrally>
+    <TreatWarningsAsErrors>false</TreatWarningsAsErrors>
+    <EnforceCodeStyleInBuild>false</EnforceCodeStyleInBuild>
+    <AnalysisMode>Default</AnalysisMode>
+    <NoWarn>$(NoWarn);NU1701;CS8981;SYSLIB1045</NoWarn>
+    <SvgSkiaVersion Condition="'$(SvgSkiaVersion)' == ''">5.0.0</SvgSkiaVersion>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="Avalonia" Version="12.2.1" />
+    <PackageReference Include="Avalonia.Skia" Version="12.2.1" />
+    <PackageReference Include="Avalonia.Headless" Version="12.2.1" />
+    <PackageReference Include="Svg.Skia" Version="$(SvgSkiaVersion)" Condition="'$(NoSvgSkia)' != 'true'" />
+  </ItemGroup>
+  <ItemGroup Condition="'$(NoSvgSkia)' == 'true'">
+    <Compile Remove="SvgSkiaRunner.cs" />
+  </ItemGroup>
+</Project>
