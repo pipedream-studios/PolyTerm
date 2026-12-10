@@ -1,0 +1,1 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32"><defs><filter id="f"><feColorMatrix type="matrix" values="0 1 0 0 0  0 0 1 0 0  1 0 0 0 0  0 0 0 1 0"/></filter></defs><g filter="url(#f)"><rect x="4" y="4" width="12" height="24" fill="#f00"/><rect x="16" y="4" width="12" height="24" fill="#0cf"/></g></svg>

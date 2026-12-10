@@ -1,0 +1,1 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32"><defs><filter id="s"><feColorMatrix type="saturate" values="0.2"/></filter><filter id="h"><feColorMatrix type="hueRotate" values="120"/></filter></defs><rect x="2" y="4" width="13" height="24" fill="#f60" filter="url(#s)"/><rect x="17" y="4" width="13" height="24" fill="#f60" filter="url(#h)"/></svg>

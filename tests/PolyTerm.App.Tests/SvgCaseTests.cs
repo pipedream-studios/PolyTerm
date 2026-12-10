@@ -10,6 +10,9 @@ namespace PolyTerm.App.Tests;
 /// each construct (path commands, transforms, styles, <c>use</c>, clip paths, dashes) and twelve gradient set-ups. Each has
 /// the picture resvg draws of it, 64 pixels on the longer side. A drawing matches as in the spike: at most 2% of its
 /// pixels differ from the reference by more than 48 of 255 in some channel, both drawn over mid grey.
+/// The <c>fx</c> cases (issue #601) are our own: masks, filters and blend modes, one construct each. Their references are
+/// resvg's, except <c>fx13_composite_ops</c>, which is Chromium's because resvg ends that filter's region a pixel later
+/// than the spec and the browsers do. Both agree with the painter on every other <c>fx</c> case.
 /// </summary>
 public sealed class SvgCaseTests
 {
@@ -54,7 +57,8 @@ public sealed class SvgCaseTests
     public void The_cases_are_all_there()
     {
         // A glob that finds nothing would pass every case above.
-        Cases().Count.Should().BeGreaterThanOrEqualTo(41);
+        Cases().Count.Should().BeGreaterThanOrEqualTo(41 + 22);
+        Directory.GetFiles(Folder, "fx*.svg").Should().HaveCount(22);
         foreach (var name in Refused) File.Exists(Path.Combine(Folder, name + ".svg")).Should().BeTrue(name);
     }
 
