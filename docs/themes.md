@@ -83,7 +83,8 @@ picks a theme.
 
 ## Format v1
 
-A theme is a folder: `theme.json`, and optionally the theme's own `icons.json`. The built-in ones are
+A theme is a folder: `theme.json`, and optionally the theme's own `icons.json`, with PNG files for its
+icons in an `icons/` folder beside it ([images](icon-sets.md#images)). The built-in ones are
 in `src/PolyTerm.App/Assets/Themes/`. A theme is data only. No XAML is ever loaded.
 
 ```json

@@ -39,7 +39,7 @@ IDs are a public contract: add to them, but don't rename one that has shipped.
 
 ## Format v1
 
-A set is a JSON file. It is data only: path data and text, with no SVG, images or XAML.
+A set is a JSON file. It is data only: path data, text and PNG files, with no SVG files or XAML.
 
 ```json
 {
@@ -68,14 +68,55 @@ A set is a JSON file. It is data only: path data and text, with no SVG, images o
 | `style.lineCap` | No | `round` (default), `square` or `butt` |
 | `style.lineJoin` | No | `round` (default), `miter` or `bevel` |
 | `tabIcons` | No | `true` (default) or `false`: whether session tabs show the protocol's icon |
-| `icons` | Yes | Icons by ID. Each has either `paths` (SVG path data) or `glyph` (text) |
+| `icons` | Yes | Icons by ID. Each has one of `paths` (SVG path data), `glyph` (text) or `image` (a PNG file, [below](#images)) |
 
 Colour is never part of a set: an icon takes the foreground colour, unless the theme gives it one of
-its own ([`iconColors`](themes.md#icon-colours)). Unknown fields are ignored.
+its own ([`iconColors`](themes.md#icon-colours)). **An image is the exception:** it keeps its own
+colours, so the foreground and `iconColors` have no effect on it. Unknown fields are ignored.
 
 **Fallback:** an icon missing from the set in use comes from `classic`. An ID that no set has shows
 a fallback glyph, which for a protocol is its descriptor's emoji. So a set doesn't have to be
 complete. `tabIcons` always goes by the set in use.
+
+### Images
+
+An icon can name a PNG file instead of paths or a glyph
+([#572](https://github.com/pipedream-studios/PolyTerm/issues/572)). Only a theme's own `icons.json`
+can: the files are in an `icons/` folder beside it, and a built-in set can't have any.
+
+```json
+"icons": {
+  "action.connection.new": { "image": "icons/new.png" },
+  "protocol.ssh": { "image": { "dark": "icons/ssh-dark.png", "light": "icons/ssh-light.png" } }
+}
+```
+
+- **One file or two.** A file name is used for Dark and Light alike. An object with both `dark` and
+  `light` names one for each, and switching between them swaps the picture while the app runs.
+- **Mixed sets.** Paths, glyphs and images can be in one set. An icon has only one of the three.
+- **Drawing.** The picture is scaled to the icon's size with good quality, keeping its proportions, and
+  faded when disabled, as an icon with its own colour is. Icons are 12 to 30 px across, and twice that or
+  more on high-resolution displays, so **64 × 64 px** is a good size for one, and **96 × 96 px** if it is
+  to stay sharp at 300%. Use square pictures with a transparent background.
+- **Contrast can't be checked** for an image the way it is for `iconColors`. Look at your icons on
+  each variant of the theme.
+- **File names.** `icons/` and then a plain name of up to 64 letters, digits, hyphens, underscores and
+  dots, not starting with a dot and ending `.png`. No other folders, no `..`. Names Windows keeps for
+  devices (`CON`, `NUL`, `COM1` and so on) aren't allowed. A theme can't use two names that differ only in
+  case, because macOS and Windows treat them as one file. A link, or an `icons` folder that is one, isn't
+  followed.
+- **Checks.** The file is read up to its limit, and its signature and header are checked before anything
+  is decoded, so a small file can't unpack into a huge picture. A file that isn't a PNG, is missing, or is
+  over a limit rejects the set, and the theme gets the `classic` icons.
+- **Memory.** The files' bytes are kept for every installed theme, but they are only decoded, on first
+  use, for the theme in use.
+- **Not yet.** A theme with images can't yet be imported from a zip or installed from the themes
+  repository, and the theme checker doesn't accept the folder
+  ([#574](https://github.com/pipedream-studios/PolyTerm/issues/574),
+  [#575](https://github.com/pipedream-studios/PolyTerm/issues/575)): until then it goes in the themes
+  folder by hand. SVG files are [#573](https://github.com/pipedream-studios/PolyTerm/issues/573).
+- **Older versions.** 1.2.0 doesn't read a theme's `icons.json` at all. A version that does but
+  predates images refuses a set with an `image`, and the theme gets the `classic` icons there.
 
 ### Limits
 
@@ -91,6 +132,10 @@ in the log saying why.
 | Characters per path | 4096 |
 | Characters per glyph (UTF-16) | 16 |
 | Characters in an ID or name | 128 |
+| Bytes in one image file | 128 KiB |
+| Width and height of an image | 256 px |
+| All of a set's different image files together | 1 MiB, and 4,194,304 pixels (16 MiB decoded) |
+| Characters in an image's file name | 64 |
 
 ## Updating the Lucide set
 

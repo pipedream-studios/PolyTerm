@@ -31,6 +31,9 @@ internal static class IconLibrary
     /// <summary>The set icons are drawn from now, or null in the unlikely case that not even the default one loaded.</summary>
     public static IconSet? Current => s_chosen ?? BuiltIn.GetValueOrDefault(DefaultSetId);
 
+    /// <summary>Where problems with the sets in use are logged.</summary>
+    public static ILogger Logger => s_logger;
+
     /// <summary>Sets where problems with the built-in sets are logged. Call before they are first used.</summary>
     public static void Initialise(ILogger logger) => s_logger = logger;
 
