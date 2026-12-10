@@ -9,6 +9,17 @@
         CanResize="True"
         WindowStartupLocation="CenterOwner">
 
+  <Window.Styles>
+    <Style Selector="TextBlock.inherit-preview">
+      <Setter Property="FontSize" Value="12" />
+      <Setter Property="TextWrapping" Value="Wrap" />
+      <Setter Property="Foreground" Value="{DynamicResource SystemControlForegroundBaseMediumBrush}" />
+    </Style>
+    <Style Selector="TextBlock.inherit-preview.missing">
+      <Setter Property="Foreground" Value="{DynamicResource PolyTerm.Status.Warning.Text}" />
+    </Style>
+  </Window.Styles>
+
   <DockPanel Margin="24">
 
     <!-- Buttons docked to bottom -->
@@ -53,7 +64,7 @@
                 AutomationProperties.AutomationId="OrganizationTabButton" />
       </StackPanel>
 
-      <ScrollViewer>
+      <ScrollViewer Padding="0,0,14,0">
       <StackPanel Spacing="4">
 
         <!-- ─── Connection tab: Protocol, Name, Host/Port (or serial fields), Username/Password ─── -->
@@ -79,37 +90,100 @@
           <TextBlock Text="Name" FontSize="12" />
           <TextBox Text="{Binding Name}" Margin="0,2,0,12" AutomationProperties.AutomationId="ConnectionNameInput" />
 
-          <Grid ColumnDefinitions="*,14,100" IsVisible="{Binding !IsSerialSelected}">
+          <Grid ColumnDefinitions="*,14,150" IsVisible="{Binding !IsSerialSelected}">
             <StackPanel Grid.Column="0" Spacing="4">
-              <TextBlock Text="Host" FontSize="12" />
-              <TextBox Text="{Binding Host}" AutomationProperties.AutomationId="ConnectionHostInput" />
+              <Grid ColumnDefinitions="*,Auto">
+                <TextBlock Grid.Column="0" Text="Host" FontSize="12" VerticalAlignment="Center" />
+                <CheckBox Grid.Column="1" Content="Inherit from folder" FontSize="11"
+                          IsChecked="{Binding InheritHost}"
+                          IsVisible="{Binding CanInheritHost}"
+                          Padding="4,0,0,0" MinHeight="0"
+                          AutomationProperties.AutomationId="InheritHostCheckBox" />
+              </Grid>
+              <TextBox Text="{Binding HostInputText}"
+                       IsEnabled="{Binding !IsHostInherited}"
+                       AutomationProperties.AutomationId="ConnectionHostInput" />
+              <TextBlock Classes="inherit-preview"
+                         Classes.missing="{Binding IsHostInheritanceMissing}"
+                         Text="{Binding InheritedHostPreview}"
+                         IsVisible="{Binding IsHostInherited}"
+                         AutomationProperties.AutomationId="InheritedHostPreview" />
             </StackPanel>
             <StackPanel Grid.Column="2" Spacing="4">
-              <TextBlock Text="Port" FontSize="12" />
-              <TextBox Text="{Binding PortText}" />
+              <Grid ColumnDefinitions="*,Auto">
+                <TextBlock Grid.Column="0" Text="Port" FontSize="12" VerticalAlignment="Center" />
+                <CheckBox Grid.Column="1" Content="Inherit" FontSize="11"
+                          IsChecked="{Binding InheritPort}"
+                          IsVisible="{Binding CanInheritPort}"
+                          Padding="4,0,0,0" MinHeight="0"
+                          ToolTip.Tip="Inherit port from parent folder"
+                          AutomationProperties.AutomationId="InheritPortCheckBox" />
+              </Grid>
+              <TextBox Text="{Binding PortInputText}"
+                       IsEnabled="{Binding !IsPortInherited}"
+                       AutomationProperties.AutomationId="ConnectionPortInput" />
+              <TextBlock Classes="inherit-preview"
+                         Classes.missing="{Binding IsPortInheritanceMissing}"
+                         Text="{Binding InheritedPortPreview}"
+                         IsVisible="{Binding IsPortInherited}"
+                         AutomationProperties.AutomationId="InheritedPortPreview" />
             </StackPanel>
           </Grid>
 
           <StackPanel IsVisible="{Binding !IsSerialSelected}">
-            <TextBlock Text="Username" FontSize="12" Margin="0,12,0,0" />
-            <TextBox Text="{Binding Username}" PlaceholderText="{Binding UsernamePlaceholder}"
-                     Margin="0,2,0,12" AutomationProperties.AutomationId="ConnectionUsernameInput" />
+            <Grid ColumnDefinitions="*,Auto" Margin="0,12,0,0">
+              <TextBlock Grid.Column="0" Text="Username" FontSize="12" VerticalAlignment="Center" />
+              <CheckBox Grid.Column="1" Content="Inherit from folder" FontSize="11"
+                        IsChecked="{Binding InheritUsername}"
+                        IsVisible="{Binding CanInheritUsername}"
+                        Padding="4,0,0,0" MinHeight="0"
+                        AutomationProperties.AutomationId="InheritUsernameCheckBox" />
+            </Grid>
+            <TextBox Text="{Binding UsernameInputText}" PlaceholderText="{Binding UsernamePlaceholder}"
+                     IsEnabled="{Binding !IsUsernameInherited}"
+                     Margin="0,2,0,0" AutomationProperties.AutomationId="ConnectionUsernameInput" />
+            <TextBlock Classes="inherit-preview"
+                       Classes.missing="{Binding IsUsernameInheritanceMissing}"
+                       Text="{Binding InheritedUsernamePreview}"
+                       IsVisible="{Binding IsUsernameInherited}"
+                       Margin="0,4,0,0"
+                       AutomationProperties.AutomationId="InheritedUsernamePreview" />
 
-            <TextBlock Text="Password" FontSize="12" />
-            <TextBox Text="{Binding Password}" PasswordChar="•"
-                     PlaceholderText="Leave blank to keep existing password"
-                     Margin="0,2,0,8" />
+            <Grid ColumnDefinitions="*,Auto" Margin="0,12,0,0">
+              <TextBlock Grid.Column="0" Text="Password" FontSize="12" VerticalAlignment="Center" />
+              <CheckBox Grid.Column="1" Content="Inherit from folder" FontSize="11"
+                        IsChecked="{Binding InheritCredential}"
+                        IsVisible="{Binding CanInheritCredential}"
+                        Padding="4,0,0,0" MinHeight="0"
+                        AutomationProperties.AutomationId="InheritCredentialCheckBox" />
+            </Grid>
+            <TextBox Text="{Binding PasswordInputText}" PasswordChar="•"
+                     PlaceholderText="{Binding PasswordPlaceholder}"
+                     IsEnabled="{Binding !IsCredentialInherited}"
+                     Margin="0,2,0,8"
+                     AutomationProperties.AutomationId="ConnectionPasswordInput" />
 
-            <StackPanel Orientation="Horizontal" Spacing="8" Margin="0,0,0,12">
-              <Button Content="Browse Vault…" Command="{Binding BrowseCredentialCommand}"
-                      IsEnabled="{Binding HasCredentialProviders}" />
-              <Button Content="Clear" Command="{Binding ClearCredentialCommand}"
-                      IsVisible="{Binding SelectedCredentialLabel, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
-              <TextBlock Text="{Binding SelectedCredentialLabel}" VerticalAlignment="Center" FontSize="12"
+            <Grid ColumnDefinitions="Auto,*" ColumnSpacing="8" Margin="0,0,0,4">
+              <StackPanel Grid.Column="0" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+                <Button Content="Browse Vault…" Command="{Binding BrowseCredentialCommand}"
+                        IsEnabled="{Binding CanBrowseCredential}"
+                        AutomationProperties.AutomationId="BrowseCredentialButton" />
+                <Button Content="Clear" Command="{Binding ClearCredentialCommand}"
+                        IsVisible="{Binding ShowOwnCredentialLabel}"
+                        AutomationProperties.AutomationId="ClearCredentialButton" />
+              </StackPanel>
+              <TextBlock Grid.Column="1" Text="{Binding SelectedCredentialLabel}" VerticalAlignment="Center" FontSize="12"
                          TextWrapping="Wrap"
                          Foreground="{DynamicResource SystemControlForegroundBaseMediumBrush}"
-                         IsVisible="{Binding SelectedCredentialLabel, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
-            </StackPanel>
+                         IsVisible="{Binding ShowOwnCredentialLabel}"
+                         AutomationProperties.AutomationId="ConnectionCredentialLabel" />
+            </Grid>
+            <TextBlock Classes="inherit-preview"
+                       Classes.missing="{Binding IsCredentialInheritanceMissing}"
+                       Text="{Binding InheritedCredentialPreview}"
+                       IsVisible="{Binding IsCredentialInherited}"
+                       Margin="0,2,0,8"
+                       AutomationProperties.AutomationId="InheritedCredentialPreview" />
           </StackPanel>
 
           <StackPanel IsVisible="{Binding IsSerialSelected}">
@@ -254,7 +328,8 @@
           <ComboBox ItemsSource="{Binding Folders}"
                     SelectedItem="{Binding SelectedFolder}"
                     HorizontalAlignment="Stretch"
-                    Margin="0,2,0,12">
+                    Margin="0,2,0,12"
+                    AutomationProperties.AutomationId="ConnectionFolderComboBox">
             <ComboBox.ItemTemplate>
               <DataTemplate x:DataType="vm:FolderItem">
                 <TextBlock Text="{Binding DisplayName}" />
