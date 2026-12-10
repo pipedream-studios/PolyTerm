@@ -9,7 +9,8 @@ namespace PolyTerm.App.Tests;
 
 /// <summary>
 /// The SVG reader (issue #599): what it draws, what it refuses by name, and its limits. Nothing here needs a window.
-/// The painter's goldens and the full set of hostile files are in #603.
+/// The hostile files are in <see cref="SvgHostileFileTests"/>, every reason a file is refused for in
+/// <see cref="SvgRefusalMessageTests"/> and the real icons in <see cref="SvgGoldenTests"/> (issue #603).
 /// </summary>
 public sealed class SvgReaderTests
 {

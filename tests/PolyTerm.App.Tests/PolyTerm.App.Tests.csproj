@@ -24,6 +24,8 @@
   <ItemGroup>
     <!-- SvgCaseTests: the SVG spike's hand-made files (issue #571), each with the picture resvg draws of it. -->
     <Content Include="SvgCases\*.svg;SvgCases\*.png" CopyToOutputDirectory="PreserveNewest" />
+    <!-- SvgGoldenTests: real icons from open icon packs (issue #603), each with the picture resvg draws of it, their licences and a README. -->
+    <Content Include="SvgGoldens\*.svg;SvgGoldens\*.png;SvgGoldens\README.md;SvgGoldens\licences\*.txt" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 
   <ItemGroup>
