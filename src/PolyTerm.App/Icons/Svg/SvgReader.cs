@@ -33,6 +33,7 @@ internal sealed partial class SvgReader
     private bool _usesCurrentColor;
     private bool _setsOwnColor;
     private bool _followsThemeColor;
+    private bool _hasFixedColour;
 
     private SvgReader()
     {
@@ -73,6 +74,7 @@ internal sealed partial class SvgReader
             UsesCurrentColor = _usesCurrentColor,
             SetsOwnColor = _setsOwnColor,
             FollowsThemeColor = _followsThemeColor,
+            HasFixedColour = _hasFixedColour,
         };
     }
 
@@ -381,6 +383,8 @@ internal sealed partial class SvgReader
         node.DashOffset = style.DashOffset;
         if (style.Fill is SvgCurrentColorPaint || style.Stroke is SvgCurrentColorPaint) _usesCurrentColor = true;
         if (node.Fill is SvgCurrentColorPaint || node.Stroke is SvgCurrentColorPaint) _followsThemeColor = true;
+        if (node.Fill is not (SvgCurrentColorPaint or SvgNonePaint) || node.Stroke is not (SvgCurrentColorPaint or SvgNonePaint))
+            _hasFixedColour = true;
     }
 
     /// <summary>A colour the file chose wins over the theme's: <c>currentColor</c> where the file sets <c>color</c> is that colour.</summary>

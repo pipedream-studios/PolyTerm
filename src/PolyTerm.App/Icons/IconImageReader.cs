@@ -1,11 +1,14 @@
 using System.Buffers.Binary;
+using PolyTerm.App.Icons.Svg;
 
 namespace PolyTerm.App.Icons;
 
 /// <summary>
 /// Reads the image files of one icon set (issue #572). The files are untrusted: a name can only be a plain
-/// file name directly in <c>icons/</c>, a file is read up to a limit, and its header is checked, so nothing
-/// is decoded here and a small file can't unpack into a huge picture. Every problem throws
+/// file name directly in <c>icons/</c>, a file is read up to a limit, and a PNG's header is checked, so nothing
+/// is decoded here and a small file can't unpack into a huge picture. An SVG file (issue #602) is only counted here;
+/// <see cref="SvgReader"/> reads it when the set is put in use (<see cref="IconSet.ReadSvgs"/>), and refuses it if it
+/// uses anything it can't draw. Every problem throws
 /// <see cref="InvalidDataException"/> with a reason. One instance per set, which also keeps the set's totals.
 /// </summary>
 /// <param name="open">Opens the file with the given name (<c>icons/new.png</c>), or returns null if there is none. Null if this set can't have files.</param>
@@ -57,30 +60,47 @@ internal sealed class IconImageReader(Func<string, Stream?>? open)
             throw new InvalidDataException($"\"{name}\": {ex.Message}");
         }
 
-        var (width, height) = Header(name, bytes);
-        _bytes += bytes.Length;
-        _pixels += (long)width * height;
-        if (_bytes > MaxBytesPerSet) throw new InvalidDataException($"its images are larger than {MaxBytesPerSet} bytes together");
-        if (_pixels > MaxPixelsPerSet) throw new InvalidDataException($"its images have more than {MaxPixelsPerSet} pixels together");
-
-        var file = new IconImageFile(name, bytes, width, height);
+        IconImageFile file;
+        if (IsSvg(name))
+        {
+            // Reading it is the check that it can be drawn, but that waits until the set is put in use (see
+            // IconSet.ReadSvgs), so a theme that isn't in use costs its bytes only. An SVG is drawn as a vector, so there
+            // is no picture size to count.
+            _bytes += bytes.Length;
+            if (_bytes > MaxBytesPerSet) throw new InvalidDataException($"its images are larger than {MaxBytesPerSet} bytes together");
+            file = new IconImageFile(name, bytes);
+        }
+        else
+        {
+            var (width, height) = Header(name, bytes);
+            _bytes += bytes.Length;
+            _pixels += (long)width * height;
+            if (_bytes > MaxBytesPerSet) throw new InvalidDataException($"its images are larger than {MaxBytesPerSet} bytes together");
+            if (_pixels > MaxPixelsPerSet) throw new InvalidDataException($"its images have more than {MaxPixelsPerSet} pixels together");
+            file = new IconImageFile(name, bytes, width, height);
+        }
         _files[name] = file;
         _namesIgnoringCase[name] = name;
         return file;
     }
 
+    /// <summary>Whether <paramref name="name"/> (already checked by <see cref="WhyNotAName"/>) is an SVG file rather than a PNG.</summary>
+    private static bool IsSvg(string name) => name.EndsWith(".svg", StringComparison.OrdinalIgnoreCase);
+
     /// <summary>
     /// Why <paramref name="name"/> isn't allowed, or null: <c>icons/</c> and then 1 to 64 letters, digits, hyphens,
-    /// underscores and dots, not starting with a dot, ending <c>.png</c>, and not a name Windows reserves for a device.
+    /// underscores and dots, not starting with a dot, ending <c>.png</c> or <c>.svg</c>, and not a name Windows
+    /// reserves for a device.
     /// </summary>
     internal static string? WhyNotAName(string name)
     {
         if (!name.StartsWith(Folder, StringComparison.Ordinal))
-            return $"must be written {Folder}<name>.png: images go directly in the {Folder} folder";
+            return $"must be written {Folder}<name>.png or {Folder}<name>.svg: images go directly in the {Folder} folder";
         var file = name[Folder.Length..];
         if (file.Length > MaxNameLength) return $"has a file name longer than {MaxNameLength} characters";
-        if (!file.EndsWith(".png", StringComparison.OrdinalIgnoreCase) || file.Length == ".png".Length)
-            return "must end .png, after a name";
+        if (!(file.EndsWith(".png", StringComparison.OrdinalIgnoreCase) || file.EndsWith(".svg", StringComparison.OrdinalIgnoreCase))
+            || file.Length == ".png".Length)
+            return "must end .png or .svg, after a name";
         if (file.Any(c => !(char.IsAsciiLetterOrDigit(c) || c is '-' or '_' or '.')))
             return "may only use letters, digits, hyphens, underscores and dots in its file name";
         if (file[0] == '.') return "has a file name that starts with a dot";

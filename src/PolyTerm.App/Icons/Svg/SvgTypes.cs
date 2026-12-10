@@ -334,4 +334,10 @@ internal sealed class SvgDocument
     /// for it. False means the theme's foreground and <c>iconColors</c> have no effect on this icon.
     /// </summary>
     public required bool FollowsThemeColor { get; init; }
+
+    /// <summary>
+    /// Some drawn shape has a colour that isn't the theme's: a fill or stroke that is a colour or a gradient, or a
+    /// <c>currentColor</c> that the file's own <c>color</c> sets. An icon without any is only ever in the theme's colour.
+    /// </summary>
+    public required bool HasFixedColour { get; init; }
 }

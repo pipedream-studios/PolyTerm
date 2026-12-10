@@ -376,6 +376,17 @@ public sealed class SvgReaderTests
             .FollowsThemeColor.Should().BeFalse();
     }
 
+    [Theory]
+    [InlineData("<rect width=\"1\" height=\"1\" fill=\"currentColor\"/>", false)]
+    [InlineData("<rect width=\"1\" height=\"1\" fill=\"none\" stroke=\"currentColor\"/>", false)]
+    [InlineData("<rect width=\"1\" height=\"1\" fill=\"#fff\"/>", true)]
+    [InlineData("<rect width=\"1\" height=\"1\" fill=\"currentColor\" stroke=\"#00f\"/>", true)]
+    [InlineData("<rect width=\"1\" height=\"1\"/>", true)]
+    [InlineData("<g color=\"#f00\"><rect width=\"1\" height=\"1\" fill=\"currentColor\"/></g>", true)]
+    [InlineData("<rect width=\"1\" height=\"1\" fill=\"none\"/>", false)]
+    public void An_icon_is_only_in_the_themes_colour_when_nothing_it_draws_has_a_colour_of_its_own(string body, bool hasFixedColour) =>
+        Read(body).HasFixedColour.Should().Be(hasFixedColour);
+
     // ---- real icons' shapes of file ---------------------------------------------------------------------
 
     [Fact]

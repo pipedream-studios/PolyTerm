@@ -42,6 +42,7 @@ internal sealed class ThemeManager
     private readonly Dictionary<(string Id, bool Dark), ColorPaletteResources> _palettes = [];
     private readonly Dictionary<string, FluentTheme> _fluents = [];
     private readonly List<ThemeDefinition> _themes;
+    private readonly HashSet<ThemeDefinition> _warnedIconColors = new(ReferenceEqualityComparer.Instance);
     private readonly ThemeDefinition _default;
     private int _registrations;
 
@@ -166,9 +167,33 @@ internal sealed class ThemeManager
         if (Appearance == FollowSystem && Current.HasBothVariants) Show();
     }
 
+    /// <summary>
+    /// An icon's colour only reaches an SVG through <c>currentColor</c> (issue #602). Where a theme gives a colour to an
+    /// icon whose SVG file for that variant has none that follows the theme, the entry does nothing, so the theme's
+    /// author is told, once per theme. The SVG files are only read when their set is put in use, so this waits for that.
+    /// </summary>
+    private void WarnAboutIconColorsThatDoNothing(ThemeDefinition theme)
+    {
+        // A set that was rejected was never read, and its files aren't drawn.
+        if (theme.Icons is null || !ReferenceEquals(IconLibrary.Current, theme.Icons)
+            || !_warnedIconColors.Add(theme)) return;
+
+        foreach (var (variant, dark) in new[] { (theme.Dark, true), (theme.Light, false) })
+        {
+            foreach (var iconId in variant?.IconColors.Keys ?? [])
+            {
+                if (theme.Icons.Icons.GetValueOrDefault(iconId)?.Image?.For(dark) is not { Svg.FollowsThemeColor: false } file) continue;
+                _logger.LogWarning(
+                    "Theme {Source} ({Variant}): \"{Name}\" in iconColors does nothing: {File} has no currentColor that follows the theme (it has none, or sets its own color); ignored.",
+                    theme.Id, dark ? Dark : Light, iconId, file.Name);
+            }
+        }
+    }
+
     private void Show()
     {
         IconLibrary.Use(Current.Icons);
+        WarnAboutIconColorsThatDoNothing(Current);
         UseFluentOf(Current);
 
         bool? dark = Current switch

@@ -37,9 +37,19 @@ internal static class IconLibrary
     /// <summary>Sets where problems with the built-in sets are logged. Call before they are first used.</summary>
     public static void Initialise(ILogger logger) => s_logger = logger;
 
-    /// <summary>Draws icons from <paramref name="set"/> from now on, or from the default set if it is null.</summary>
+    /// <summary>
+    /// Draws icons from <paramref name="set"/> from now on, or from the default set if it is null. A set with SVG files
+    /// (issue #602) has them read now, the first time it is used, so only the theme in use is parsed. If one can't be
+    /// drawn the set is rejected: that is logged, with the file and the element, and the default set is used.
+    /// </summary>
     public static void Use(IconSet? set)
     {
+        if (set?.ReadSvgs() is { } why)
+        {
+            s_logger.LogWarning("Icon set {Set} can't be used, so the {Default} icons are used instead: {Reason}",
+                set.Id, DefaultSetId, why);
+            set = null;
+        }
         if (ReferenceEquals(s_chosen, set)) return;
         s_chosen = set;
         Changed?.Invoke(null, EventArgs.Empty);
