@@ -98,7 +98,9 @@ public sealed partial class NewConnectionViewModel : ViewModelBase
     [ObservableProperty] [NotifyCanExecuteChangedFor(nameof(SaveCommand))]
     private string _name = "";
 
-    [ObservableProperty] [NotifyCanExecuteChangedFor(nameof(SaveCommand))]
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(HostInputText))]
+    [NotifyCanExecuteChangedFor(nameof(SaveCommand))]
     private string _host = "";
 
     [ObservableProperty] private bool _inheritHost;
@@ -110,8 +112,11 @@ public sealed partial class NewConnectionViewModel : ViewModelBase
     [ObservableProperty] private string? _saveError;
 
     /// <summary>Raw text for the port field; parsed (falling back to the selected protocol's default if invalid) in <see cref="SaveAsync"/>.</summary>
-    [ObservableProperty] private string _portText = "22";
-    [ObservableProperty] private string _username = "";
+    [ObservableProperty] [NotifyPropertyChangedFor(nameof(PortInputText))]
+    private string _portText = "22";
+
+    [ObservableProperty] [NotifyPropertyChangedFor(nameof(UsernameInputText))]
+    private string _username = "";
 
     [ObservableProperty] [NotifyPropertyChangedFor(nameof(ShowCredentialWarning))]
     private string _privateKeyPath = "";
@@ -144,6 +149,7 @@ public sealed partial class NewConnectionViewModel : ViewModelBase
 
     /// <summary>Plaintext password entered by the user; only ever held in memory here and written to the OS keychain by <see cref="SaveAsync"/>, never persisted directly on the profile.</summary>
     [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(PasswordInputText))]
     [NotifyPropertyChangedFor(nameof(ShowCredentialWarning))]
     [NotifyPropertyChangedFor(nameof(UsernamePlaceholder))]
     private string _password = "";
@@ -342,6 +348,56 @@ public sealed partial class NewConnectionViewModel : ViewModelBase
     public bool IsPortInherited => CanInheritPort && InheritPort;
     public bool IsUsernameInherited => CanInheritUsername && InheritUsername;
     public bool IsCredentialInherited => CanInheritCredential && InheritCredential;
+
+    /// <summary>Text shown in the Host input: blank while inheriting so the disabled box does not show a stale value above the preview, restoring <see cref="Host"/> when unticked.</summary>
+    public string HostInputText
+    {
+        get => IsHostInherited ? "" : Host;
+        set
+        {
+            if (!IsHostInherited)
+                Host = value;
+        }
+    }
+
+    /// <summary>Text shown in the Port input: blank while inheriting so the disabled box does not show a stale or default port above the preview, restoring <see cref="PortText"/> when unticked.</summary>
+    public string PortInputText
+    {
+        get => IsPortInherited ? "" : PortText;
+        set
+        {
+            if (!IsPortInherited)
+                PortText = value;
+        }
+    }
+
+    /// <summary>Text shown in the Username input: blank while inheriting so the disabled box does not show a stale value above the preview, restoring <see cref="Username"/> when unticked.</summary>
+    public string UsernameInputText
+    {
+        get => IsUsernameInherited ? "" : Username;
+        set
+        {
+            if (!IsUsernameInherited)
+                Username = value;
+        }
+    }
+
+    /// <summary>Text shown in the Password input: blank while inheriting so the disabled box does not show password dots above the inherited credential preview, restoring <see cref="Password"/> when unticked.</summary>
+    public string PasswordInputText
+    {
+        get => IsCredentialInherited ? "" : Password;
+        set
+        {
+            if (!IsCredentialInherited)
+                Password = value;
+        }
+    }
+
+    /// <summary>Placeholder for the Password input; hidden while inheriting so it does not contradict the inherited credential preview.</summary>
+    public string? PasswordPlaceholder =>
+        IsCredentialInherited
+            ? null
+            : "Leave blank to keep existing password";
 
     /// <summary>True when the field is set to inherit from its folder chain, but no ancestor defines a value.</summary>
     public bool IsHostInheritanceMissing => IsHostInherited && _inheritedFromAncestors.Host is null;
@@ -691,6 +747,11 @@ public sealed partial class NewConnectionViewModel : ViewModelBase
         OnPropertyChanged(nameof(IsPortInherited));
         OnPropertyChanged(nameof(IsUsernameInherited));
         OnPropertyChanged(nameof(IsCredentialInherited));
+        OnPropertyChanged(nameof(HostInputText));
+        OnPropertyChanged(nameof(PortInputText));
+        OnPropertyChanged(nameof(UsernameInputText));
+        OnPropertyChanged(nameof(PasswordInputText));
+        OnPropertyChanged(nameof(PasswordPlaceholder));
         OnPropertyChanged(nameof(IsHostInheritanceMissing));
         OnPropertyChanged(nameof(IsPortInheritanceMissing));
         OnPropertyChanged(nameof(IsUsernameInheritanceMissing));

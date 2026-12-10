@@ -536,4 +536,89 @@ public sealed class NewConnectionViewModelInheritanceTests
             window.Close();
         }
     }
+
+    [AvaloniaFact]
+    public async Task NewConnectionWindow_BlanksDisabledInputsWhileInheriting_AndRestoresValuesWhenUnticked()
+    {
+        var prod = Folder("Production", host: "10.0.0.1", port: 2222, username: "deploy");
+        var (vm, _) = MakeViewModel([prod]);
+        await DrainAsync(TestContext.Current.CancellationToken);
+
+        vm.SelectedFolder = vm.Folders.Single(f => f.Id == prod.Id);
+
+        var window = new NewConnectionWindow { DataContext = vm };
+        window.Show();
+        try
+        {
+            Dispatcher.UIThread.RunJobs();
+            window.UpdateLayout();
+
+            var hostInput = FindByAutomationId<TextBox>(window, "ConnectionHostInput");
+            var portInput = FindByAutomationId<TextBox>(window, "ConnectionPortInput");
+            var userInput = FindByAutomationId<TextBox>(window, "ConnectionUsernameInput");
+            var passInput = FindByAutomationId<TextBox>(window, "ConnectionPasswordInput");
+
+            // Typing directly into the inputs updates the view model via two-way binding.
+            hostInput.Text = "k.example";
+            portInput.Text = "2200";
+            userInput.Text = "alice";
+            passInput.Text = "secret";
+            Dispatcher.UIThread.RunJobs();
+
+            vm.Host.Should().Be("k.example");
+            vm.PortText.Should().Be("2200");
+            vm.Username.Should().Be("alice");
+            vm.Password.Should().Be("secret");
+            passInput.PlaceholderText.Should().NotBeNullOrEmpty();
+
+            // Ticking inherit blanks the disabled inputs and hides the password placeholder so they
+            // do not show stale values directly above the inherited previews.
+            vm.InheritHost = true;
+            vm.InheritPort = true;
+            vm.InheritUsername = true;
+            vm.InheritCredential = true;
+            Dispatcher.UIThread.RunJobs();
+
+            hostInput.IsEnabled.Should().BeFalse();
+            portInput.IsEnabled.Should().BeFalse();
+            userInput.IsEnabled.Should().BeFalse();
+            passInput.IsEnabled.Should().BeFalse();
+            hostInput.Text.Should().BeEmpty();
+            portInput.Text.Should().BeEmpty();
+            userInput.Text.Should().BeEmpty();
+            passInput.Text.Should().BeEmpty();
+            passInput.PlaceholderText.Should().BeNull();
+
+            // Unticking inherit re-enables the inputs and restores the previously typed values.
+            vm.InheritHost = false;
+            vm.InheritPort = false;
+            vm.InheritUsername = false;
+            vm.InheritCredential = false;
+            Dispatcher.UIThread.RunJobs();
+
+            hostInput.IsEnabled.Should().BeTrue();
+            portInput.IsEnabled.Should().BeTrue();
+            userInput.IsEnabled.Should().BeTrue();
+            passInput.IsEnabled.Should().BeTrue();
+            hostInput.Text.Should().Be("k.example");
+            portInput.Text.Should().Be("2200");
+            userInput.Text.Should().Be("alice");
+            passInput.Text.Should().Be("secret");
+            passInput.PlaceholderText.Should().NotBeNullOrEmpty();
+
+            // Switching to Root while inherited also restores the values.
+            vm.InheritHost = true;
+            Dispatcher.UIThread.RunJobs();
+            hostInput.Text.Should().BeEmpty();
+
+            vm.SelectedFolder = vm.Folders.Single(f => f.Id is null);
+            Dispatcher.UIThread.RunJobs();
+            hostInput.IsEnabled.Should().BeTrue();
+            hostInput.Text.Should().Be("k.example");
+        }
+        finally
+        {
+            window.Close();
+        }
+    }
 }
