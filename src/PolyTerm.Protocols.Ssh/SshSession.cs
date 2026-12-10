@@ -75,6 +75,19 @@ public sealed class SshSession : IProtocolSession
         && ex.Message.StartsWith("Subsystem 'sftp'", StringComparison.Ordinal)
         && ex.Message.Contains("could not be executed", StringComparison.Ordinal);
 
+    /// <summary>
+    /// How long SSH.NET gives each handshake before it gives up. Null keeps SSH.NET's own default (30 s).
+    /// For tests: a real wait would take that long.
+    /// </summary>
+    internal TimeSpan? HandshakeTimeout { get; init; }
+
+    /// <summary>
+    /// A host key answer that took at least this long is taken to have waited on a person, so a handshake
+    /// that failed meanwhile is worth one more try with that key (issue #566). A quicker one is a policy
+    /// looking the key up, and a failure after it is a real one.
+    /// </summary>
+    internal static readonly TimeSpan LateHostKeyAnswer = TimeSpan.FromSeconds(1);
+
     public IFramebufferChannel? Framebuffer => null;
 
     /// <summary>Manages local/remote/dynamic port forwards over this connection.</summary>
@@ -199,14 +212,18 @@ public sealed class SshSession : IProtocolSession
             if (hopAuth.Count == 0)
                 throw new InvalidOperationException($"Jump host '{hopHost}' has no authentication method configured.");
             var hopConnInfo = new ConnectionInfo(connectHost, connectPort, hopUsername, [.. hopAuth]);
+            if (HandshakeTimeout is { } hopTimeout) hopConnInfo.Timeout = hopTimeout;
 
             await PreferTrustedHostKeysAsync(hopConnInfo, hopHost, hopPort, ct).ConfigureAwait(false);
 
-            var hopClient = new SshClient(hopConnInfo);
-            _jumpClients.Add(hopClient);
-            hopClient.KeepAliveInterval = TimeSpan.FromSeconds(hopKeepAlive);
-            WireHostKeyVerification(hopClient, hopHost, hopPort, ct);
-            await ConnectClientAsync(hopClient, ct).ConfigureAwait(false);
+            var hopClient = await ConnectVerifiedAsync(hopConnInfo, hopHost, hopPort,
+                prepare: c =>
+                {
+                    _jumpClients.Add(c);
+                    c.KeepAliveInterval = TimeSpan.FromSeconds(hopKeepAlive);
+                },
+                discard: c => _jumpClients.Remove(c),
+                accepted: null, ct).ConfigureAwait(false);
 
             var (nextRealHost, nextRealPort) = i + 1 < jumpChain.Count
                 ? (jumpChain[i + 1].Profile.Host!, jumpChain[i + 1].Profile.Port ?? 22)
@@ -224,6 +241,7 @@ public sealed class SshSession : IProtocolSession
 
         var (finalHost, finalPort) = tunnelEndpoint ?? (host, port);
         var connInfo = new ConnectionInfo(finalHost, finalPort, username, [.. authMethods]);
+        if (HandshakeTimeout is { } timeout) connInfo.Timeout = timeout;
 
         // Capture the SSH login banner (RFC 4252 §5.4) shown before authentication completes.
         string? loginBanner = null;
@@ -232,18 +250,22 @@ public sealed class SshSession : IProtocolSession
         // The SFTP connection below shares connInfo, so it asks for the same key.
         await PreferTrustedHostKeysAsync(connInfo, host, port, ct).ConfigureAwait(false);
 
-        _client = new SshClient(connInfo);
-        _client.KeepAliveInterval = TimeSpan.FromSeconds(keepAlive);
-        _client.ErrorOccurred += OnClientError;
-
         // Host key verification is always checked against the real target host:port,
         // even when the actual TCP connection goes to a loopback jump-chain endpoint.
         byte[]? acceptedHostKey = null;
-        WireHostKeyVerification(_client, host, port, ct, accepted => acceptedHostKey = accepted);
 
+        SshClient client;
         try
         {
-            await ConnectClientAsync(_client, ct).ConfigureAwait(false);
+            client = await ConnectVerifiedAsync(connInfo, host, port,
+                prepare: c =>
+                {
+                    _client = c;
+                    c.KeepAliveInterval = TimeSpan.FromSeconds(keepAlive);
+                    c.ErrorOccurred += OnClientError;
+                },
+                discard: c => c.ErrorOccurred -= OnClientError,
+                accepted => acceptedHostKey = accepted, ct).ConfigureAwait(false);
         }
         catch (SshAuthenticationException ex)
         {
@@ -262,7 +284,7 @@ public sealed class SshSession : IProtocolSession
             // doc comment and docs/todos.md's SSH X11 section for the full story (confirmed live
             // against a real sshd; not confirmed against a real X11 app — no Linux/macOS sshd or X
             // server available in this environment).
-            var session = SshNetInternals.GetSession(_client)
+            var session = SshNetInternals.GetSession(client)
                 ?? throw new InvalidOperationException("SSH session unavailable after connect.");
             var cookie = new byte[16];
             Random.Shared.NextBytes(cookie);
@@ -281,7 +303,7 @@ public sealed class SshSession : IProtocolSession
         }
         else
         {
-            _shell    = _client.CreateShellStream(termType, termCols, termRows, 0, 0, 4096);
+            _shell    = client.CreateShellStream(termType, termCols, termRows, 0, 0, 4096);
             var shellTerminal = new SshTerminalChannel(_shell, termType, loginBanner);
             shellTerminal.ShellEnded += OnShellEnded;
             _terminal = shellTerminal;
@@ -331,7 +353,7 @@ public sealed class SshSession : IProtocolSession
             _sftp = null;
         }
 
-        _tunnelManager = new SshTunnelManager(_client, _logger);
+        _tunnelManager = new SshTunnelManager(client, _logger);
         foreach (var def in profile.Settings.GetTunnels().Where(d => d.AutoStart))
         {
             try
@@ -674,25 +696,123 @@ public sealed class SshSession : IProtocolSession
     /// Using the real address ensures trust-on-first-use fingerprints are recorded against the right identity.
     /// </summary>
     private void WireHostKeyVerification(SshClient client, string realHost, int realPort, CancellationToken ct,
-        Action<byte[]>? accepted = null)
+        Action<byte[]>? accepted = null, HostKeyAnswer? answer = null)
     {
         // Event fires synchronously during Connect(); GetAwaiter().GetResult() is intentional —
         // the callback must be synchronous. realHost/realPort are always the actual hop/target
         // address, never a jump-chain loopback endpoint, so TOFU keys correctly.
         client.HostKeyReceived += (_, e) =>
         {
-            var keyInfo = SshHostKeys.Describe(e, realHost, realPort);
-            var decision = _ctx.HostKeyPolicy.EvaluateAsync(keyInfo, ct).GetAwaiter().GetResult();
-            e.CanTrust = decision == HostKeyDecision.Trust;
-            if (e.CanTrust)
-                accepted?.Invoke(e.HostKey);
-            else
+            answer?.Begin();
+            byte[]? trustedKey = null;
+            try
             {
-                _logger.LogWarning("Host key rejected for {Host}:{Port} — key changed or policy rejected.", realHost, realPort);
-                _rejectedHostKeys[client] = $"{realHost}:{realPort}";
+                var keyInfo = SshHostKeys.Describe(e, realHost, realPort);
+                var decision = _ctx.HostKeyPolicy.EvaluateAsync(keyInfo, ct).GetAwaiter().GetResult();
+                e.CanTrust = decision == HostKeyDecision.Trust;
+                if (e.CanTrust)
+                {
+                    trustedKey = e.HostKey;
+                    accepted?.Invoke(e.HostKey);
+                }
+                else
+                {
+                    _logger.LogWarning("Host key rejected for {Host}:{Port} — key changed or policy rejected.", realHost, realPort);
+                    _rejectedHostKeys[client] = $"{realHost}:{realPort}";
+                }
+            }
+            finally
+            {
+                answer?.Complete(trustedKey);
             }
         };
     }
+
+    /// <summary>
+    /// What became of one connection's host key question, for <see cref="ConnectVerifiedAsync"/>: whether the
+    /// handshake got as far as asking, how long the answer took, and which key (if any) was trusted.
+    /// </summary>
+    private sealed class HostKeyAnswer
+    {
+        private readonly TaskCompletionSource<byte[]?> _trusted = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        private long _askedAt;
+        private long _waitedTicks;
+
+        public bool Asked => Volatile.Read(ref _askedAt) != 0;
+
+        public void Begin() => Volatile.Write(ref _askedAt, System.Diagnostics.Stopwatch.GetTimestamp());
+
+        public void Complete(byte[]? trustedKey)
+        {
+            Volatile.Write(ref _waitedTicks, System.Diagnostics.Stopwatch.GetTimestamp() - Volatile.Read(ref _askedAt));
+            _trusted.TrySetResult(trustedKey);
+        }
+
+        /// <summary>
+        /// Waits, if the question was asked, for it to be answered (a handshake can fail while the dialog is
+        /// still open). Returns the key that was trusted, or null if it wasn't, or if no question was asked.
+        /// </summary>
+        public async Task<(byte[]? Key, TimeSpan Waited)> WaitAsync(CancellationToken ct)
+        {
+            if (!Asked) return (null, TimeSpan.Zero);
+            var key = await _trusted.Task.WaitAsync(ct).ConfigureAwait(false);
+            return (key, System.Diagnostics.Stopwatch.GetElapsedTime(0, Volatile.Read(ref _waitedTicks)));
+        }
+    }
+
+    /// <summary>
+    /// Connects to <paramref name="realHost"/>:<paramref name="realPort"/> with a new client, judging its host key
+    /// with <see cref="SessionContext.HostKeyPolicy"/>. SSH.NET counts the time the policy takes (a person comparing
+    /// two fingerprints) towards its handshake timeout, and the server may drop the connection meanwhile
+    /// (OpenSSH's <c>LoginGraceTime</c>), so a handshake that fails after a slow answer that trusted the key is tried
+    /// once more with a new client that takes exactly that key, without asking again (issue #566).
+    /// </summary>
+    /// <param name="prepare">Called on each client made, before it connects, to register and configure it.</param>
+    /// <param name="discard">Called on a client that's abandoned for the retry, to undo <paramref name="prepare"/>.</param>
+    private async Task<SshClient> ConnectVerifiedAsync(ConnectionInfo info, string realHost, int realPort,
+        Action<SshClient> prepare, Action<SshClient> discard, Action<byte[]>? accepted, CancellationToken ct)
+    {
+        var client = new SshClient(info);
+        prepare(client);
+        var answer = new HostKeyAnswer();
+        WireHostKeyVerification(client, realHost, realPort, ct, accepted, answer);
+        try
+        {
+            await ConnectClientAsync(client, ct).ConfigureAwait(false);
+            return client;
+        }
+        catch (Exception ex) when (ex is SshOperationTimeoutException or SshConnectionException
+                                   && !ct.IsCancellationRequested && answer.Asked)
+        {
+            var (trustedKey, waited) = await answer.WaitAsync(ct).ConfigureAwait(false);
+            if (trustedKey is null)
+            {
+                // The key was declined, and the handshake gave up before it was: say why, as a declined key does.
+                if (_rejectedHostKeys.TryRemove(client, out var hostPort))
+                    throw NewHostKeyRejected(hostPort, ex);
+                throw;
+            }
+            if (waited < LateHostKeyAnswer)
+                throw;
+
+            _logger.LogInformation(ex,
+                "The handshake with {Host}:{Port} failed while the host key question was open for {Waited:F0} s; " +
+                "connecting again with the key that was trusted.", realHost, realPort, waited.TotalSeconds);
+            discard(client);
+            client.Dispose();
+
+            var retry = new SshClient(info);
+            prepare(retry);
+            RequireHostKey(retry, trustedKey, () => _rejectedHostKeys[retry] = $"{realHost}:{realPort}");
+            accepted?.Invoke(trustedKey);
+            await ConnectClientAsync(retry, ct).ConfigureAwait(false);
+            return retry;
+        }
+    }
+
+    private static HostKeyRejectedException NewHostKeyRejected(string hostPort, Exception inner) =>
+        new($"Host key for {hostPort} was not trusted - it differs from the recorded key (or was declined). " +
+            $"If the change is legitimate, run 'polyterm hostkeys forget {hostPort.Split(':')[0]}' or accept the new key when prompted.", inner);
 
     // SSH.NET reports a declined host key as a bare "Host key could not be verified." - remember which
     // clients declined one so ConnectClientAsync can replace that with a message that says why.
@@ -711,9 +831,7 @@ public sealed class SshSession : IProtocolSession
         }
         catch (Renci.SshNet.Common.SshConnectionException ex) when (_rejectedHostKeys.TryRemove(client, out var hostPort))
         {
-            throw new HostKeyRejectedException(
-                $"Host key for {hostPort} was not trusted - it differs from the recorded key (or was declined). " +
-                $"If the change is legitimate, run 'polyterm hostkeys forget {hostPort.Split(':')[0]}' or accept the new key when prompted.", ex);
+            throw NewHostKeyRejected(hostPort, ex);
         }
     }
 

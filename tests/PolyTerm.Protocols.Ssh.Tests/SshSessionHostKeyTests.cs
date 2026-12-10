@@ -30,8 +30,25 @@ public sealed class SshSessionHostKeyTests
             Task.FromResult<IReadOnlyList<string>>(trustedAlgorithms);
     }
 
+    /// <summary>Takes <c>delay</c> over its answer, as a person comparing fingerprints would, then gives <c>decision</c>.</summary>
+    private sealed class SlowHostKeyPolicy(TimeSpan delay, HostKeyDecision decision) : IHostKeyPolicy
+    {
+        private int _asked;
+        public int Asked => Volatile.Read(ref _asked);
+
+        public async Task<HostKeyDecision> EvaluateAsync(HostKeyInfo key, CancellationToken ct = default)
+        {
+            Interlocked.Increment(ref _asked);
+            await Task.Delay(delay, ct).ConfigureAwait(false);
+            return decision;
+        }
+
+        public Task<IReadOnlyList<string>> GetTrustedAlgorithmsAsync(string host, int port, CancellationToken ct = default) =>
+            Task.FromResult<IReadOnlyList<string>>([]);
+    }
+
     private static async Task<SshSession> ConnectAsync(
-        FakeSshServer server, int port, IHostKeyPolicy policy, CancellationToken ct)
+        FakeSshServer server, int port, IHostKeyPolicy policy, CancellationToken ct, TimeSpan? handshakeTimeout = null)
     {
         var session = new SshSession(new SessionContext
         {
@@ -45,9 +62,55 @@ public sealed class SshSessionHostKeyTests
                 },
             },
             HostKeyPolicy = policy,
-        }, NullLogger<SshSession>.Instance, NullBundledX11ServerProvider.Instance);
-        await session.ConnectAsync(ct).ConfigureAwait(false);
+        }, NullLogger<SshSession>.Instance, NullBundledX11ServerProvider.Instance)
+        {
+            HandshakeTimeout = handshakeTimeout,
+        };
+        try
+        {
+            await session.ConnectAsync(ct).ConfigureAwait(false);
+        }
+        catch
+        {
+            await session.DisposeAsync().ConfigureAwait(false);
+            throw;
+        }
         return session;
+    }
+
+    /// <summary>
+    /// Issue #566: the handshake's timeout runs while the "Host key changed" dialog is open. An answer after it,
+    /// that trusts the key, has to connect all the same, without asking again.
+    /// </summary>
+    [Fact]
+    public async Task AKeyTrustedAfterTheHandshakeTimedOut_StillConnects_WithoutAskingAgain()
+    {
+        await using var server = await FakeSshServer.StartAsync(TestContext.Current.CancellationToken);
+        var policy = new SlowHostKeyPolicy(TimeSpan.FromSeconds(4), HostKeyDecision.Trust);
+        using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+
+        await using var session = await ConnectAsync(server, server.Port, policy, cts.Token,
+            handshakeTimeout: TimeSpan.FromSeconds(2));
+
+        session.State.Should().Be(SessionState.Connected);
+        session.FileTransfer.Should().NotBeNull();
+        policy.Asked.Should().Be(1, "the retry takes the key that was trusted, and neither it nor SFTP asks again");
+    }
+
+    /// <summary>A key declined after the handshake timed out is still reported as a declined key, not as a timeout.</summary>
+    [Fact]
+    public async Task AKeyDeclinedAfterTheHandshakeTimedOut_IsReportedAsDeclined()
+    {
+        await using var server = await FakeSshServer.StartAsync(TestContext.Current.CancellationToken);
+        var policy = new SlowHostKeyPolicy(TimeSpan.FromSeconds(4), HostKeyDecision.Reject);
+        using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+
+        var act = async () => await ConnectAsync(server, server.Port, policy, cts.Token,
+            handshakeTimeout: TimeSpan.FromSeconds(2));
+
+        var failure = (await act.Should().ThrowAsync<SshConnectException>()).Which;
+        failure.InnerException.Should().BeOfType<HostKeyRejectedException>();
+        policy.Asked.Should().Be(1);
     }
 
     /// <summary>
