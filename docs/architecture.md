@@ -176,6 +176,50 @@ the same `Framebuffer` surface):
   capability accessor null; `MainViewModel.OnSessionOpened` recognizes that shape and skips adding a
   tab for it rather than special-casing the `http`/`https` protocol ids directly.
 
+## SVG icons
+
+A theme's icon set can name SVG files ([`icon-sets.md`](icon-sets.md#svg-files) has the format, what is
+supported and the limits). They are drawn by PolyTerm's own reader and painter, in
+`PolyTerm.App/Icons/Svg/`, not by an SVG library. A library would have had to be trusted with files from
+anywhere, and none of them drew luminance masks, filters and blend modes the way the icon packs use
+them (the spike's results are on [#571](https://github.com/pipedream-studios/PolyTerm/issues/571)).
+
+```
+icons/x.svg bytes   IconImageReader        read at set load, kept as bytes (128 KiB cap)
+        |
+  IconLibrary.Use(set)  -> IconSet.ReadSvgs()   first use of the set: SvgReader -> SvgDocument (small tree)
+        |                                       a refusal rejects the set; the theme gets classic
+  IconPresenter  -> SvgIconControl              one per icon on screen; currentColor = the presenter's brush
+        |
+  DrawingContext.Custom(SvgDrawOperation)       Avalonia's render thread
+        |
+  SvgPainter  on the SKCanvas under Avalonia    ISkiaSharpApiLeaseFeature
+```
+
+- **`SvgReader` (`SvgXml`, `SvgStyleSheet`, `SvgValues`, `SvgPath`)** reads the file once into a small
+  tree (`SvgTypes.cs`). The XML reader skips DTDs, has no resolver and a character cap. Every limit in
+  `SvgLimits.cs` is checked while reading, and anything unsupported throws `SvgRefusedException` with the
+  file and the element or property, so a file is refused whole, never drawn in part. The reader also
+  records whether the file sets its own `color`, uses `currentColor` and has fixed colours
+  (`SvgDocument.SetsOwnColor`, `FollowsThemeColor`, `HasFixedColour`): `ThemeManager` uses them to warn
+  about an `iconColors` entry that does nothing, and `IconPresenter` to decide whether a disabled icon fades.
+- **`SvgPainter`** draws the tree on the Skia canvas, in the icon's size and fitted inside it. It keeps a
+  layer budget (400 times the icon's area in pixels, at most 64 million) and returns `OverBudget`, with
+  the canvas as it was, when a file would cost more: `IconPresenter` then marks the icon broken and shows
+  its fallback glyph. It draws on the render thread, with no bitmap cache, so it is sharp at any scale.
+- **A theme switch** changes the `currentColor` the presenter hands the control, which then only needs a
+  redraw. The tree isn't read again.
+- **The direct `SkiaSharp` reference.** Avalonia's own drawing API has no luminance masks or filter
+  graph, so the painter draws on `SKCanvas`, which needs `SkiaSharp` (and `Avalonia.Skia`) in the app
+  project. **`SkiaSharp` is pinned to the version `Avalonia.Skia` depends on** (`Directory.Packages.props`),
+  because Avalonia's drawing and ours share one native library. Dependabot ignores it. When Avalonia is
+  updated, look at what `Avalonia.Skia` now depends on and move the two together.
+- **Tests** are in `tests/PolyTerm.App.Tests/`: the reader and painter's cases, the hostile files
+  (generated in code, with a time limit), the whole refusal message for each reason, and golden icons from
+  MIT and ISC licensed packs with a reference drawing each, in `SvgGoldens/` (its README gives the source
+  and licence of each pack). The headless test app has no Skia renderer, so the painter is tested by
+  drawing on an `SKSurface` of the test's own, and icons in a real window are checked by hand.
+
 ## Threading model
 
 Engine events (`StateChanged`, `ErrorOccurred`, `ITerminalChannel.OutputReceived`, etc.) fire on

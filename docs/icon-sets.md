@@ -127,9 +127,10 @@ have any.
 
 An `image` ending `.svg` is read by PolyTerm's own reader and drawn as a vector, so it is sharp at every
 size and display scaling
-([#573](https://github.com/pipedream-studios/PolyTerm/issues/573)). The full list of what is supported
-and what is refused is in the spec comment on that issue, and will move here
-([#604](https://github.com/pipedream-studios/PolyTerm/issues/604)).
+([#573](https://github.com/pipedream-studios/PolyTerm/issues/573)). It reads a safe part of SVG 1.1 and
+of the CSS that icon packs and drawing programs write, and **refuses the rest with a reason** rather than
+drawing the icon with parts missing. What is supported, what is refused and the limits are
+[below](#what-svg-is-supported).
 
 - **Colours.** An SVG keeps the colours in the file. Parts drawn in `currentColor` take the icon's
   `iconColors` entry, else the text colour, and follow a theme switch. A `color` the file sets itself
@@ -145,7 +146,97 @@ and what is refused is in the spec comment on that issue, and will move here
 - **A file that is too costly to draw** (a filter or mask that takes more work than an icon may use)
   shows the icon's fallback glyph, with one log line.
 - **Limits.** 128 KiB a file, and the set's files together are held to the same 1 MiB as PNG files.
-  There is no pixel limit, because nothing is decoded.
+  There is no pixel limit, because nothing is decoded. The rest are [below](#svg-limits).
+- **Look at each variant.** Nothing can tell whether a full-colour icon is readable on Dark or on
+  Light. Use a file for each, or `currentColor`, where it matters.
+
+#### How `currentColor` and `color` work
+
+| The file | That part is drawn |
+|---|---|
+| Paints in `currentColor` and sets no `color` | In the icon's `iconColors` entry, else the text colour. A theme switch only needs a redraw |
+| Paints in `currentColor` and sets `color` on the element or one above it | In the file's `color`: it wins over the theme |
+| Paints in colours or gradients | In those colours |
+
+`iconColors` only reaches the parts in the first row. `currentColor` as a gradient stop or a filter's
+flood colour refuses the file. A `var(--x, fallback)` in a paint is read as its fallback, which is how
+Figma writes its exports.
+
+**The problem report.** An `iconColors` entry for an icon none of whose parts are in the first row is
+ignored, with one warning in the log naming the theme, the icon and the file, the first time the theme is
+used. The entry stays in the theme, harmless. The warning is there so the author finds out. Each file of
+a Dark and Light pair is judged on its own.
+
+#### What SVG is supported
+
+The reader takes the file as XML and skips its DTD: a `<!DOCTYPE>` does no harm, but **an entity the DTD
+declares is not expanded**, and a file that uses one is refused. Nothing is fetched, nothing is run, and no
+file outside the theme is read.
+
+| Area | Supported |
+|---|---|
+| Elements | `svg` (the root only), `g`, `a`, `defs`, `path`, `rect`, `circle`, `ellipse`, `line`, `polyline`, `polygon`; `use` of an element in the same file; `linearGradient`, `radialGradient`, `stop`; `clipPath` of shapes (and a `use` of a shape); `mask`; `filter`; Illustrator's `switch` wrapper |
+| Skipped | `title`, `desc`, `metadata`, `script` (never run), and elements and attributes from other namespaces, such as Inkscape's |
+| Size | `viewBox`, `width` and `height`; `preserveAspectRatio` at its default, or `none`; lengths in px, unitless, `mm`, `cm`, `in`, `pt` and `pc` |
+| Style | Presentation attributes, `style` attributes and `<style>` rules. A rule's selector is a tag, classes and an id, such as `path`, `.a`, `path.a` or `#b`. `fill`, `stroke` and their opacity, width, caps, joins, miter limit and dashes; `fill-rule`, `clip-rule`, `opacity`, `display`, `visibility`, `paint-order`, `shape-rendering` (crisp or not) and `mix-blend-mode` (all 16 modes) |
+| Colours | `#rgb`, `#rgba`, `#rrggbb`, `#rrggbbaa`, `rgb()`, `rgba()`, the 148 colour names, `transparent` and `currentColor` |
+| Transforms | `matrix`, `translate`, `scale`, `rotate`, `skewX` and `skewY`, written with or without spaces |
+| Masks | Luminance, and `mask-type: alpha`; `maskUnits` and `maskContentUnits` of either kind |
+| Filters | `feGaussianBlur`, `feOffset`, `feFlood`, `feColorMatrix` (all four types), `feBlend` (all 16 modes), `feComposite` (including `arithmetic`), `feMerge`, `feMorphology`, `feDropShadow`; `in`, `in2`, `result`, primitive subregions, `filterUnits` and `color-interpolation-filters` |
+
+**Refused, with the reason in the log:**
+
+- **Elements:** `pattern`, `image`, `text` and its relatives, `symbol`, `marker`, `foreignObject`,
+  animation, a nested `svg`, and any other element not listed above.
+- **References:** `use` of a `symbol`, of an `svg` or of anything outside the file, and any URL that
+  isn't `#id`.
+- **CSS:** `@import` and the other at-rules, text in a `<style>` outside a rule, and selectors with
+  combinators (`g path`), attributes or pseudo-classes (`:hover`).
+- **Units and modes:** `clipPathUnits="objectBoundingBox"`, a `clipPath` with a `clip-path` of its own,
+  `primitiveUnits="objectBoundingBox"`, a `filter` with an `href`, and `preserveAspectRatio` that isn't
+  the default or `none`.
+- **Filters:** `feTurbulence`, `feImage`, `feDisplacementMap`, `feComponentTransfer`, `feTile`, the
+  lighting filters, the `BackgroundImage`, `BackgroundAlpha`, `FillPaint` and `StrokePaint` inputs, and
+  filter functions such as `blur()`.
+- **Values:** `em` and `%` lengths (a gradient's own coordinates may be percentages), marker
+  properties, a gradient with `fr`, and any number, colour or transform the reader can't read. It never
+  guesses a value.
+- **The file:** one that isn't XML, whose root isn't `svg`, or that has no `viewBox` and no `width` and
+  `height`.
+
+Of the 63,986 files in 22 public icon packs, the spike behind this
+([#571](https://github.com/pipedream-studios/PolyTerm/issues/571)) refused 57 (0.09%) and drew the rest
+within 2% of the pixels of resvg's drawing of them.
+
+#### SVG limits
+
+Every limit is checked while the file is read, so a hostile file is refused in milliseconds. An element that
+a `use` brings in again counts each time.
+
+| Limit | Value |
+|---|---|
+| File size | 128 KiB |
+| Elements drawn | 2,000 (8,000 of any kind in the XML) |
+| Nesting | 16 deep, a `use` counting as a level (64 in the XML) |
+| `use` inside `use` | 8 |
+| Characters of path data (or `points`) in one shape | 64,000 |
+| Path operations drawn, all together | 250,000 |
+| A `style` attribute; the rules in `<style>` | 4,096 characters; 1,024 rules |
+| Gradients that name another gradient | 8 in a row |
+| Elements with a mask; with a filter | 128 each |
+| Primitives in one filter | 24 |
+| A filter's graph, where a result two primitives use counts twice | 128 |
+| Filtered elements inside filtered elements | 4 |
+| `feMerge` inputs | 16 |
+| Blur (`stdDeviation`) | 256 units, and no more than the drawing's size |
+| `feMorphology` radius | 4 |
+| Any number | 1,000,000,000 |
+
+**The draw is limited too.** Masks, filters, blend modes and group opacity each need a layer, and a file
+within the limits above could still ask for seconds of work. So the drawing keeps count, and an icon that
+needs more than 400 times its area in pixels (and at most 64 million) isn't drawn at all: its fallback glyph
+is shown instead, with one log line. The most a real file used in the spike was 150 times. If the app isn't
+drawing with Skia, an SVG can't be drawn, and the log says so once.
 
 ### Limits
 
