@@ -83,7 +83,7 @@ picks a theme.
 
 ## Format v1
 
-A theme is a folder: `theme.json`, and optionally the theme's own `icons.json`, with PNG files for its
+A theme is a folder: `theme.json`, and optionally the theme's own `icons.json`, with PNG or SVG files for its
 icons in an `icons/` folder beside it ([images](icon-sets.md#images)). The built-in ones are
 in `src/PolyTerm.App/Assets/Themes/`. A theme is data only. No XAML is ever loaded.
 
@@ -186,7 +186,9 @@ needs nothing for this. A new Fluent colour only needs a name if it's worth sett
 
 An icon with an entry in `iconColors` is drawn in that colour wherever its ID appears. Without one it
 takes the text colour. Colour emoji keep their own colours. For Record and Resume, an entry wins over
-the `PolyTerm.Recording.Active` token. While disabled, an icon with its own colour is faded.
+the `PolyTerm.Recording.Active` token. While disabled, an icon with its own colour is faded. A PNG
+ignores the entry; an SVG takes it for the parts drawn in `currentColor`, and an entry for an SVG that has
+none is dropped with a warning ([SVG files](icon-sets.md#svg-files)).
 
 ### Contrast checks
 

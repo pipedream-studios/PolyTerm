@@ -6,6 +6,9 @@ using Avalonia.Layout;
 using Avalonia.Media;
 using Avalonia.Media.Imaging;
 using Avalonia.Styling;
+using Avalonia.Threading;
+using Microsoft.Extensions.Logging;
+using PolyTerm.App.Icons.Svg;
 
 namespace PolyTerm.App.Icons;
 
@@ -138,7 +141,29 @@ public sealed class IconPresenter : Decorator
     /// <summary>Dark and Light may have a picture each, so switching between them swaps the picture.</summary>
     private void OnVariantChanged(object? sender, EventArgs e)
     {
-        if (Child is Image) Rebuild();
+        if (Child is Image or SvgIconControl) Rebuild();
+    }
+
+    private static int s_warnedNoSkia;
+
+    /// <summary>
+    /// An SVG icon that costs more to draw than the budget allows is a broken icon: the glyph fallback takes its
+    /// place, as for a PNG that won't decode. Told from the render thread, on every draw until it is replaced.
+    /// A renderer that isn't Skia can draw no SVG at all, which no icon is to blame for, so that is only logged, once.
+    /// </summary>
+    internal void OnSvgBroken(SvgIconControl control, SvgDrawResult why)
+    {
+        if (why == SvgDrawResult.NoSkia)
+        {
+            if (Interlocked.Exchange(ref s_warnedNoSkia, 1) == 0)
+                IconLibrary.Logger.LogWarning("SVG icons can't be drawn: the renderer isn't Skia");
+            return;
+        }
+        Dispatcher.UIThread.Post(() =>
+        {
+            control.File.MarkBroken();
+            if (_following && ReferenceEquals(Child, control)) Rebuild();
+        });
     }
 
     private void BindOwnBrush()
@@ -155,17 +180,30 @@ public sealed class IconPresenter : Decorator
         // goes by the set in use, not by the one the icon comes from.
         if (IsTabIcon) IsVisible = IconLibrary.Current?.TabIcons == true;
         var icon = IconLibrary.Resolve(IconId);
-        if (icon?.Image is { } image && image.For(ActualThemeVariant == ThemeVariant.Dark).Bitmap is { } bitmap)
+        if (icon?.Image is { } image)
         {
-            // The picture is scaled to the icon's size, with good quality, and keeps its proportions.
-            var picture = new Image { Source = bitmap, Width = Size, Height = Size, Stretch = Stretch.Uniform };
-            RenderOptions.SetBitmapInterpolationMode(picture, BitmapInterpolationMode.HighQuality);
-            Child = picture;
-            Recolour();
-            return;
+            var file = image.For(ActualThemeVariant == ThemeVariant.Dark);
+            if (file.Svg is not null && !file.IsBroken)
+            {
+                // Drawn as a vector at the icon's size, fitted inside it and centred, so it is sharp at any scaling.
+                SvgIconControl? svg = null;
+                svg = new SvgIconControl(file, why => OnSvgBroken(svg!, why)) { Width = Size, Height = Size };
+                Child = svg;
+                Recolour();
+                return;
+            }
+            if (file.Bitmap is { } bitmap)
+            {
+                // The picture is scaled to the icon's size, with good quality, and keeps its proportions.
+                var picture = new Image { Source = bitmap, Width = Size, Height = Size, Stretch = Stretch.Uniform };
+                RenderOptions.SetBitmapInterpolationMode(picture, BitmapInterpolationMode.HighQuality);
+                Child = picture;
+                Recolour();
+                return;
+            }
         }
 
-        // A picture that won't decode (logged when it failed) shows the fallback, as an ID no set has does.
+        // A picture that won't decode, or a drawing that is broken (logged when it failed), shows the fallback, as an ID no set has does.
         if (icon is null || icon.Glyph is not null || icon.Image is not null)
         {
             // A TextBlock inherits the foreground by itself, and keeps its natural height.
@@ -209,6 +247,11 @@ public sealed class IconPresenter : Decorator
             if (own is null) glyph.ClearValue(TextBlock.ForegroundProperty);
             else glyph.Foreground = own;
         }
+        else if (Child is SvgIconControl svg)
+        {
+            // Only what currentColor means changes: the file's own colours stay.
+            svg.Current = CurrentColour(own ?? Foreground);
+        }
         else if (Child is Viewbox { Child: Canvas canvas })
         {
             var brush = own ?? Foreground;
@@ -222,6 +265,19 @@ public sealed class IconPresenter : Decorator
     }
 
     /// <summary>
+    /// The colour of <paramref name="brush"/>, for an SVG's <c>currentColor</c>, which is one colour. A brush that
+    /// isn't a plain colour gets the text colour of the variant.
+    /// </summary>
+    private Color CurrentColour(IBrush? brush)
+    {
+        if (brush is ISolidColorBrush solid)
+            return new Color((byte)Math.Round(solid.Color.A * solid.Opacity), solid.Color.R, solid.Color.G, solid.Color.B);
+        // Plain light on Dark and dark on Light: worked out from the variant, not a colour the app chose.
+        var grey = ActualThemeVariant == ThemeVariant.Dark ? byte.MaxValue : byte.MinValue;
+        return new Color(byte.MaxValue, grey, grey, grey);
+    }
+
+    /// <summary>
     /// A disabled button greys its foreground, which an icon with its own colour ignores, so that icon is
     /// faded instead. Where a style already fades the whole control, as on the toolbar, that is enough.
     /// </summary>
@@ -229,7 +285,9 @@ public sealed class IconPresenter : Decorator
     {
         if (Child is null) return;
         // A picture keeps its own colours whatever the foreground is, so it is always faded like one with an own colour.
-        var fade = (GetValue(OwnBrushProperty) is not null || Child is Image) && !IsEffectivelyEnabled && Opacity >= 1;
+        // So is an SVG, unless it is drawn only in currentColor: that follows the foreground, which the button greys.
+        var keepsOwnColours = Child is Image || (Child is SvgIconControl svg && svg.Document.HasFixedColour);
+        var fade = (GetValue(OwnBrushProperty) is not null || keepsOwnColours) && !IsEffectivelyEnabled && Opacity >= 1;
         Child.Opacity = fade ? DisabledOpacity : 1;
     }
 }
