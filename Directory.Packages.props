@@ -107,7 +107,7 @@
 
   <!-- CLI -->
   <ItemGroup>
-    <PackageVersion Include="System.CommandLine" Version="2.0.15" />
+    <PackageVersion Include="System.CommandLine" Version="2.0.16" />
   </ItemGroup>
 
   <!-- Tests -->
