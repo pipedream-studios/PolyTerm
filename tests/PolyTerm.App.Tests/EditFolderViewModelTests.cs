@@ -1,6 +1,8 @@
 using System.Text.Json;
+using Avalonia.Controls;
 using Avalonia.Headless.XUnit;
 using Avalonia.Threading;
+using Avalonia.VisualTree;
 using AwesomeAssertions;
 using Microsoft.Extensions.Logging.Abstractions;
 using Moq;
@@ -478,6 +480,33 @@ public sealed class EditFolderViewModelTests
         await DrainAsync(TestContext.Current.CancellationToken);
 
         vm.SelectedCredentialLabel.Should().Contain("bitwarden");
+    }
+
+    [AvaloniaFact]
+    public async Task EditFolderWindow_DefaultSize_FitsAllFieldsWithoutScrolling_AndReservesScrollbarPadding()
+    {
+        var parent = Folder("Corp", credential: new CredentialReference("bitwarden", "item-1"));
+        var child = Folder("App", parent: parent.Id);
+        var (vm, _) = MakeViewModel(child, [parent, child]);
+        await DrainAsync(TestContext.Current.CancellationToken);
+
+        var window = new EditFolderWindow { DataContext = vm };
+        window.Show();
+        try
+        {
+            Dispatcher.UIThread.RunJobs();
+            window.UpdateLayout();
+
+            var scroller = window.GetVisualDescendants().OfType<ScrollViewer>().Single();
+            scroller.Padding.Right.Should().BeGreaterThanOrEqualTo(12,
+                "right padding keeps the overlay scrollbar off the text boxes when resized smaller");
+            scroller.Extent.Height.Should().BeLessThanOrEqualTo(scroller.Viewport.Height,
+                "all fields including the Browse Vault row and inherited-credential hint should fit at the default window height without scrolling");
+        }
+        finally
+        {
+            window.Close();
+        }
     }
 
     [AvaloniaFact]
