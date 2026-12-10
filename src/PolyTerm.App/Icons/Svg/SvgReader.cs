@@ -11,9 +11,9 @@ namespace PolyTerm.App.Icons.Svg;
 /// nothing is run and no DTD is read. There is no Avalonia in here, so it is tested without a window.
 /// </summary>
 /// <remarks>
-/// Not read yet, so the file is refused: <c>mask</c>, <c>filter</c> and <c>mix-blend-mode</c> (issue #601).
+/// Masks, filters and <c>mix-blend-mode</c> (issue #601) are read in <c>SvgReader.Effects.cs</c>.
 /// </remarks>
-internal sealed class SvgReader
+internal sealed partial class SvgReader
 {
     private static readonly HashSet<string> s_ignored = ["defs", "title", "desc", "metadata", "style", "namedview", "script"];
     private static readonly HashSet<string> s_shapes = ["path", "rect", "circle", "ellipse", "line", "polyline", "polygon"];
@@ -27,6 +27,9 @@ internal sealed class SvgReader
     private int _elements;
     private int _useDepth;
     private int _pathOps;
+    private int _filterNest;
+    private int _maskedElements;
+    private int _filteredElements;
     private bool _usesCurrentColor;
     private bool _setsOwnColor;
     private bool _followsThemeColor;
@@ -173,40 +176,58 @@ internal sealed class SvgReader
         if (decl.GetValueOrDefault("opacity") is { } opacity && opacity is not ("inherit" or ""))
             node.Opacity = SvgValues.Opacity(opacity, "opacity");
         if (decl.GetValueOrDefault("clip-path") is { } clip && clip != "none") node.Clip = ResolveClip(clip);
+        if (decl.GetValueOrDefault("mix-blend-mode") is { } blend) node.BlendMode = ReadBlendMode(blend, $"mix-blend-mode on <{name}>");
+        if (decl.GetValueOrDefault("mask") is { } mask && mask != "none") node.Mask = ReadMask(mask, name, depth);
+        if (decl.GetValueOrDefault("filter") is { } filter && filter != "none") node.Filter = ReadFilterReference(filter, name);
 
-        switch (name)
+        var filtered = node.Filter is not null;
+        if (filtered && ++_filterNest > SvgLimits.MaxFilterNesting)
+            throw new SvgRefusedException($"filtered elements are nested more than {SvgLimits.MaxFilterNesting} deep");
+        try
         {
-            case "svg" when depth == 0:
-            case "g" or "a":
-                foreach (var child in e.Children)
-                {
-                    if (!child.IsSvg || s_ignored.Contains(child.Name)) continue;
-                    if (child.Name is "linearGradient" or "radialGradient" or "clipPath") continue; // only used by reference
-                    if (BuildNode(child, style, depth + 1) is { } built) node.Children.Add(built);
-                }
-
-                break;
-            case "svg":
-                throw new SvgRefusedException("a nested <svg> isn't supported");
-            case "switch":
-                // Illustrator wraps its content in a switch whose first child is a foreignObject for its own extensions.
-                // Draw the first child that needs no extension, and refuse a switch that tests anything else.
-                var pick = e.SvgChildren.FirstOrDefault(c => c.Name != "foreignObject" && c.Attribute("requiredExtensions") is null);
-                if (pick is null || e.Children.Any(c => c.Attribute("systemLanguage") is not null || c.Attribute("requiredFeatures") is not null))
-                    throw new SvgRefusedException("<switch> isn't supported, except Illustrator's wrapper around its content");
-                if (BuildNode(pick, style, depth + 1) is { } picked) node.Children.Add(picked);
-                break;
-            case "use":
-                ReadUse(e, style, node, depth);
-                break;
-            default:
-                if (!s_shapes.Contains(name)) throw new SvgRefusedException($"<{name}> isn't supported");
-                if (!style.Visible) return null;
-                ReadShape(e, style, node);
-                break;
+            switch (name)
+            {
+                case "svg" when depth == 0:
+                case "g" or "a":
+                    BuildChildren(e, style, node, depth + 1);
+                    break;
+                case "svg":
+                    throw new SvgRefusedException("a nested <svg> isn't supported");
+                case "switch":
+                    // Illustrator wraps its content in a switch whose first child is a foreignObject for its own extensions.
+                    // Draw the first child that needs no extension, and refuse a switch that tests anything else.
+                    var pick = e.SvgChildren.FirstOrDefault(c => c.Name != "foreignObject" && c.Attribute("requiredExtensions") is null);
+                    if (pick is null || e.Children.Any(c => c.Attribute("systemLanguage") is not null || c.Attribute("requiredFeatures") is not null))
+                        throw new SvgRefusedException("<switch> isn't supported, except Illustrator's wrapper around its content");
+                    if (BuildNode(pick, style, depth + 1) is { } picked) node.Children.Add(picked);
+                    break;
+                case "use":
+                    ReadUse(e, style, node, depth);
+                    break;
+                default:
+                    if (!s_shapes.Contains(name)) throw new SvgRefusedException($"<{name}> isn't supported");
+                    if (!style.Visible) return null;
+                    ReadShape(e, style, node);
+                    break;
+            }
+        }
+        finally
+        {
+            if (filtered) _filterNest--;
         }
 
         return node;
+    }
+
+    /// <summary>The children of a group (or a mask) as nodes. What is only used by reference is skipped.</summary>
+    private void BuildChildren(SvgElement parent, Style style, SvgNode into, int depth)
+    {
+        foreach (var child in parent.Children)
+        {
+            if (!child.IsSvg || s_ignored.Contains(child.Name)) continue;
+            if (child.Name is "linearGradient" or "radialGradient" or "clipPath" or "mask" or "filter") continue; // only used by reference
+            if (BuildNode(child, style, depth) is { } built) into.Children.Add(built);
+        }
     }
 
     private void ReadUse(SvgElement use, Style style, SvgNode node, int depth)
@@ -239,12 +260,6 @@ internal sealed class SvgReader
             if (decl.TryGetValue(property, out var value) && value is not ("none" or "normal" or ""))
                 throw new SvgRefusedException($"{property} on <{element}> isn't supported (markers)");
         }
-
-        // The next three are read in issue #601 (masks, filters and blend modes).
-        if (decl.GetValueOrDefault("mask") is { } mask && mask != "none") throw new SvgRefusedException($"mask on <{element}> isn't supported");
-        if (decl.GetValueOrDefault("filter") is { } filter && filter != "none") throw new SvgRefusedException($"filter on <{element}> isn't supported");
-        if (decl.GetValueOrDefault("mix-blend-mode") is { } blend && blend is not ("normal" or "" or "inherit"))
-            throw new SvgRefusedException($"mix-blend-mode on <{element}> isn't supported");
     }
 
     // ---- style ------------------------------------------------------------------------------------------

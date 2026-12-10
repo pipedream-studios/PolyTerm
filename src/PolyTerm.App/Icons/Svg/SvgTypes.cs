@@ -115,6 +115,139 @@ internal sealed class SvgGradient
 /// <summary>One shape of a clip path: its outline, its fill rule and the transform that moves it into the clipped element's space.</summary>
 internal sealed record SvgClipPart(SvgPath Path, bool EvenOdd, SvgMatrix Transform);
 
+/// <summary>The blend modes of <c>mix-blend-mode</c> and <c>feBlend</c>.</summary>
+internal enum SvgBlendMode : byte
+{
+    Normal,
+    Multiply,
+    Screen,
+    Darken,
+    Lighten,
+    Overlay,
+    ColorDodge,
+    ColorBurn,
+    HardLight,
+    SoftLight,
+    Difference,
+    Exclusion,
+    Hue,
+    Saturation,
+    Color,
+    Luminosity,
+}
+
+/// <summary>
+/// A <c>mask</c> (issue #601). The element it masks shows through where the mask is bright (a luminance mask) or
+/// opaque (<c>mask-type:alpha</c>). The mask's region is a rectangle that nothing outside shows through.
+/// </summary>
+internal sealed class SvgMask
+{
+    /// <summary><c>maskUnits="userSpaceOnUse"</c>: the region is in the masked element's own units, not fractions of its bounding box.</summary>
+    public bool UserSpace { get; init; }
+
+    /// <summary><c>maskContentUnits="objectBoundingBox"</c>: the mask's shapes are drawn in fractions of the masked element's bounding box.</summary>
+    public bool ContentBoundingBox { get; init; }
+
+    /// <summary>False for <c>mask-type:alpha</c>.</summary>
+    public bool Luminance { get; init; } = true;
+
+    /// <summary>
+    /// The region; null where the file gives none, which is -10% and 120% of the bounding box, or of the drawing's
+    /// own box for user-space units. In bounding-box units these are fractions (<c>10%</c> is 0.1).
+    /// </summary>
+    public double? X { get; init; }
+
+    public double? Y { get; init; }
+
+    public double? Width { get; init; }
+
+    public double? Height { get; init; }
+
+    /// <summary>What the mask draws.</summary>
+    public required SvgNode Root { get; init; }
+}
+
+/// <summary>The two inputs of a filter primitive that aren't the name of an earlier result.</summary>
+internal static class SvgFilterInputs
+{
+    public const string SourceGraphic = "SourceGraphic";
+
+    public const string SourceAlpha = "SourceAlpha";
+}
+
+/// <summary>
+/// A <c>filter</c> (issue #601): a region, and primitives that work on the element's drawing in order. The inputs of a
+/// primitive are <see cref="SvgFilterInputs"/>, the name of an earlier result, or null for the primitive before it
+/// (the element's drawing for the first).
+/// </summary>
+internal sealed class SvgFilter
+{
+    /// <summary><c>filterUnits="userSpaceOnUse"</c>.</summary>
+    public bool UserSpace { get; init; }
+
+    /// <summary>As for <see cref="SvgMask"/>: null where the file gives none.</summary>
+    public double? X { get; init; }
+
+    public double? Y { get; init; }
+
+    public double? Width { get; init; }
+
+    public double? Height { get; init; }
+
+    /// <summary>How far outside the drawing a primitive can still bring pixels into view, in user units: three sigmas of blur, the offsets, the morphology radii.</summary>
+    public double Margin { get; init; }
+
+    /// <summary>What this filter counts for in the file's element limit each time it is used: its primitives and their <c>feMergeNode</c>s.</summary>
+    public int ElementCount { get; init; }
+
+    public required IReadOnlyList<SvgFilterPrimitive> Primitives { get; init; }
+}
+
+/// <summary>One step of a filter. The subregion is in user units; null for the parts the file leaves out (the filter's region).</summary>
+internal abstract record SvgFilterPrimitive
+{
+    public string? In { get; init; }
+
+    public string? Result { get; init; }
+
+    /// <summary><c>color-interpolation-filters</c>: false for <c>sRGB</c>.</summary>
+    public bool LinearRgb { get; init; } = true;
+
+    public double? X { get; init; }
+
+    public double? Y { get; init; }
+
+    public double? Width { get; init; }
+
+    public double? Height { get; init; }
+
+    public bool HasSubregion => X is not null || Y is not null || Width is not null || Height is not null;
+}
+
+internal sealed record SvgFeFlood(SvgColor Color) : SvgFilterPrimitive;
+
+internal sealed record SvgFeOffset(double Dx, double Dy) : SvgFilterPrimitive;
+
+internal sealed record SvgFeGaussianBlur(double StdDeviationX, double StdDeviationY) : SvgFilterPrimitive;
+
+internal sealed record SvgFeDropShadow(double Dx, double Dy, double StdDeviationX, double StdDeviationY, SvgColor Color) : SvgFilterPrimitive;
+
+/// <summary>A colour matrix in the order Skia takes it: four rows of red, green, blue, alpha and an offset between 0 and 1.</summary>
+internal sealed record SvgFeColorMatrix(float[] Matrix) : SvgFilterPrimitive;
+
+/// <summary><c>In</c> is on top of <paramref name="In2"/>.</summary>
+internal sealed record SvgFeBlend(SvgBlendMode Mode, string? In2) : SvgFilterPrimitive;
+
+internal enum SvgCompositeOperator : byte { Over, In, Out, Atop, Xor, Arithmetic }
+
+internal sealed record SvgFeComposite(SvgCompositeOperator Operator, string? In2, double K1, double K2, double K3, double K4) : SvgFilterPrimitive;
+
+/// <summary>Layers its inputs, the first at the bottom. A null input is the primitive before it.</summary>
+internal sealed record SvgFeMerge(IReadOnlyList<string?> Inputs) : SvgFilterPrimitive;
+
+/// <summary>A radius of 0 on both axes leaves the input as it is.</summary>
+internal sealed record SvgFeMorphology(bool Dilate, double RadiusX, double RadiusY) : SvgFilterPrimitive;
+
 /// <summary>
 /// One step of the drawing: a transform, a clip and a group opacity applied to everything inside, then the node's own
 /// shape (if it has one) and its children.
@@ -127,6 +260,15 @@ internal sealed class SvgNode
 
     /// <summary>The union of these shapes, in this node's coordinates (after <see cref="Transform"/>), clips everything. Null for no clip.</summary>
     public IReadOnlyList<SvgClipPart>? Clip { get; set; }
+
+    /// <summary><c>mix-blend-mode</c>: how this node, drawn as a group, blends with what is under it.</summary>
+    public SvgBlendMode BlendMode { get; set; }
+
+    /// <summary>The node, drawn as a group, is run through this filter (before its clip, mask and opacity).</summary>
+    public SvgFilter? Filter { get; set; }
+
+    /// <summary>The node, drawn as a group, shows through this mask.</summary>
+    public SvgMask? Mask { get; set; }
 
     public SvgPath? Shape { get; set; }
 

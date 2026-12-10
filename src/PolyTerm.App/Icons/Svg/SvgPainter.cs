@@ -20,14 +20,15 @@ internal enum SvgDrawResult
 
 /// <summary>
 /// Draws the tree the SVG reader makes (<see cref="SvgDocument"/>) on a Skia canvas: fills, strokes with caps, joins,
-/// miter limits and dashes, gradients, clip paths, group opacity, <c>paint-order</c>, and the document's
-/// <c>viewBox</c> and <c>preserveAspectRatio</c>. Avalonia's own drawing API would do most of it, but not what
-/// masks, filters and blend modes need (#601), and those are on the Skia canvas under it, so this draws there.
+/// miter limits and dashes, gradients, clip paths, group opacity, masks, filters, blend modes, <c>paint-order</c>, and the
+/// document's <c>viewBox</c> and <c>preserveAspectRatio</c>. Avalonia's own drawing API would do most of it, but not what
+/// masks, filters and blend modes need (luminance masks, a filter graph), and those are on the Skia canvas under it, so
+/// this draws there.
 /// </summary>
 internal static class SvgPainter
 {
     /// <summary>
-    /// What layers (group opacity, and later masks and filters) may cost in all, as a multiple of the icon's area in
+    /// What layers (group opacity, masks, filters and blend modes) may cost in all, as a multiple of the icon's area in
     /// device pixels. The reader bounds the tree, but a legal tree of 16 nested layers on every shape would still take
     /// seconds, so the draw is bounded too. The most the spike's real files used was 150 times.
     /// </summary>
@@ -71,12 +72,14 @@ internal static class SvgPainter
 
             var device = canvas.DeviceClipBounds;
             var area = Math.Max(1, (long)device.Width * device.Height);
-            var pass = new Pass(canvas, current, (long)Math.Min(BudgetFactor * area, BudgetMax));
+            var viewBox = new SKRect((float)doc.ViewBox.X, (float)doc.ViewBox.Y, (float)doc.ViewBox.X + (float)doc.ViewBox.Width, (float)doc.ViewBox.Y + (float)doc.ViewBox.Height);
+            var pass = new Pass(canvas, current, (long)Math.Min(BudgetFactor * area, BudgetMax), viewBox);
 
             if (!NeedsLayer(doc.Root)) return pass.DrawNode(doc.Root) ? SvgDrawResult.Drawn : SvgDrawResult.OverBudget;
 
             // Something below needs a layer, so the draw can run out of budget half way. It goes through one more
-            // layer, which is emptied and then composited when it does, so that nothing of it is shown.
+            // layer, which is emptied and then composited when it does, so that nothing of it is shown. The layer
+            // also isolates the icon: a blend mode blends with the icon's own drawing, never with what is behind it.
             pass.Spend();
             var layer = canvas.SaveLayer();
             if (pass.DrawNode(doc.Root))
@@ -122,6 +125,7 @@ internal static class SvgPainter
     /// </summary>
     private static bool NeedsLayer(SvgNode node)
     {
+        if (IsGroupEffect(node)) return true;
         if (node.Opacity < 1 && !FadesByPaint(node)) return true;
         foreach (var child in node.Children)
         {
@@ -130,6 +134,10 @@ internal static class SvgPainter
 
         return false;
     }
+
+    /// <summary>A mask, a filter or a blend mode works on the node as a whole, so the node is drawn into a layer of its own.</summary>
+    private static bool IsGroupEffect(SvgNode node) =>
+        node.Mask is not null || node.Filter is not null || node.BlendMode != SvgBlendMode.Normal;
 
     private static bool FadesByPaint(SvgNode node) =>
         node.Children.Count == 0 && !(HasFill(node) && HasStroke(node));
@@ -141,18 +149,44 @@ internal static class SvgPainter
     // The reader's matrix is in the order Avalonia writes it: x' = x * M11 + y * M21 + M31. Skia's takes the same numbers by row.
     private static SKMatrix Sk(SvgMatrix m) => new((float)m.M11, (float)m.M21, (float)m.M31, (float)m.M12, (float)m.M22, (float)m.M32, 0, 0, 1);
 
+    private static SKBlendMode Sk(SvgBlendMode mode) => mode switch
+    {
+        SvgBlendMode.Multiply => SKBlendMode.Multiply,
+        SvgBlendMode.Screen => SKBlendMode.Screen,
+        SvgBlendMode.Darken => SKBlendMode.Darken,
+        SvgBlendMode.Lighten => SKBlendMode.Lighten,
+        SvgBlendMode.Overlay => SKBlendMode.Overlay,
+        SvgBlendMode.ColorDodge => SKBlendMode.ColorDodge,
+        SvgBlendMode.ColorBurn => SKBlendMode.ColorBurn,
+        SvgBlendMode.HardLight => SKBlendMode.HardLight,
+        SvgBlendMode.SoftLight => SKBlendMode.SoftLight,
+        SvgBlendMode.Difference => SKBlendMode.Difference,
+        SvgBlendMode.Exclusion => SKBlendMode.Exclusion,
+        SvgBlendMode.Hue => SKBlendMode.Hue,
+        SvgBlendMode.Saturation => SKBlendMode.Saturation,
+        SvgBlendMode.Color => SKBlendMode.Color,
+        SvgBlendMode.Luminosity => SKBlendMode.Luminosity,
+        _ => SKBlendMode.SrcOver,
+    };
+
     private static SKColor Sk(SvgColor c, double opacity = 1) => new(c.R, c.G, c.B, (byte)Math.Round(c.A * Math.Clamp(opacity, 0, 1)));
 
     /// <summary>One draw: the canvas, the colour <c>currentColor</c> means, and what is left of the layer budget.</summary>
-    private sealed class Pass(SKCanvas canvas, SKColor current, long budget)
+    private sealed class Pass(SKCanvas canvas, SKColor current, long budget, SKRect viewBox)
     {
         private long _budget = budget;
+        private readonly Dictionary<SvgNode, SKRect?> _boxes = [];
 
-        /// <summary>A layer costs its area in device pixels, where it is clipped to the visible part of the icon.</summary>
-        public bool Spend()
+        /// <summary>
+        /// A layer costs its area in device pixels, where it is clipped to the visible part of the icon. A filter's layer
+        /// costs that once for each primitive, and Skia widens it by the reach of the filter (<paramref name="margin"/>,
+        /// in the node's units), so that is counted too.
+        /// </summary>
+        public bool Spend(int weight = 1, double margin = 0)
         {
             var bounds = canvas.DeviceClipBounds;
-            _budget -= Math.Max(1, (long)bounds.Width) * Math.Max(1, bounds.Height);
+            var reach = Math.Min(margin * Math.Abs(canvas.TotalMatrix.ScaleX), 1e5);
+            _budget -= (long)((Math.Max(1, (long)bounds.Width) + (2 * reach)) * (Math.Max(1, (long)bounds.Height) + (2 * reach))) * weight;
             return _budget >= 0;
         }
 
@@ -177,12 +211,18 @@ internal static class SvgPainter
                 {
                     // A clip with no shapes shows nothing.
                     if (parts.Count == 0) return true;
-                    using var clip = ClipPath(parts);
-                    canvas.ClipPath(clip, SKClipOperation.Intersect, antialias: true);
-                    if (canvas.IsClipEmpty) return true;
+
+                    // A filter comes before the clip, which cuts what the filter made rather than what it works on.
+                    if (node.Filter is null)
+                    {
+                        using var clip = ClipPath(parts);
+                        canvas.ClipPath(clip, SKClipOperation.Intersect, antialias: true);
+                        if (canvas.IsClipEmpty) return true;
+                    }
                 }
 
                 var opacity = Math.Clamp(node.Opacity, 0, 1);
+                if (IsGroupEffect(node)) return DrawGroup(node, opacity);
                 if (opacity >= 1) return DrawContent(node, 1);
                 if (FadesByPaint(node)) return DrawContent(node, opacity);
 
@@ -202,6 +242,298 @@ internal static class SvgPainter
             if (node.Shape is not null) DrawShape(node, fade);
             return DrawChildren(node);
         }
+
+        // ---- masks, filters and blend modes (issue #601) -------------------------------------------------
+
+        /// <summary>
+        /// A node with a mask, a filter or a blend mode, drawn into a layer of its own. In the order the SVG spec gives:
+        /// the filter, then the clip, then the mask, and last the layer is composited with the node's opacity and blend mode.
+        /// The caller's <c>RestoreToCount</c> closes the layer.
+        /// </summary>
+        private bool DrawGroup(SvgNode node, double opacity)
+        {
+            if (!Spend()) return false;
+            using var paint = new SKPaint
+            {
+                Color = SKColors.White.WithAlpha((byte)Math.Round(opacity * 255)),
+                BlendMode = Sk(node.BlendMode),
+            };
+            canvas.SaveLayer(paint);
+
+            if (!(node.Filter is { } filter ? DrawFiltered(node, filter) : DrawContent(node, 1))) return false;
+            if (node.Filter is not null && node.Clip is { } parts) CutOutside(parts);
+            return node.Mask is not { } mask || ApplyMask(node, mask);
+        }
+
+        /// <summary>
+        /// The node drawn into a layer that the filter then works on, inside the filter's region. The region is cut to what can reach
+        /// the visible part of the icon (the drawing and the filter's own reach), so a region of a billion units costs no more than one of ten.
+        /// </summary>
+        private bool DrawFiltered(SvgNode node, SvgFilter filter)
+        {
+            var box = BoundingBox(node);
+
+            // Fractions of a bounding box that has no width or no height make no region, and the node isn't drawn.
+            if (!filter.UserSpace && (box is not { Width: > 0, Height: > 0 })) return true;
+            var region = Region(filter.X, filter.Y, filter.Width, filter.Height, filter.UserSpace, box ?? SKRect.Empty);
+            region = AlignToPixels(VisibleReach(region, filter.Margin));
+            if (region.Width <= 0 || region.Height <= 0) return true;
+
+            canvas.Save();
+            canvas.ClipRect(region, SKClipOperation.Intersect, antialias: true);
+            if (canvas.IsClipEmpty) return true;
+            if (!Spend(filter.Primitives.Count, filter.Margin)) return false;
+
+            var temporaries = new List<IDisposable>();
+            try
+            {
+                using var paint = new SKPaint { ImageFilter = BuildFilter(filter, region, temporaries) };
+                canvas.SaveLayer(paint);
+                if (!DrawContent(node, 1)) return false;
+                canvas.Restore(); // the filter runs here
+                canvas.Restore(); // the region
+                return true;
+            }
+            finally
+            {
+                foreach (var t in temporaries) t.Dispose();
+            }
+        }
+
+        /// <summary>Clears what is outside the clip from the layer.</summary>
+        private void CutOutside(IReadOnlyList<SvgClipPart> parts)
+        {
+            using var clip = ClipPath(parts);
+            clip.FillType = clip.FillType == SKPathFillType.EvenOdd ? SKPathFillType.InverseEvenOdd : SKPathFillType.InverseWinding;
+            using var erase = new SKPaint { BlendMode = SKBlendMode.Clear, IsAntialias = true };
+            canvas.DrawPath(clip, erase);
+        }
+
+        /// <summary>
+        /// Keeps the layer where the mask lets it through. The mask is drawn into a layer that is composited with DstIn, so the
+        /// layer below stays where the mask is bright (or opaque). That layer is opened before the region clip, so that what
+        /// is outside the mask's region, where the mask has nothing, is taken away too.
+        /// </summary>
+        private bool ApplyMask(SvgNode node, SvgMask mask)
+        {
+            var box = BoundingBox(node);
+            if ((!mask.UserSpace || mask.ContentBoundingBox) && box is not { Width: > 0, Height: > 0 })
+            {
+                // Bounding-box units without a box: the node is not drawn.
+                canvas.Clear(SKColors.Transparent);
+                return true;
+            }
+
+            var region = Region(mask.X, mask.Y, mask.Width, mask.Height, mask.UserSpace, box ?? SKRect.Empty);
+            if (!Spend()) return false;
+            using var paint = new SKPaint { BlendMode = SKBlendMode.DstIn };
+            if (mask.Luminance) paint.ColorFilter = SKColorFilter.CreateLumaColor();
+            canvas.SaveLayer(paint);
+            canvas.ClipRect(region, SKClipOperation.Intersect, antialias: true);
+            if (mask.ContentBoundingBox && box is { } b)
+            {
+                canvas.Translate(b.Left, b.Top);
+                canvas.Scale(b.Width, b.Height);
+            }
+
+            if (!DrawChildren(mask.Root)) return false;
+            canvas.Restore(); // the mask, composited
+            return true;
+        }
+
+        /// <summary>
+        /// The region of a mask or filter. Bounding-box units are fractions of <paramref name="box"/>, -10% and 120% where the file gives none;
+        /// in user units what the file leaves out is the same share of the drawing's own box.
+        /// </summary>
+        private SKRect Region(double? x, double? y, double? width, double? height, bool userSpace, SKRect box)
+        {
+            var frame = userSpace ? viewBox : box;
+            var left = userSpace ? x ?? frame.Left - (frame.Width * .1) : frame.Left + (frame.Width * (x ?? -.1));
+            var top = userSpace ? y ?? frame.Top - (frame.Height * .1) : frame.Top + (frame.Height * (y ?? -.1));
+            var w = userSpace ? width ?? frame.Width * 1.2 : frame.Width * (width ?? 1.2);
+            var h = userSpace ? height ?? frame.Height * 1.2 : frame.Height * (height ?? 1.2);
+            return new SKRect((float)left, (float)top, (float)(left + w), (float)(top + h));
+        }
+
+        /// <summary>
+        /// <paramref name="region"/> cut to the part that can reach the visible icon: what the canvas shows, widened by
+        /// <paramref name="margin"/> (the filter's reach, never more than the drawing's longer side), in the node's units.
+        /// </summary>
+        private SKRect VisibleReach(SKRect region, double margin)
+        {
+            if (!canvas.TotalMatrix.TryInvert(out var inverse)) return region;
+            var shown = canvas.DeviceClipBounds;
+            var local = inverse.MapRect(new SKRect(shown.Left, shown.Top, shown.Right, shown.Bottom));
+            var reach = (float)Math.Min(margin, Math.Max(viewBox.Width, viewBox.Height));
+            local.Inflate(reach, reach);
+            return SKRect.Intersect(region, local);
+        }
+
+        /// <summary>
+        /// A filter's region is a whole number of device pixels, as browsers and resvg make it, so an edge of the region that
+        /// falls inside a pixel takes in the whole pixel instead of a share of it. Only where the canvas is scaled and moved,
+        /// not turned or sheared: there the region is left as it is.
+        /// </summary>
+        private SKRect AlignToPixels(SKRect region)
+        {
+            var m = canvas.TotalMatrix;
+            if (region.Width <= 0 || region.Height <= 0 || m.SkewX != 0 || m.SkewY != 0 || m.ScaleX <= 0 || m.ScaleY <= 0 || !m.TryInvert(out var inverse)) return region;
+            var device = m.MapRect(region);
+            var whole = new SKRect(MathF.Floor(device.Left), MathF.Floor(device.Top), MathF.Ceiling(device.Right), MathF.Ceiling(device.Bottom));
+            return inverse.MapRect(whole);
+        }
+
+        /// <summary>The bounding box of a node's shapes and its children's, without strokes, in the node's own coordinates. Null for none.</summary>
+        private SKRect? BoundingBox(SvgNode node)
+        {
+            if (_boxes.TryGetValue(node, out var known)) return known;
+            SKRect? box = null;
+            if (node.Shape is not null)
+            {
+                using var path = BuildPath(node.Shape, node.EvenOdd);
+                if (!path.IsEmpty) box = path.TightBounds;
+            }
+
+            foreach (var child in node.Children)
+            {
+                if (BoundingBox(child) is not { } childBox) continue;
+                var mapped = Sk(child.Transform).MapRect(childBox);
+                if (box is { } so)
+                {
+                    so.Union(mapped);
+                    box = so;
+                }
+                else
+                {
+                    box = mapped;
+                }
+            }
+
+            _boxes[node] = box;
+            return box;
+        }
+
+        private static SKImageFilter? BuildFilter(SvgFilter filter, SKRect region, List<IDisposable> temporaries)
+        {
+            // Each step's result, and whether it is in linear RGB, which is how SVG works on colours unless the file says sRGB.
+            var results = new Dictionary<string, (SKImageFilter? Filter, bool Linear)>(StringComparer.Ordinal);
+            (SKImageFilter? Filter, bool Linear) source = (null, false);
+            var previous = source;
+
+            T Keep<T>(T value)
+                where T : IDisposable
+            {
+                temporaries.Add(value);
+                return value;
+            }
+
+            (SKImageFilter? Filter, bool Linear) Input(string? name) => name switch
+            {
+                null => previous,
+                SvgFilterInputs.SourceGraphic => source,
+                SvgFilterInputs.SourceAlpha => (Keep(SKImageFilter.CreateColorFilter(Keep(SKColorFilter.CreateColorMatrix(s_alphaOnly)), null)), false),
+                _ => results.GetValueOrDefault(name, source),
+            };
+
+            SKImageFilter? In(string? name, bool linear)
+            {
+                var (f, isLinear) = Input(name);
+                if (isLinear == linear) return f;
+                var gamma = Keep(linear ? SKColorFilter.CreateSrgbToLinearGamma() : SKColorFilter.CreateLinearToSrgbGamma());
+                return Keep(SKImageFilter.CreateColorFilter(gamma, f));
+            }
+
+            foreach (var p in filter.Primitives)
+            {
+                var linear = p.LinearRgb;
+                SKImageFilter? result;
+                switch (p)
+                {
+                    case SvgFeFlood flood:
+                        result = Keep(SKImageFilter.CreateShader(Keep(SKShader.CreateColor(Sk(flood.Color))), false, region));
+                        linear = false;
+                        break;
+                    case SvgFeOffset offset:
+                        result = Keep(SKImageFilter.CreateOffset((float)offset.Dx, (float)offset.Dy, In(p.In, linear)));
+                        break;
+                    case SvgFeGaussianBlur blur:
+                        result = blur.StdDeviationX <= 0 && blur.StdDeviationY <= 0
+                            ? In(p.In, linear)
+                            : Keep(SKImageFilter.CreateBlur((float)blur.StdDeviationX, (float)blur.StdDeviationY, SKShaderTileMode.Decal, In(p.In, linear)));
+                        break;
+                    case SvgFeDropShadow shadow:
+                        result = Keep(SKImageFilter.CreateDropShadow(
+                            (float)shadow.Dx, (float)shadow.Dy, (float)shadow.StdDeviationX, (float)shadow.StdDeviationY, Sk(shadow.Color), In(p.In, linear)));
+                        break;
+                    case SvgFeColorMatrix matrix:
+                        result = Keep(SKImageFilter.CreateColorFilter(Keep(SKColorFilter.CreateColorMatrix(matrix.Matrix)), In(p.In, linear)));
+                        break;
+                    case SvgFeBlend blend:
+                        result = Keep(SKImageFilter.CreateBlendMode(Sk(blend.Mode), In(blend.In2, linear), In(p.In, linear)));
+                        break;
+                    case SvgFeComposite composite:
+                    {
+                        var top = In(p.In, linear);
+                        var bottom = In(composite.In2, linear);
+                        result = composite.Operator == SvgCompositeOperator.Arithmetic
+                            ? Keep(SKImageFilter.CreateArithmetic((float)composite.K1, (float)composite.K2, (float)composite.K3, (float)composite.K4, true, bottom, top))
+                            : Keep(SKImageFilter.CreateBlendMode(
+                                composite.Operator switch
+                                {
+                                    SvgCompositeOperator.In => SKBlendMode.SrcIn,
+                                    SvgCompositeOperator.Out => SKBlendMode.SrcOut,
+                                    SvgCompositeOperator.Atop => SKBlendMode.SrcATop,
+                                    SvgCompositeOperator.Xor => SKBlendMode.Xor,
+                                    _ => SKBlendMode.SrcOver,
+                                },
+                                bottom,
+                                top));
+                        break;
+                    }
+
+                    case SvgFeMerge merge:
+                        // A null input is the element's own drawing, which merge takes as a filter that moves it by nothing.
+                        result = Keep(SKImageFilter.CreateMerge([.. merge.Inputs.Select(i => In(i, linear) ?? Keep(SKImageFilter.CreateOffset(0, 0, null)))]));
+                        break;
+                    case SvgFeMorphology morphology:
+                    {
+                        var input = In(p.In, linear);
+                        if (morphology.RadiusX <= 0 && morphology.RadiusY <= 0)
+                        {
+                            result = input;
+                            break;
+                        }
+
+                        var rx = Math.Max(1, (int)Math.Round(morphology.RadiusX, MidpointRounding.AwayFromZero));
+                        var ry = Math.Max(1, (int)Math.Round(morphology.RadiusY, MidpointRounding.AwayFromZero));
+                        result = Keep(morphology.Dilate ? SKImageFilter.CreateDilate(rx, ry, input) : SKImageFilter.CreateErode(rx, ry, input));
+                        break;
+                    }
+
+                    default:
+                        throw new InvalidOperationException($"{p.GetType().Name} has no drawing");
+                }
+
+                if (p.HasSubregion)
+                {
+                    // The primitive's output is cut to its own rectangle; what the file leaves out is the filter's region.
+                    var x = (float)(p.X ?? region.Left);
+                    var y = (float)(p.Y ?? region.Top);
+                    var w = (float)(p.Width ?? (region.Right - x));
+                    var h = (float)(p.Height ?? (region.Bottom - y));
+                    result = Keep(SKImageFilter.CreateOffset(0, 0, result, new SKRect(x, y, x + w, y + h)));
+                }
+
+                previous = (result, linear);
+                if (p.Result is { } name) results[name] = previous;
+            }
+
+            // The filter's output is drawn as sRGB.
+            if (previous.Linear) return Keep(SKImageFilter.CreateColorFilter(Keep(SKColorFilter.CreateLinearToSrgbGamma()), previous.Filter));
+            return previous.Filter;
+        }
+
+        private static readonly float[] s_alphaOnly = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0];
 
         /// <summary>The union of the clip's shapes, each with its own fill rule, in the clipped node's coordinates.</summary>
         private static SKPath ClipPath(IReadOnlyList<SvgClipPart> parts)

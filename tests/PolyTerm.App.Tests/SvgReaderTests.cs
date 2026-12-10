@@ -433,7 +433,7 @@ public sealed class SvgReaderTests
     [InlineData("<rect width=\"1\" height=\"1\" mask=\"url(#m)\"/>", "mask")]
     [InlineData("<rect width=\"1\" height=\"1\" filter=\"url(#f)\"/>", "filter")]
     [InlineData("<rect width=\"1\" height=\"1\" style=\"filter:blur(2px)\"/>", "filter")]
-    [InlineData("<rect width=\"1\" height=\"1\" style=\"mix-blend-mode:multiply\"/>", "mix-blend-mode")]
+    [InlineData("<rect width=\"1\" height=\"1\" style=\"mix-blend-mode:plus-lighter\"/>", "mix-blend-mode on <rect>")]
     [InlineData("<rect width=\"1\" height=\"1\" fill=\"url(https://example.com/a.svg#g)\"/>", "isn't a reference to something in the file")]
     [InlineData("<rect width=\"1\" height=\"1\" fill=\"url(#nothing)\"/>", "isn't in the file")]
     [InlineData("<defs><clipPath id=\"c\" clipPathUnits=\"objectBoundingBox\"/></defs><g clip-path=\"url(#c)\"/>", "objectBoundingBox")]
