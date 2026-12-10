@@ -30,6 +30,7 @@ public sealed class IconSvgTests : IDisposable
     public void Dispose()
     {
         IconLibrary.Use(null);
+        IconLibrary.Initialise(Microsoft.Extensions.Logging.Abstractions.NullLogger.Instance);
         if (Directory.Exists(_folder)) Directory.Delete(_folder, recursive: true);
     }
 
@@ -55,18 +56,41 @@ public sealed class IconSvgTests : IDisposable
         foreach (var reason in reasons) entry.Message.Should().Contain(reason);
     }
 
+    /// <summary>
+    /// The set loads, as nothing is read yet. Putting it in use reads its SVG files, which logs why it is rejected, naming
+    /// the file and the element, and gives the default icons.
+    /// </summary>
+    private void ShouldBeRejectedWhenUsed(string icons, params string[] reasons)
+    {
+        var set = Loaded(icons);
+        IconLibrary.Initialise(_logger);
+
+        IconLibrary.Use(set);
+
+        IconLibrary.Current!.Id.Should().Be(IconLibrary.DefaultSetId, "a set with a file the app can't draw is rejected whole");
+        var entry = _logger.Entries.Should().ContainSingle().Subject;
+        foreach (var reason in reasons) entry.Message.Should().Contain(reason);
+    }
+
     // ---- loading ------------------------------------------------------------------------------------------
 
     [AvaloniaFact]
-    public void AnSvgFile_IsReadWhenTheSetIs_AndIsDrawnAsAVectorNotADecodedPicture()
+    public void AnSvgFile_IsNotReadWhenTheSetIs_ButWhenItIsPutInUse_AndIsDrawnAsAVectorNotADecodedPicture()
     {
         _files["icons/new.svg"] = Svg(Square);
 
-        var icon = Loaded(""" "a": { "image": "icons/new.svg" } """).Icons["a"];
+        var set = Loaded(""" "a": { "image": "icons/new.svg" } """);
+        var icon = set.Icons["a"];
 
         icon.Style.Mode.Should().Be(IconDrawMode.Image);
         var file = icon.Image!.Dark;
         file.Should().BeSameAs(icon.Image.Light);
+        file.IsSvgFile.Should().BeTrue();
+        file.Svg.Should().BeNull("only the theme in use is parsed, so nothing has read it yet");
+
+        IconLibrary.Use(set);
+
+        IconLibrary.Current.Should().BeSameAs(set);
         file.Svg.Should().NotBeNull();
         file.Svg!.FollowsThemeColor.Should().BeTrue();
         file.Size.Should().Be(new PixelSize(24, 24), "the size the file asks for; with no width and height that is its viewBox");
@@ -110,13 +134,13 @@ public sealed class IconSvgTests : IDisposable
     [InlineData("<text>hi</text>", "text")]
     [InlineData("<image href=\"data:,\" width=\"4\" height=\"4\"/>", "image")]
     [InlineData("<rect width=\"4\" height=\"4\" fill=\"url(http://example.com/x.svg#g)\"/>", "fill")]
-    public void AnSvgTheReaderRefuses_RejectsTheSet_AndTheLogNamesTheFileAndTheElement(string body, string element)
+    public void AnSvgTheReaderRefuses_RejectsTheSetWhenItIsUsed_AndTheLogNamesTheFileAndTheElement(string body, string element)
     {
         _files["icons/good.svg"] = Svg(Square);
         _files["icons/bad.svg"] = Svg(body);
 
-        ShouldBeRejected(""" "good": { "image": "icons/good.svg" }, "bad": { "image": "icons/bad.svg" } """,
-            "icon \"bad\"", "icons/bad.svg", element);
+        ShouldBeRejectedWhenUsed(""" "good": { "image": "icons/good.svg" }, "bad": { "image": "icons/bad.svg" } """,
+            "icons/bad.svg", element);
     }
 
     [AvaloniaFact]
@@ -125,15 +149,45 @@ public sealed class IconSvgTests : IDisposable
         _files["icons/new.svg"] = Encoding.UTF8.GetBytes(
             "<!DOCTYPE svg [<!ENTITY e \"x\">]><svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 4 4\"><title>&e;</title></svg>");
 
-        ShouldBeRejected(""" "a": { "image": "icons/new.svg" } """, "icons/new.svg");
+        ShouldBeRejectedWhenUsed(""" "a": { "image": "icons/new.svg" } """, "icons/new.svg");
     }
 
     [AvaloniaFact]
-    public void ANotSvgFileCalledSvg_IsRejected()
+    public void ANotSvgFileCalledSvg_IsRejectedWhenItIsUsed()
     {
         _files["icons/new.svg"] = [0x89, (byte)'P', (byte)'N', (byte)'G', 0x0D, 0x0A, 0x1A, 0x0A, .. new byte[40]];
 
-        ShouldBeRejected(""" "a": { "image": "icons/new.svg" } """, "icons/new.svg");
+        ShouldBeRejectedWhenUsed(""" "a": { "image": "icons/new.svg" } """, "icons/new.svg");
+    }
+
+    [AvaloniaFact]
+    public void ARejectedSet_IsReadOnce_AndEveryUseGetsTheDefaultIconsWithTheReasonLogged()
+    {
+        _files["icons/bad.svg"] = Svg("<foreignObject/>");
+        var set = Loaded(""" "a": { "image": "icons/bad.svg" } """);
+        IconLibrary.Initialise(_logger);
+
+        var why = set.ReadSvgs();
+        why.Should().Contain("icons/bad.svg").And.Contain("foreignObject");
+        set.ReadSvgs().Should().Be(why, "the answer is kept, not worked out again");
+
+        IconLibrary.Use(set);
+        IconLibrary.Use(null);
+        IconLibrary.Use(set);
+
+        IconLibrary.Current!.Id.Should().Be(IconLibrary.DefaultSetId);
+        _logger.Entries.Should().HaveCount(2).And.OnlyContain(e => e.Message.Contains("icons/bad.svg"));
+    }
+
+    [AvaloniaFact]
+    public void AnUnusedSet_IsNeverRead_SoABadFileInItCostsNothing()
+    {
+        _files["icons/bad.svg"] = Svg("<foreignObject/>");
+
+        var set = Loaded(""" "a": { "image": "icons/bad.svg" } """);
+
+        set.Icons["a"].Image!.Dark.Svg.Should().BeNull();
+        _logger.Entries.Should().BeEmpty();
     }
 
     [AvaloniaFact]
@@ -169,7 +223,7 @@ public sealed class IconSvgTests : IDisposable
     }
 
     [AvaloniaFact]
-    public void AThemeFolder_WithSvgFiles_ShowsThem()
+    public void AThemeFolder_WithSvgFiles_LoadsWithoutReadingThem_AndShowsThemOnceItIsUsed()
     {
         var themeFolder = Directory.CreateDirectory(Path.Combine(_folder, "vec")).FullName;
         Directory.CreateDirectory(Path.Combine(themeFolder, "icons"));
@@ -181,11 +235,16 @@ public sealed class IconSvgTests : IDisposable
         var theme = new InstalledThemes(_folder, ThemeTestHost.Base(), _logger).Load("vec");
 
         _logger.Entries.Should().BeEmpty();
-        theme!.Icons!.Icons["tree.folder"].Image!.Dark.Svg.Should().NotBeNull();
+        var file = theme!.Icons!.Icons["tree.folder"].Image!.Dark;
+        file.Svg.Should().BeNull("nothing has put the theme in use");
+
+        IconLibrary.Use(theme.Icons);
+
+        file.Svg.Should().NotBeNull();
     }
 
     [AvaloniaFact]
-    public void AThemeWhoseSvgIsRefused_GetsTheDefaultIcons_AndKeepsItsColours()
+    public void AThemeWhoseSvgIsRefused_GetsTheDefaultIconsWhenItIsUsed_AndKeepsItsColours()
     {
         var themeFolder = Directory.CreateDirectory(Path.Combine(_folder, "vec")).FullName;
         Directory.CreateDirectory(Path.Combine(themeFolder, "icons"));
@@ -197,8 +256,16 @@ public sealed class IconSvgTests : IDisposable
         var theme = new InstalledThemes(_folder, ThemeTestHost.Base(), _logger).Load("vec");
 
         theme.Should().NotBeNull();
-        theme!.Icons.Should().BeNull("the theme gets the classic icons");
+        _logger.Entries.Should().BeEmpty("nothing is read until the theme is used");
+
+        var themes = new ThemeManager(ThemeTestHost.FluentApp(), [.. BuiltInThemes.Load(ThemeTestHost.Base(), _logger), theme!], () => true, _logger);
+        IconLibrary.Initialise(_logger);
+        themes.Apply("vec", ThemeManager.Dark);
+
+        IconLibrary.Current!.Id.Should().Be(IconLibrary.DefaultSetId, "the theme gets the classic icons");
+        themes.Current.Id.Should().Be("vec");
         _logger.Entries.Should().Contain(e => e.Message.Contains("icons/new.svg") && e.Message.Contains("foreignObject"));
+        themes.Apply(BuiltInThemes.DefaultId, ThemeManager.FollowSystem);
     }
 
     // ---- iconColors ---------------------------------------------------------------------------------------
@@ -220,7 +287,7 @@ public sealed class IconSvgTests : IDisposable
     }
 
     [AvaloniaFact]
-    public void AnIconColor_ForAnSvgThatHasNoCurrentColor_IsDroppedWithAWarning()
+    public void AnIconColor_ForAnSvgThatHasNoCurrentColor_IsReportedOnceWhenTheThemeIsUsed()
     {
         var theme = LoadTheme(
             """
@@ -229,24 +296,51 @@ public sealed class IconSvgTests : IDisposable
             """,
             ("icons/themed.svg", Svg(Square)),
             ("icons/fixed.svg", Svg("<rect width=\"8\" height=\"8\" fill=\"#336699\"/>")));
-
         theme.Should().NotBeNull();
-        theme!.Dark!.IconColors.Keys.Should().BeEquivalentTo(["tree.folder"], "the SVG that is drawn in currentColor takes the colour");
-        theme.Light!.IconColors.Keys.Should().BeEquivalentTo(["sftp.file"], "in Light that icon is the file that has currentColor");
-        var warning = _logger.Entries.Should().ContainSingle().Subject;
-        warning.Message.Should().Contain("tree.adhoc").And.Contain("icons/fixed.svg").And.Contain("does nothing");
+        _logger.Entries.Should().BeEmpty("the SVG files aren't read until the theme is used, so nothing is known yet");
+
+        var themes = new ThemeManager(ThemeTestHost.FluentApp(), [.. BuiltInThemes.Load(ThemeTestHost.Base(), _logger), theme!], () => true, _logger);
+        _logger.Entries.Clear();
+        themes.Apply("vec", ThemeManager.Dark);
+        themes.Apply("vec", ThemeManager.Light);
+        themes.Apply("vec", ThemeManager.Dark);
+
+        // Dark: tree.adhoc is the file with no currentColor. Light: sftp.file is the file that has it, so it is fine.
+        var warning = _logger.Entries.Should().ContainSingle(e => e.Message.Contains("does nothing")).Subject;
+        warning.Message.Should().Contain("tree.adhoc").And.Contain("icons/fixed.svg").And.Contain("Dark");
+        themes.Apply(BuiltInThemes.DefaultId, ThemeManager.FollowSystem);
     }
 
     [AvaloniaFact]
-    public void AnIconColor_ForAnSvgThatSetsItsOwnColor_IsDropped_AsItsCurrentColorIsTheFilesNotTheThemes()
+    public void AnIconColor_ForAnSvgThatSetsItsOwnColor_IsReported_AsItsCurrentColorIsTheFilesNotTheThemes()
     {
         var theme = LoadTheme(
             """ "dark": { "iconColors": { "tree.folder": "#FFAA00", "tree.adhoc": "#00AAFF" } } """,
             ("icons/themed.svg", Svg(Square)),
             ("icons/fixed.svg", Svg("<g color=\"#336699\"><rect width=\"8\" height=\"8\" fill=\"currentColor\"/></g>")));
 
-        theme!.Dark!.IconColors.Keys.Should().BeEquivalentTo(["tree.folder"]);
-        _logger.Entries.Should().ContainSingle().Which.Message.Should().Contain("tree.adhoc");
+        var themes = new ThemeManager(ThemeTestHost.FluentApp(), [.. BuiltInThemes.Load(ThemeTestHost.Base(), _logger), theme!], () => true, _logger);
+        _logger.Entries.Clear();
+        themes.Apply("vec", ThemeManager.Dark);
+
+        _logger.Entries.Should().ContainSingle(e => e.Message.Contains("does nothing")).Which.Message.Should().Contain("tree.adhoc");
+        themes.Apply(BuiltInThemes.DefaultId, ThemeManager.FollowSystem);
+    }
+
+    [AvaloniaFact]
+    public void AnIconColor_ForAThemeWhoseSetIsRejected_IsNotReported_AsItsFilesAreNotDrawn()
+    {
+        var theme = LoadTheme(
+            """ "dark": { "iconColors": { "tree.adhoc": "#00AAFF" } } """,
+            ("icons/themed.svg", Svg("<foreignObject/>")),
+            ("icons/fixed.svg", Svg("<rect width=\"8\" height=\"8\" fill=\"#336699\"/>")));
+
+        var themes = new ThemeManager(ThemeTestHost.FluentApp(), [.. BuiltInThemes.Load(ThemeTestHost.Base(), _logger), theme!], () => true, _logger);
+        _logger.Entries.Clear();
+        themes.Apply("vec", ThemeManager.Dark);
+
+        _logger.Entries.Should().NotContain(e => e.Message.Contains("does nothing"));
+        themes.Apply(BuiltInThemes.DefaultId, ThemeManager.FollowSystem);
     }
 
     // ---- the presenter ------------------------------------------------------------------------------------

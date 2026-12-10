@@ -6,8 +6,9 @@ namespace PolyTerm.App.Icons;
 /// <summary>
 /// Reads the image files of one icon set (issue #572). The files are untrusted: a name can only be a plain
 /// file name directly in <c>icons/</c>, a file is read up to a limit, and a PNG's header is checked, so nothing
-/// is decoded here and a small file can't unpack into a huge picture. An SVG file (issue #602) is read by
-/// <see cref="SvgReader"/>, whose limits keep it small, and is refused if it uses anything it can't draw. Every problem throws
+/// is decoded here and a small file can't unpack into a huge picture. An SVG file (issue #602) is only counted here;
+/// <see cref="SvgReader"/> reads it when the set is put in use (<see cref="IconSet.ReadSvgs"/>), and refuses it if it
+/// uses anything it can't draw. Every problem throws
 /// <see cref="InvalidDataException"/> with a reason. One instance per set, which also keeps the set's totals.
 /// </summary>
 /// <param name="open">Opens the file with the given name (<c>icons/new.png</c>), or returns null if there is none. Null if this set can't have files.</param>
@@ -62,19 +63,12 @@ internal sealed class IconImageReader(Func<string, Stream?>? open)
         IconImageFile file;
         if (IsSvg(name))
         {
-            // Reading is the check: a file the reader refuses can't be drawn, and the reason names the element. An
-            // SVG is drawn as a vector, so there is no picture size to count.
+            // Reading it is the check that it can be drawn, but that waits until the set is put in use (see
+            // IconSet.ReadSvgs), so a theme that isn't in use costs its bytes only. An SVG is drawn as a vector, so there
+            // is no picture size to count.
             _bytes += bytes.Length;
             if (_bytes > MaxBytesPerSet) throw new InvalidDataException($"its images are larger than {MaxBytesPerSet} bytes together");
-            try
-            {
-                file = new IconImageFile(name, SvgReader.Read(name, bytes));
-            }
-            catch (SvgRefusedException ex)
-            {
-                // The reason already starts with the file's name.
-                throw new InvalidDataException(ex.Message, ex);
-            }
+            file = new IconImageFile(name, bytes);
         }
         else
         {

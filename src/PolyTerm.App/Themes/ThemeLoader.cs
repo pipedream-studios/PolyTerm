@@ -196,7 +196,6 @@ internal static class ThemeLoader
                 iconId => icons?.Icons.ContainsKey(iconId) == true
                     || builtInSets.GetValueOrDefault(IconLibrary.DefaultSetId)?.Icons.ContainsKey(iconId) == true,
                 "isn't an icon ID");
-            DropIconColorsThatDoNothing(iconColors, icons, name, dark);
             DropFaintIconColors(iconColors, colors, name, dark);
 
             string? scheme = null;
@@ -297,23 +296,6 @@ internal static class ThemeLoader
             {
                 var ratio = ColorContrast.Ratio(text, under);
                 if (worst is null || ratio < worst) worst = ratio;
-            }
-        }
-
-        /// <summary>
-        /// An icon's colour only reaches an SVG through <c>currentColor</c> (issue #602). For a variant's SVG file that
-        /// draws nothing the theme's colour can reach, the entry would do nothing, so it is dropped with a log line and
-        /// the theme's author finds out.
-        /// </summary>
-        private void DropIconColorsThatDoNothing(Dictionary<string, Color> iconColors, IconSet? icons, string variantName, bool dark)
-        {
-            foreach (var iconId in iconColors.Keys.ToList())
-            {
-                if (icons?.Icons.GetValueOrDefault(iconId)?.Image?.For(dark) is not { Svg.FollowsThemeColor: false } file) continue;
-                iconColors.Remove(iconId);
-                logger.LogWarning(
-                    "Theme {Source} ({Variant}): \"{Name}\" in iconColors does nothing: {File} has no currentColor that follows the theme (it has none, or sets its own color); ignored.",
-                    source, variantName, iconId, file.Name);
             }
         }
 

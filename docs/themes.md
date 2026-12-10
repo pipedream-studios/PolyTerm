@@ -188,7 +188,7 @@ An icon with an entry in `iconColors` is drawn in that colour wherever its ID ap
 takes the text colour. Colour emoji keep their own colours. For Record and Resume, an entry wins over
 the `PolyTerm.Recording.Active` token. While disabled, an icon with its own colour is faded. A PNG
 ignores the entry; an SVG takes it for the parts drawn in `currentColor`, and an entry for an SVG that has
-none is dropped with a warning ([SVG files](icon-sets.md#svg-files)).
+none is ignored, with a warning when the theme is first used ([SVG files](icon-sets.md#svg-files)).
 
 ### Contrast checks
 

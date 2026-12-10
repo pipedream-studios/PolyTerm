@@ -112,8 +112,9 @@ have any.
   is decoded, so a small file can't unpack into a huge picture. A file that isn't a PNG, is missing, or is
   over a limit rejects the set, and the theme gets the `classic` icons.
 - **Memory.** A PNG's bytes are kept for every installed theme, but are only decoded, on first use, for
-  the theme in use. An SVG is read when the theme is loaded (that is how a file the app can't draw is
-  found), and what is kept is its small drawing tree.
+  the theme in use. An SVG's bytes are kept the same way and are read, on first use, for the theme in
+  use (a normal set takes about a millisecond, and the largest allowed about 60 ms); what is kept
+  after that is its small drawing tree.
 - **Not yet.** A theme with images can't yet be imported from a zip or installed from the themes
   repository, and the theme checker doesn't accept the folder
   ([#574](https://github.com/pipedream-studios/PolyTerm/issues/574),
@@ -134,12 +135,13 @@ and what is refused is in the spec comment on that issue, and will move here
   `iconColors` entry, else the text colour, and follow a theme switch. A `color` the file sets itself
   wins over the theme.
 - **`iconColors` for an SVG with no `currentColor`** (or one whose `color` the file sets) does nothing,
-  so it is dropped with a warning in the log naming the icon and the file.
+  so it is ignored, with a warning in the log naming the icon and the file when the theme is first used.
 - **Dark and Light** work as for PNG: one file for both, or one for each.
 - **Disabled.** An SVG that has colours of its own is faded, as a PNG is. One drawn only in `currentColor`
   follows the foreground, which a disabled button greys.
 - **A file the reader refuses** (something unsupported, over a limit, not SVG) rejects the set, with a log
-  line naming the file and the element, and the theme gets the `classic` icons, as for a PNG.
+  line naming the file and the element, and the theme gets the `classic` icons, as for a PNG. Because
+  only the theme in use is read, that shows when the theme is selected, not when PolyTerm starts.
 - **A file that is too costly to draw** (a filter or mask that takes more work than an icon may use)
   shows the icon's fallback glyph, with one log line.
 - **Limits.** 128 KiB a file, and the set's files together are held to the same 1 MiB as PNG files.
