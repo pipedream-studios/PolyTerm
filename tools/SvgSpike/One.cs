@@ -17,8 +17,11 @@ public static class One
                 // "own-fx" adds masks and filters and draws through the Skia painter; "own" is the earlier reader.
                 var fx = engine == "own-fx";
                 if (fx) SvgDrawing.UseSkia = true;
-                var options = new SvgOptions { Gradients = true, Use = true, ClipPath = true, Masks = fx, Filters = fx };
-                OwnRenderer.Render(new SvgReader(options).Read(File.ReadAllText(file)), size, size);
+                var options = new SvgOptions { Gradients = true, Use = true, ClipPath = true, Masks = fx, Filters = fx, FileColorWins = true };
+                // SPIKE_FG is the theme colour (the control's Foreground); SPIKE_OUT writes the picture, to check which colour won.
+                var fg = Environment.GetEnvironmentVariable("SPIKE_FG") is { Length: > 0 } hex ? new Avalonia.Media.Immutable.ImmutableSolidColorBrush(Avalonia.Media.Color.Parse(hex)) : null;
+                var png = OwnRenderer.Render(new SvgReader(options).Read(File.ReadAllText(file)), size, size, fg);
+                if (Environment.GetEnvironmentVariable("SPIKE_OUT") is { Length: > 0 } outPath) File.WriteAllBytes(outPath, png);
             }
             Console.WriteLine($"{engine}: drew in {sw.ElapsedMilliseconds} ms");
             return 0;

@@ -40,6 +40,8 @@ public sealed class SvgOptions
     public bool AllowDoctype { get; init; } = true;
     /// <summary>True resolves currentColor from the file's own <c>color</c> property, as a browser does. False leaves it to the theme.</summary>
     public bool CurrentColorFromFile { get; init; }
+    /// <summary>Decided 2026-12-10: a <c>color</c> the file sets itself wins over the theme; <c>currentColor</c> with no <c>color</c> in the file follows the theme.</summary>
+    public bool FileColorWins { get; init; }
     public int MaxBytes { get; init; } = 256 * 1024;
     public int MaxElements { get; init; } = 4000;
     public int MaxDepth { get; init; } = 32;
@@ -137,6 +139,8 @@ public sealed partial class SvgReader(SvgOptions options)
         public PenLineJoin Join = PenLineJoin.Miter;
         public double[]? Dashes;
         public Color Color = Colors.Black;
+        /// <summary>True once the file itself sets <c>color</c> on this element or an ancestor.</summary>
+        public bool ColorSet;
         public bool Visible = true;
 
         public Style Clone() => (Style)MemberwiseClone();
@@ -337,7 +341,8 @@ public sealed partial class SvgReader(SvgOptions options)
         if (style.Fill is CurrentColorPaint || style.Stroke is CurrentColorPaint) _doc.Features.Add("currentColor");
     }
 
-    private Paint Resolve(Paint p, Style s) => p is CurrentColorPaint && options.CurrentColorFromFile ? new SolidPaint(s.Color) : p;
+    private Paint Resolve(Paint p, Style s) =>
+        p is CurrentColorPaint && (options.CurrentColorFromFile || (options.FileColorWins && s.ColorSet)) ? new SolidPaint(s.Color) : p;
 
     private string ShapeData(XElement e, string name)
     {
@@ -497,7 +502,7 @@ public sealed partial class SvgReader(SvgOptions options)
     private void ApplyDeclarations(Style s, Dictionary<string, string> d, XElement e)
     {
         // `color` first: currentColor in fill and stroke means the colour in force at the element.
-        if (d.TryGetValue("color", out var color)) s.Color = ParseColor(color) ?? s.Color;
+        if (d.TryGetValue("color", out var color) && ParseColor(color) is { } parsed) { s.Color = parsed; s.ColorSet = true; }
         foreach (var (key, value) in d)
         {
             if (value is "inherit" or "") continue;
