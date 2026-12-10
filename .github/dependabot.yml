@@ -62,10 +62,6 @@ updates:
       # check (#489) uses it too, so it stays at the version Avalonia depends on (#558). Bump it by
       # hand when an Avalonia update moves that dependency.
       - dependency-name: "Tmds.DBus.Protocol"
-      # Avalonia 12.2.1 makes the whole window shift in brightness and hue on macOS whenever it is
-      # redrawn (#608). Skips only that release, so 12.2.2 and later still come through.
-      - dependency-name: "Avalonia*"
-        versions: ["12.2.1"]
 
   # GitHub Actions used by .github/workflows/ci.yml and release.yml.
   - package-ecosystem: "github-actions"
