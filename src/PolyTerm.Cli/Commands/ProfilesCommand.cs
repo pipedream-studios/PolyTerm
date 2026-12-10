@@ -1,4 +1,5 @@
 using System.CommandLine;
+using System.Globalization;
 using System.Text.Json;
 using Microsoft.Extensions.DependencyInjection;
 using PolyTerm.Engine;
@@ -21,10 +22,16 @@ internal static class ProfilesCommand
         {
             var store    = services.GetRequiredService<IProfileStore>();
             var profiles = await store.GetAllAsync(cancellationToken).ConfigureAwait(false);
+            var byId     = profiles.ToDictionary(p => p.Id);
             Console.WriteLine($"{"ID",-38} {"Protocol",-12} {"Name",-30} Host");
             Console.WriteLine(new string('-', 90));
             foreach (var p in profiles)
-                Console.WriteLine($"{p.Id,-38} {p.ProtocolId,-12} {p.Name,-30} {p.Host}:{p.Port}");
+            {
+                var resolved = ProfileInheritance.Resolve(p, byId);
+                var protocol = p.IsFolder ? "folder" : p.ProtocolId;
+                var endpoint = FormatEndpoint(resolved.Host, resolved.Port);
+                Console.WriteLine($"{p.Id,-38} {protocol,-12} {p.Name,-30} {endpoint}".TrimEnd());
+            }
             return 0;
         });
 
@@ -80,4 +87,13 @@ internal static class ProfilesCommand
 
         return root;
     }
+
+    private static string FormatEndpoint(string? host, int? port) =>
+        (string.IsNullOrWhiteSpace(host), port) switch
+        {
+            (false, int p) => $"{host}:{p.ToString(CultureInfo.InvariantCulture)}",
+            (false, null)  => host!,
+            (true,  int p) => $":{p.ToString(CultureInfo.InvariantCulture)}",
+            (true,  null)  => string.Empty,
+        };
 }

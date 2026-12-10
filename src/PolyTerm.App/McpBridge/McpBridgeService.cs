@@ -711,17 +711,27 @@ internal sealed class McpBridgeService : IDisposable, IAsyncDisposable
         };
     }
 
-    private async Task<object> ConnectionListAsync(CancellationToken ct)
+    /// <summary>
+    /// Lists all saved non-folder connections with folder inheritance resolved so inherited
+    /// <c>host</c> values appear instead of <c>null</c> (issue #591). Internal (not private) so
+    /// <c>PolyTerm.App.Tests</c> can call it directly without going through the named pipe.
+    /// </summary>
+    internal async Task<object> ConnectionListAsync(CancellationToken ct)
     {
-        var all = await _profiles.GetAllAsync(ct).ConfigureAwait(false);
+        var all  = await _profiles.GetAllAsync(ct).ConfigureAwait(false);
+        var byId = all.ToDictionary(p => p.Id);
         return new
         {
-            connections = all.Where(p => !p.IsFolder).Select(p => new
+            connections = all.Where(p => !p.IsFolder).Select(p =>
             {
-                id       = p.Id.ToString(),
-                name     = p.Name,
-                protocol = p.ProtocolId,
-                host     = p.Host,
+                var resolved = ProfileInheritance.Resolve(p, byId);
+                return new
+                {
+                    id       = resolved.Id.ToString(),
+                    name     = resolved.Name,
+                    protocol = resolved.ProtocolId,
+                    host     = resolved.Host,
+                };
             }).ToArray(),
         };
     }
@@ -1582,7 +1592,7 @@ internal sealed class McpBridgeService : IDisposable, IAsyncDisposable
     /// </list>
     /// Only the policy is replaced, so that the prompt names the connection as the rest of the app shows the session.
     /// If the store can't be read this throws, and the action doesn't run. <c>GetByIdAsync</c> is enough because
-    /// folders don't pass settings down.
+    /// folders don't pass <c>mcpPolicy</c> down.
     /// </summary>
     private async Task<ConnectionProfile> CurrentProfileForApprovalAsync(SessionEntry entry, CancellationToken ct)
     {
