@@ -60,6 +60,13 @@ public sealed partial class NewConnectionViewModel : ViewModelBase
     private readonly ICredentialWriter? _credWriter;
     private readonly IBundledX11ServerProvider _bundledX11Server;
 
+    private IReadOnlyDictionary<Guid, ConnectionProfile> _profilesById = new Dictionary<Guid, ConnectionProfile>();
+    private InheritedValues _inheritedFromAncestors = new(null, null, null, null);
+    private int _inheritedCredentialResolutionVersion;
+    private string? _inheritedCredentialLabel;
+    private CredentialKind? _inheritedCredentialKind;
+    private string? _inheritedCredentialUsername;
+
     /// <summary>A credential explicitly picked via <see cref="BrowseCredentialAsync"/> — takes priority over <see cref="Password"/> and any existing stored credential in <see cref="SaveAsync"/>.</summary>
     private CredentialReference? _pickedCredential;
 
@@ -93,6 +100,11 @@ public sealed partial class NewConnectionViewModel : ViewModelBase
 
     [ObservableProperty] [NotifyCanExecuteChangedFor(nameof(SaveCommand))]
     private string _host = "";
+
+    [ObservableProperty] private bool _inheritHost;
+    [ObservableProperty] private bool _inheritPort;
+    [ObservableProperty] private bool _inheritUsername;
+    [ObservableProperty] private bool _inheritCredential;
 
     /// <summary>Why the last Save attempt failed (shown above the dialog's buttons), or null.</summary>
     [ObservableProperty] private string? _saveError;
@@ -140,6 +152,7 @@ public sealed partial class NewConnectionViewModel : ViewModelBase
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(ShowCredentialWarning))]
     [NotifyPropertyChangedFor(nameof(UsernamePlaceholder))]
+    [NotifyPropertyChangedFor(nameof(ShowOwnCredentialLabel))]
     private string? _selectedCredentialLabel;
 
     /// <summary>The bound credential's own username, if it has one and could be looked up. Set alongside <see cref="SelectedCredentialLabel"/>.</summary>
@@ -147,17 +160,28 @@ public sealed partial class NewConnectionViewModel : ViewModelBase
     private string? _credentialUsername;
 
     /// <summary>
-    /// Greyed text for an empty <see cref="Username"/> field: the username the bound credential will
-    /// supply at connect time (issue #347). It isn't copied into the field, because the profile's
-    /// username wins over the credential's and would stay behind after picking a different one. Null for
-    /// protocols that don't use it, and once a typed password is about to replace the bound credential.
+    /// Greyed text for an empty <see cref="Username"/> field: the username the bound (or inherited)
+    /// credential will supply at connect time (issue #347). It isn't copied into the field, because the
+    /// profile's username wins over the credential's and would stay behind after picking a different one.
+    /// Null for protocols that don't use it, when username itself is inherited from a folder, and once a
+    /// typed password is about to replace the bound credential.
     /// </summary>
-    public string? UsernamePlaceholder =>
-        string.IsNullOrWhiteSpace(CredentialUsername)
-        || !(IsSshSelected || IsRdpSelected || SelectedProtocol?.Id == "rlogin")
-        || (_pickedCredential is null && Password.Length > 0)
-            ? null
-            : $"{CredentialUsername} (from the credential)";
+    public string? UsernamePlaceholder
+    {
+        get
+        {
+            if (IsUsernameInherited || !(IsSshSelected || IsRdpSelected || SelectedProtocol?.Id == "rlogin"))
+                return null;
+
+            var username = IsCredentialInherited
+                ? _inheritedCredentialUsername
+                : (_pickedCredential is null && Password.Length > 0 ? null : CredentialUsername);
+
+            return string.IsNullOrWhiteSpace(username)
+                ? null
+                : $"{username} (from the credential)";
+        }
+    }
 
     /// <summary>
     /// What the bound vault entry resolves to (issue #283): set by a Browse pick, or once
@@ -295,38 +319,111 @@ public sealed partial class NewConnectionViewModel : ViewModelBase
     public bool IsVncSelected => SelectedProtocol?.Id == "vnc";
     public bool SupportsShareClipboard => IsRdpSelected || IsVncSelected;
 
+    private Guid? EffectiveParentId =>
+        SelectedFolder?.Id ?? (Folders.Count == 0 ? _existing?.ParentId : null);
+
+    /// <summary>True when this connection is placed inside a folder (as opposed to the root).</summary>
+    public bool IsInFolder => EffectiveParentId is not null;
+
+    /// <summary>Whether the selected protocol stores a <c>username</c> setting.</summary>
+    public bool SupportsUsername => !IsSerialSelected && !IsWebSelected && !IsVncSelected;
+
+    /// <summary>Whether the selected protocol supports a stored credential.</summary>
+    public bool SupportsCredential => !IsSerialSelected && !IsWebSelected;
+
+    /// <summary>Whether the per-field "Inherit from folder" toggle is available for each field.</summary>
+    public bool CanInheritHost => IsInFolder && !IsSerialSelected;
+    public bool CanInheritPort => IsInFolder && !IsSerialSelected;
+    public bool CanInheritUsername => IsInFolder && SupportsUsername;
+    public bool CanInheritCredential => IsInFolder && SupportsCredential;
+
+    /// <summary>Whether inheritance is currently active for each field (available and toggled on).</summary>
+    public bool IsHostInherited => CanInheritHost && InheritHost;
+    public bool IsPortInherited => CanInheritPort && InheritPort;
+    public bool IsUsernameInherited => CanInheritUsername && InheritUsername;
+    public bool IsCredentialInherited => CanInheritCredential && InheritCredential;
+
+    /// <summary>True when the field is set to inherit from its folder chain, but no ancestor defines a value.</summary>
+    public bool IsHostInheritanceMissing => IsHostInherited && _inheritedFromAncestors.Host is null;
+    public bool IsPortInheritanceMissing => IsPortInherited && _inheritedFromAncestors.Port is null;
+    public bool IsUsernameInheritanceMissing => IsUsernameInherited && _inheritedFromAncestors.Username is null;
+    public bool IsCredentialInheritanceMissing => IsCredentialInherited && _inheritedFromAncestors.Credential is null;
+
+    /// <summary>Live preview of the inherited host and source folder, or a notice if no ancestor sets one.</summary>
+    public string? InheritedHostPreview => !IsHostInherited
+        ? null
+        : _inheritedFromAncestors.Host is { } h
+            ? $"{h.Value} (from {h.Source.Name})"
+            : "No parent folder sets a host";
+
+    /// <summary>Live preview of the inherited port and source folder, or a notice if no ancestor sets one.</summary>
+    public string? InheritedPortPreview => !IsPortInherited
+        ? null
+        : _inheritedFromAncestors.Port is { } p
+            ? $"{p.Value} (from {p.Source.Name})"
+            : "No parent folder sets a port";
+
+    /// <summary>Live preview of the inherited username and source folder, or a notice if no ancestor sets one.</summary>
+    public string? InheritedUsernamePreview => !IsUsernameInherited
+        ? null
+        : _inheritedFromAncestors.Username is { } u
+            ? $"{u.Value} (from {u.Source.Name})"
+            : "No parent folder sets a username";
+
+    /// <summary>Live preview of the inherited credential and source folder, or a notice if no ancestor sets one.</summary>
+    public string? InheritedCredentialPreview => !IsCredentialInherited
+        ? null
+        : _inheritedFromAncestors.Credential is { } c
+            ? $"{_inheritedCredentialLabel ?? c.Value.ProviderId} (from {c.Source.Name})"
+            : "No parent folder sets a credential";
+
     public bool HasExistingCredential => _existing?.Credential is not null;
 
     /// <summary>Whether at least one credential provider is registered (always true — the OS keychain is always registered — but kept explicit so the Browse button can be disabled if that ever changes).</summary>
     public bool HasCredentialProviders => CredentialProviders.Count > 0;
 
+    /// <summary>Whether the "Browse Vault…" button is enabled (at least one provider exists and credential is not inherited).</summary>
+    public bool CanBrowseCredential => HasCredentialProviders && !IsCredentialInherited;
+
+    /// <summary>Whether to show the connection's own credential label and Clear button (hidden while inheriting from a folder).</summary>
+    public bool ShowOwnCredentialLabel => !IsCredentialInherited && !string.IsNullOrEmpty(SelectedCredentialLabel);
+
     /// <summary>Credential providers available to <see cref="BrowseCredentialAsync"/>, resolved once at construction time.</summary>
     public IReadOnlyList<ICredentialProvider> CredentialProviders { get; }
 
+    private bool HasActiveCredential =>
+        IsCredentialInherited
+            ? _inheritedFromAncestors.Credential is not null
+            : (_pickedCredential is not null
+               || !string.IsNullOrWhiteSpace(Password)
+               || (HasExistingCredential && !_credentialCleared));
+
     /// <summary>
-    /// True when no password, key path, existing stored credential, or vault-browsed credential is present
-    /// for a protocol that authenticates with the stored credential (SSH, RDP, VNC). Never shown for the
-    /// others (issue #271): Web and Serial have no credential, and Telnet/rlogin log in interactively in the
-    /// terminal, so a missing stored password doesn't make the connection fail.
-    /// Also shown, for any protocol other than SSH, when the bound vault entry is an SSH key (issue #283), since
-    /// only SSH can use one: the picker hides key entries for other protocols, but the protocol can change after.
+    /// True when no password, key path, existing stored credential, vault-browsed credential, or inherited
+    /// folder credential is present for a protocol that authenticates with the stored credential (SSH, RDP, VNC).
+    /// Never shown for the others (issue #271): Web and Serial have no credential, and Telnet/rlogin log in
+    /// interactively in the terminal, so a missing stored password doesn't make the connection fail.
+    /// Also shown, for any protocol other than SSH, when the bound or inherited vault entry is an SSH key
+    /// (issue #283), since only SSH can use one: the picker hides key entries for other protocols, but the
+    /// protocol or folder can change after.
     /// </summary>
     public bool ShowCredentialWarning =>
         IsSshKeyBoundToNonSsh ||
         ((IsSshSelected || IsRdpSelected || IsVncSelected) &&
-         string.IsNullOrWhiteSpace(Password) &&
-         string.IsNullOrWhiteSpace(PrivateKeyPath) &&
-         (!HasExistingCredential || _credentialCleared) &&
-         _pickedCredential is null);
+         !HasActiveCredential &&
+         string.IsNullOrWhiteSpace(PrivateKeyPath));
 
-    private bool IsSshKeyBoundToNonSsh => !IsSshSelected && SelectedCredentialKind == CredentialKind.SshKey;
+    private bool IsSshKeyBoundToNonSsh =>
+        !IsSshSelected && (IsCredentialInherited ? _inheritedCredentialKind : SelectedCredentialKind) == CredentialKind.SshKey;
 
     /// <summary>
     /// Text for the <see cref="ShowCredentialWarning"/> banner. SSH, RDP and VNC all prompt at connect time
     /// when credentials are missing (issues #412, #555, #556), so the banner notes that PolyTerm will ask.
     /// </summary>
     public string CredentialWarningText => IsSshKeyBoundToNonSsh
-        ? "The selected vault entry is an SSH key, which only SSH connections can use. Pick a password entry or clear it."
+        ? IsCredentialInherited
+            ? "The inherited vault entry is an SSH key, which only SSH connections can use. Turn off credential inheritance or pick a password entry on the folder."
+            : "The selected vault entry is an SSH key, which only SSH connections can use. Pick a password entry or clear it."
         : IsSshSelected
         ? "No password or key path set — PolyTerm will ask for a login when connecting."
         : "No password set — PolyTerm will ask for one when connecting if the server requires it.";
@@ -365,10 +462,17 @@ public sealed partial class NewConnectionViewModel : ViewModelBase
 
         if (existing is not null)
         {
-            _name           = existing.Name;
-            _host           = existing.Host ?? "";
-            _portText       = (existing.Port ?? 22).ToString(CultureInfo.InvariantCulture);
-            _username       = GetSetting(existing.Settings, "username") ?? "";
+            _selectedProtocol  = _protocols.FirstOrDefault(p => p.Id == existing.ProtocolId) ?? FirstProtocolOrDefault();
+            var defaultPort    = _selectedProtocol?.DefaultPort is > 0 ? _selectedProtocol.DefaultPort : 22;
+            _inheritHost       = existing.Inherit.HasFlag(InheritanceMask.Host);
+            _inheritPort       = existing.Inherit.HasFlag(InheritanceMask.Port);
+            _inheritCredential = existing.Inherit.HasFlag(InheritanceMask.Credential);
+            _inheritUsername   = existing.Inherit.HasFlag(InheritanceMask.Settings);
+            _name              = existing.Name;
+            _host              = existing.Host ?? "";
+            _portText          = existing.Port?.ToString(CultureInfo.InvariantCulture)
+                                 ?? (_inheritPort ? "" : defaultPort.ToString(CultureInfo.InvariantCulture));
+            _username          = GetSetting(existing.Settings, ProfileInheritance.UsernameSettingKey) ?? "";
             _privateKeyPath = GetSetting(existing.Settings, "privateKeyPath") ?? "";
             _domain         = GetSetting(existing.Settings, "domain") ?? "";
             // Anything but an explicit false means on, matching how the RDP module reads it at connect time.
@@ -397,7 +501,6 @@ public sealed partial class NewConnectionViewModel : ViewModelBase
             _openExternally = GetBoolSetting(existing.Settings, "openExternally");
             foreach (var (shareName, sharePath) in ReadRdpDriveShares(existing.Settings))
                 RdpDriveShares.Add(new RdpDriveShareItem(shareName, sharePath, RemoveRdpDriveShare));
-            _selectedProtocol = _protocols.FirstOrDefault(p => p.Id == existing.ProtocolId) ?? FirstProtocolOrDefault();
         }
         else
         {
@@ -466,11 +569,142 @@ public sealed partial class NewConnectionViewModel : ViewModelBase
 
     private ProtocolItem? FirstProtocolOrDefault() => Protocols.Count > 0 ? Protocols[0] : null;
 
-    /// <summary>Prefills the port field with the newly selected protocol's default — only for a new (unsaved) connection, so switching protocols while editing an existing one never clobbers its stored port.</summary>
+    /// <summary>Prefills the port field with the newly selected protocol's default — only for a new (unsaved) connection that is not inheriting port, so switching protocols while editing an existing one never clobbers its stored port.</summary>
     partial void OnSelectedProtocolChanged(ProtocolItem? value)
     {
-        if (_existing is null && value is { DefaultPort: > 0 })
+        if (_existing is null && !IsPortInherited && value is { DefaultPort: > 0 })
             PortText = value.DefaultPort.ToString(CultureInfo.InvariantCulture);
+        NotifyInheritancePropertiesChanged();
+    }
+
+    partial void OnSelectedFolderChanged(FolderItem? value) => UpdateInheritedFromAncestors();
+
+    partial void OnInheritHostChanged(bool value) => NotifyInheritancePropertiesChanged();
+
+    partial void OnInheritPortChanged(bool value)
+    {
+        if (!value && string.IsNullOrWhiteSpace(PortText) && SelectedProtocol is { DefaultPort: > 0 } proto)
+            PortText = proto.DefaultPort.ToString(CultureInfo.InvariantCulture);
+        NotifyInheritancePropertiesChanged();
+    }
+
+    partial void OnInheritUsernameChanged(bool value) => NotifyInheritancePropertiesChanged();
+
+    partial void OnInheritCredentialChanged(bool value) => NotifyInheritancePropertiesChanged();
+
+    private void UpdateInheritedFromAncestors()
+    {
+        var ancestors = ProfileInheritance.GetAncestors(EffectiveParentId, _profilesById, _existing?.Id);
+        _inheritedFromAncestors = ProfileInheritance.ResolveFromAncestors(ancestors);
+        var version = ++_inheritedCredentialResolutionVersion;
+        _inheritedCredentialLabel = null;
+        _inheritedCredentialKind = null;
+        _inheritedCredentialUsername = null;
+
+        if (_inheritedFromAncestors.Credential is { } inheritedCred)
+            ResolveInheritedCredentialLabel(inheritedCred.Value, version);
+
+        NotifyInheritancePropertiesChanged();
+    }
+
+    private void ResolveInheritedCredentialLabel(CredentialReference reference, int version)
+    {
+        var provider = CredentialProviders.FirstOrDefault(p => p.ProviderId == reference.ProviderId);
+        if (provider is null)
+        {
+            _inheritedCredentialLabel = $"(unknown provider '{reference.ProviderId}')";
+            return;
+        }
+
+        if (provider is ICredentialDescriber describer)
+        {
+            try
+            {
+                var match = describer.Describe(reference);
+                _inheritedCredentialKind = match?.Kind;
+                _inheritedCredentialUsername = match?.Username;
+                _inheritedCredentialLabel = match is null
+                    ? $"{provider.DisplayName}: (item not found)"
+                    : BuildCredentialLabel(provider.DisplayName, match);
+            }
+            catch
+            {
+                _inheritedCredentialLabel = $"{provider.DisplayName}: (unable to resolve)";
+            }
+            return;
+        }
+
+        _inheritedCredentialLabel = $"{provider.DisplayName} credential";
+        _ = ResolveInheritedCredentialAsync(provider, reference, version);
+    }
+
+    private async Task ResolveInheritedCredentialAsync(ICredentialProvider provider, CredentialReference reference, int version)
+    {
+        CredentialSummary? match = null;
+        var failed = false;
+        try
+        {
+            match = (await provider.BrowseAsync().ConfigureAwait(false))
+                .FirstOrDefault(i => i.ItemRef == reference.ItemRef);
+        }
+        catch
+        {
+            failed = true;
+        }
+
+        await Avalonia.Threading.Dispatcher.UIThread.InvokeAsync(() =>
+        {
+            if (version != _inheritedCredentialResolutionVersion) return;
+
+            if (failed)
+            {
+                _inheritedCredentialLabel = $"{provider.DisplayName}: (unable to resolve)";
+                _inheritedCredentialKind = null;
+                _inheritedCredentialUsername = null;
+            }
+            else
+            {
+                _inheritedCredentialKind = match?.Kind;
+                _inheritedCredentialUsername = match?.Username;
+                _inheritedCredentialLabel = match is null
+                    ? $"{provider.DisplayName}: (item not found)"
+                    : BuildCredentialLabel(provider.DisplayName, match);
+            }
+
+            OnPropertyChanged(nameof(InheritedCredentialPreview));
+            OnPropertyChanged(nameof(ShowCredentialWarning));
+            OnPropertyChanged(nameof(CredentialWarningText));
+            OnPropertyChanged(nameof(UsernamePlaceholder));
+        });
+    }
+
+    private void NotifyInheritancePropertiesChanged()
+    {
+        OnPropertyChanged(nameof(IsInFolder));
+        OnPropertyChanged(nameof(SupportsUsername));
+        OnPropertyChanged(nameof(SupportsCredential));
+        OnPropertyChanged(nameof(CanInheritHost));
+        OnPropertyChanged(nameof(CanInheritPort));
+        OnPropertyChanged(nameof(CanInheritUsername));
+        OnPropertyChanged(nameof(CanInheritCredential));
+        OnPropertyChanged(nameof(IsHostInherited));
+        OnPropertyChanged(nameof(IsPortInherited));
+        OnPropertyChanged(nameof(IsUsernameInherited));
+        OnPropertyChanged(nameof(IsCredentialInherited));
+        OnPropertyChanged(nameof(IsHostInheritanceMissing));
+        OnPropertyChanged(nameof(IsPortInheritanceMissing));
+        OnPropertyChanged(nameof(IsUsernameInheritanceMissing));
+        OnPropertyChanged(nameof(IsCredentialInheritanceMissing));
+        OnPropertyChanged(nameof(InheritedHostPreview));
+        OnPropertyChanged(nameof(InheritedPortPreview));
+        OnPropertyChanged(nameof(InheritedUsernamePreview));
+        OnPropertyChanged(nameof(InheritedCredentialPreview));
+        OnPropertyChanged(nameof(CanBrowseCredential));
+        OnPropertyChanged(nameof(ShowOwnCredentialLabel));
+        OnPropertyChanged(nameof(ShowCredentialWarning));
+        OnPropertyChanged(nameof(CredentialWarningText));
+        OnPropertyChanged(nameof(UsernamePlaceholder));
+        SaveCommand.NotifyCanExecuteChanged();
     }
 
     /// <summary>Opens the tunnel list editor via <see cref="OpenTunnelsEditorAsync"/> and replaces the in-memory tunnel set if confirmed.</summary>
@@ -609,10 +843,12 @@ public sealed partial class NewConnectionViewModel : ViewModelBase
 
         await Avalonia.Threading.Dispatcher.UIThread.InvokeAsync(() =>
         {
+            _profilesById    = byId;
             Folders          = items;
             SelectedFolder   = preselect;
             JumpHosts        = jumpItems;
             SelectedJumpHost = jumpPreselect;
+            UpdateInheritedFromAncestors();
         });
     }
 
@@ -629,8 +865,8 @@ public sealed partial class NewConnectionViewModel : ViewModelBase
         var port = int.TryParse(PortText, out var p) && p is > 0 and <= 65535 ? p : defaultPort;
 
         var settings = new Dictionary<string, JsonElement>();
-        if (!string.IsNullOrWhiteSpace(Username) && !IsWebSelected && !IsSerialSelected && !IsVncSelected)
-            settings["username"] = JsonSerializer.SerializeToElement(Username.Trim());
+        if (!IsUsernameInherited && !string.IsNullOrWhiteSpace(Username) && SupportsUsername)
+            settings[ProfileInheritance.UsernameSettingKey] = JsonSerializer.SerializeToElement(Username.Trim());
 
         if (SupportsShareClipboard && !ShareClipboard)
             settings["shareClipboard"] = JsonSerializer.SerializeToElement(false);
@@ -694,15 +930,30 @@ public sealed partial class NewConnectionViewModel : ViewModelBase
         if (SelectedTabColor != "None")
             settings["tabColor"] = JsonSerializer.SerializeToElement(SelectedTabColor);
 
+        var inherit = InheritanceMask.None;
+        if (IsHostInherited)       inherit |= InheritanceMask.Host;
+        if (IsPortInherited)       inherit |= InheritanceMask.Port;
+        if (IsCredentialInherited) inherit |= InheritanceMask.Credential;
+        if (IsUsernameInherited)   inherit |= InheritanceMask.Settings;
+
         var profile = _existing ?? new ConnectionProfile { Name = "", ProtocolId = protocolId };
         profile.ProtocolId = protocolId;
         profile.Name     = Name.Trim();
-        profile.Host     = IsSerialSelected ? SerialPortName.Trim() : Host.Trim();
-        profile.Port     = IsSerialSelected ? null : port;
+        profile.Host     = IsSerialSelected
+            ? SerialPortName.Trim()
+            : IsHostInherited
+                ? null
+                : Host.Trim();
+        profile.Port     = IsSerialSelected || IsPortInherited ? null : port;
         profile.Settings = settings;
-        profile.ParentId = SelectedFolder?.Id;
+        profile.ParentId = EffectiveParentId;
+        profile.Inherit  = inherit;
 
-        if (_pickedCredential is not null)
+        if (IsCredentialInherited)
+        {
+            profile.Credential = null;
+        }
+        else if (_pickedCredential is not null)
         {
             profile.Credential = _pickedCredential;
         }
@@ -711,7 +962,8 @@ public sealed partial class NewConnectionViewModel : ViewModelBase
             var key = $"PolyTerm/{profile.Id}";
             try
             {
-                profile.Credential = await _credWriter.WriteAsync(key, Username.Trim(), Password).ConfigureAwait(false);
+                var credUsername = IsUsernameInherited ? "" : Username.Trim();
+                profile.Credential = await _credWriter.WriteAsync(key, credUsername, Password).ConfigureAwait(false);
             }
             catch (Exception ex)
             {
@@ -754,7 +1006,9 @@ public sealed partial class NewConnectionViewModel : ViewModelBase
 
     private bool CanSave() =>
         !string.IsNullOrWhiteSpace(Name) &&
-        (IsSerialSelected ? !string.IsNullOrWhiteSpace(SerialPortName) : !string.IsNullOrWhiteSpace(Host)) &&
+        (IsSerialSelected
+            ? !string.IsNullOrWhiteSpace(SerialPortName)
+            : (IsHostInherited || !string.IsNullOrWhiteSpace(Host))) &&
         SelectedProtocol is { IsAvailable: true };
 
     private sealed record DriveShareSetting(string Name, string Path);
@@ -883,8 +1137,9 @@ public sealed partial class NewConnectionViewModel : ViewModelBase
                                           IReadOnlyDictionary<Guid, ConnectionProfile> byId)
     {
         var parts = new List<string>();
+        var seen = new HashSet<Guid>();
         var current = folder;
-        while (current is not null)
+        while (current is not null && seen.Add(current.Id))
         {
             parts.Insert(0, current.Name);
             current = current.ParentId.HasValue && byId.TryGetValue(current.ParentId.Value, out var p) ? p : null;
