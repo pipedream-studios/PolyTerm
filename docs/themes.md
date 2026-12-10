@@ -190,6 +190,28 @@ the `PolyTerm.Recording.Active` token. While disabled, an icon with its own colo
 ignores the entry; an SVG takes it for the parts drawn in `currentColor`, and an entry for an SVG that has
 none is ignored, with a warning when the theme is first used ([SVG files](icon-sets.md#svg-files)).
 
+### Icon files
+
+A theme's own icons can be PNG or SVG files ([#573](https://github.com/pipedream-studios/PolyTerm/issues/573)).
+
+- **Where they go.** In an `icons/` folder beside `theme.json` and `icons.json`, named by the `image` field
+  of the icons that use them (`"image": "icons/ssh.svg"`). One file serves both variants, or give a
+  `dark` and a `light` file. The [rules for names, sizes and limits](icon-sets.md#images) are in the icon
+  set format.
+- **Drawing SVG.** An SVG keeps its own colours. Draw the parts that should follow the theme in
+  `currentColor`, and they take the text colour, or the icon's `iconColors` entry. The file can set a
+  `color` of its own, which then wins. What the reader supports and refuses is
+  [listed with the icon sets](icon-sets.md#what-svg-is-supported): a file with anything unsupported
+  rejects the set, and the theme gets the `classic` icons.
+- **Look at your icons on each variant.** Nothing checks that a full-colour icon is readable on Dark and on
+  Light, as the contrast checks do for `iconColors`. Open the theme on both variants, at the sizes you
+  care about, before sharing it.
+- **Not yet.** A theme with an `icons/` folder can't be imported from a zip or installed from the themes
+  repository, and `tools/ThemeCheck` doesn't accept the folder
+  ([#574](https://github.com/pipedream-studios/PolyTerm/issues/574),
+  [#575](https://github.com/pipedream-studios/PolyTerm/issues/575)). Until then it goes in the
+  [themes folder](#installed-themes) by hand.
+
 ### Contrast checks
 
 A variant is checked as it loads. Whatever fails is dropped with a log line, and the base's colour is
