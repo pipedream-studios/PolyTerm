@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Text.Json;
 using System.Xml.Linq;
 using PolyTerm.Engine;
@@ -6,10 +7,13 @@ namespace PolyTerm.App.Import;
 
 /// <summary>
 /// Imports connections from an mRemoteNG confCons.xml file.
-/// Preserves folder hierarchy, host, port, username, and protocol.
-/// Attempts to decrypt each connection's "Password" attribute (mRemoteNG ≥ 1.75's AES-256-GCM scheme,
+/// Preserves folder hierarchy, folder-level defaults (host, port, username, password), per-property
+/// <c>Inherit*</c> flags (<c>InheritHostname</c>, <c>InheritPort</c>, <c>InheritUsername</c>,
+/// <c>InheritPassword</c>), host, port, username, and protocol.
+/// Attempts to decrypt each connection's and folder's "Password" attribute (mRemoteNG ≥ 1.75's AES-256-GCM scheme,
 /// via <see cref="MRemoteNgPasswordCrypto"/>) using <paramref name="masterPassword"/> — mRemoteNG's
-/// built-in default (<see cref="MRemoteNgPasswordCrypto.DefaultMasterPassword"/>) if none is given.
+/// built-in default (<see cref="MRemoteNgPasswordCrypto.DefaultMasterPassword"/>) if none is given —
+/// skipping passwords on nodes that set <c>InheritPassword="True"</c>.
 /// Decrypted plaintexts are returned via <see cref="ImportResult.DecryptedPasswords"/>, keyed by the
 /// profile's new <see cref="ConnectionProfile.Id"/> — never attached to the profile itself, since
 /// writing a real <see cref="ConnectionProfile.Credential"/> means storing a secret in the OS
@@ -69,13 +73,41 @@ internal sealed class MRemoteNgImporter
             {
                 case "Container":
                 {
+                    var inherit = ReadInheritMask(node);
+                    var host = inherit.HasFlag(InheritanceMask.Host)
+                        ? null
+                        : NullIfWhiteSpace(node.Attribute("Hostname")?.Value);
+                    var port = inherit.HasFlag(InheritanceMask.Port)
+                        ? null
+                        : TryParsePort(node.Attribute("Port")?.Value);
+
+                    var settings = new Dictionary<string, JsonElement>();
+                    if (!inherit.HasFlag(InheritanceMask.Settings))
+                    {
+                        var username = NullIfWhiteSpace(node.Attribute("Username")?.Value);
+                        if (username is not null)
+                            settings[ProfileInheritance.UsernameSettingKey] = JsonSerializer.SerializeToElement(username);
+                    }
+
+                    // Leave folder.Inherit as None: PolyTerm resolves folder inheritance from stored
+                    // ancestor values (not ancestor.Inherit). Dropping any field whose Inherit*
+                    // attribute is True on a nested container discards mRemoteNG's stale/default
+                    // values (such as Port="3389") so nearest-folder-wins resolution falls through to
+                    // outer folders cleanly.
                     var folder = new ConnectionProfile
                     {
                         Name     = name,
                         IsFolder = true,
                         ParentId = parentId,
+                        Host     = host,
+                        Port     = port,
+                        Settings = settings,
                     };
                     profiles.Add(folder);
+
+                    if (!inherit.HasFlag(InheritanceMask.Credential))
+                        TryRecordPassword(node, folder.Id, masterPassword, decryptedPasswords, ref failedCount);
+
                     WalkNodes(node, folder.Id, masterPassword, profiles, skipped, decryptedPasswords, ref failedCount);
                     break;
                 }
@@ -91,14 +123,22 @@ internal sealed class MRemoteNgImporter
                         break;
                     }
 
-                    var host     = node.Attribute("Hostname")?.Value ?? "";
-                    var portStr  = node.Attribute("Port")?.Value;
-                    var port     = int.TryParse(portStr, out var p) ? p : DefaultPort(protocol);
-                    var username = node.Attribute("Username")?.Value ?? "";
+                    var inherit = ReadInheritMask(node);
+
+                    var host = inherit.HasFlag(InheritanceMask.Host)
+                        ? null
+                        : node.Attribute("Hostname")?.Value ?? "";
+                    int? port = inherit.HasFlag(InheritanceMask.Port)
+                        ? null
+                        : TryParsePort(node.Attribute("Port")?.Value) ?? DefaultPort(protocol);
 
                     var settings = new Dictionary<string, JsonElement>();
-                    if (!string.IsNullOrWhiteSpace(username))
-                        settings["username"] = JsonSerializer.SerializeToElement(username);
+                    if (!inherit.HasFlag(InheritanceMask.Settings))
+                    {
+                        var username = NullIfWhiteSpace(node.Attribute("Username")?.Value);
+                        if (username is not null)
+                            settings[ProfileInheritance.UsernameSettingKey] = JsonSerializer.SerializeToElement(username);
+                    }
 
                     var profile = new ConnectionProfile
                     {
@@ -108,18 +148,12 @@ internal sealed class MRemoteNgImporter
                         Port       = port,
                         ParentId   = parentId,
                         Settings   = settings,
+                        Inherit    = inherit,
                     };
                     profiles.Add(profile);
 
-                    var encryptedPassword = node.Attribute("Password")?.Value;
-                    if (!string.IsNullOrEmpty(encryptedPassword))
-                    {
-                        var plainText = MRemoteNgPasswordCrypto.TryDecrypt(encryptedPassword, masterPassword);
-                        if (plainText is { Length: > 0 })
-                            decryptedPasswords[profile.Id] = plainText;
-                        else if (plainText is null)
-                            failedCount++;
-                    }
+                    if (!inherit.HasFlag(InheritanceMask.Credential))
+                        TryRecordPassword(node, profile.Id, masterPassword, decryptedPasswords, ref failedCount);
                     break;
                 }
 
@@ -127,6 +161,42 @@ internal sealed class MRemoteNgImporter
             }
         }
     }
+
+    private static void TryRecordPassword(XElement node, Guid profileId, string masterPassword,
+        Dictionary<Guid, string> decryptedPasswords, ref int failedCount)
+    {
+        var encryptedPassword = node.Attribute("Password")?.Value;
+        if (string.IsNullOrEmpty(encryptedPassword))
+            return;
+
+        var plainText = MRemoteNgPasswordCrypto.TryDecrypt(encryptedPassword, masterPassword);
+        if (plainText is { Length: > 0 })
+            decryptedPasswords[profileId] = plainText;
+        else if (plainText is null)
+            failedCount++;
+    }
+
+    private static InheritanceMask ReadInheritMask(XElement node)
+    {
+        var mask = InheritanceMask.None;
+        if (IsTrueAttribute(node, "InheritHostname")) mask |= InheritanceMask.Host;
+        if (IsTrueAttribute(node, "InheritPort"))     mask |= InheritanceMask.Port;
+        if (IsTrueAttribute(node, "InheritUsername")) mask |= InheritanceMask.Settings;
+        if (IsTrueAttribute(node, "InheritPassword")) mask |= InheritanceMask.Credential;
+        return mask;
+    }
+
+    private static bool IsTrueAttribute(XElement node, string name) =>
+        string.Equals(node.Attribute(name)?.Value?.Trim(), "True", StringComparison.OrdinalIgnoreCase);
+
+    private static string? NullIfWhiteSpace(string? value) =>
+        string.IsNullOrWhiteSpace(value) ? null : value.Trim();
+
+    private static int? TryParsePort(string? portStr) =>
+        int.TryParse(portStr?.Trim(), NumberStyles.None, CultureInfo.InvariantCulture, out var port)
+        && port is >= 1 and <= 65535
+            ? port
+            : null;
 
     private static string? MapProtocol(string mrn) => mrn switch
     {
