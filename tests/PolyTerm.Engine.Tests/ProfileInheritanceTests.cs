@@ -112,4 +112,47 @@ public sealed class ProfileInheritanceTests
         child.Port.Should().BeNull();
         child.Settings.Should().NotContainKey(ProfileInheritance.UsernameSettingKey);
     }
+
+    [Fact]
+    public void Clone_CopiesEveryProperty_WithFreshSettingsDictionary()
+    {
+        var original = new ConnectionProfile
+        {
+            ParentId   = Guid.NewGuid(),
+            IsFolder   = true,
+            Name       = "Production",
+            ProtocolId = "ssh",
+            Host       = "prod.example",
+            Port       = 2222,
+            Credential = new CredentialReference("bitwarden", "item-id"),
+            Settings   = new Dictionary<string, JsonElement>
+            {
+                [ProfileInheritance.UsernameSettingKey] = JsonSerializer.SerializeToElement("deploy"),
+            },
+            Inherit    = InheritanceMask.All,
+            CreatedAt  = DateTimeOffset.UtcNow.AddDays(-5),
+            UpdatedAt  = DateTimeOffset.UtcNow.AddDays(-1),
+        };
+
+        var clone = original.Clone();
+
+        clone.Should().NotBeSameAs(original);
+        clone.Id.Should().Be(original.Id);
+        clone.ParentId.Should().Be(original.ParentId);
+        clone.IsFolder.Should().Be(original.IsFolder);
+        clone.Name.Should().Be(original.Name);
+        clone.ProtocolId.Should().Be(original.ProtocolId);
+        clone.Host.Should().Be(original.Host);
+        clone.Port.Should().Be(original.Port);
+        clone.Credential.Should().Be(original.Credential);
+        clone.Inherit.Should().Be(original.Inherit);
+        clone.CreatedAt.Should().Be(original.CreatedAt);
+        clone.UpdatedAt.Should().Be(original.UpdatedAt);
+        clone.Settings.Should().NotBeSameAs(original.Settings);
+        clone.Settings[ProfileInheritance.UsernameSettingKey].GetString().Should().Be("deploy");
+
+        // A property added to ConnectionProfile lands here: copy it in Clone() and assert on it above.
+        typeof(ConnectionProfile).GetProperties().Select(p => p.Name).Should().BeEquivalentTo(
+            ["Id", "ParentId", "IsFolder", "Name", "ProtocolId", "Host", "Port", "Credential", "Settings", "Inherit", "CreatedAt", "UpdatedAt"]);
+    }
 }

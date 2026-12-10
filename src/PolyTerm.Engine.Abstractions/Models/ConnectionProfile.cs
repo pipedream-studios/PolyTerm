@@ -34,6 +34,27 @@ public sealed class ConnectionProfile
     public InheritanceMask Inherit { get; set; } = InheritanceMask.None;
     public DateTimeOffset CreatedAt { get; init; } = DateTimeOffset.UtcNow;
     public DateTimeOffset UpdatedAt { get; set; } = DateTimeOffset.UtcNow;
+
+    /// <summary>
+    /// Returns a copy of this profile preserving every property (including <see cref="Id"/> and timestamps)
+    /// with a fresh <see cref="Settings"/> dictionary, so callers can apply connect-time overrides or
+    /// folder inheritance without mutating the original instance.
+    /// </summary>
+    public ConnectionProfile Clone() => new()
+    {
+        Id         = Id,
+        ParentId   = ParentId,
+        IsFolder   = IsFolder,
+        Name       = Name,
+        ProtocolId = ProtocolId,
+        Host       = Host,
+        Port       = Port,
+        Credential = Credential,
+        Settings   = new Dictionary<string, JsonElement>(Settings),
+        Inherit    = Inherit,
+        CreatedAt  = CreatedAt,
+        UpdatedAt  = UpdatedAt,
+    };
 }
 
 /// <summary>Flags selecting which properties of a <see cref="ConnectionProfile"/> defer to its parent folder.</summary>

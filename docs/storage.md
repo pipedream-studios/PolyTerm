@@ -26,12 +26,20 @@ ancestor folders via `ConnectionProfile.Inherit` (an `InheritanceMask` flags enu
 Resolution is implemented in `ProfileInheritance` (`PolyTerm.Engine.Abstractions/Models/ProfileInheritance.cs`)
 and shared between `ProfileStore.ApplyInheritanceAsync` and in-memory callers:
 
-- **Nearest folder wins:** ancestors are walked from the immediate parent up to the root (stopping
-  cleanly on missing parents or parent cycles). Each inherited field takes the first non-empty value
-  encountered along that walk; the profile's own non-empty values are never overwritten.
-- **`InheritanceMask.Settings` inherits `"username"` only** in the first version (blank or missing
-  values fall through to ancestors). Other `Settings` keys — such as `"mcpPolicy"` — stay local to
-  the profile so approval-gate policy does not cascade unexpectedly from folders.
+- **Nearest folder wins, per field:** ancestors are walked from the immediate parent up to the root
+  (stopping cleanly on missing parents or parent cycles). Each inheritable field resolves
+  independently to the first non-empty value encountered along that walk (null or whitespace-only
+  `Host` and `username` values are treated as unset, matching `UsernameResolver`). A profile's own
+  non-empty values are never overwritten. Because fields resolve independently, a nearer folder can
+  supply `username` while an outer folder supplies `Credential` (for example, a shared SSH key
+  credential on a root folder paired with per-environment usernames on subfolders).
+- **`InheritanceMask.Settings` inherits `"username"` only** in the first version. Other `Settings`
+  keys — such as `"mcpPolicy"` — stay local to the profile so approval-gate policy does not cascade
+  unexpectedly from folders.
+- **Username precedence:** `UsernameResolver` always prefers `Settings["username"]` over a
+  credential's own username, so the effective order is: profile's own `username`, then inherited
+  folder `username` (when `InheritanceMask.Settings` is set), then the resolved credential's
+  username.
 
 ## The `Settings` dictionary pattern
 

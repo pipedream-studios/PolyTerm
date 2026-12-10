@@ -134,21 +134,7 @@ public static class ProfileInheritance
         ConnectionProfile profile,
         IReadOnlyDictionary<Guid, ConnectionProfile> byId)
     {
-        var copy = new ConnectionProfile
-        {
-            Id         = profile.Id,
-            ParentId   = profile.ParentId,
-            IsFolder   = profile.IsFolder,
-            Name       = profile.Name,
-            ProtocolId = profile.ProtocolId,
-            Host       = profile.Host,
-            Port       = profile.Port,
-            Credential = profile.Credential,
-            Settings   = new Dictionary<string, JsonElement>(profile.Settings),
-            Inherit    = profile.Inherit,
-            CreatedAt  = profile.CreatedAt,
-            UpdatedAt  = profile.UpdatedAt,
-        };
+        var copy = profile.Clone();
 
         if (copy.Inherit == InheritanceMask.None || copy.ParentId is null)
             return copy;
