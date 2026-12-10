@@ -512,17 +512,7 @@ public sealed partial class MainWindow : Window
 
         // Persist — parents are always before children in the list (depth-first walk).
         // Attach a decrypted password's credential before saving so it's written in one pass.
-        var importedPasswordCount = 0;
-        foreach (var profile in result.Profiles)
-        {
-            if (credWriter is not null && result.DecryptedPasswords.TryGetValue(profile.Id, out var password))
-            {
-                var username = profile.Settings.TryGetValue("username", out var u) ? u.GetString() ?? "" : "";
-                profile.Credential = await credWriter.WriteAsync($"PolyTerm/{profile.Id}", username, password);
-                importedPasswordCount++;
-            }
-            await store.SaveAsync(profile);
-        }
+        var importedPasswordCount = await PersistMRemoteNgImportAsync(result, store, credWriter);
 
         await vm.ConnectionTree.LoadCommand.ExecuteAsync(null);
 
@@ -537,6 +527,31 @@ public sealed partial class MainWindow : Window
         if (result.PasswordDecryptFailedCount > 0)
             msg += $" · {result.PasswordDecryptFailedCount} password{(result.PasswordDecryptFailedCount == 1 ? "" : "s")} could not be decrypted (wrong master password?)";
         vm.ImportResult = msg;
+    }
+
+    /// <summary>
+    /// Persists imported profiles (folders before children), writing any decrypted connection or
+    /// folder passwords to <paramref name="credWriter"/> and attaching the resulting
+    /// <see cref="CredentialReference"/> before saving each profile.
+    /// </summary>
+    internal static async Task<int> PersistMRemoteNgImportAsync(
+        Import.ImportResult result,
+        IProfileStore store,
+        ICredentialWriter? credWriter,
+        CancellationToken ct = default)
+    {
+        var importedPasswordCount = 0;
+        foreach (var profile in result.Profiles)
+        {
+            if (credWriter is not null && result.DecryptedPasswords.TryGetValue(profile.Id, out var password))
+            {
+                var username = ProfileInheritance.TryGetNonEmptyUsername(profile.Settings, out var u) ? u : "";
+                profile.Credential = await credWriter.WriteAsync($"PolyTerm/{profile.Id}", username, password, ct);
+                importedPasswordCount++;
+            }
+            await store.SaveAsync(profile, ct);
+        }
+        return importedPasswordCount;
     }
 
     /// <summary>

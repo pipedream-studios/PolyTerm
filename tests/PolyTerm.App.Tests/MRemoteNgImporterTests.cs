@@ -1,6 +1,9 @@
 using System.Text;
 using AwesomeAssertions;
+using Microsoft.Extensions.DependencyInjection;
 using PolyTerm.App.Import;
+using PolyTerm.App.Views;
+using PolyTerm.Engine;
 using Xunit;
 
 namespace PolyTerm.App.Tests;
@@ -267,5 +270,283 @@ public sealed class MRemoteNgImporterTests
         var act = () => ImportXml(xml);
 
         act.Should().Throw<FormatException>().WithMessage("*Connections*");
+    }
+
+    [Fact]
+    public void Import_FolderWithDefaults_MapsHostPortUsernameAndDecryptedPassword()
+    {
+        var encrypted = EncryptForTest("folder-secret", "mR3m");
+        var xml = $"""
+            <?xml version="1.0" encoding="utf-8"?>
+            <Connections>
+              <Node Name="Prod" Type="Container" Hostname="10.0.0.10" Port="2222" Username="ops" Password="{encrypted}" />
+            </Connections>
+            """;
+
+        var result = ImportXml(xml);
+
+        result.Profiles.Should().ContainSingle();
+        var folder = result.Profiles[0];
+        folder.IsFolder.Should().BeTrue();
+        folder.Host.Should().Be("10.0.0.10");
+        folder.Port.Should().Be(2222);
+        folder.Settings.Should().ContainKey(ProfileInheritance.UsernameSettingKey)
+            .WhoseValue.GetString().Should().Be("ops");
+        folder.Credential.Should().BeNull();
+        folder.Inherit.Should().Be(InheritanceMask.None);
+        result.DecryptedPasswords.Should().ContainKey(folder.Id).WhoseValue.Should().Be("folder-secret");
+        result.PasswordDecryptFailedCount.Should().Be(0);
+    }
+
+    [Fact]
+    public void Import_FolderWithoutDefaultsOrBlankValues_StoresNullAndOmitsUsername()
+    {
+        var xml = """
+            <?xml version="1.0" encoding="utf-8"?>
+            <Connections>
+              <Node Name="Minimal" Type="Container" />
+              <Node Name="Blank" Type="Container" Hostname="   " Port="0" Username="  " Password="" />
+              <Node Name="InvalidPort" Type="Container" Port="70000" />
+            </Connections>
+            """;
+
+        var result = ImportXml(xml);
+
+        result.Profiles.Should().HaveCount(3);
+        foreach (var folder in result.Profiles)
+        {
+            folder.IsFolder.Should().BeTrue();
+            folder.Host.Should().BeNull();
+            folder.Port.Should().BeNull();
+            folder.Settings.Should().NotContainKey(ProfileInheritance.UsernameSettingKey);
+            folder.Credential.Should().BeNull();
+            folder.Inherit.Should().Be(InheritanceMask.None);
+        }
+        result.DecryptedPasswords.Should().BeEmpty();
+        result.PasswordDecryptFailedCount.Should().Be(0);
+    }
+
+    [Fact]
+    public void Import_FolderPassword_CountsFailureWithWrongMasterPassword_AndDecryptsWithRightOne()
+    {
+        var encrypted = EncryptForTest("folder-vault-pass", "custom-master");
+        var xml = $"""
+            <?xml version="1.0" encoding="utf-8"?>
+            <Connections>
+              <Node Name="Prod" Type="Container" Username="ops" Password="{encrypted}" />
+            </Connections>
+            """;
+
+        var failed = ImportXml(xml);
+        failed.DecryptedPasswords.Should().BeEmpty();
+        failed.PasswordDecryptFailedCount.Should().Be(1);
+
+        var ok = MRemoteNgImporter.Import(new MemoryStream(Encoding.UTF8.GetBytes(xml)), "custom-master");
+        var folder = ok.Profiles.Single();
+        ok.PasswordDecryptFailedCount.Should().Be(0);
+        ok.DecryptedPasswords.Should().ContainKey(folder.Id).WhoseValue.Should().Be("folder-vault-pass");
+    }
+
+    [Fact]
+    public void Import_ConnectionWithInheritAttributes_SetsMaskCaseInsensitivelyAndClearsInheritedFields()
+    {
+        var stalePassword = EncryptForTest("stale-pass", "mR3m");
+        var undecryptableStale = EncryptForTest("other-pass", "wrong-master");
+        var xml = $"""
+            <?xml version="1.0" encoding="utf-8"?>
+            <Connections>
+              <Node Name="Prod" Type="Container" Hostname="prod.example" Port="2222" Username="deploy">
+                <Node Name="App1" Type="Connection" Protocol="SSH2"
+                      Hostname="stale.example" Port="22" Username="stale-user" Password="{stalePassword}"
+                      InheritHostname="True" InheritPort="true" InheritUsername="TRUE" InheritPassword="tRuE" />
+                <Node Name="App2" Type="Connection" Protocol="RDP"
+                      Password="{undecryptableStale}"
+                      InheritHostname="False" InheritPort="false" InheritUsername="False" InheritPassword="True" />
+              </Node>
+            </Connections>
+            """;
+
+        var result = ImportXml(xml);
+
+        var app1 = result.Profiles.Single(p => p.Name == "App1");
+        app1.Inherit.Should().Be(InheritanceMask.All);
+        app1.Host.Should().BeNull();
+        app1.Port.Should().BeNull("an inherited port must stay null rather than substituting the protocol default");
+        app1.Settings.Should().NotContainKey(ProfileInheritance.UsernameSettingKey);
+        app1.Credential.Should().BeNull();
+
+        var app2 = result.Profiles.Single(p => p.Name == "App2");
+        app2.Inherit.Should().Be(InheritanceMask.Credential);
+        app2.Port.Should().Be(3389, "non-inherited missing port still falls back to the protocol default");
+
+        result.DecryptedPasswords.Should().BeEmpty("passwords on InheritPassword=True connections are ignored");
+        result.PasswordDecryptFailedCount.Should().Be(0, "ignored inherited passwords must not count as decrypt failures");
+    }
+
+    [Fact]
+    public void Import_ConnectionWithInheritPortAndMissingPortAttribute_DoesNotSubstituteDefaultPort()
+    {
+        var xml = """
+            <?xml version="1.0" encoding="utf-8"?>
+            <Connections>
+              <Node Name="Servers" Type="Container" Port="3390">
+                <Node Name="InheritedRdp" Type="Connection" Protocol="RDP" Hostname="10.0.0.5" InheritPort="True" />
+                <Node Name="DefaultRdp" Type="Connection" Protocol="RDP" Hostname="10.0.0.6" InheritPort="False" />
+              </Node>
+            </Connections>
+            """;
+
+        var result = ImportXml(xml);
+
+        var inheritedRdp = result.Profiles.Single(p => p.Name == "InheritedRdp");
+        inheritedRdp.Inherit.Should().Be(InheritanceMask.Port);
+        inheritedRdp.Port.Should().BeNull();
+
+        var defaultRdp = result.Profiles.Single(p => p.Name == "DefaultRdp");
+        defaultRdp.Inherit.Should().Be(InheritanceMask.None);
+        defaultRdp.Port.Should().Be(3389);
+
+        var byId = result.Profiles.ToDictionary(p => p.Id);
+        ProfileInheritance.Resolve(inheritedRdp, byId).Port.Should().Be(3390);
+        ProfileInheritance.Resolve(defaultRdp, byId).Port.Should().Be(3389);
+    }
+
+    [Fact]
+    public void Import_ConnectionWithPartialInheritance_KeepsOwnFieldsAndInheritsOthers()
+    {
+        var ownPassword = EncryptForTest("own-pass", "mR3m");
+        var xml = $"""
+            <?xml version="1.0" encoding="utf-8"?>
+            <Connections>
+              <Node Name="Prod" Type="Container" Hostname="prod.example" Port="2222" Username="deploy">
+                <Node Name="Db1" Type="Connection" Protocol="SSH2"
+                      Hostname="stale.example" Port="2202" Username="stale-user" Password="{ownPassword}"
+                      InheritHostname="True" InheritPort="False" InheritUsername="True" InheritPassword="False" />
+              </Node>
+            </Connections>
+            """;
+
+        var result = ImportXml(xml);
+
+        var db1 = result.Profiles.Single(p => p.Name == "Db1");
+        db1.Inherit.Should().Be(InheritanceMask.Host | InheritanceMask.Settings);
+        db1.Host.Should().BeNull();
+        db1.Port.Should().Be(2202);
+        db1.Settings.Should().NotContainKey(ProfileInheritance.UsernameSettingKey);
+        result.DecryptedPasswords.Should().ContainKey(db1.Id).WhoseValue.Should().Be("own-pass");
+
+        var byId = result.Profiles.ToDictionary(p => p.Id);
+        var resolved = ProfileInheritance.Resolve(db1, byId);
+        resolved.Host.Should().Be("prod.example");
+        resolved.Port.Should().Be(2202);
+        resolved.Settings.Should().ContainKey(ProfileInheritance.UsernameSettingKey)
+            .WhoseValue.GetString().Should().Be("deploy");
+    }
+
+    [Fact]
+    public async Task ImportAndPersist_NestedContainersWithInheritFlagsAndBlankValues_ResolveNearestFolderWins()
+    {
+        var outerPassword = EncryptForTest("outer-pass", "mR3m");
+        var middleStalePassword = EncryptForTest("middle-stale", "wrong-master");
+        var innerPassword = EncryptForTest("inner-pass", "mR3m");
+
+        // Outer supplies all four defaults.
+        // Middle sets InheritHostname/InheritPort/InheritPassword="True" alongside stale XML values
+        // (matching how mRemoteNG serializes containers) and supplies its own Username.
+        // Inner leaves Hostname/Username blank and overrides Port and Password.
+        var xml = $"""
+            <?xml version="1.0" encoding="utf-8"?>
+            <Connections>
+              <Node Name="Outer" Type="Container"
+                    Hostname="outer.example" Port="2222" Username="outer-user" Password="{outerPassword}">
+                <Node Name="Middle" Type="Container"
+                      Hostname="stale-mid.example" Port="3389" Username="mid-user" Password="{middleStalePassword}"
+                      InheritHostname="True" InheritPort="True" InheritUsername="False" InheritPassword="True">
+                  <Node Name="Inner" Type="Container"
+                        Hostname="" Port="2200" Username="" Password="{innerPassword}">
+                    <Node Name="Web1" Type="Connection" Protocol="SSH2"
+                          InheritHostname="True" InheritPort="True" InheritUsername="True" InheritPassword="True" />
+                  </Node>
+                  <Node Name="Bastion" Type="Connection" Protocol="SSH2"
+                        InheritHostname="True" InheritPort="True" InheritUsername="True" InheritPassword="True" />
+                </Node>
+              </Node>
+            </Connections>
+            """;
+
+        var result = ImportXml(xml);
+
+        var outer   = result.Profiles.Single(p => p.Name == "Outer");
+        var middle  = result.Profiles.Single(p => p.Name == "Middle");
+        var inner   = result.Profiles.Single(p => p.Name == "Inner");
+        var web1    = result.Profiles.Single(p => p.Name == "Web1");
+        var bastion = result.Profiles.Single(p => p.Name == "Bastion");
+
+        // Middle's Inherit* fields were dropped so stale values cannot shadow Outer.
+        middle.Host.Should().BeNull();
+        middle.Port.Should().BeNull();
+        middle.Settings.Should().ContainKey(ProfileInheritance.UsernameSettingKey)
+            .WhoseValue.GetString().Should().Be("mid-user");
+        result.DecryptedPasswords.Should().NotContainKey(middle.Id);
+        result.PasswordDecryptFailedCount.Should().Be(0);
+
+        // Inner's blank values stay null/omitted while its explicit Port and Password are kept.
+        inner.Host.Should().BeNull();
+        inner.Port.Should().Be(2200);
+        inner.Settings.Should().NotContainKey(ProfileInheritance.UsernameSettingKey);
+        result.DecryptedPasswords.Should().ContainKey(inner.Id).WhoseValue.Should().Be("inner-pass");
+
+        var tempDir = Path.Combine(Path.GetTempPath(), $"polyterm-mremoteng-test-{Guid.NewGuid():N}");
+        Directory.CreateDirectory(tempDir);
+        try
+        {
+            var services = new ServiceCollection();
+            services.AddLogging();
+            services.AddPolyTermEngine(new EngineOptions { DatabasePath = Path.Combine(tempDir, "PolyTerm.db") });
+            await using var provider = services.BuildServiceProvider();
+            var store = provider.GetRequiredService<IProfileStore>();
+            var writer = new RecordingCredentialWriter();
+
+            var ct = TestContext.Current.CancellationToken;
+            var importedPasswords = await MainWindow.PersistMRemoteNgImportAsync(result, store, writer, ct);
+
+            importedPasswords.Should().Be(2);
+            writer.Writes.Should().Equal(
+                ($"PolyTerm/{outer.Id}", "outer-user", "outer-pass"),
+                ($"PolyTerm/{inner.Id}", "", "inner-pass"));
+
+            // Web1: Host from Outer, Port from Inner, Username from Middle, Credential from Inner.
+            var resolvedWeb1 = await store.ResolveAsync(web1.Id, ct);
+            resolvedWeb1.Host.Should().Be("outer.example");
+            resolvedWeb1.Port.Should().Be(2200);
+            resolvedWeb1.Settings.Should().ContainKey(ProfileInheritance.UsernameSettingKey)
+                .WhoseValue.GetString().Should().Be("mid-user");
+            resolvedWeb1.Credential.Should().Be(new CredentialReference("os-keychain", $"PolyTerm/{inner.Id}|"));
+
+            // Bastion (directly under Middle): Host, Port, and Credential fall through Middle to Outer;
+            // Username comes from Middle.
+            var resolvedBastion = await store.ResolveAsync(bastion.Id, ct);
+            resolvedBastion.Host.Should().Be("outer.example");
+            resolvedBastion.Port.Should().Be(2222);
+            resolvedBastion.Settings.Should().ContainKey(ProfileInheritance.UsernameSettingKey)
+                .WhoseValue.GetString().Should().Be("mid-user");
+            resolvedBastion.Credential.Should().Be(new CredentialReference("os-keychain", $"PolyTerm/{outer.Id}|outer-user"));
+        }
+        finally
+        {
+            if (Directory.Exists(tempDir))
+                Directory.Delete(tempDir, recursive: true);
+        }
+    }
+
+    private sealed class RecordingCredentialWriter : ICredentialWriter
+    {
+        public List<(string Key, string Username, string Password)> Writes { get; } = [];
+
+        public Task<CredentialReference> WriteAsync(string key, string username, string password, CancellationToken ct = default)
+        {
+            Writes.Add((key, username, password));
+            return Task.FromResult(new CredentialReference("os-keychain", $"{key}|{username}"));
+        }
     }
 }
