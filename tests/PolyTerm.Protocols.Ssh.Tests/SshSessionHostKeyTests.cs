@@ -4,6 +4,7 @@ using System.Text.Json;
 using AwesomeAssertions;
 using Microsoft.Extensions.Logging.Abstractions;
 using PolyTerm.Engine;
+using Renci.SshNet.Common;
 using PolyTerm.Protocols.Ssh.X11;
 using Xunit;
 
@@ -78,6 +79,26 @@ public sealed class SshSessionHostKeyTests
         return session;
     }
 
+    // The handshake timeout is long enough for the retry to finish its own handshake inside it on a slow runner,
+    // and the answer comes well after the first handshake's timeout has fired.
+    private static readonly TimeSpan TestHandshakeTimeout = TimeSpan.FromSeconds(4);
+    private static readonly TimeSpan TestAnswerDelay = TimeSpan.FromSeconds(6);
+
+    /// <summary>The failures a held-up handshake ends in are retried; a failed login, or anything else, is not.</summary>
+    [Fact]
+    public void OnlyHandshakeFailuresAreRetried()
+    {
+        SshSession.IsHandshakeFailure(new SshOperationTimeoutException("timed out")).Should().BeTrue();
+        SshSession.IsHandshakeFailure(new SshConnectionException("aborted")).Should().BeTrue();
+        // What a LoginGraceTime drop looks like to the caller (seen against OpenSSH 9.2).
+        SshSession.IsHandshakeFailure(new SocketException((int)SocketError.Shutdown)).Should().BeTrue();
+        SshSession.IsHandshakeFailure(new IOException("broken pipe")).Should().BeTrue();
+
+        SshSession.IsHandshakeFailure(new SshAuthenticationException("denied")).Should().BeFalse();
+        SshSession.IsHandshakeFailure(new HostKeyRejectedException("declined")).Should().BeFalse();
+        SshSession.IsHandshakeFailure(new InvalidOperationException()).Should().BeFalse();
+    }
+
     /// <summary>
     /// Issue #566: the handshake's timeout runs while the "Host key changed" dialog is open. An answer after it,
     /// that trusts the key, has to connect all the same, without asking again.
@@ -86,11 +107,11 @@ public sealed class SshSessionHostKeyTests
     public async Task AKeyTrustedAfterTheHandshakeTimedOut_StillConnects_WithoutAskingAgain()
     {
         await using var server = await FakeSshServer.StartAsync(TestContext.Current.CancellationToken);
-        var policy = new SlowHostKeyPolicy(TimeSpan.FromSeconds(4), HostKeyDecision.Trust);
-        using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        var policy = new SlowHostKeyPolicy(TestAnswerDelay, HostKeyDecision.Trust);
+        using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(60));
 
         await using var session = await ConnectAsync(server, server.Port, policy, cts.Token,
-            handshakeTimeout: TimeSpan.FromSeconds(2));
+            handshakeTimeout: TestHandshakeTimeout);
 
         session.State.Should().Be(SessionState.Connected);
         session.FileTransfer.Should().NotBeNull();
@@ -102,11 +123,11 @@ public sealed class SshSessionHostKeyTests
     public async Task AKeyDeclinedAfterTheHandshakeTimedOut_IsReportedAsDeclined()
     {
         await using var server = await FakeSshServer.StartAsync(TestContext.Current.CancellationToken);
-        var policy = new SlowHostKeyPolicy(TimeSpan.FromSeconds(4), HostKeyDecision.Reject);
-        using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        var policy = new SlowHostKeyPolicy(TestAnswerDelay, HostKeyDecision.Reject);
+        using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(60));
 
         var act = async () => await ConnectAsync(server, server.Port, policy, cts.Token,
-            handshakeTimeout: TimeSpan.FromSeconds(2));
+            handshakeTimeout: TestHandshakeTimeout);
 
         var failure = (await act.Should().ThrowAsync<SshConnectException>()).Which;
         failure.InnerException.Should().BeOfType<HostKeyRejectedException>();

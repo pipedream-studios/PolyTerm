@@ -765,7 +765,9 @@ public sealed class SshSession : IProtocolSession
     /// with <see cref="SessionContext.HostKeyPolicy"/>. SSH.NET counts the time the policy takes (a person comparing
     /// two fingerprints) towards its handshake timeout, and the server may drop the connection meanwhile
     /// (OpenSSH's <c>LoginGraceTime</c>), so a handshake that fails after a slow answer that trusted the key is tried
-    /// once more with a new client that takes exactly that key, without asking again (issue #566).
+    /// once more with a new client that takes exactly that key, without asking again (issue #566). Credentials are
+    /// resolved before the connection starts, so the retry doesn't ask for those again either; it does make a second
+    /// login attempt if the first got that far.
     /// </summary>
     /// <param name="prepare">Called on each client made, before it connects, to register and configure it.</param>
     /// <param name="discard">Called on a client that's abandoned for the retry, to undo <paramref name="prepare"/>.</param>
@@ -781,10 +783,22 @@ public sealed class SshSession : IProtocolSession
             await ConnectClientAsync(client, ct).ConfigureAwait(false);
             return client;
         }
-        catch (Exception ex) when (ex is SshOperationTimeoutException or SshConnectionException
-                                   && !ct.IsCancellationRequested && answer.Asked)
+        catch (Exception ex) when (IsHandshakeFailure(ex) && !ct.IsCancellationRequested && answer.Asked)
         {
-            var (trustedKey, waited) = await answer.WaitAsync(ct).ConfigureAwait(false);
+            // The handshake has failed, but its host key question may still be open. Wait for the answer: it ends
+            // when the person answers, or when ct is cancelled (the policy gets the same token, so cancelling the
+            // connect closes the dialog and completes the answer with no key).
+            (byte[]? Key, TimeSpan Waited) answered;
+            try
+            {
+                answered = await answer.WaitAsync(ct).ConfigureAwait(false);
+            }
+            catch (OperationCanceledException)
+            {
+                Abandon(client);
+                throw;
+            }
+            var (trustedKey, waited) = answered;
             if (trustedKey is null)
             {
                 // The key was declined, and the handshake gave up before it was: say why, as a declined key does.
@@ -798,8 +812,7 @@ public sealed class SshSession : IProtocolSession
             _logger.LogInformation(ex,
                 "The handshake with {Host}:{Port} failed while the host key question was open for {Waited:F0} s; " +
                 "connecting again with the key that was trusted.", realHost, realPort, waited.TotalSeconds);
-            discard(client);
-            client.Dispose();
+            Abandon(client);
 
             var retry = new SshClient(info);
             prepare(retry);
@@ -808,7 +821,23 @@ public sealed class SshSession : IProtocolSession
             await ConnectClientAsync(retry, ct).ConfigureAwait(false);
             return retry;
         }
+
+        void Abandon(SshClient abandoned)
+        {
+            discard(abandoned);
+            abandoned.Dispose();
+        }
     }
+
+    /// <summary>
+    /// Whether <paramref name="ex"/> is how a handshake that was held up by its host key question fails: SSH.NET's
+    /// own timeout, or the connection going away. A server that drops the connection while the question is open
+    /// (OpenSSH's <c>LoginGraceTime</c>) shows up as a broken pipe (<see cref="SocketException"/>) from the next
+    /// write, not as an <see cref="SshConnectionException"/> - confirmed against OpenSSH 9.2 in a container.
+    /// A failed login is an <see cref="SshAuthenticationException"/> and never matches.
+    /// </summary>
+    internal static bool IsHandshakeFailure(Exception ex) =>
+        ex is SshOperationTimeoutException or SshConnectionException or SocketException or IOException;
 
     private static HostKeyRejectedException NewHostKeyRejected(string hostPort, Exception inner) =>
         new($"Host key for {hostPort} was not trusted - it differs from the recorded key (or was declined). " +
