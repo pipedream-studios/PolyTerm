@@ -86,9 +86,14 @@
     <PackageVersion Include="AvaloniaUI.DiagnosticsSupport" Version="2.2.3" />
     <PackageVersion Include="Avalonia.Headless" Version="12.2.1" />
     <PackageVersion Include="Avalonia.Headless.XUnit" Version="12.2.1" />
-    <!-- Only referenced directly by App.Surfaces.Tests, for headless tests that check rendered pixels;
-         the app gets it through Avalonia.Desktop. -->
+    <!-- Referenced directly by the app, for the SVG icon painter's custom draw operation (#600), and by
+         App.Surfaces.Tests, for headless tests that check rendered pixels. -->
     <PackageVersion Include="Avalonia.Skia" Version="12.2.1" />
+    <!-- The SVG icon painter (#600) draws on the SKCanvas under Avalonia, which has the luminance masks, filters and
+         blend modes that Avalonia's own drawing API lacks. Keep it at the version Avalonia.Skia depends on (3.119.4
+         for Avalonia 12.2.1, as its nuspec lists), because Avalonia's Skia code and ours share one native library.
+         Dependabot ignores it: bump it by hand when an Avalonia update moves that dependency. -->
+    <PackageVersion Include="SkiaSharp" Version="3.119.4" />
     <!-- Embedded browser surface for HTTP/S sessions (WebView2-backed on Windows). Pinned at
          12.0.1 rather than matching the other Avalonia.* packages' 12.1.0 - this package's own
          release train lags the main Avalonia repo and has no 12.1.0 build yet. -->

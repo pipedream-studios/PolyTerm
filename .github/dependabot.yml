@@ -62,6 +62,9 @@ updates:
       # check (#489) uses it too, so it stays at the version Avalonia depends on (#558). Bump it by
       # hand when an Avalonia update moves that dependency.
       - dependency-name: "Tmds.DBus.Protocol"
+      # SkiaSharp is the Skia library Avalonia.Skia depends on, and the SVG icon painter (#600) draws with it
+      # too, so it stays at the version Avalonia depends on. Bump it by hand when an Avalonia update moves it.
+      - dependency-name: "SkiaSharp"
 
   # GitHub Actions used by .github/workflows/ci.yml and release.yml.
   - package-ecosystem: "github-actions"
