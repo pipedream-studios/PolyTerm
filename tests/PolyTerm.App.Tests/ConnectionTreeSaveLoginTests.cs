@@ -40,6 +40,9 @@ public sealed class ConnectionTreeSaveLoginTests
         /// <summary>A credential the connection inherits from a folder: only a resolved read has it.</summary>
         public CredentialReference? InheritedCredential { get; set; }
 
+        /// <summary>The connection's stored folder-inheritance flags.</summary>
+        public InheritanceMask Inherit { get; set; } = InheritanceMask.None;
+
         public Dictionary<string, string> Settings { get; } = new() { ["username"] = "bob", ["domain"] = "CORP", ["mcpPolicy"] = "Allow" };
         public Mock<IProfileStore> Store { get; } = new();
         public Mock<ISessionManager> Sessions { get; } = new();
@@ -87,6 +90,7 @@ public sealed class ConnectionTreeSaveLoginTests
             Name       = "win",
             ProtocolId = "rdp",
             Credential = Credential,
+            Inherit    = Inherit,
             Settings   = Settings.ToDictionary(s => s.Key, s => JsonSerializer.SerializeToElement(s.Value)),
         };
 
@@ -361,6 +365,91 @@ public sealed class ConnectionTreeSaveLoginTests
         Setting(stored!, "privateKeyPath").Should().Be(keyPath);
     }
 
+    [Fact]
+    public async Task SavingALogin_ClearsCredentialAndSettingsInheritance_WhileKeepingHostAndPortInheritance()
+    {
+        var h = new Harness { Inherit = InheritanceMask.All };
+        h.Settings.Clear();
+        h.Answer("alice", "CORP");
+
+        await h.ConnectAsync();
+
+        var saved = h.Saved.Should().ContainSingle().Subject;
+        saved.Inherit.Should().Be(InheritanceMask.Host | InheritanceMask.Port,
+            "saving a per-connection credential and username clears those inheritance flags while preserving Host and Port inheritance");
+        saved.Credential.Should().Be(new CredentialReference("os-keychain", $"{h.Key}|alice"));
+        Setting(saved, ProfileInheritance.UsernameSettingKey).Should().Be("alice");
+        saved.Host.Should().BeNull();
+        saved.Port.Should().BeNull();
+        h.Errors.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task SavingAPasswordOnlyLogin_ClearsCredentialInheritance_WithoutClearingSettingsInheritance()
+    {
+        var h = new Harness { Inherit = InheritanceMask.All };
+        h.Settings.Clear();
+        h.Sessions.Setup(s => s.OpenAsync(It.IsAny<Guid>(), It.IsAny<CancellationToken>()))
+            .ThrowsAsync(new CredentialFailureException(CredentialFailure.Missing, passwordOnly: true));
+        h.Answer(username: "", domain: null, save: true);
+
+        await h.ConnectAsync();
+
+        var saved = h.Saved.Should().ContainSingle().Subject;
+        saved.Inherit.Should().Be(InheritanceMask.Host | InheritanceMask.Port | InheritanceMask.Settings,
+            "password-only logins do not save a username, so InheritanceMask.Settings stays intact");
+        saved.Credential.Should().Be(new CredentialReference("os-keychain", $"{h.Key}|"));
+        saved.Settings.Should().NotContainKey(ProfileInheritance.UsernameSettingKey);
+        h.Errors.Should().BeEmpty();
+    }
+
+    [AvaloniaFact]
+    public async Task SavingALogin_OnAProfileInheritingFromAFolder_ConnectsNextTimeWithSavedLoginAndInheritedHost()
+    {
+        using var app = new RealStoreApp();
+        var folder = await app.Store.SaveAsync(new ConnectionProfile
+        {
+            Name     = "Prod",
+            IsFolder = true,
+            Host     = "prod.example",
+            Port     = 2222,
+            Settings = { [ProfileInheritance.UsernameSettingKey] = JsonSerializer.SerializeToElement("folder-user") },
+        }, TestContext.Current.CancellationToken);
+        var profile = await app.Store.SaveAsync(new ConnectionProfile
+        {
+            Name       = "web-1",
+            ProtocolId = "fake",
+            ParentId   = folder.Id,
+            Inherit    = InheritanceMask.All,
+        }, TestContext.Current.CancellationToken);
+
+        var asked = 0;
+        app.Tree.AskForLogin = request =>
+        {
+            asked++;
+            request.CanSave.Should().BeTrue();
+            return Task.FromResult<LoginPromptResult?>(
+                new LoginPromptResult(new TypedLogin { Username = "alice", Password = Password }, Save: true));
+        };
+        var errors = new List<string>();
+        app.Tree.ErrorOccurred += (_, message) => errors.Add(message);
+
+        await app.ConnectNodeAsync(profile.Id);
+        await app.ConnectNodeAsync(profile.Id);
+
+        errors.Should().BeEmpty();
+        asked.Should().Be(1);
+        app.Connected.Should().Equal("alice", "alice");
+        app.ConnectedEndpoints.Should().Equal(("prod.example", 2222), ("prod.example", 2222));
+
+        var stored = await app.Store.GetByIdAsync(profile.Id, TestContext.Current.CancellationToken);
+        stored!.Inherit.Should().Be(InheritanceMask.Host | InheritanceMask.Port);
+        stored.Host.Should().BeNull();
+        stored.Port.Should().BeNull();
+        stored.Credential!.Value.ProviderId.Should().Be("os-keychain");
+        Setting(stored, ProfileInheritance.UsernameSettingKey).Should().Be("alice");
+    }
+
     [AvaloniaFact]
     public async Task ASavedLogin_ConnectsNextTimeWithoutAsking()
     {
@@ -401,6 +490,9 @@ public sealed class ConnectionTreeSaveLoginTests
         /// <summary>The username of each session that connected.</summary>
         public List<string> Connected { get; } = [];
 
+        /// <summary>The resolved host and port of each session that connected.</summary>
+        public List<(string? Host, int? Port)> ConnectedEndpoints { get; } = [];
+
         public IProfileStore Store => _services.GetRequiredService<IProfileStore>();
         public ConnectionTreeViewModel Tree { get; }
 
@@ -430,6 +522,27 @@ public sealed class ConnectionTreeSaveLoginTests
             Dispatcher.UIThread.RunJobs();
         }
 
+        /// <summary>Loads the tree if it hasn't been, finds the node with <paramref name="profileId"/>, and connects it.</summary>
+        public async Task ConnectNodeAsync(Guid profileId)
+        {
+            if (Tree.RootNodes.Count == 0) await Tree.LoadAsync();
+            Dispatcher.UIThread.RunJobs();
+            var node = FindNode(Tree.RootNodes, profileId)
+                ?? throw new InvalidOperationException($"Node {profileId} not found in tree.");
+            await node.ConnectCommand.ExecuteAsync(null);
+            Dispatcher.UIThread.RunJobs();
+        }
+
+        private static ConnectionNodeViewModel? FindNode(IEnumerable<ConnectionNodeViewModel> nodes, Guid profileId)
+        {
+            foreach (var node in nodes)
+            {
+                if (node.Profile.Id == profileId) return node;
+                if (FindNode(node.Children, profileId) is { } child) return child;
+            }
+            return null;
+        }
+
         private IProtocolDescriptor Descriptor(string? requiredKeyPath)
         {
             var descriptor = new Mock<IProtocolDescriptor>();
@@ -451,6 +564,7 @@ public sealed class ConnectionTreeSaveLoginTests
                         return Task.FromException(new CredentialFailureException(
                             requiredKeyPath is not null ? CredentialFailure.Rejected : CredentialFailure.Missing));
                     Connected.Add(username);
+                    ConnectedEndpoints.Add((context.Profile.Host, context.Profile.Port));
                     return Task.CompletedTask;
                 });
                 return session.Object;

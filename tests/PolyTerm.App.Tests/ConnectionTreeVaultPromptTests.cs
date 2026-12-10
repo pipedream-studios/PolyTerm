@@ -1,4 +1,10 @@
+using System.Text;
+using System.Text.Json;
+using Avalonia.Headless.XUnit;
+using Avalonia.Threading;
 using AwesomeAssertions;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 using Moq;
 using PolyTerm.App.Serial;
 using PolyTerm.App.ViewModels;
@@ -206,5 +212,239 @@ public sealed class ConnectionTreeVaultPromptTests
 
         h.Prompts.Should().HaveCount(2);
         h.Errors.Should().BeEmpty();
+    }
+
+    [AvaloniaTheory]
+    [InlineData("bitwarden", VaultProblem.BitwardenLocked)]
+    [InlineData("bitwarden", VaultProblem.BitwardenLoggedOut)]
+    [InlineData("keepass", VaultProblem.KeePassDatabaseLocked)]
+    [InlineData("keepass", VaultProblem.KeePassNotRunning)]
+    [InlineData("keepass", VaultProblem.KeePassNotPaired)]
+    [InlineData("keepass", VaultProblem.KeePassPairingRejected)]
+    public async Task InheritedVaultCredential_TriggersFixVault_AndRetriesWithResolvedValues(string providerId, VaultProblem problem)
+    {
+        using var app = new InheritedVaultApp(providerId, problem);
+        var root = await app.Store.SaveAsync(new ConnectionProfile
+        {
+            Name       = "Root",
+            IsFolder   = true,
+            Host       = "root.example",
+            Credential = new CredentialReference(providerId, "vault-item-1"),
+        }, TestContext.Current.CancellationToken);
+        var sub = await app.Store.SaveAsync(new ConnectionProfile
+        {
+            Name     = "Sub",
+            IsFolder = true,
+            ParentId = root.Id,
+            Port     = 2222,
+            Settings = { [ProfileInheritance.UsernameSettingKey] = JsonSerializer.SerializeToElement("sub-user") },
+        }, TestContext.Current.CancellationToken);
+        var child = await app.Store.SaveAsync(new ConnectionProfile
+        {
+            Name       = "app-1",
+            ProtocolId = "fake",
+            ParentId   = sub.Id,
+            Inherit    = InheritanceMask.All,
+        }, TestContext.Current.CancellationToken);
+
+        var offered = new List<VaultProblem>();
+        app.Tree.FixVault = ex =>
+        {
+            offered.Add(ex.Problem);
+            app.Vault.Unlock();
+            return Task.FromResult(true);
+        };
+        var errors = new List<string>();
+        app.Tree.ErrorOccurred += (_, msg) => errors.Add(msg);
+
+        await app.ConnectNodeAsync(child.Id);
+
+        offered.Should().Equal(problem);
+        errors.Should().BeEmpty();
+        var connected = app.Connected.Should().ContainSingle().Subject;
+        connected.Host.Should().Be("root.example");
+        connected.Port.Should().Be(2222);
+        connected.Username.Should().Be("sub-user");
+        connected.Secret.Should().Be("vault-secret");
+    }
+
+    [AvaloniaFact]
+    public async Task InheritedVaultCredential_WhenFixVaultCancelled_FailsWithVaultError()
+    {
+        using var app = new InheritedVaultApp("bitwarden", VaultProblem.BitwardenLocked);
+        var folder = await app.Store.SaveAsync(new ConnectionProfile
+        {
+            Name       = "Prod",
+            IsFolder   = true,
+            Host       = "prod.example",
+            Credential = new CredentialReference("bitwarden", "vault-item-1"),
+        }, TestContext.Current.CancellationToken);
+        var child = await app.Store.SaveAsync(new ConnectionProfile
+        {
+            Name       = "web-1",
+            ProtocolId = "fake",
+            ParentId   = folder.Id,
+            Inherit    = InheritanceMask.Host | InheritanceMask.Credential,
+        }, TestContext.Current.CancellationToken);
+
+        var offered = new List<VaultProblem>();
+        app.Tree.FixVault = ex =>
+        {
+            offered.Add(ex.Problem);
+            return Task.FromResult(false);
+        };
+        var errors = new List<string>();
+        app.Tree.ErrorOccurred += (_, msg) => errors.Add(msg);
+
+        await app.ConnectNodeAsync(child.Id);
+
+        offered.Should().Equal(VaultProblem.BitwardenLocked);
+        errors.Should().Equal(LockedMessage);
+        app.Connected.Should().BeEmpty();
+    }
+
+    [AvaloniaFact]
+    public async Task FolderVaultCredential_WithoutCredentialInheritanceFlag_DoesNotTriggerFixVault()
+    {
+        using var app = new InheritedVaultApp("bitwarden", VaultProblem.BitwardenLocked);
+        var folder = await app.Store.SaveAsync(new ConnectionProfile
+        {
+            Name       = "Prod",
+            IsFolder   = true,
+            Host       = "prod.example",
+            Credential = new CredentialReference("bitwarden", "vault-item-1"),
+        }, TestContext.Current.CancellationToken);
+        var child = await app.Store.SaveAsync(new ConnectionProfile
+        {
+            Name       = "web-1",
+            ProtocolId = "fake",
+            ParentId   = folder.Id,
+            Inherit    = InheritanceMask.Host,
+        }, TestContext.Current.CancellationToken);
+
+        var offered = new List<VaultProblem>();
+        app.Tree.FixVault = ex =>
+        {
+            offered.Add(ex.Problem);
+            return Task.FromResult(true);
+        };
+        var errors = new List<string>();
+        app.Tree.ErrorOccurred += (_, msg) => errors.Add(msg);
+
+        await app.ConnectNodeAsync(child.Id);
+
+        offered.Should().BeEmpty();
+        errors.Should().BeEmpty();
+        var connected = app.Connected.Should().ContainSingle().Subject;
+        connected.Host.Should().Be("prod.example");
+        connected.Secret.Should().BeNull();
+    }
+
+    private sealed record ConnectedSnapshot(string? Host, int? Port, string? Username, string? Secret);
+
+    /// <summary>
+    /// Real <see cref="IProfileStore"/> and <see cref="ISessionManager"/> wired to <see cref="ConnectionTreeViewModel"/>
+    /// with a lockable fake vault provider, verifying that folder-inherited vault credentials trigger
+    /// <see cref="VaultUnavailableException"/> and <see cref="ConnectionTreeViewModel.FixVault"/> end to end (issue #591).
+    /// </summary>
+    private sealed class InheritedVaultApp : IDisposable
+    {
+        private readonly string _directory = Directory.CreateTempSubdirectory("polyterm-inherited-vault").FullName;
+        private readonly ServiceProvider _services;
+
+        public IProfileStore Store => _services.GetRequiredService<IProfileStore>();
+        public ConnectionTreeViewModel Tree { get; }
+        public FakeVaultProvider Vault { get; }
+        public List<ConnectedSnapshot> Connected { get; } = [];
+
+        public InheritedVaultApp(string providerId, VaultProblem problem)
+        {
+            Vault = new FakeVaultProvider(providerId, problem);
+            var services = new ServiceCollection();
+            services.AddLogging();
+            services.AddPolyTermEngine(new EngineOptions { DatabasePath = Path.Combine(_directory, "PolyTerm.db") });
+            services.RemoveAll<ICredentialProvider>();
+            services.AddSingleton<ICredentialProvider>(Vault);
+            services.AddSingleton(BuildDescriptor());
+            services.AddSingleton<IComPortWatcher>(new FakeComPortWatcher());
+            services.AddTransient<ConnectionTreeViewModel>();
+            _services = services.BuildServiceProvider();
+            Tree = _services.GetRequiredService<ConnectionTreeViewModel>();
+        }
+
+        public async Task ConnectNodeAsync(Guid profileId)
+        {
+            await Tree.LoadAsync();
+            Dispatcher.UIThread.RunJobs();
+            var node = FindNode(Tree.RootNodes, profileId)
+                ?? throw new InvalidOperationException($"Node {profileId} not found.");
+            await node.ConnectCommand.ExecuteAsync(null);
+            Dispatcher.UIThread.RunJobs();
+        }
+
+        private static ConnectionNodeViewModel? FindNode(IEnumerable<ConnectionNodeViewModel> nodes, Guid profileId)
+        {
+            foreach (var node in nodes)
+            {
+                if (node.Profile.Id == profileId) return node;
+                if (FindNode(node.Children, profileId) is { } child) return child;
+            }
+            return null;
+        }
+
+        private IProtocolDescriptor BuildDescriptor()
+        {
+            var descriptor = new Mock<IProtocolDescriptor>();
+            descriptor.Setup(d => d.Id).Returns("fake");
+            descriptor.Setup(d => d.DisplayName).Returns("Fake");
+            descriptor.Setup(d => d.Icon).Returns("F");
+            descriptor.Setup(d => d.CreateSession(It.IsAny<SessionContext>())).Returns<SessionContext>(context =>
+            {
+                var session = new Mock<IProtocolSession>();
+                session.Setup(s => s.SessionId).Returns(Guid.NewGuid());
+                session.Setup(s => s.ConnectAsync(It.IsAny<CancellationToken>())).Returns(() =>
+                {
+                    var username = UsernameResolver.Resolve(context.Profile.Settings, context.Credential);
+                    var secret = context.Credential?.Secret is { Length: > 0 } bytes ? Encoding.UTF8.GetString(bytes) : null;
+                    Connected.Add(new ConnectedSnapshot(context.Profile.Host, context.Profile.Port, username, secret));
+                    return Task.CompletedTask;
+                });
+                return session.Object;
+            });
+            return descriptor.Object;
+        }
+
+        public void Dispose()
+        {
+            _services.DisposeAsync().AsTask().GetAwaiter().GetResult();
+            Directory.Delete(_directory, recursive: true);
+        }
+
+        internal sealed class FakeVaultProvider(string providerId, VaultProblem problem) : ICredentialProvider
+        {
+            private bool _unlocked;
+
+            public string ProviderId => providerId;
+            public string DisplayName => providerId;
+
+            public void Unlock() => _unlocked = true;
+
+            public Task<bool> IsAvailableAsync(CancellationToken ct = default) => Task.FromResult(_unlocked);
+
+            public Task<IReadOnlyList<CredentialSummary>> BrowseAsync(CancellationToken ct = default) =>
+                Task.FromResult<IReadOnlyList<CredentialSummary>>([]);
+
+            public Task<CredentialMaterial> ResolveAsync(CredentialReference reference, CancellationToken ct = default)
+            {
+                if (!_unlocked)
+                    throw new VaultUnavailableException(problem, LockedMessage);
+
+                return Task.FromResult(new CredentialMaterial
+                {
+                    Username = "vault-user",
+                    Secret   = Encoding.UTF8.GetBytes("vault-secret"),
+                });
+            }
+        }
     }
 }

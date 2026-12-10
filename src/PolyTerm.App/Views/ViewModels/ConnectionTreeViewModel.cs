@@ -305,8 +305,10 @@ public sealed partial class ConnectionTreeViewModel : ViewModelBase
     /// <summary>
     /// Saves a login that has just connected: the password to the connection's own keychain entry, and the
     /// username and domain to its settings (when those fields apply), because the username setting wins over
-    /// the credential's and the domain is only a setting. A failure is reported rather than thrown, since the
-    /// connection itself is open.
+    /// the credential's and the domain is only a setting. Clears <see cref="InheritanceMask.Credential"/> (and
+    /// <see cref="InheritanceMask.Settings"/> when saving a username) so the profile no longer claims to inherit
+    /// fields that now hold an explicit per-connection login (issue #591). A failure is reported rather than
+    /// thrown, since the connection itself is open.
     /// </summary>
     private async Task SaveLoginAsync(Guid profileId, string connectionName, TypedLogin login, bool passwordOnly, bool saveDomain)
     {
@@ -324,8 +326,12 @@ public sealed partial class ConnectionTreeViewModel : ViewModelBase
             var profile = await _store.GetByIdAsync(profileId).ConfigureAwait(false)
                 ?? throw new InvalidOperationException("The connection has been deleted.");
             profile.Credential = credential;
+            profile.Inherit &= ~InheritanceMask.Credential;
             if (!passwordOnly)
-                profile.Settings["username"] = JsonSerializer.SerializeToElement(login.Username);
+            {
+                profile.Settings[ProfileInheritance.UsernameSettingKey] = JsonSerializer.SerializeToElement(login.Username);
+                profile.Inherit &= ~InheritanceMask.Settings;
+            }
             if (saveDomain)
             {
                 if (login.Domain is null) profile.Settings.Remove("domain");
