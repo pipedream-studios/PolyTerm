@@ -738,22 +738,27 @@ public sealed partial class MainWindow : Window
         await dialog.ShowDialog(this);
     }
 
-    /// <summary>Opens the New Connection dialog pre-populated with an existing profile for editing.</summary>
+    /// <summary>Opens the Edit Folder or Edit Connection dialog pre-populated with an existing profile.</summary>
     private async void OnEditRequested(object? sender, ConnectionProfile profile)
     {
         if (DataContext is not MainViewModel vm) return;
-        var store      = App.Services.GetRequiredService<IProfileStore>();
+        var store         = App.Services.GetRequiredService<IProfileStore>();
+        var credWriter    = App.Services.GetService<ICredentialWriter>();
+        var credProviders = App.Services.GetServices<ICredentialProvider>().ToList();
 
-        // Folders have no host or protocol, so the connection dialog can never be saved for one.
+        // Folders have no protocol, so they use the folder dialog rather than the connection dialog.
         if (profile.IsFolder)
         {
-            await new EditFolderWindow { DataContext = new EditFolderViewModel(store, profile, vm.ConnectionTree) }.ShowDialog(this);
+            var folderDialog = new EditFolderWindow
+            {
+                DataContext = new EditFolderViewModel(store, profile, vm.ConnectionTree, credWriter, credProviders),
+                PickerVault = PickerVault(),
+            };
+            await folderDialog.ShowDialog(this);
             return;
         }
 
         var registry   = App.Services.GetRequiredService<IProtocolRegistry>();
-        var credWriter = App.Services.GetService<ICredentialWriter>();
-        var credProviders = App.Services.GetServices<ICredentialProvider>().ToList();
         var bundledX11Server = App.Services.GetRequiredService<IBundledX11ServerProvider>();
         var dialog = new NewConnectionWindow
         {
