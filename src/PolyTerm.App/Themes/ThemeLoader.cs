@@ -35,14 +35,20 @@ internal static class ThemeLoader
     /// <param name="builtInSets">The built-in icon sets by ID, including the default one.</param>
     /// <param name="baseColors">What the theme's colours are laid over, for the checks.</param>
     /// <param name="logger">Gets the reason for anything rejected or dropped.</param>
+    /// <param name="openOwnImage">
+    /// Opens an image file of the theme by the name its icon set gives it (<c>icons/new.png</c>), or returns null
+    /// if there is none (issue #572). Null if the theme can't have image files: one that uses them is then
+    /// refused its icons.
+    /// </param>
     public static ThemeDefinition? Load(Stream stream, string source, Func<Stream?> openOwnIcons,
-        IReadOnlyDictionary<string, IconSet> builtInSets, ThemeBase baseColors, ILogger logger)
+        IReadOnlyDictionary<string, IconSet> builtInSets, ThemeBase baseColors, ILogger logger,
+        Func<string, Stream?>? openOwnImage = null)
     {
         try
         {
             var bytes = DataFile.ReadCapped(stream, MaxFileBytes);
             using var document = JsonDocument.Parse(bytes, new JsonDocumentOptions { MaxDepth = 8 });
-            return new Reader(source, openOwnIcons, builtInSets, baseColors, logger).Theme(document.RootElement);
+            return new Reader(source, openOwnIcons, openOwnImage, builtInSets, baseColors, logger).Theme(document.RootElement);
         }
         catch (Exception ex)
         {
@@ -52,7 +58,7 @@ internal static class ThemeLoader
         }
     }
 
-    private sealed class Reader(string source, Func<Stream?> openOwnIcons,
+    private sealed class Reader(string source, Func<Stream?> openOwnIcons, Func<string, Stream?>? openOwnImage,
         IReadOnlyDictionary<string, IconSet> builtInSets, ThemeBase baseColors, ILogger logger)
     {
         public ThemeDefinition Theme(JsonElement root)
@@ -161,7 +167,7 @@ internal static class ThemeLoader
                 {
                     using var stream = openOwnIcons();
                     // The icon loader logs why it rejects a set.
-                    if (stream is not null && IconSetLoader.Load(stream, $"{source} ({OwnIcons})", logger) is { } own)
+                    if (stream is not null && IconSetLoader.Load(stream, $"{source} ({OwnIcons})", logger, openOwnImage) is { } own)
                         return own;
                 }
                 catch (Exception ex)

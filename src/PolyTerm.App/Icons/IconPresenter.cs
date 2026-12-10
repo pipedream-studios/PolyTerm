@@ -4,6 +4,8 @@ using Avalonia.Controls.Documents;
 using Avalonia.Controls.Shapes;
 using Avalonia.Layout;
 using Avalonia.Media;
+using Avalonia.Media.Imaging;
+using Avalonia.Styling;
 
 namespace PolyTerm.App.Icons;
 
@@ -96,6 +98,7 @@ public sealed class IconPresenter : Decorator
     {
         base.OnAttachedToVisualTree(e);
         IconLibrary.Changed += OnSetChanged;
+        ActualThemeVariantChanged += OnVariantChanged;
         _following = true;
         BindOwnBrush();
         Rebuild();
@@ -106,6 +109,7 @@ public sealed class IconPresenter : Decorator
     {
         // The event is static: staying subscribed would keep this control alive for good.
         IconLibrary.Changed -= OnSetChanged;
+        ActualThemeVariantChanged -= OnVariantChanged;
         _following = false;
         _ownBrushBinding?.Dispose();
         _ownBrushBinding = null;
@@ -131,6 +135,12 @@ public sealed class IconPresenter : Decorator
 
     private void OnSetChanged(object? sender, EventArgs e) => Rebuild();
 
+    /// <summary>Dark and Light may have a picture each, so switching between them swaps the picture.</summary>
+    private void OnVariantChanged(object? sender, EventArgs e)
+    {
+        if (Child is Image) Rebuild();
+    }
+
     private void BindOwnBrush()
     {
         _ownBrushBinding?.Dispose();
@@ -145,7 +155,18 @@ public sealed class IconPresenter : Decorator
         // goes by the set in use, not by the one the icon comes from.
         if (IsTabIcon) IsVisible = IconLibrary.Current?.TabIcons == true;
         var icon = IconLibrary.Resolve(IconId);
-        if (icon is null || icon.Glyph is not null)
+        if (icon?.Image is { } image && image.For(ActualThemeVariant == ThemeVariant.Dark).Bitmap is { } bitmap)
+        {
+            // The picture is scaled to the icon's size, with good quality, and keeps its proportions.
+            var picture = new Image { Source = bitmap, Width = Size, Height = Size, Stretch = Stretch.Uniform };
+            RenderOptions.SetBitmapInterpolationMode(picture, BitmapInterpolationMode.HighQuality);
+            Child = picture;
+            Recolour();
+            return;
+        }
+
+        // A picture that won't decode (logged when it failed) shows the fallback, as an ID no set has does.
+        if (icon is null || icon.Glyph is not null || icon.Image is not null)
         {
             // A TextBlock inherits the foreground by itself, and keeps its natural height.
             Child = new TextBlock
@@ -207,7 +228,8 @@ public sealed class IconPresenter : Decorator
     private void Fade()
     {
         if (Child is null) return;
-        var fade = GetValue(OwnBrushProperty) is not null && !IsEffectivelyEnabled && Opacity >= 1;
+        // A picture keeps its own colours whatever the foreground is, so it is always faded like one with an own colour.
+        var fade = (GetValue(OwnBrushProperty) is not null || Child is Image) && !IsEffectivelyEnabled && Opacity >= 1;
         Child.Opacity = fade ? DisabledOpacity : 1;
     }
 }

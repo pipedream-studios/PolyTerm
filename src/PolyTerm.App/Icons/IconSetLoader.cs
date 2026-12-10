@@ -6,8 +6,9 @@ namespace PolyTerm.App.Icons;
 
 /// <summary>
 /// Reads an icon set (format v1, docs/icon-sets.md) from a stream, wherever it came from. A set is data
-/// only: path data, which only Avalonia's <see cref="StreamGeometry"/> parses, and text glyphs, so nothing
-/// in it can run code. A set that is broken or over a limit is rejected whole, with a log line saying why.
+/// only: path data, which only Avalonia's <see cref="StreamGeometry"/> parses, text glyphs, and PNG files
+/// checked by <see cref="IconImageReader"/> (issue #572), so nothing in it can run code. A set that is broken
+/// or over a limit is rejected whole, with a log line saying why.
 /// Unknown fields are ignored. Needs Avalonia to be running, to parse the paths.
 /// </summary>
 internal static class IconSetLoader
@@ -30,13 +31,17 @@ internal static class IconSetLoader
     /// <param name="stream">The set's JSON.</param>
     /// <param name="source">Where it came from, for the log line.</param>
     /// <param name="logger">Gets the reason a set was rejected.</param>
-    public static IconSet? Load(Stream stream, string source, ILogger logger)
+    /// <param name="openImage">
+    /// Opens an image file by the name the set gives it (<c>icons/new.png</c>), or returns null if there is none.
+    /// Null if the set can't have image files, as the built-in ones can't: an icon with an image rejects the set.
+    /// </param>
+    public static IconSet? Load(Stream stream, string source, ILogger logger, Func<string, Stream?>? openImage = null)
     {
         try
         {
             var bytes = DataFile.ReadCapped(stream, MaxFileBytes);
             using var document = JsonDocument.Parse(bytes, new JsonDocumentOptions { MaxDepth = 8 });
-            return Read(document.RootElement);
+            return Read(document.RootElement, new IconImageReader(openImage));
         }
         catch (Exception ex)
         {
@@ -46,7 +51,7 @@ internal static class IconSetLoader
         }
     }
 
-    private static IconSet Read(JsonElement root)
+    private static IconSet Read(JsonElement root, IconImageReader images)
     {
         if (root.ValueKind != JsonValueKind.Object) throw Reject("it isn't a JSON object");
         if (!root.TryGetProperty("formatVersion", out var version)
@@ -70,7 +75,7 @@ internal static class IconSetLoader
             if (property.Name.Length > MaxNameLength) throw Reject($"an icon ID is longer than {MaxNameLength} characters");
             try
             {
-                icons[property.Name] = Icon(property.Value, style, viewBox);
+                icons[property.Name] = Icon(property.Value, style, viewBox, images);
             }
             catch (Exception ex)
             {
@@ -80,12 +85,18 @@ internal static class IconSetLoader
         return new IconSet(id, name, icons, tabIcons);
     }
 
-    private static IconDefinition Icon(JsonElement icon, IconStyle setStyle, double viewBox)
+    private static IconDefinition Icon(JsonElement icon, IconStyle setStyle, double viewBox, IconImageReader images)
     {
         if (icon.ValueKind != JsonValueKind.Object) throw Reject("it isn't a JSON object");
         var style = Style(icon, setStyle);
         var glyph = Text(icon, "glyph", MaxGlyphLength);
         var hasPaths = icon.TryGetProperty("paths", out var paths);
+
+        if (icon.TryGetProperty("image", out var image))
+        {
+            if (glyph is not null || hasPaths) throw Reject("it has an image as well as a glyph or paths");
+            return new IconDefinition([], null, style with { Mode = IconDrawMode.Image }, viewBox, Image(image, images));
+        }
 
         if (glyph is not null)
         {
@@ -93,7 +104,7 @@ internal static class IconSetLoader
             return new IconDefinition([], glyph, style with { Mode = IconDrawMode.Glyph }, viewBox);
         }
 
-        if (!hasPaths || paths.ValueKind != JsonValueKind.Array) throw Reject("it needs a \"glyph\" or a \"paths\" array");
+        if (!hasPaths || paths.ValueKind != JsonValueKind.Array) throw Reject("it needs a \"glyph\", an \"image\" or a \"paths\" array");
         if (style.Mode == IconDrawMode.Glyph) throw Reject("it has paths, so its style must be \"stroke\" or \"fill\"");
         var count = paths.GetArrayLength();
         if (count is 0 or > MaxPathsPerIcon) throw Reject($"it must have 1 to {MaxPathsPerIcon} paths");
@@ -107,6 +118,24 @@ internal static class IconSetLoader
             geometries.Add(StreamGeometry.Parse(data));
         }
         return new IconDefinition(geometries, null, style, viewBox);
+    }
+
+    /// <summary>An "image": the name of one file for Dark and Light, or an object naming one for each.</summary>
+    private static IconImage Image(JsonElement image, IconImageReader images)
+    {
+        if (image.ValueKind == JsonValueKind.String)
+        {
+            var both = images.Read(image.GetString()!);
+            return new IconImage(both, both);
+        }
+        if (image.ValueKind != JsonValueKind.Object || !image.TryGetProperty("dark", out var dark)
+            || !image.TryGetProperty("light", out var light))
+            throw Reject("\"image\" must be a file name, or an object with a \"dark\" and a \"light\" file name");
+        return new IconImage(images.Read(FileName(dark)), images.Read(FileName(light)));
+
+        static string FileName(JsonElement name) => name.ValueKind == JsonValueKind.String
+            ? name.GetString()!
+            : throw Reject("a file name in \"image\" isn't a string");
     }
 
     /// <summary><paramref name="owner"/>'s "style", laid over <paramref name="inherited"/>.</summary>

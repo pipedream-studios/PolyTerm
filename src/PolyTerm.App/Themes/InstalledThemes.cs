@@ -57,7 +57,7 @@ internal sealed class InstalledThemes(string folder, ThemeBase baseColors, ILogg
             using var stream = File.OpenRead(Path.Combine(path, ThemeFile));
             var icons = Path.Combine(path, IconsFile);
             var theme = ThemeLoader.Load(stream, id, () => File.Exists(icons) ? File.OpenRead(icons) : null,
-                IconLibrary.BuiltIn, baseColors, logger);
+                IconLibrary.BuiltIn, baseColors, logger, name => OpenImage(path, name));
             if (theme is null || theme.Id == id) return theme;
             logger.LogWarning("Installed theme {Source} was rejected: its ID is \"{Id}\", which isn't its folder's name",
                 id, theme.Id);
@@ -67,6 +67,24 @@ internal sealed class InstalledThemes(string folder, ThemeBase baseColors, ILogg
             logger.LogWarning("Installed theme {Source} was rejected: {Reason}", id, ex.Message);
         }
         return null;
+    }
+
+    /// <summary>
+    /// Opens the image file <paramref name="name"/> (<c>icons/new.png</c>, already checked to be a plain name) of the
+    /// theme in <paramref name="themeFolder"/>, or returns null if there is none. Links aren't followed: an
+    /// <c>icons</c> folder or a file that is one is refused, so a theme can't point outside its own folder (issue #572).
+    /// </summary>
+    private static FileStream? OpenImage(string themeFolder, string name)
+    {
+        var imageFolder = new DirectoryInfo(Path.Combine(themeFolder, IconImageReader.Folder.TrimEnd('/')));
+        var file = new FileInfo(Path.Combine(imageFolder.FullName, name[IconImageReader.Folder.Length..]));
+        if (!imageFolder.Exists || !file.Exists) return null;
+        if (IsLinkOrReparsePoint(imageFolder) || IsLinkOrReparsePoint(file))
+            throw new InvalidDataException("it is, or is in, a link, and links aren't followed");
+        return file.OpenRead();
+
+        static bool IsLinkOrReparsePoint(FileSystemInfo info) =>
+            info.LinkTarget is not null || info.Attributes.HasFlag(FileAttributes.ReparsePoint);
     }
 
     /// <summary>Reads and checks the theme in a zip file, without installing it (issue #562). Never throws.</summary>
