@@ -90,21 +90,19 @@ internal sealed class ProfileStore : IProfileStore, IAsyncDisposable
     }
 
     /// <summary>
-    /// Fills the profile's null <see cref="ConnectionProfile.Host"/>, <see cref="ConnectionProfile.Port"/>,
-    /// and/or <see cref="ConnectionProfile.Credential"/> fields from ancestor folders, but only for the
-    /// fields whose corresponding <see cref="InheritanceMask"/> flag is set on the profile, and only when
-    /// the profile itself doesn't already have a value. Ancestors are walked from the profile's immediate
-    /// parent up to the root, then applied in the opposite order (root/outermost first, descending toward
-    /// the immediate parent) — so if more than one ancestor in the chain has a value set, the outermost
-    /// one wins, not the nearest parent, since the field is left alone once a prior ancestor has filled it.
-    /// The profile's own non-null values are never overwritten.
+    /// Fills the profile's null/blank <see cref="ConnectionProfile.Host"/>, <see cref="ConnectionProfile.Port"/>,
+    /// <see cref="ConnectionProfile.Credential"/>, and/or <c>Settings["username"]</c> from ancestor folders,
+    /// using <see cref="ProfileInheritance.Apply"/>. Ancestors are walked from the immediate parent up to the
+    /// root with cycle protection, so the nearest ancestor with a value wins. The profile's own non-empty
+    /// values are never overwritten.
     /// </summary>
     private async Task<ConnectionProfile> ApplyInheritanceAsync(ConnectionProfile profile, CancellationToken ct)
     {
-        // Walk up the tree collecting ancestors (closest first)
+        // Walk up the tree collecting ancestors (nearest first), guarding against cycles.
         var ancestors = new List<ConnectionProfile>();
+        var visited = new HashSet<Guid> { profile.Id };
         var current = profile;
-        while (current.ParentId is Guid parentId)
+        while (current.ParentId is Guid parentId && visited.Add(parentId))
         {
             var parent = await GetByIdAsync(parentId, ct).ConfigureAwait(false);
             if (parent is null) break;
@@ -112,17 +110,7 @@ internal sealed class ProfileStore : IProfileStore, IAsyncDisposable
             current = parent;
         }
 
-        // Apply from outermost ancestor inward, then overlay the profile
-        foreach (var ancestor in Enumerable.Reverse(ancestors))
-        {
-            if (profile.Inherit.HasFlag(InheritanceMask.Host) && profile.Host is null)
-                profile.Host = ancestor.Host;
-            if (profile.Inherit.HasFlag(InheritanceMask.Port) && profile.Port is null)
-                profile.Port = ancestor.Port;
-            if (profile.Inherit.HasFlag(InheritanceMask.Credential) && profile.Credential is null)
-                profile.Credential = ancestor.Credential;
-        }
-
+        ProfileInheritance.Apply(profile, ancestors);
         return profile;
     }
 

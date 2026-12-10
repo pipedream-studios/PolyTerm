@@ -85,30 +85,15 @@ internal sealed class SessionManager : ISessionManager
     /// </summary>
     private static ConnectionProfile WithLogin(ConnectionProfile profile, TypedLogin login)
     {
-        var settings = new Dictionary<string, JsonElement>(profile.Settings);
+        var copy = profile.Clone();
         SetOrRemove("username", login.Username);
         SetOrRemove("domain", login.Domain);
-
-        return new ConnectionProfile
-        {
-            Id         = profile.Id,
-            ParentId   = profile.ParentId,
-            IsFolder   = profile.IsFolder,
-            Name       = profile.Name,
-            ProtocolId = profile.ProtocolId,
-            Host       = profile.Host,
-            Port       = profile.Port,
-            Credential = profile.Credential,
-            Settings   = settings,
-            Inherit    = profile.Inherit,
-            CreatedAt  = profile.CreatedAt,
-            UpdatedAt  = profile.UpdatedAt,
-        };
+        return copy;
 
         void SetOrRemove(string key, string? value)
         {
-            if (string.IsNullOrWhiteSpace(value)) settings.Remove(key);
-            else settings[key] = JsonSerializer.SerializeToElement(value);
+            if (string.IsNullOrWhiteSpace(value)) copy.Settings.Remove(key);
+            else copy.Settings[key] = JsonSerializer.SerializeToElement(value);
         }
     }
 
