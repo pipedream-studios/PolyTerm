@@ -82,9 +82,6 @@ internal sealed class InstalledThemes(string folder, ThemeBase baseColors, ILogg
         if (IsLinkOrReparsePoint(imageFolder) || IsLinkOrReparsePoint(file))
             throw new InvalidDataException("it is, or is in, a link, and links aren't followed");
         return file.OpenRead();
-
-        static bool IsLinkOrReparsePoint(FileSystemInfo info) =>
-            info.LinkTarget is not null || info.Attributes.HasFlag(FileAttributes.ReparsePoint);
     }
 
     /// <summary>Reads and checks the theme in a zip file, without installing it (issue #562). Never throws.</summary>
@@ -111,10 +108,14 @@ internal sealed class InstalledThemes(string folder, ThemeBase baseColors, ILogg
         {
             var path = Path.Combine(folder, theme.Id);
             var icons = Path.Combine(path, IconsFile);
+            // The images the theme names are the same ones if icons.json is, so those in the package are all to compare.
             return Same(Path.Combine(path, ThemeFile), package.ThemeFile, ThemeLoader.MaxFileBytes)
                 && (package.IconsFile is { } iconsFile
                     ? File.Exists(icons) && Same(icons, iconsFile, IconSetLoader.MaxFileBytes)
-                    : !File.Exists(icons));
+                    : !File.Exists(icons))
+                // One that is missing, or is a link, which the loader doesn't follow, isn't the same.
+                && package.Images.All(image => ImagePath(path, image.Key) is { } file && IsNotLink(file)
+                    && Same(file, image.Value, IconImageReader.MaxFileBytes));
         }
         catch (Exception ex)
         {
@@ -130,9 +131,14 @@ internal sealed class InstalledThemes(string folder, ThemeBase baseColors, ILogg
     }
 
     /// <summary>
-    /// Writes a theme that was accepted to its folder, in place of any that is there. Other files in the folder
-    /// are left alone. Throws if it can't be written.
+    /// Writes a theme that was accepted to its folder, in place of any that is there, with its images (issue #574)
+    /// in <c>icons/</c> and without any the old version had and this one doesn't. Other files in the folder are left
+    /// alone. Throws if it can't be written.
     /// </summary>
+    /// <remarks>
+    /// Every file is written beside its place first, and only when all of them are written does one go into
+    /// place, so a write that fails (a full disk, a file that is locked) leaves the old theme as it was.
+    /// </remarks>
     public void Install(ThemePackage package)
     {
         var id = package.Theme?.Id ?? throw new ArgumentException("The theme was refused.", nameof(package));
@@ -142,15 +148,70 @@ internal sealed class InstalledThemes(string folder, ThemeBase baseColors, ILogg
         Directory.CreateDirectory(path);
 
         var icons = Path.Combine(path, IconsFile);
-        if (package.IconsFile is { } iconsFile) Replace(icons, iconsFile);
-        Replace(Path.Combine(path, ThemeFile), package.ThemeFile);
+        // Read before anything is replaced: they are the names of the images that were installed with the old version.
+        var oldImages = File.Exists(icons) ? IconSetLoader.ImageNames(ReadOrEmpty(icons)) : [];
+
+        var imageFolder = Path.Combine(path, IconImageReader.Folder.TrimEnd('/'));
+        var staged = new List<(string Temporary, string Target)>();
+        try
+        {
+            if (package.Images.Count > 0)
+            {
+                // A link here would send the images wherever it points. The loader doesn't follow it either.
+                if (IsLink(imageFolder)) Directory.Delete(imageFolder);
+                Directory.CreateDirectory(imageFolder);
+                foreach (var (name, contents) in package.Images)
+                    staged.Add((Stage(ImagePath(path, name)!, contents), ImagePath(path, name)!));
+            }
+            if (package.IconsFile is { } iconsFile) staged.Add((Stage(icons, iconsFile), icons));
+            var theme = Path.Combine(path, ThemeFile);
+            staged.Add((Stage(theme, package.ThemeFile), theme));
+        }
+        catch
+        {
+            foreach (var (temporary, _) in staged) TryDelete(temporary);
+            throw;
+        }
+
+        // The images first and theme.json last: a theme is only there once its file is.
+        var finished = 0;
+        try
+        {
+            foreach (var (temporary, target) in staged)
+            {
+                File.Move(temporary, target, overwrite: true);
+                finished++;
+            }
+        }
+        catch
+        {
+            foreach (var (temporary, _) in staged.Skip(finished)) TryDelete(temporary);
+            throw;
+        }
+
         if (package.IconsFile is null) File.Delete(icons);
+        // Compared ignoring case, because macOS and Windows would take "Ssh.png" and "ssh.png" for one file, and
+        // deleting the old one would delete the new.
+        foreach (var stale in oldImages.Where(old => !package.Images.Keys.Contains(old, StringComparer.OrdinalIgnoreCase)))
+        {
+            try
+            {
+                DeleteImage(path, stale);
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                // The theme is installed whole; this is only an old file that stays.
+                logger.LogWarning("Theme {Id}: the old image {Image} couldn't be deleted: {Reason}", id, stale, ex.Message);
+            }
+        }
+        DeleteIfEmpty(imageFolder);
         logger.LogInformation("Theme {Id} was installed.", id);
     }
 
     /// <summary>
-    /// Deletes an installed theme's files, and its folder unless something else is in it. Throws if they can't
-    /// be deleted.
+    /// Deletes an installed theme's files, with the images its <c>icons.json</c> names and then its
+    /// <c>icons/</c> folder if nothing else is in it (issue #574), and its own folder unless something else is in it.
+    /// Throws if they can't be deleted.
     /// </summary>
     public void Delete(string id)
     {
@@ -161,8 +222,12 @@ internal sealed class InstalledThemes(string folder, ThemeBase baseColors, ILogg
         }
         else if (Directory.Exists(path))
         {
+            var icons = Path.Combine(path, IconsFile);
+            // theme.json goes last, so that a theme that couldn't be removed is still listed to try again.
+            if (File.Exists(icons)) foreach (var image in IconSetLoader.ImageNames(ReadOrEmpty(icons))) DeleteImage(path, image);
+            File.Delete(icons);
+            DeleteIfEmpty(Path.Combine(path, IconImageReader.Folder.TrimEnd('/')));
             File.Delete(Path.Combine(path, ThemeFile));
-            File.Delete(Path.Combine(path, IconsFile));
             if (!Directory.EnumerateFileSystemEntries(path).Any()) Directory.Delete(path);
         }
         logger.LogInformation("Theme {Id} was removed.", id);
@@ -173,12 +238,77 @@ internal sealed class InstalledThemes(string folder, ThemeBase baseColors, ILogg
 
     private static bool IsLink(string path) => new DirectoryInfo(path) is { Exists: true, LinkTarget: not null };
 
-    /// <summary>Writes beside the file and then swaps, so that a failed write can't leave half a file.</summary>
-    private static void Replace(string path, ReadOnlyMemory<byte> contents)
+    private static bool IsLinkOrReparsePoint(FileSystemInfo info) =>
+        info.LinkTarget is not null || info.Attributes.HasFlag(FileAttributes.ReparsePoint);
+
+    /// <summary>Whether the image file at <paramref name="file"/> is there and is a plain one, in a folder that is too.</summary>
+    private static bool IsNotLink(string file) =>
+        new FileInfo(file) is { Exists: true } info && !IsLinkOrReparsePoint(info)
+        && info.Directory is { } imageFolder && !IsLinkOrReparsePoint(imageFolder);
+
+    /// <summary>Where the image <paramref name="name"/> (<c>icons/new.png</c>) of the theme in <paramref name="themeFolder"/> is, or null if the name isn't one a theme can have.</summary>
+    private static string? ImagePath(string themeFolder, string name) =>
+        IconImageReader.WhyNotAName(name) is null
+            ? Path.Combine(themeFolder, IconImageReader.Folder.TrimEnd('/'), name[IconImageReader.Folder.Length..])
+            : null;
+
+    /// <summary>Deletes the image <paramref name="name"/> if it is there. A link is not followed into, and one in the place of the file is deleted, not what it points at.</summary>
+    private static void DeleteImage(string themeFolder, string name)
+    {
+        if (ImagePath(themeFolder, name) is not { } file) return;
+        var imageFolder = new DirectoryInfo(Path.GetDirectoryName(file)!);
+        if (!imageFolder.Exists || IsLinkOrReparsePoint(imageFolder)) return;
+        File.Delete(file);
+    }
+
+    private static void DeleteIfEmpty(string directory)
+    {
+        if (Directory.Exists(directory) && !IsLink(directory) && !Directory.EnumerateFileSystemEntries(directory).Any())
+            Directory.Delete(directory);
+    }
+
+    private static ReadOnlyMemory<byte> ReadOrEmpty(string file)
+    {
+        try
+        {
+            using var stream = File.OpenRead(file);
+            return DataFile.ReadCapped(stream, IconSetLoader.MaxFileBytes);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException)
+        {
+            return default;
+        }
+    }
+
+    /// <summary>Writes <paramref name="contents"/> beside <paramref name="path"/> and returns where. It is moved into place by the caller.</summary>
+    private static string Stage(string path, ReadOnlyMemory<byte> contents)
     {
         var temporary = path + ".tmp";
-        File.WriteAllBytes(temporary, contents.Span);
-        File.Move(temporary, path, overwrite: true);
+        // Not written through whatever is there, such as a link left by something that was cut short.
+        File.Delete(temporary);
+        try
+        {
+            using var stream = new FileStream(temporary, FileMode.CreateNew, FileAccess.Write);
+            stream.Write(contents.Span);
+        }
+        catch
+        {
+            TryDelete(temporary);
+            throw;
+        }
+        return temporary;
+    }
+
+    private static void TryDelete(string file)
+    {
+        try
+        {
+            File.Delete(file);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            // It was only a temporary file.
+        }
     }
 
     /// <summary>Why <paramref name="id"/> can't be an installed theme's ID, or null if it can.</summary>

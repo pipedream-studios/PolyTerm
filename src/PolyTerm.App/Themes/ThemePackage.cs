@@ -1,3 +1,4 @@
+using System.Collections.ObjectModel;
 using System.IO.Compression;
 using Microsoft.Extensions.Logging;
 using PolyTerm.App.Icons;
@@ -5,18 +6,28 @@ using PolyTerm.App.Icons;
 namespace PolyTerm.App.Themes;
 
 /// <summary>
-/// A theme read from a zip file (issue #562), checked but not installed yet. Only <c>theme.json</c> and the
-/// <c>icons.json</c> beside it are read, into memory and within the loader's limits. Nothing is extracted, so
-/// the names and paths in a zip can't decide where anything is written.
+/// A theme read from a zip file (issue #562), checked but not installed yet. Only <c>theme.json</c>, the
+/// <c>icons.json</c> beside it and the image files (issue #574) that <c>icons.json</c> names are read, into memory
+/// and within the loader's limits. Nothing is extracted, so the names and paths in a zip can't decide where
+/// anything is written.
 /// </summary>
 /// <param name="Theme">The theme, or null if it was refused. <see cref="Problems"/> then says why.</param>
 /// <param name="ThemeFile">The contents of its <c>theme.json</c>.</param>
 /// <param name="IconsFile">The contents of its <c>icons.json</c>, or null if it doesn't use one.</param>
+/// <param name="Images">
+/// The image files that were read and passed the loader's checks, by the name <c>icons.json</c> gives them
+/// (<c>icons/new.png</c>). Empty if the theme was refused, or has none.
+/// </param>
 /// <param name="Problems">What the loader refused, dropped or ignored, as sentences to show the user.</param>
 internal sealed record ThemePackage(
-    ThemeDefinition? Theme, ReadOnlyMemory<byte> ThemeFile, ReadOnlyMemory<byte>? IconsFile, IReadOnlyList<string> Problems)
+    ThemeDefinition? Theme, ReadOnlyMemory<byte> ThemeFile, ReadOnlyMemory<byte>? IconsFile,
+    IReadOnlyDictionary<string, ReadOnlyMemory<byte>> Images, IReadOnlyList<string> Problems)
 {
-    /// <summary>Far more than a theme needs, with room for files PolyTerm doesn't read, such as a screenshot.</summary>
+    /// <summary>
+    /// For importing one theme's zip: far more than a theme needs (its images are at most
+    /// <see cref="IconImageReader.MaxBytesPerSet"/>), with room for files PolyTerm doesn't read, such as a screenshot.
+    /// The themes repository's zip has its own, larger limit: <see cref="ThemeRepository.MaxZip"/>.
+    /// </summary>
     public const int MaxZipBytes = 16 * 1024 * 1024;
 
     /// <summary>Reads the theme in <paramref name="zip"/>. Never throws. UI thread only, as the loader is.</summary>
@@ -30,7 +41,7 @@ internal sealed record ThemePackage(
         try
         {
             using var archive = OpenZip(ReadZip(zip));
-            return Read(archive, FindTheme(archive), source, baseColors, problems);
+            return Read(Index(archive), FindTheme(archive), source, baseColors, problems);
         }
         catch (Exception ex)
         {
@@ -48,13 +59,14 @@ internal sealed record ThemePackage(
     {
         using var archive = OpenZip(zip);
         var packages = new List<ThemePackage>();
+        var index = Index(archive);
         foreach (var entry in archive.Entries)
         {
             if (entry.FullName.Split('/') is not [_, "themes", var folder, InstalledThemes.ThemeFile]) continue;
             var problems = new ProblemLogger(logger);
             try
             {
-                var package = Read(archive, entry, folder, baseColors, problems);
+                var package = Read(index, entry, folder, baseColors, problems);
                 // Folders are unique, so this also keeps two themes from having the same ID.
                 packages.Add(package.Theme is { } theme && theme.Id != folder
                     ? Refused(folder, $"its ID is \"{theme.Id}\", which isn't its folder's name", problems)
@@ -68,28 +80,49 @@ internal sealed record ThemePackage(
         return packages.Count > 0 ? packages : throw new InvalidDataException("it has no themes");
     }
 
-    private static ThemePackage Read(ZipArchive archive, ZipArchiveEntry themeEntry, string source, ThemeBase baseColors, ProblemLogger problems)
+    /// <summary>The entries by full name, so that finding a theme's files isn't a search of the whole zip each time. The first of a name wins.</summary>
+    private static Dictionary<string, ZipArchiveEntry> Index(ZipArchive archive)
+    {
+        var index = new Dictionary<string, ZipArchiveEntry>(StringComparer.Ordinal);
+        foreach (var entry in archive.Entries) index.TryAdd(entry.FullName, entry);
+        return index;
+    }
+
+    private static ThemePackage Read(
+        Dictionary<string, ZipArchiveEntry> index, ZipArchiveEntry themeEntry, string source,
+        ThemeBase baseColors, ProblemLogger problems)
     {
         var themeFile = Read(themeEntry, ThemeLoader.MaxFileBytes);
 
-        var iconsPath = themeEntry.FullName[..^InstalledThemes.ThemeFile.Length] + InstalledThemes.IconsFile;
+        var themeFolder = themeEntry.FullName[..^InstalledThemes.ThemeFile.Length];
         ReadOnlyMemory<byte>? iconsFile = null;
+        var images = new Dictionary<string, ReadOnlyMemory<byte>>(StringComparer.Ordinal);
         var theme = ThemeLoader.Load(AsStream(themeFile), source, () =>
         {
-            if (archive.Entries.FirstOrDefault(e => e.FullName == iconsPath) is not { } entry) return null;
+            if (!index.TryGetValue(themeFolder + InstalledThemes.IconsFile, out var entry)) return null;
             iconsFile = Read(entry, IconSetLoader.MaxFileBytes);
             return AsStream(iconsFile.Value);
-        }, IconLibrary.BuiltIn, baseColors, problems);
+        }, IconLibrary.BuiltIn, baseColors, problems, name =>
+        {
+            // Only a file the icon set names, and it has already checked that the name is a plain one in icons/.
+            // The check on the bytes is the icon set's: its reader is what calls this.
+            if (!index.TryGetValue(themeFolder + name, out var entry)) return null;
+            var contents = Read(entry, IconImageReader.MaxFileBytes);
+            images[name] = contents;
+            return AsStream(contents);
+        });
 
         if (theme is not null && InstalledThemes.WhyNotAnId(theme.Id) is { } reason)
             return Refused(source, $"its ID is \"{theme.Id}\", and {reason}", problems);
-        return new ThemePackage(theme, themeFile, iconsFile, problems.Problems);
+        return theme is null
+            ? new ThemePackage(null, themeFile, iconsFile, ReadOnlyDictionary<string, ReadOnlyMemory<byte>>.Empty, problems.Problems)
+            : new ThemePackage(theme, themeFile, iconsFile, images, problems.Problems);
     }
 
     private static ThemePackage Refused(string source, string reason, ProblemLogger problems)
     {
         problems.LogWarning("Theme {Source} was rejected: {Reason}", source, reason);
-        return new ThemePackage(null, default, null, problems.Problems);
+        return new ThemePackage(null, default, null, ReadOnlyDictionary<string, ReadOnlyMemory<byte>>.Empty, problems.Problems);
     }
 
     /// <summary>The one <c>theme.json</c>, at the top of the zip or in a folder there, which is how most tools zip a folder.</summary>
