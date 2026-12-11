@@ -219,8 +219,8 @@ A theme's own icons can be PNG or SVG files ([#573](https://github.com/pipedream
   Light, as the contrast checks do for `iconColors`. Open the theme on both variants, at the sizes you
   care about, before sharing it.
 - **Sharing.** A theme with an `icons/` folder can be [imported from a zip, installed from the themes
-  repository, updated and removed](#installed-themes) like any other. `tools/ThemeCheck` doesn't accept the
-  folder yet ([#575](https://github.com/pipedream-studios/PolyTerm/issues/575)).
+  repository, updated and removed](#installed-themes) like any other, and [`tools/ThemeCheck`](#checking-a-theme)
+  checks the folder.
 
 ### Contrast checks
 
@@ -273,8 +273,23 @@ stricter than the app:
 
 - Anything the app would refuse, drop or ignore is a problem, and so is an icon ID no built-in set has.
 - The [ID rules for installed themes](#installed-themes) apply.
-- `name` and `author` are required, and `license` has to be `MIT`.
-- The folder holds `theme.json` and, if the theme uses it, `icons.json`. No other files, and no links.
+- `name` and `author` are required.
+- **Licence.** `license` has to name licences the repository accepts: `MIT`, `ISC`, `BSD-2-Clause`,
+  `BSD-3-Clause`, `Apache-2.0`, `CC0-1.0` or `CC-BY-4.0`, alone or joined by `AND` or `OR`, such as
+  `MIT AND CC-BY-4.0` (no brackets, and no `WITH`). The folder needs a `LICENSE.txt` beside `theme.json`: UTF-8
+  text of at most 64 KiB, with no control or invisible formatting characters. It should be the licence's text
+  and the copyright notices of everything in the theme, such as icons from another pack. The check can't read
+  it for you.
+- **Files.** The folder holds `theme.json`, `LICENSE.txt` and, if the theme uses them, `icons.json` and an
+  `icons/` folder. No other files, and no links.
+- **Images.** The `icons/` folder holds plain files only, every one of them named by an icon in `icons.json`:
+  an image nothing uses is a problem, and so is a folder or a link in it. Anything the app would refuse is
+  reported with the app's reason, as are SVG files it can't draw. A PNG has to decode too: the app only reads a
+  PNG's header when it loads a theme, and a file that passes that but is damaged shows the fallback icon
+  without a word. The check reads every part of the file and that its pixels unpack to the size it says.
+- **Size.** The themes in a folder have to take no more than 20 MiB together, counting every file. PolyTerm
+  refuses a download of the repository over 32 MiB, and then Browse stops working for everyone, so there is
+  room to spare.
 - In a folder of themes, each name is used once, and a built-in theme's name isn't used.
 
 Without the SDK, importing a zip of the theme in **Manage Themes…** shows what the app makes of it.
