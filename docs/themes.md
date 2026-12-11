@@ -44,6 +44,10 @@ restart.
 [PolyTerm-Themes](https://github.com/pipedream-studios/PolyTerm-Themes), with a strip of each variant's
 main colours: window, toolbar, dividers, accent and secondary text.
 
+- **Licence** opens the theme's licence text, which can be read before the theme is installed. It is only
+  there for a theme with a [`LICENSE.txt`](#the-licence-file). The Installed tab has the same button for
+  installed themes. The text is plain: it can be selected and copied, and nothing in it is a link.
+
 - Opening the tab downloads the repository's zip from GitHub. PolyTerm doesn't contact GitHub for themes
   at any other time. The download is kept in memory until the window closes. It is limited to 32 MiB, and
   fails if no data arrives for 30 seconds or if it takes longer than 5 minutes in all, so a slow connection
@@ -51,24 +55,26 @@ main colours: window, toolbar, dividers, accent and secondary text.
   what the repository's themes have to fit in together.
 - **Install** doesn't switch to the theme. The button then becomes **Use**.
 - **Update…** is offered when the installed theme's files differ from the repository's, images included, and
-  asks before replacing them. Files are compared, not versions, so it is also offered for a theme you have
-  changed yourself. Nothing updates by itself.
+  asks before replacing them. Files are compared, not versions (`LICENSE.txt` too), so it is also offered
+  for a theme you have changed yourself. Nothing updates by itself.
 - A theme this version can't use isn't listed. The tab says how many there are, and the log says why.
 
 **Import from Zip…** takes a zip of up to 16 MiB with one theme in it. `theme.json` is at the top of the
-zip or in a folder there, with any `icons.json` beside it. Only those two files, and the image files in
-`icons/` that `icons.json` names, are read: a screenshot or any other file in the zip is ignored, and
+zip or in a folder there, with any `icons.json` and `LICENSE.txt` beside it. Only those three files, and the
+image files in `icons/` that `icons.json` names, are read: a screenshot or any other file in the zip is ignored, and
 nothing is extracted by the names in the zip. The window says why a theme was refused, or what in it was
 dropped or ignored, which is a way to check a theme while writing it: an image that is missing, too big or
-not a PNG is named, with the reason, and the theme gets the `classic` icons. A theme with the same ID is
+not a PNG is named, with the reason, and the theme gets the `classic` icons. A `LICENSE.txt` that can't be
+shown is named in the same way, and the theme is imported without it. A theme with the same ID is
 only replaced after asking, and importing doesn't switch to the theme, unless it replaces the one in use.
 
 **Installing over a theme** writes every file beside its place first, and only then puts them in place, so
 that a disk that fills up or a file that is locked leaves the old theme as it was. Images the old version
-had and the new one doesn't are deleted, and the `icons/` folder with them if nothing else is in it. Files
+had and the new one doesn't are deleted, and the `icons/` folder with them if nothing else is in it. A
+`LICENSE.txt` the new version doesn't have is deleted too, because it belonged to the old one. Other files
 you put in the theme's folder are left alone.
 
-**Removing** deletes the theme's `theme.json` and `icons.json`, the images `icons.json` names, the
+**Removing** deletes the theme's `theme.json`, `icons.json` and `LICENSE.txt`, the images `icons.json` names, the
 `icons/` folder if nothing else is in it, and the theme's folder if nothing else is in it. If the theme is
 in use, PolyTerm goes back to the default one. A theme folder that is a link only loses the link, and
 nothing is deleted through a link in `icons/`. If `icons.json` can't be read, the images it would have
@@ -95,8 +101,9 @@ picks a theme.
 
 ## Format v1
 
-A theme is a folder: `theme.json`, and optionally the theme's own `icons.json`, with PNG or SVG files for its
-icons in an `icons/` folder beside it ([images](icon-sets.md#images)). The built-in ones are
+A theme is a folder: `theme.json`, optionally a [`LICENSE.txt`](#the-licence-file), and optionally the theme's
+own `icons.json`, with PNG or SVG files for its icons in an `icons/` folder beside it
+([images](icon-sets.md#images)). The built-in ones are
 in `src/PolyTerm.App/Assets/Themes/`. A theme is data only. No XAML is ever loaded.
 
 ```json
@@ -122,7 +129,7 @@ in `src/PolyTerm.App/Assets/Themes/`. A theme is data only. No XAML is ever load
 | `id` | Yes | The theme's ID, which the settings store |
 | `name` | No | Display name; the ID if left out |
 | `author` | No | Who made the theme |
-| `license` | No | The theme's licence, such as `MIT` |
+| `license` | No | The theme's licence as an [SPDX](https://spdx.org/licenses/) expression, such as `MIT` or `MIT AND ISC`. It is shown in the theme's details line. The text is the [`LICENSE.txt`](#the-licence-file) |
 | `description` | No | A sentence or two about the theme |
 | `icons` | No | A built-in icon set's ID, or `"./icons.json"` for the theme's own ([format](icon-sets.md)). `classic` if left out |
 | `fonts.ui` | No | The UI's font, for both variants ([below](#fonts)) |
@@ -236,6 +243,24 @@ used instead.
 The checks only look at what a theme sets. PolyTerm's own colours are held to them by a test
 (`ThemeTokenContrastTests`): the text colours in Light, and the icon colours in Dark and Light. Dark's
 text colours aren't yet: its error text is just under 4.5:1 on its banner.
+
+### The licence file
+
+A theme can carry its own licence text in `LICENSE.txt`, beside `theme.json`. It is for what the theme is
+made of, such as icons or colours published under another open licence, and the `license` field names it. The
+app doesn't need it: a theme without one loads as before, and the themes repository asks for one
+([below](#checking-a-theme)).
+
+- **The name is fixed:** `LICENSE.txt`, spelt that way. No other file is looked at, so a zip or a folder can't
+  use the name to point elsewhere.
+- **Plain UTF-8 text** of at most 64 KiB, which isn't only white space. Line breaks and tabs are the only
+  control characters allowed, and nothing that doesn't show (a direction override, a zero-width space), so that
+  nothing can be hidden in what people read. A byte order mark at the start is dropped.
+- **A file that doesn't meet that is left out,** with the reason, and costs the theme nothing: it is named as a
+  problem when importing, and the theme has no **Licence** button in Browse.
+- **Shown as text.** **Licence** in Manage Themes opens it in a window where it can be selected and copied.
+  Nothing in it is a link. An installed theme's file is read each time the button is used, and a link in its
+  place isn't followed.
 
 ### Broken themes and limits
 

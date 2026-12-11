@@ -108,8 +108,14 @@ internal sealed class InstalledThemes(string folder, ThemeBase baseColors, ILogg
         {
             var path = Path.Combine(folder, theme.Id);
             var icons = Path.Combine(path, IconsFile);
+            var license = Path.Combine(path, ThemeLicense.FileName);
             // The images the theme names are the same ones if icons.json is, so those in the package are all to compare.
             return Same(Path.Combine(path, ThemeFile), package.ThemeFile, ThemeLoader.MaxFileBytes)
+                // A licence the package doesn't have, because it has none or couldn't use it, isn't one to keep.
+                && (package.LicenseFile is { } licenseFile
+                    ? new FileInfo(license) is { Exists: true } info && !IsLinkOrReparsePoint(info)
+                        && Same(license, licenseFile, ThemeLicense.MaxBytes)
+                    : !File.Exists(license))
                 && (package.IconsFile is { } iconsFile
                     ? File.Exists(icons) && Same(icons, iconsFile, IconSetLoader.MaxFileBytes)
                     : !File.Exists(icons))
@@ -130,10 +136,48 @@ internal sealed class InstalledThemes(string folder, ThemeBase baseColors, ILogg
         }
     }
 
+    /// <summary>Whether the installed theme <paramref name="id"/> has a <c>LICENSE.txt</c>, which may still be one that can't be shown. Never throws.</summary>
+    public bool HasLicense(string id)
+    {
+        try
+        {
+            return WhyNotAnId(id) is null && File.Exists(Path.Combine(folder, id, ThemeLicense.FileName));
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            return false;
+        }
+    }
+
+    /// <summary>
+    /// The licence text of the installed theme <paramref name="id"/> (issue #576), read from its folder each time.
+    /// <c>Problem</c> says why there is no <c>Text</c> when there is a file that can't be shown, and both are null
+    /// if there is no file. A link isn't followed. Never throws.
+    /// </summary>
+    public (string? Text, string? Problem) ReadLicense(string id)
+    {
+        if (!HasLicense(id)) return (null, null);
+        try
+        {
+            var file = new FileInfo(Path.Combine(folder, id, ThemeLicense.FileName));
+            if (IsLinkOrReparsePoint(file) || file.Directory is { } themeFolder && IsLinkOrReparsePoint(themeFolder))
+                return (null, $"{ThemeLicense.FileName} is, or is in, a link, and links aren't followed");
+            using var stream = file.OpenRead();
+            var (text, why) = ThemeLicense.Check(DataFile.ReadCapped(stream, ThemeLicense.MaxBytes).Span);
+            return (text, why is null ? null : $"{ThemeLicense.FileName} {why}");
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException)
+        {
+            logger.LogWarning("Installed theme {Source}: its licence couldn't be read: {Reason}", id, ex.Message);
+            return (null, $"{ThemeLicense.FileName} can't be read: {ex.Message}");
+        }
+    }
+
     /// <summary>
     /// Writes a theme that was accepted to its folder, in place of any that is there, with its images (issue #574)
-    /// in <c>icons/</c> and without any the old version had and this one doesn't. Other files in the folder are left
-    /// alone. Throws if it can't be written.
+    /// in <c>icons/</c> and without any the old version had and this one doesn't, and its <c>LICENSE.txt</c>
+    /// (issue #576), which an old version's is not kept for. Other files in the folder are left alone. Throws if
+    /// it can't be written.
     /// </summary>
     /// <remarks>
     /// Every file is written beside its place first, and only when all of them are written does one go into
@@ -148,6 +192,7 @@ internal sealed class InstalledThemes(string folder, ThemeBase baseColors, ILogg
         Directory.CreateDirectory(path);
 
         var icons = Path.Combine(path, IconsFile);
+        var license = Path.Combine(path, ThemeLicense.FileName);
         // Read before anything is replaced: they are the names of the images that were installed with the old version.
         var oldImages = File.Exists(icons) ? IconSetLoader.ImageNames(ReadOrEmpty(icons)) : [];
 
@@ -164,6 +209,7 @@ internal sealed class InstalledThemes(string folder, ThemeBase baseColors, ILogg
                     staged.Add((Stage(ImagePath(path, name)!, contents), ImagePath(path, name)!));
             }
             if (package.IconsFile is { } iconsFile) staged.Add((Stage(icons, iconsFile), icons));
+            if (package.LicenseFile is { } licenseFile) staged.Add((Stage(license, licenseFile), license));
             var theme = Path.Combine(path, ThemeFile);
             staged.Add((Stage(theme, package.ThemeFile), theme));
         }
@@ -190,6 +236,8 @@ internal sealed class InstalledThemes(string folder, ThemeBase baseColors, ILogg
         }
 
         if (package.IconsFile is null) File.Delete(icons);
+        // The old version's licence is no longer this theme's.
+        if (package.LicenseFile is null) File.Delete(license);
         // Compared ignoring case, because macOS and Windows would take "Ssh.png" and "ssh.png" for one file, and
         // deleting the old one would delete the new.
         foreach (var stale in oldImages.Where(old => !package.Images.Keys.Contains(old, StringComparer.OrdinalIgnoreCase)))
@@ -209,7 +257,7 @@ internal sealed class InstalledThemes(string folder, ThemeBase baseColors, ILogg
     }
 
     /// <summary>
-    /// Deletes an installed theme's files, with the images its <c>icons.json</c> names and then its
+    /// Deletes an installed theme's files, with its <c>LICENSE.txt</c> (issue #576), the images its <c>icons.json</c> names and then its
     /// <c>icons/</c> folder if nothing else is in it (issue #574), and its own folder unless something else is in it.
     /// Throws if they can't be deleted.
     /// </summary>
@@ -226,6 +274,7 @@ internal sealed class InstalledThemes(string folder, ThemeBase baseColors, ILogg
             // theme.json goes last, so that a theme that couldn't be removed is still listed to try again.
             if (File.Exists(icons)) foreach (var image in IconSetLoader.ImageNames(ReadOrEmpty(icons))) DeleteImage(path, image);
             File.Delete(icons);
+            File.Delete(Path.Combine(path, ThemeLicense.FileName));
             DeleteIfEmpty(Path.Combine(path, IconImageReader.Folder.TrimEnd('/')));
             File.Delete(Path.Combine(path, ThemeFile));
             if (!Directory.EnumerateFileSystemEntries(path).Any()) Directory.Delete(path);

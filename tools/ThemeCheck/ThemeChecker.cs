@@ -14,11 +14,8 @@ namespace PolyTerm.ThemeCheck;
 /// </summary>
 internal static class ThemeChecker
 {
-    /// <summary>Each theme's licence text, beside its <c>theme.json</c> (issue #576).</summary>
-    public const string LicenseFile = "LICENSE.txt";
-
-    /// <summary>The most the licence file may be, in bytes.</summary>
-    public const int MaxLicenseBytes = 64 * 1024;
+    /// <summary>Each theme's licence text, beside its <c>theme.json</c> (issue #576). The app shows it, and has the same rules for it.</summary>
+    public const string LicenseFile = ThemeLicense.FileName;
 
     /// <summary>
     /// The most all the themes may take together, in bytes. The repository's zip holds them as they are (images
@@ -145,22 +142,9 @@ internal static class ThemeChecker
     {
         if (!File.Exists(file)) return [$"It needs a {LicenseFile} with the licence its \"license\" names."];
         var length = new FileInfo(file).Length;
-        if (length > MaxLicenseBytes) return [$"{LicenseFile} is {length} bytes, and the most is {MaxLicenseBytes}."];
-
-        string text;
-        try
-        {
-            text = new UTF8Encoding(encoderShouldEmitUTF8Identifier: false, throwOnInvalidBytes: true).GetString(File.ReadAllBytes(file));
-        }
-        catch (DecoderFallbackException)
-        {
-            return [$"{LicenseFile} isn't UTF-8 text."];
-        }
-        if (text.All(char.IsWhiteSpace)) return [$"{LicenseFile} is empty."];
-        // Anything that isn't a line break or tab, and doesn't show, could hide something in what people read.
-        return text.Any(c => (char.IsControl(c) && c is not ('\n' or '\r' or '\t')) || char.GetUnicodeCategory(c) == UnicodeCategory.Format)
-            ? [$"{LicenseFile} has a control or invisible formatting character in it (a byte order mark counts: save it as UTF-8 without one)."]
-            : [];
+        if (length > ThemeLicense.MaxBytes) return [$"{LicenseFile} is {length} bytes, and the most is {ThemeLicense.MaxBytes}."];
+        // Read as it is, so that a byte order mark is seen.
+        return ThemeLicense.Check(File.ReadAllBytes(file)).Why is { } why ? [$"{LicenseFile} {why}."] : [];
     }
 
     /// <summary>The image files <c>icons.json</c> names, or none if it can't be read.</summary>

@@ -1,0 +1,21 @@
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        x:Class="PolyTerm.App.Views.LicenseWindow"
+        Title="Licence"
+        Width="620" Height="500"
+        MinWidth="360" MinHeight="240"
+        CanResize="True"
+        ShowInTaskbar="False"
+        WindowStartupLocation="CenterOwner">
+
+  <DockPanel Margin="16">
+    <Button DockPanel.Dock="Bottom" Content="Close" Width="90" Margin="0,12,0,0" HorizontalAlignment="Right"
+            Click="Close_Click" IsCancel="True" IsDefault="True" />
+    <!-- Plain text that can be selected and copied. Nothing in it is a link. -->
+    <ScrollViewer HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto">
+      <SelectableTextBlock x:Name="LicenseText" TextWrapping="Wrap" FontSize="12"
+                           FontFamily="Consolas,Menlo,monospace"
+                           AutomationProperties.Name="Licence text" />
+    </ScrollViewer>
+  </DockPanel>
+</Window>
