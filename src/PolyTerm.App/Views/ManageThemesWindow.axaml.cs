@@ -4,6 +4,7 @@ using Avalonia.Media;
 using Avalonia.Media.Immutable;
 using Avalonia.Platform.Storage;
 using CommunityToolkit.Mvvm.ComponentModel;
+using PolyTerm.App.Icons;
 using PolyTerm.App.Themes;
 
 namespace PolyTerm.App.Views;
@@ -165,8 +166,14 @@ public sealed partial class ManageThemesWindow : Window
         var row = _rows.Find(r => r.Id == theme.Id);
         ThemeList.SelectedItem = row;
         if (row is not null) ThemeList.ScrollIntoView(row);
-        if (package.Problems.Count == 0) ShowResult(null, $"\"{theme.Name}\" was {done}.", []);
-        else ShowResult("warning", $"\"{theme.Name}\" was {done}, but not everything in it can be used:", package.Problems);
+
+        var problems = package.Problems;
+        // An SVG file is only read when its set is used, so this is where its author is told about a bad one (issue #574).
+        // It isn't done for the Browse list, which would read every theme's files. What is read is kept for the first use.
+        if (theme.Icons?.ReadSvgs() is { } why)
+            problems = [.. problems, $"Icon set {theme.Icons.Id} can't be used, so the {IconLibrary.DefaultSetId} icons are used instead: {why}"];
+        if (problems.Count == 0) ShowResult(null, $"\"{theme.Name}\" was {done}.", []);
+        else ShowResult("warning", $"\"{theme.Name}\" was {done}, but not everything in it can be used:", problems);
         return true;
     }
 

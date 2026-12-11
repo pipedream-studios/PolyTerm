@@ -51,6 +51,50 @@ internal static class IconSetLoader
         }
     }
 
+    /// <summary>
+    /// The names of the image files an icon set's JSON asks for (<c>icons/new.png</c>), without opening any of them
+    /// (issue #574): what removing or replacing an installed theme needs to know to clean up after it. Only names the
+    /// loader would accept are returned, so none can point outside the <c>icons/</c> folder. A file that can't be
+    /// read as JSON names nothing. Never throws.
+    /// </summary>
+    public static IReadOnlyList<string> ImageNames(ReadOnlyMemory<byte> json)
+    {
+        var names = new List<string>();
+        try
+        {
+            using var document = JsonDocument.Parse(json, new JsonDocumentOptions { MaxDepth = 8 });
+            if (document.RootElement is not { ValueKind: JsonValueKind.Object } root
+                || !root.TryGetProperty("icons", out var icons) || icons.ValueKind != JsonValueKind.Object)
+                return names;
+            foreach (var icon in icons.EnumerateObject())
+            {
+                if (icon.Value.ValueKind != JsonValueKind.Object || !icon.Value.TryGetProperty("image", out var image)) continue;
+                if (image.ValueKind == JsonValueKind.Object)
+                {
+                    Add(image, "dark");
+                    Add(image, "light");
+                }
+                else
+                {
+                    Add(image);
+                }
+            }
+        }
+        catch (Exception)
+        {
+            // Not JSON, or too deep: it names nothing.
+        }
+        return names;
+
+        void Add(JsonElement element, string? property = null)
+        {
+            if (property is not null && !element.TryGetProperty(property, out element)) return;
+            if (element.ValueKind == JsonValueKind.String && element.GetString() is { } name
+                && IconImageReader.WhyNotAName(name) is null && !names.Contains(name, StringComparer.Ordinal))
+                names.Add(name);
+        }
+    }
+
     private static IconSet Read(JsonElement root, IconImageReader images)
     {
         if (root.ValueKind != JsonValueKind.Object) throw Reject("it isn't a JSON object");

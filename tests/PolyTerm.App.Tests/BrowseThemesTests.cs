@@ -46,16 +46,20 @@ public sealed class BrowseThemesTests : IDisposable
         ThemeTestHost.Theme(dark: $$""" "colors": { "Fluent.ChromeBackground": "{{chrome}}" } """, id: id, icons: icons);
 
     /// <summary>A zip laid out as GitHub's, with the paths given from the repository's top folder.</summary>
-    private static byte[] Repository(params (string Path, string Text)[] files)
+    private static byte[] Repository(params (string Path, string Text)[] files) =>
+        Repository([.. files.Select(file => (file.Path, Encoding.UTF8.GetBytes(file.Text)))]);
+
+    /// <summary>The same, for files that aren't text, such as images.</summary>
+    private static byte[] Repository((string Path, byte[] Bytes)[] files)
     {
         using var stream = new MemoryStream();
         using (var archive = new ZipArchive(stream, ZipArchiveMode.Create, leaveOpen: true))
         {
             archive.CreateEntry("PolyTerm-Themes-main/");
-            foreach (var (path, text) in files)
+            foreach (var (path, bytes) in files)
             {
                 using var entry = archive.CreateEntry("PolyTerm-Themes-main/" + path).Open();
-                entry.Write(Encoding.UTF8.GetBytes(text));
+                entry.Write(bytes);
             }
         }
         return stream.ToArray();
@@ -185,6 +189,47 @@ public sealed class BrowseThemesTests : IDisposable
         _installed.Matches(row.Package).Should().BeTrue();
         _manager.Current.Should().BeSameAs(row.Theme, "the theme in use shows its new colours at once");
         Offers(row).Should().Be("In use");
+        window.Close();
+    }
+
+    private const string ImageIcons = """{ "formatVersion": 1, "id": "own", "icons": { "tree.folder": { "image": "icons/folder.png" } } }""";
+
+    /// <summary>The start of a PNG file, which is all the loader reads, then 8 bytes of <paramref name="fill"/>.</summary>
+    private static byte[] Png(byte fill)
+    {
+        var bytes = new byte[41];
+        byte[] start = [0x89, (byte)'P', (byte)'N', (byte)'G', 0x0D, 0x0A, 0x1A, 0x0A, 0, 0, 0, 13, (byte)'I', (byte)'H', (byte)'D', (byte)'R', 0, 0, 0, 16, 0, 0, 0, 16];
+        start.CopyTo(bytes, 0);
+        Array.Fill(bytes, fill, 33, 8);
+        return bytes;
+    }
+
+    private static byte[] WithImage(byte fill) => Repository(
+        [("themes/a/theme.json", Encoding.UTF8.GetBytes(Theme("a", "./icons.json"))),
+         ("themes/a/icons.json", Encoding.UTF8.GetBytes(ImageIcons)), ("themes/a/icons/folder.png", Png(fill))]);
+
+    [AvaloniaFact]
+    public async Task ATheme_WhereOnlyAnImageChanged_IsOfferedAnUpdate_ThatReplacesTheImageAtOnce()
+    {
+        var old = _installed.ReadRepository(WithImage(1)).Single();
+        old.Problems.Should().BeEmpty();
+        _installed.Install(old);
+        _manager.Add(old.Theme!);
+        var window = OpenBrowse(WithImage(2));
+        var row = Rows(window).Single();
+        Offers(row).Should().Be("Update, Use");
+        _installed.Matches(old).Should().BeTrue();
+
+        await window.InstallAsync(row);
+
+        _asked.Should().Equal("Update Theme");
+        File.ReadAllBytes(Path.Combine(_root, "a", "icons", "folder.png")).Should().Equal(Png(2));
+        Offers(row).Should().Be("Use");
+        _installed.Load().Should().ContainSingle().Which.Icons!.Icons["tree.folder"].Image!.Dark.Name.Should().Be("icons/folder.png");
+        _manager.Find("a").Should().BeSameAs(row.Theme);
+
+        await window.RemoveAsync(window.FindControl<ListBox>("ThemeList")!.Items.Cast<ThemeRow>().Single(r => r.Id == "a"));
+        Directory.Exists(Path.Combine(_root, "a")).Should().BeFalse("no theme folder or icons folder is left");
         window.Close();
     }
 
@@ -320,15 +365,18 @@ public sealed class BrowseThemesTests : IDisposable
     [AvaloniaFact]
     public async Task TheDownload_SaysWhyItFailed()
     {
-        async Task Fails(string reason, Func<HttpRequestMessage, CancellationToken, Task<HttpResponseMessage>> send, TimeSpan? limit = null)
+        async Task Fails(string reason, Func<HttpRequestMessage, CancellationToken, Task<HttpResponseMessage>> send,
+            TimeSpan? stall = null, TimeSpan? total = null)
         {
-            var download = () => ThemeRepository.DownloadAsync(CancellationToken.None, new Handler(send), limit);
+            var download = () => ThemeRepository.DownloadAsync(CancellationToken.None, new Handler(send), stall, total);
             (await download.Should().ThrowAsync<ThemeDownloadException>()).Which.Message.Should().Contain(reason);
         }
 
         await Fails("couldn't be reached", (_, _) => throw new HttpRequestException("No such host"));
         await Fails("(503)", (_, _) => Task.FromResult(new HttpResponseMessage(HttpStatusCode.ServiceUnavailable)));
-        await Fails("16 MiB", (_, _) => Answer(new ByteArrayContent(new byte[ThemePackage.MaxZipBytes + 1])));
+        // The size is known at once, or it is only found out as the bytes come.
+        await Fails("32 MiB", (_, _) => Answer(new ByteArrayContent(new byte[ThemeRepository.MaxZip + 1])));
+        await Fails("32 MiB", (_, _) => Answer(new StreamContent(new Zeros())));
         await Fails("too long", async (_, cancel) =>
         {
             await Task.Delay(Timeout.Infinite, cancel);
@@ -336,6 +384,22 @@ public sealed class BrowseThemesTests : IDisposable
         }, TimeSpan.FromMilliseconds(50));
         // The answer starts in time, but its body never ends.
         await Fails("too long", (_, _) => Answer(new StreamContent(new EndlessWait())), TimeSpan.FromMilliseconds(50));
+    }
+
+    [AvaloniaFact]
+    public async Task ASlowDownload_FinishesWhileDataKeepsComing_ButNotForEver()
+    {
+        // 8 pieces, 40 ms apart: 320 ms in all, with the stall limit at 200 ms.
+        byte[] zip = [1, 2, 3, 4, 5, 6, 7, 8];
+        var slow = await ThemeRepository.DownloadAsync(CancellationToken.None,
+            new Handler((_, _) => Answer(new StreamContent(new Trickle(zip, TimeSpan.FromMilliseconds(40))))),
+            stallLimit: TimeSpan.FromMilliseconds(200));
+        slow.Should().Equal(zip);
+
+        var download = () => ThemeRepository.DownloadAsync(CancellationToken.None,
+            new Handler((_, _) => Answer(new StreamContent(new Trickle(zip, TimeSpan.FromMilliseconds(40))))),
+            stallLimit: TimeSpan.FromMilliseconds(200), timeLimit: TimeSpan.FromMilliseconds(100));
+        (await download.Should().ThrowAsync<ThemeDownloadException>()).Which.Message.Should().Be("The download took too long.");
     }
 
     [AvaloniaFact]
@@ -359,6 +423,31 @@ public sealed class BrowseThemesTests : IDisposable
     {
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken) =>
             send(request, cancellationToken);
+    }
+
+    /// <summary>As many zero bytes as are asked for, for ever, and not seekable, so that the size isn't known until it is read.</summary>
+    private sealed class Zeros : Stream
+    {
+        public override bool CanRead => true;
+        public override bool CanSeek => false;
+        public override bool CanWrite => false;
+        public override long Length => throw new NotSupportedException();
+        public override long Position { get => throw new NotSupportedException(); set => throw new NotSupportedException(); }
+        public override void Flush() { }
+        public override int Read(byte[] buffer, int offset, int count) { Array.Clear(buffer, offset, count); return count; }
+        public override long Seek(long offset, SeekOrigin origin) => throw new NotSupportedException();
+        public override void SetLength(long value) => throw new NotSupportedException();
+        public override void Write(byte[] buffer, int offset, int count) => throw new NotSupportedException();
+    }
+
+    /// <summary>One byte at a time, with a wait before each.</summary>
+    private sealed class Trickle(byte[] bytes, TimeSpan every) : MemoryStream(bytes)
+    {
+        public override async ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken cancellationToken = default)
+        {
+            await Task.Delay(every, cancellationToken);
+            return await base.ReadAsync(buffer[..Math.Min(1, buffer.Length)], cancellationToken);
+        }
     }
 
     private sealed class EndlessWait : MemoryStream

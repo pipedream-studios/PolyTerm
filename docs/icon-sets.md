@@ -115,11 +115,9 @@ have any.
   the theme in use. An SVG's bytes are kept the same way and are read, on first use, for the theme in
   use (a normal set takes about a millisecond, and the largest allowed about 60 ms); what is kept
   after that is its small drawing tree.
-- **Not yet.** A theme with images can't yet be imported from a zip or installed from the themes
-  repository, and the theme checker doesn't accept the folder
-  ([#574](https://github.com/pipedream-studios/PolyTerm/issues/574),
-  [#575](https://github.com/pipedream-studios/PolyTerm/issues/575)): until then it goes in the themes
-  folder by hand.
+- **Sharing.** A theme with images can be imported from a zip, installed from the themes repository,
+  updated and removed (see [Installed themes](themes.md#installed-themes)). The theme checker doesn't
+  accept the folder yet ([#575](https://github.com/pipedream-studios/PolyTerm/issues/575)).
 - **Older versions.** 1.2.0 doesn't read a theme's `icons.json` at all. A version that does but
   predates images refuses a set with an `image`, and the theme gets the `classic` icons there.
 

@@ -45,22 +45,34 @@ restart.
 main colours: window, toolbar, dividers, accent and secondary text.
 
 - Opening the tab downloads the repository's zip from GitHub. PolyTerm doesn't contact GitHub for themes
-  at any other time. The download is kept in memory until the window closes, and is limited to 16 MiB and
-  30 seconds.
+  at any other time. The download is kept in memory until the window closes. It is limited to 32 MiB, and
+  fails if no data arrives for 30 seconds or if it takes longer than 5 minutes in all, so a slow connection
+  can still finish a large download. The themes with image files are in that one zip, so the limit is also
+  what the repository's themes have to fit in together.
 - **Install** doesn't switch to the theme. The button then becomes **Use**.
-- **Update…** is offered when the installed theme's files differ from the repository's, and asks before
-  replacing them. Files are compared, not versions, so it is also offered for a theme you have changed
-  yourself. Nothing updates by itself.
+- **Update…** is offered when the installed theme's files differ from the repository's, images included, and
+  asks before replacing them. Files are compared, not versions, so it is also offered for a theme you have
+  changed yourself. Nothing updates by itself.
 - A theme this version can't use isn't listed. The tab says how many there are, and the log says why.
 
 **Import from Zip…** takes a zip of up to 16 MiB with one theme in it. `theme.json` is at the top of the
-zip or in a folder there, with any `icons.json` beside it. Only those two files are read. The window says
-why a theme was refused, or what in it was dropped or ignored, which is a way to check a theme while
-writing it. A theme with the same ID is only replaced after asking, and importing doesn't switch to the
-theme, unless it replaces the one in use.
+zip or in a folder there, with any `icons.json` beside it. Only those two files, and the image files in
+`icons/` that `icons.json` names, are read: a screenshot or any other file in the zip is ignored, and
+nothing is extracted by the names in the zip. The window says why a theme was refused, or what in it was
+dropped or ignored, which is a way to check a theme while writing it: an image that is missing, too big or
+not a PNG is named, with the reason, and the theme gets the `classic` icons. A theme with the same ID is
+only replaced after asking, and importing doesn't switch to the theme, unless it replaces the one in use.
 
-**Removing** deletes the theme's two files, and its folder if nothing else is in it. If the theme is in
-use, PolyTerm goes back to the default one. A theme folder that is a link only loses the link.
+**Installing over a theme** writes every file beside its place first, and only then puts them in place, so
+that a disk that fills up or a file that is locked leaves the old theme as it was. Images the old version
+had and the new one doesn't are deleted, and the `icons/` folder with them if nothing else is in it. Files
+you put in the theme's folder are left alone.
+
+**Removing** deletes the theme's `theme.json` and `icons.json`, the images `icons.json` names, the
+`icons/` folder if nothing else is in it, and the theme's folder if nothing else is in it. If the theme is
+in use, PolyTerm goes back to the default one. A theme folder that is a link only loses the link, and
+nothing is deleted through a link in `icons/`. If `icons.json` can't be read, the images it would have
+named stay, because PolyTerm doesn't know which are the theme's.
 
 A folder put there by hand works too, and is picked up at the next start.
 
@@ -206,11 +218,9 @@ A theme's own icons can be PNG or SVG files ([#573](https://github.com/pipedream
 - **Look at your icons on each variant.** Nothing checks that a full-colour icon is readable on Dark and on
   Light, as the contrast checks do for `iconColors`. Open the theme on both variants, at the sizes you
   care about, before sharing it.
-- **Not yet.** A theme with an `icons/` folder can't be imported from a zip or installed from the themes
-  repository, and `tools/ThemeCheck` doesn't accept the folder
-  ([#574](https://github.com/pipedream-studios/PolyTerm/issues/574),
-  [#575](https://github.com/pipedream-studios/PolyTerm/issues/575)). Until then it goes in the
-  [themes folder](#installed-themes) by hand.
+- **Sharing.** A theme with an `icons/` folder can be [imported from a zip, installed from the themes
+  repository, updated and removed](#installed-themes) like any other. `tools/ThemeCheck` doesn't accept the
+  folder yet ([#575](https://github.com/pipedream-studios/PolyTerm/issues/575)).
 
 ### Contrast checks
 
