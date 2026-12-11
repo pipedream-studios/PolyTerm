@@ -7,13 +7,18 @@ namespace PolyTerm.App.Themes;
 
 /// <summary>
 /// A theme read from a zip file (issue #562), checked but not installed yet. Only <c>theme.json</c>, the
-/// <c>icons.json</c> beside it and the image files (issue #574) that <c>icons.json</c> names are read, into memory
-/// and within the loader's limits. Nothing is extracted, so the names and paths in a zip can't decide where
-/// anything is written.
+/// <c>icons.json</c> beside it, the image files (issue #574) that <c>icons.json</c> names and its
+/// <c>LICENSE.txt</c> (issue #576) are read, into memory and within the loader's limits. Nothing is extracted, so
+/// the names and paths in a zip can't decide where anything is written.
 /// </summary>
 /// <param name="Theme">The theme, or null if it was refused. <see cref="Problems"/> then says why.</param>
 /// <param name="ThemeFile">The contents of its <c>theme.json</c>.</param>
 /// <param name="IconsFile">The contents of its <c>icons.json</c>, or null if it doesn't use one.</param>
+/// <param name="LicenseFile">
+/// The contents of its <c>LICENSE.txt</c>, or null if it has none, or it couldn't be used and <see cref="Problems"/>
+/// says why. A bad one doesn't cost the theme.
+/// </param>
+/// <param name="LicenseText"><paramref name="LicenseFile"/> as text, ready to show.</param>
 /// <param name="Images">
 /// The image files that were read and passed the loader's checks, by the name <c>icons.json</c> gives them
 /// (<c>icons/new.png</c>). Empty if the theme was refused, or has none.
@@ -21,6 +26,7 @@ namespace PolyTerm.App.Themes;
 /// <param name="Problems">What the loader refused, dropped or ignored, as sentences to show the user.</param>
 internal sealed record ThemePackage(
     ThemeDefinition? Theme, ReadOnlyMemory<byte> ThemeFile, ReadOnlyMemory<byte>? IconsFile,
+    ReadOnlyMemory<byte>? LicenseFile, string? LicenseText,
     IReadOnlyDictionary<string, ReadOnlyMemory<byte>> Images, IReadOnlyList<string> Problems)
 {
     /// <summary>
@@ -114,15 +120,41 @@ internal sealed record ThemePackage(
 
         if (theme is not null && InstalledThemes.WhyNotAnId(theme.Id) is { } reason)
             return Refused(source, $"its ID is \"{theme.Id}\", and {reason}", problems);
-        return theme is null
-            ? new ThemePackage(null, themeFile, iconsFile, ReadOnlyDictionary<string, ReadOnlyMemory<byte>>.Empty, problems.Problems)
-            : new ThemePackage(theme, themeFile, iconsFile, images, problems.Problems);
+        if (theme is null)
+            return new ThemePackage(null, themeFile, iconsFile, null, null, ReadOnlyDictionary<string, ReadOnlyMemory<byte>>.Empty, problems.Problems);
+
+        var (licenseFile, licenseText) = ReadLicense(index, themeFolder, source, problems);
+        return new ThemePackage(theme, themeFile, iconsFile, licenseFile, licenseText, images, problems.Problems);
+    }
+
+    /// <summary>
+    /// The theme's <c>LICENSE.txt</c> and its text, or neither if there isn't one or it can't be used, which is
+    /// a problem to show but doesn't refuse the theme (issue #576).
+    /// </summary>
+    private static (ReadOnlyMemory<byte>?, string?) ReadLicense(
+        Dictionary<string, ZipArchiveEntry> index, string themeFolder, string source, ProblemLogger problems)
+    {
+        if (!index.TryGetValue(themeFolder + ThemeLicense.FileName, out var entry)) return (null, null);
+        string reason;
+        try
+        {
+            var contents = Read(entry, ThemeLicense.MaxBytes);
+            var (text, why) = ThemeLicense.Check(contents.Span);
+            if (text is not null) return (contents, text);
+            reason = $"{ThemeLicense.FileName} {why}";
+        }
+        catch (InvalidDataException ex)
+        {
+            reason = ex.Message;
+        }
+        problems.LogWarning("Theme {Source}: {Reason}, so it has no licence text.", source, reason);
+        return (null, null);
     }
 
     private static ThemePackage Refused(string source, string reason, ProblemLogger problems)
     {
         problems.LogWarning("Theme {Source} was rejected: {Reason}", source, reason);
-        return new ThemePackage(null, default, null, ReadOnlyDictionary<string, ReadOnlyMemory<byte>>.Empty, problems.Problems);
+        return new ThemePackage(null, default, null, null, null, ReadOnlyDictionary<string, ReadOnlyMemory<byte>>.Empty, problems.Problems);
     }
 
     /// <summary>The one <c>theme.json</c>, at the top of the zip or in a folder there, which is how most tools zip a folder.</summary>

@@ -40,6 +40,7 @@ public sealed partial class ManageThemesWindow : Window
         _installed = installed;
         _chooseTheme = chooseTheme;
         Confirm = (title, message, action) => new ConfirmDialog(title, message, action).ShowDialog<bool>(this);
+        ShowLicenseText = (title, text) => new LicenseWindow(title, text).ShowDialog(this);
 
         ListThemes(this, EventArgs.Empty);
         themes.ThemesChanged += ListThemes;
@@ -60,7 +61,7 @@ public sealed partial class ManageThemesWindow : Window
     private void ListThemes(object? sender, EventArgs e)
     {
         var selected = (ThemeList.SelectedItem as ThemeRow)?.Id;
-        _rows = [.. _themes!.Themes.Select(theme => new ThemeRow(theme))];
+        _rows = [.. _themes!.Themes.Select(theme => new ThemeRow(theme, _installed!.HasLicense(theme.Id)))];
         MarkTheOneInUse(sender, e);
         ThemeList.ItemsSource = _rows;
         ThemeList.SelectedItem = _rows.Find(row => row.Id == selected);
@@ -81,6 +82,27 @@ public sealed partial class ManageThemesWindow : Window
             _             => null,
         };
         if (id is not null) _chooseTheme?.Invoke(id);
+    }
+
+    /// <summary>Shows a licence text: the window's title and the text. Tests replace it, so that no window opens.</summary>
+    internal Func<string, string, Task> ShowLicenseText { get; set; } = (_, _) => Task.CompletedTask;
+
+    private async void License_Click(object? sender, RoutedEventArgs e)
+    {
+        switch ((sender as Control)?.DataContext)
+        {
+            case ThemeRow row: await ShowLicenseAsync(row.Name, _installed!.ReadLicense(row.Id)); break;
+            case BrowseRow row: await ShowLicenseAsync(row.Name, (row.Package.LicenseText, null)); break;
+        }
+    }
+
+    /// <summary>Opens a theme's licence text, or says why it can't be shown (issue #576).</summary>
+    internal async Task ShowLicenseAsync(string themeName, (string? Text, string? Problem) license)
+    {
+        if (license.Text is { } text)
+            await ShowLicenseText($"Licence of {themeName}", text);
+        else
+            ShowResult("error", $"The licence of \"{themeName}\" can't be shown.", [license.Problem ?? "It has no licence file."]);
     }
 
     private async void Remove_Click(object? sender, RoutedEventArgs e)
@@ -282,13 +304,18 @@ public sealed partial class ManageThemesWindow : Window
 }
 
 /// <summary>A theme in the Manage Themes list.</summary>
-internal sealed partial class ThemeRow(ThemeDefinition theme) : ObservableObject
+internal sealed partial class ThemeRow(ThemeDefinition theme, bool hasLicense = false) : ObservableObject
 {
     public string Id => theme.Id;
 
     public string Name => theme.Name;
 
     public string? Description => theme.Description;
+
+    /// <summary>It has a <c>LICENSE.txt</c> (issue #576). Built-in themes have none.</summary>
+    public bool HasLicense => hasLicense;
+
+    public string LicenseLabel => $"Licence of {Name}";
 
     /// <summary>Only installed themes can be removed.</summary>
     public bool CanRemove { get; } = !BuiltInThemes.Ids.Contains(theme.Id);
@@ -327,6 +354,11 @@ internal sealed partial class BrowseRow(ThemePackage package, ThemeDefinition th
     public string? Description => theme.Description;
 
     public string Details => ThemeRow.DetailsOf(theme, null);
+
+    /// <summary>The repository's copy has a licence text that can be shown (issue #576).</summary>
+    public bool HasLicense => package.LicenseText is not null;
+
+    public string LicenseLabel => $"Licence of {Name}";
 
     /// <summary>One strip of colours for each variant the theme has.</summary>
     public IReadOnlyList<VariantPreview> Previews { get; } =

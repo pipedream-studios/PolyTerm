@@ -60,7 +60,7 @@
         <ListBox x:Name="ThemeList">
           <ListBox.ItemTemplate>
             <DataTemplate x:DataType="views:ThemeRow">
-              <Grid ColumnDefinitions="*,Auto,Auto" Margin="0,2">
+              <Grid ColumnDefinitions="*,Auto,Auto,Auto" Margin="0,2">
                 <StackPanel Grid.Column="0" VerticalAlignment="Center" Margin="0,0,8,0">
                   <TextBlock Text="{Binding Name}" FontWeight="Bold" TextTrimming="CharacterEllipsis" />
                   <TextBlock Text="{Binding Details}" FontSize="11" TextTrimming="CharacterEllipsis"
@@ -68,12 +68,15 @@
                   <TextBlock Text="{Binding Description}" FontSize="11" TextWrapping="Wrap"
                              IsVisible="{Binding Description, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
                 </StackPanel>
-                <Panel Grid.Column="1" VerticalAlignment="Center">
+                <Button Grid.Column="1" Content="Licence" Padding="6,3" Margin="0,0,4,0" VerticalAlignment="Center"
+                        Click="License_Click" IsVisible="{Binding HasLicense}"
+                        AutomationProperties.Name="{Binding LicenseLabel}" />
+                <Panel Grid.Column="2" VerticalAlignment="Center">
                   <TextBlock Text="In use" FontSize="12" Margin="6,3" VerticalAlignment="Center" IsVisible="{Binding InUse}" />
                   <Button Content="Use" Padding="6,3" Click="Use_Click" IsVisible="{Binding !InUse}"
                           AutomationProperties.Name="{Binding UseLabel}" />
                 </Panel>
-                <Button Grid.Column="2" Content="Remove…" Padding="6,3" Margin="4,0,0,0" VerticalAlignment="Center"
+                <Button Grid.Column="3" Content="Remove…" Padding="6,3" Margin="4,0,0,0" VerticalAlignment="Center"
                         Click="Remove_Click" IsVisible="{Binding CanRemove}"
                         AutomationProperties.Name="{Binding RemoveLabel}" />
               </Grid>
@@ -100,7 +103,7 @@
             <ListBox x:Name="BrowseList" IsVisible="False">
               <ListBox.ItemTemplate>
                 <DataTemplate x:DataType="views:BrowseRow">
-                  <Grid ColumnDefinitions="*,Auto,Auto" Margin="0,2">
+                  <Grid ColumnDefinitions="*,Auto,Auto,Auto" Margin="0,2">
                     <StackPanel Grid.Column="0" VerticalAlignment="Center" Margin="0,0,8,0">
                       <TextBlock Text="{Binding Name}" FontWeight="Bold" TextTrimming="CharacterEllipsis" />
                       <TextBlock Text="{Binding Details}" FontSize="11" TextTrimming="CharacterEllipsis"
@@ -134,11 +137,14 @@
                         </ItemsControl.ItemTemplate>
                       </ItemsControl>
                     </StackPanel>
-                    <Button Grid.Column="1" Content="Update…" Padding="6,3" Margin="0,0,4,0" VerticalAlignment="Center"
+                    <Button Grid.Column="1" Content="Licence" Padding="6,3" Margin="0,0,4,0" VerticalAlignment="Center"
+                            Click="License_Click" IsVisible="{Binding HasLicense}"
+                            AutomationProperties.Name="{Binding LicenseLabel}" />
+                    <Button Grid.Column="2" Content="Update…" Padding="6,3" Margin="0,0,4,0" VerticalAlignment="Center"
                             Click="Install_Click" IsVisible="{Binding CanUpdate}"
                             ToolTip.Tip="The themes repository's copy differs from the installed one"
                             AutomationProperties.Name="{Binding UpdateLabel}" />
-                    <Panel Grid.Column="2" VerticalAlignment="Center">
+                    <Panel Grid.Column="3" VerticalAlignment="Center">
                       <Button Content="Install" Padding="6,3" Click="Install_Click" IsVisible="{Binding CanInstall}"
                               AutomationProperties.Name="{Binding InstallLabel}" />
                       <Button Content="Use" Padding="6,3" Click="Use_Click" IsVisible="{Binding CanUse}"
