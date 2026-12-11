@@ -1,3 +1,5 @@
+using System.Globalization;
+using System.Text;
 using Microsoft.Extensions.Logging.Abstractions;
 using PolyTerm.App.Icons;
 using PolyTerm.App.Themes;
@@ -7,11 +9,27 @@ namespace PolyTerm.ThemeCheck;
 /// <summary>
 /// The rules for a theme in the PolyTerm-Themes repository (issue #563). The app's own loader reads it, and
 /// anything the app would refuse, drop or ignore is a problem here. On top of that come rules the app doesn't
-/// have: who made it, its licence, and which files its folder may hold. Needs Avalonia to be running.
+/// have: who made it, its licence, which files its folder may hold, that its PNG files decode, and how much the
+/// themes together take. Needs Avalonia to be running.
 /// </summary>
 internal static class ThemeChecker
 {
-    public const string License = "MIT";
+    /// <summary>Each theme's licence text, beside its <c>theme.json</c> (issue #576).</summary>
+    public const string LicenseFile = "LICENSE.txt";
+
+    /// <summary>The most the licence file may be, in bytes.</summary>
+    public const int MaxLicenseBytes = 64 * 1024;
+
+    /// <summary>
+    /// The most all the themes may take together, in bytes. The repository's zip holds them as they are (images
+    /// hardly shrink) and must come under what the app takes (<see cref="ThemeRepository.MaxZip"/>, 32 MiB), with room for
+    /// the repository's other files. Well under it, so that one theme merged late can't make Browse fail for everyone.
+    /// </summary>
+    public const long MaxTotalBytes = 20L * 1024 * 1024;
+
+    /// <summary>The licences the themes repository accepts, as SPDX identifiers (decided on issue #576).</summary>
+    public static readonly IReadOnlyList<string> AcceptedLicenses =
+        ["MIT", "ISC", "BSD-2-Clause", "BSD-3-Clause", "Apache-2.0", "CC0-1.0", "CC-BY-4.0"];
 
     /// <summary>
     /// Checks one theme's folder, if <paramref name="path"/> has a <c>theme.json</c>, or else every folder in it.
@@ -40,20 +58,41 @@ internal static class ThemeChecker
                 problems.Add($"Its name, \"{theme.Name}\", is also the name of {names[theme.Name]}.");
             results.Add((name, problems));
         }
+
+        var total = results.Where(result => Directory.Exists(Path.Combine(path, result.Item1)))
+            .Sum(result => SizeOf(Path.Combine(path, result.Item1)));
+        if (total > MaxTotalBytes)
+            results.Add(("All the themes together", [$"They take {Mebibytes(total)} MiB, and the most the repository holds is {Mebibytes(MaxTotalBytes)} MiB: PolyTerm won't download more than {ThemeRepository.MaxZip / (1024 * 1024)} MiB, and Browse would stop working for everyone."]));
         return results;
     }
+
+    /// <summary>The bytes in every file under <paramref name="folder"/>. Links aren't followed, as nothing reads through them.</summary>
+    private static long SizeOf(string folder) =>
+        new DirectoryInfo(folder).EnumerateFiles("*", new EnumerationOptions { RecurseSubdirectories = true, AttributesToSkip = FileAttributes.ReparsePoint })
+            .Sum(file => file.Length);
+
+    private static string Mebibytes(long bytes) => (bytes / 1024.0 / 1024.0).ToString("0.#", System.Globalization.CultureInfo.InvariantCulture);
 
     private static (ThemeDefinition? Theme, List<string> Problems) CheckTheme(string path, ThemeBase baseColors)
     {
         if (IsLink(path)) return (null, ["It is a link, not a folder."]);
         var problems = new List<string>();
+        var imageFolder = IconImageReader.Folder.TrimEnd('/');
         foreach (var entry in Directory.GetFileSystemEntries(path).Order(StringComparer.Ordinal))
         {
             var file = Path.GetFileName(entry);
-            if (file is not (InstalledThemes.ThemeFile or InstalledThemes.IconsFile))
-                problems.Add($"\"{file}\" doesn't belong here: a theme is a {InstalledThemes.ThemeFile} and, if it has its own icons, an {InstalledThemes.IconsFile}.");
+            if (file == imageFolder)
+            {
+                if (IsLink(entry) || !Directory.Exists(entry)) return (null, [$"\"{file}\" isn't a plain folder."]);
+            }
+            else if (file is not (InstalledThemes.ThemeFile or InstalledThemes.IconsFile or LicenseFile))
+            {
+                problems.Add($"\"{file}\" doesn't belong here: a theme is a {InstalledThemes.ThemeFile}, a {LicenseFile} and, if it has its own icons, an {InstalledThemes.IconsFile} with the image files it names in {imageFolder}/.");
+            }
             else if (IsLink(entry) || Directory.Exists(entry))
+            {
                 return (null, [$"\"{file}\" isn't a plain file."]);
+            }
         }
 
         var logger = new ProblemLogger(NullLogger.Instance);
@@ -64,8 +103,10 @@ internal static class ThemeChecker
         // The loader uses the ID when there is no name, which would pass for one.
         if (theme.Name == theme.Id) problems.Add("It needs a \"name\" that isn't just its ID.");
         if (theme.Author is null) problems.Add("It needs an \"author\".");
-        if (theme.License != License) problems.Add($"Its \"license\" has to be \"{License}\".");
+        if (WhyNotAcceptedLicense(theme.License) is { } why) problems.Add(why);
+        problems.AddRange(CheckLicenseFile(Path.Combine(path, LicenseFile)));
 
+        var iconsFile = Path.Combine(path, InstalledThemes.IconsFile);
         var usesOwnIcons = theme.Icons is not null && !IconLibrary.BuiltIn.Values.Contains(theme.Icons);
         if (usesOwnIcons)
         {
@@ -73,12 +114,102 @@ internal static class ThemeChecker
             var known = IconLibrary.BuiltIn.Values.SelectMany(set => set.Icons.Keys).ToHashSet(StringComparer.Ordinal);
             problems.AddRange(theme.Icons!.Icons.Keys.Where(id => !known.Contains(id))
                 .Select(id => $"\"{id}\" in {InstalledThemes.IconsFile} isn't an icon ID."));
+            // Read the way the app does when the theme is put in use. The files the loader couldn't read are already in the problems.
+            if (theme.Icons.ReadSvgs() is { } svgProblem) problems.Add(svgProblem);
         }
-        else if (File.Exists(Path.Combine(path, InstalledThemes.IconsFile)) && logger.Problems.Count == 0)
+        else if (File.Exists(iconsFile) && logger.Problems.Count == 0)
         {
             problems.Add($"It has an {InstalledThemes.IconsFile} but doesn't use it: \"icons\" has to be \"{ThemeLoader.OwnIcons}\".");
         }
+
+        // A theme whose icons.json the loader refused is only reported for that, not again for each of its images.
+        if (usesOwnIcons || logger.Problems.Count == 0)
+            problems.AddRange(CheckImages(path, usesOwnIcons && File.Exists(iconsFile) ? ReadIcons(iconsFile) : []));
         return (theme, problems);
+    }
+
+    /// <summary>
+    /// Why <paramref name="license"/> isn't one of the accepted licences, or null. It is an SPDX expression of
+    /// identifiers joined by <c>AND</c> or <c>OR</c> (<c>MIT</c>, or <c>MIT AND CC-BY-4.0</c>), which is as much of SPDX as the repository needs.
+    /// </summary>
+    private static string? WhyNotAcceptedLicense(string? license)
+    {
+        var tokens = license?.Split(' ') ?? [];
+        var valid = tokens.Length % 2 == 1
+            && tokens.Select((token, index) => index % 2 == 0 ? AcceptedLicenses.Contains(token) : token is "AND" or "OR").All(ok => ok);
+        return valid ? null : $"Its \"license\" has to be one of {string.Join(", ", AcceptedLicenses)}, or some of them joined by AND or OR, such as \"MIT AND CC-BY-4.0\".";
+    }
+
+    /// <summary>What is wrong with the theme's licence file, or nothing. It is read as the text people will read, so it has to be plain.</summary>
+    private static IEnumerable<string> CheckLicenseFile(string file)
+    {
+        if (!File.Exists(file)) return [$"It needs a {LicenseFile} with the licence its \"license\" names."];
+        var length = new FileInfo(file).Length;
+        if (length > MaxLicenseBytes) return [$"{LicenseFile} is {length} bytes, and the most is {MaxLicenseBytes}."];
+
+        string text;
+        try
+        {
+            text = new UTF8Encoding(encoderShouldEmitUTF8Identifier: false, throwOnInvalidBytes: true).GetString(File.ReadAllBytes(file));
+        }
+        catch (DecoderFallbackException)
+        {
+            return [$"{LicenseFile} isn't UTF-8 text."];
+        }
+        if (text.All(char.IsWhiteSpace)) return [$"{LicenseFile} is empty."];
+        // Anything that isn't a line break or tab, and doesn't show, could hide something in what people read.
+        return text.Any(c => (char.IsControl(c) && c is not ('\n' or '\r' or '\t')) || char.GetUnicodeCategory(c) == UnicodeCategory.Format)
+            ? [$"{LicenseFile} has a control or invisible formatting character in it (a byte order mark counts: save it as UTF-8 without one)."]
+            : [];
+    }
+
+    /// <summary>The image files <c>icons.json</c> names, or none if it can't be read.</summary>
+    private static IReadOnlyList<string> ReadIcons(string iconsFile)
+    {
+        try
+        {
+            using var stream = File.OpenRead(iconsFile);
+            return IconSetLoader.ImageNames(DataFile.ReadCapped(stream, IconSetLoader.MaxFileBytes));
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException)
+        {
+            return [];
+        }
+    }
+
+    /// <summary>
+    /// The files in <c>icons/</c> against the ones <c>icons.json</c> <paramref name="used"/>. The loader has already
+    /// refused any it can't use, with the reason; this adds the ones nothing uses, links, folders, and PNG files that
+    /// pass the app's header check but don't decode.
+    /// </summary>
+    private static IEnumerable<string> CheckImages(string themeFolder, IReadOnlyList<string> used)
+    {
+        var folder = Path.Combine(themeFolder, IconImageReader.Folder.TrimEnd('/'));
+        if (!Directory.Exists(folder)) yield break;
+
+        var usedNames = used.Select(name => name[IconImageReader.Folder.Length..]).ToHashSet(StringComparer.Ordinal);
+        foreach (var entry in Directory.GetFileSystemEntries(folder).Order(StringComparer.Ordinal))
+        {
+            var name = Path.GetFileName(entry);
+            var shown = IconImageReader.Folder + name;
+            if (IsLink(entry))
+            {
+                yield return $"\"{shown}\" is a link, and links aren't followed.";
+            }
+            else if (Directory.Exists(entry))
+            {
+                yield return $"\"{shown}\" is a folder, and images go directly in {IconImageReader.Folder}.";
+            }
+            else if (!usedNames.Contains(name))
+            {
+                yield return $"\"{shown}\" isn't used: no icon in {InstalledThemes.IconsFile} names it.";
+            }
+            else if (name.EndsWith(".png", StringComparison.OrdinalIgnoreCase) && new FileInfo(entry).Length <= IconImageReader.MaxFileBytes
+                && PngCheck.WhyNot(File.ReadAllBytes(entry)) is { } why)
+            {
+                yield return $"\"{shown}\" {why}.";
+            }
+        }
     }
 
     private static bool IsLink(string path) => File.GetAttributes(path).HasFlag(FileAttributes.ReparsePoint);
