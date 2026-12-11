@@ -13,13 +13,13 @@ internal static class ThemeRepository
     /// <summary>
     /// The most the repository's zip may be (issue #574). Browse fails for everyone when it is over, so it has to stay
     /// well clear of what the repository holds: a theme's images are at most 1 MiB, and PNG files don't compress,
-    /// so this is room for about 50 image themes, and the themes repository's own size check keeps it from being reached.
+    /// so this is room for about 25 image themes, and the themes repository's own size check keeps it from being reached.
     /// </summary>
-    public const int MaxZip = 64 * 1024 * 1024;
+    public const int MaxZip = 32 * 1024 * 1024;
 
     /// <summary>
     /// How long the download may go without any data arriving. It is not a limit on the download, so a slow connection
-    /// can still finish a large zip: at 64 MiB, 30 s for the whole would need 18 Mbit/s.
+    /// can still finish a large zip: at 32 MiB, 30 s for the whole would need 9 Mbit/s.
     /// </summary>
     public static readonly TimeSpan StallLimit = TimeSpan.FromSeconds(30);
 

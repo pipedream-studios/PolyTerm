@@ -45,7 +45,7 @@ restart.
 main colours: window, toolbar, dividers, accent and secondary text.
 
 - Opening the tab downloads the repository's zip from GitHub. PolyTerm doesn't contact GitHub for themes
-  at any other time. The download is kept in memory until the window closes. It is limited to 64 MiB, and
+  at any other time. The download is kept in memory until the window closes. It is limited to 32 MiB, and
   fails if no data arrives for 30 seconds or if it takes longer than 5 minutes in all, so a slow connection
   can still finish a large download. The themes with image files are in that one zip, so the limit is also
   what the repository's themes have to fit in together.

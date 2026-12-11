@@ -375,8 +375,8 @@ public sealed class BrowseThemesTests : IDisposable
         await Fails("couldn't be reached", (_, _) => throw new HttpRequestException("No such host"));
         await Fails("(503)", (_, _) => Task.FromResult(new HttpResponseMessage(HttpStatusCode.ServiceUnavailable)));
         // The size is known at once, or it is only found out as the bytes come.
-        await Fails("64 MiB", (_, _) => Answer(new ByteArrayContent(new byte[ThemeRepository.MaxZip + 1])));
-        await Fails("64 MiB", (_, _) => Answer(new StreamContent(new Zeros())));
+        await Fails("32 MiB", (_, _) => Answer(new ByteArrayContent(new byte[ThemeRepository.MaxZip + 1])));
+        await Fails("32 MiB", (_, _) => Answer(new StreamContent(new Zeros())));
         await Fails("too long", async (_, cancel) =>
         {
             await Task.Delay(Timeout.Infinite, cancel);
