@@ -116,8 +116,8 @@ have any.
   use (a normal set takes about a millisecond, and the largest allowed about 60 ms); what is kept
   after that is its small drawing tree.
 - **Sharing.** A theme with images can be imported from a zip, installed from the themes repository,
-  updated and removed (see [Installed themes](themes.md#installed-themes)). The theme checker doesn't
-  accept the folder yet ([#575](https://github.com/pipedream-studios/PolyTerm/issues/575)).
+  updated and removed (see [Installed themes](themes.md#installed-themes)). The [theme
+  checker](themes.md#checking-a-theme) checks the `icons/` folder too.
 - **Older versions.** 1.2.0 doesn't read a theme's `icons.json` at all. A version that does but
   predates images refuses a set with an `image`, and the theme gets the `classic` icons there.
 
