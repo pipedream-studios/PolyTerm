@@ -33,7 +33,9 @@ public sealed class SessionSurfaceTemplateSelector : IDataTemplate
 
         var surface = new TerminalSurface
         {
-            [!TerminalSurface.ChannelProperty] = new Binding(nameof(SessionTabViewModel.Terminal)),
+            [!TerminalSurface.ChannelProperty] = new Binding(nameof(SessionTabViewModel.DisplayTerminal)),
+            // Once the session has ended its tab can stay on show (issue #351): the surface then sends nothing.
+            [!TerminalSurface.IsReadOnlyProperty] = new Binding(nameof(SessionTabViewModel.IsEnded)),
             [!TerminalSurface.EmulatorTitleProperty] = new Binding(nameof(SessionTabViewModel.OscTitle))
             {
                 Mode = BindingMode.OneWayToSource,

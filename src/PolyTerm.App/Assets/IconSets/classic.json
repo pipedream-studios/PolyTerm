@@ -35,6 +35,7 @@
     "action.toolbar.customise":     { "glyph": "🛠️" },
     "action.sftp.customiseToolbar": { "glyph": "🛠️" },
     "action.terminal.copyOnSelect": { "glyph": "📋" },
+    "action.session.keepEndedTabs": { "glyph": "🔌" },
     "action.vault.settings":        { "glyph": "🔐" },
     "action.vault.bitwardenLogin":  { "glyph": "🔑" },
     "action.help.logFolder":        { "glyph": "📂" },

@@ -126,7 +126,9 @@ original material is already zeroed by the time a reconnect is needed.
 `SessionManager.OnSessionStateChanged` only reacts to `SessionState.Closed`/`Faulted` — a session in
 `Reconnecting` stays registered and its tab survives in the App with no special-casing required
 there, which is why introducing the `Reconnecting` state required no changes to how the session
-table or the UI's tab-close logic work.
+table or the UI's tab-close logic work. `SessionClosed` carries `EndedByRequest` (true when
+`CloseAsync` asked for the end, false when the session ended on its own) so the App can keep an
+ended terminal tab open, read-only, when View → Keep Ended Sessions Open is enabled (issue #351).
 
 ## Capability model
 

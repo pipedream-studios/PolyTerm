@@ -90,7 +90,7 @@ public sealed class MenuBarBuilderTests : IDisposable
         Describe(TopMenu(menu, "_View").Items).Should().Equal(
             "_Command Palette…", "---", "_Connection Tree", "_SFTP Sidebar", "---",
             "_Theme", "Terminal _Appearance…", "Customise Tool_bar…", "Customise SFTP Toolbar…",
-            "C_opy on Select", "_Vault Provider…", "_Bitwarden Login…");
+            "C_opy on Select", "_Keep Ended Sessions Open", "_Vault Provider…", "_Bitwarden Login…");
 
         Describe(TopMenu(menu, "_Help").Items).Should().Equal(
             "Open _Log Folder", "---", "_About PolyTerm");

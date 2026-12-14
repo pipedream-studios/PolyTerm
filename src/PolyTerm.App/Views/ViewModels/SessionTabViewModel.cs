@@ -40,6 +40,76 @@ public sealed partial class SessionTabViewModel : ViewModelBase, IDisposable
     /// </summary>
     [ObservableProperty] private string? _lastErrorMessage;
 
+    // The most recent terminal the session had, so one can be kept on show after the session lets go of it.
+    private ITerminalChannel? _lastTerminal;
+    private ITerminalChannel? _endedTerminal;
+
+    /// <summary>
+    /// True once the session ended on its own and the tab was kept open (issue #351). The tab then shows the last
+    /// output read-only, with <see cref="EndedReason"/> and Reconnect and Close buttons.
+    /// </summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(EndedReason))]
+    [NotifyPropertyChangedFor(nameof(Terminal))]
+    [NotifyPropertyChangedFor(nameof(DisplayTerminal))]
+    [NotifyPropertyChangedFor(nameof(CanOpenSftp))]
+    [NotifyPropertyChangedFor(nameof(SftpUnavailableReason))]
+    [NotifyPropertyChangedFor(nameof(SftpToolTip))]
+    private bool _isEnded;
+
+    /// <summary>
+    /// Why the session ended, for the bar over an ended tab: the error that ended it if there was one, otherwise
+    /// that it ended. Empty while the session is still going.
+    /// </summary>
+    public string EndedReason =>
+        !IsEnded ? "" :
+        !string.IsNullOrEmpty(LastErrorMessage) ? LastErrorMessage :
+        _session.State == SessionState.Faulted ? "The connection was lost." :
+        "The session ended.";
+
+    partial void OnLastErrorMessageChanged(string? value) => OnPropertyChanged(nameof(EndedReason));
+
+    /// <summary>
+    /// Whether reconnecting opens the profile by id (saved) or from the profile as it stands (opened
+    /// directly, such as a local shell or Quick Connect). Set by the view model that made the tab.
+    /// </summary>
+    public bool IsSavedProfile { get; init; } = true;
+
+    /// <summary>
+    /// Set by <c>MainViewModel</c> when it makes the tab: opens a fresh session from the same profile and puts it where
+    /// this tab was. Without it (a tab made in isolation by a test) Reconnect does nothing.
+    /// </summary>
+    public Func<SessionTabViewModel, Task>? OnReconnectRequested { get; set; }
+
+    /// <summary>Opens a new session from this ended tab's profile, in its place. While it runs the button is disabled.</summary>
+    [RelayCommand]
+    private async Task ReconnectAsync()
+    {
+        if (OnReconnectRequested is not null)
+            await OnReconnectRequested(this).ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// Marks the session as ended and keeps this tab on show (issue #351). Called on the UI thread, by the view
+    /// model, only for a terminal session that ended on its own.
+    /// </summary>
+    public void MarkEnded()
+    {
+        _endedTerminal ??= _session.Terminal ?? _lastTerminal;
+        IsEnded = true;
+        IsConnected = false;
+        StopRecording();
+
+        // Nothing to browse any more.
+        SftpPanelOpen = false;
+        if (_sftpBrowser is not null)
+        {
+            _sftpBrowser.Dispose();
+            _sftpBrowser = null;
+            OnPropertyChanged(nameof(SftpBrowser));
+        }
+    }
+
     /// <summary>
     /// True once a native-host session (RDP today) has confirmed the connected server doesn't
     /// support live resolution renegotiation — the desktop is letterboxed (scaled to fit, not
@@ -95,7 +165,7 @@ public sealed partial class SessionTabViewModel : ViewModelBase, IDisposable
 
     private SftpBrowserViewModel? _sftpBrowser;
     public SftpBrowserViewModel? SftpBrowser => _sftpBrowser;
-    public bool CanOpenSftp => _session.FileTransfer is not null;
+    public bool CanOpenSftp => !IsEnded && _session.FileTransfer is not null;
 
     /// <summary>
     /// Why SFTP is unavailable for this session (the session's
@@ -146,7 +216,15 @@ public sealed partial class SessionTabViewModel : ViewModelBase, IDisposable
 
     public Guid SessionId => _session.SessionId;
     public SurfaceKind Surface { get; }
-    public ITerminalChannel? Terminal => _session.Terminal;
+    /// <summary>The terminal to send input to: null once the session has ended (see <see cref="DisplayTerminal"/>).</summary>
+    public ITerminalChannel? Terminal => IsEnded ? null : _session.Terminal;
+
+    /// <summary>
+    /// The terminal the surface shows. Same as <see cref="Terminal"/> while the session lives; once it has ended
+    /// (issue #351) it is the last channel the session had, kept so the screen and scrollback stay on show. Its
+    /// emulator belongs to the channel, so holding the channel is all it takes.
+    /// </summary>
+    public ITerminalChannel? DisplayTerminal => IsEnded ? _endedTerminal : _session.Terminal;
     public INativeHostChannel? NativeHost => _session.NativeHost;
     public IFramebufferChannel? Framebuffer => _session.Framebuffer;
     public IWebChannel? Web => _session.Web;
@@ -160,6 +238,7 @@ public sealed partial class SessionTabViewModel : ViewModelBase, IDisposable
     public SessionTabViewModel(IProtocolSession session)
     {
         _session        = session;
+        _lastTerminal   = session.Terminal;
         _connectionTitle = session.Profile.Name;
         ProtocolIcon    = ProtocolIcon.For(session.Profile.ProtocolId);
         _isConnected     = session.State == SessionState.Connected;
@@ -237,6 +316,12 @@ public sealed partial class SessionTabViewModel : ViewModelBase, IDisposable
     /// </summary>
     private void OnStateChanged(object? sender, SessionStateChangedEventArgs e)
     {
+        // Taken here, on the thread that changed the state, because a session lets go of its terminal soon
+        // after it faults (SSH does). An ended tab keeps showing the last one.
+        if (_session.Terminal is { } live) _lastTerminal = live;
+        if (e.Current is SessionState.Faulted or SessionState.Closed)
+            _endedTerminal = _session.Terminal ?? _lastTerminal;
+
         Avalonia.Threading.Dispatcher.UIThread.Post(() =>
         {
             ConnectionTitle = e.Current switch
@@ -265,6 +350,7 @@ public sealed partial class SessionTabViewModel : ViewModelBase, IDisposable
                 (e.Previous == SessionState.Reconnecting && e.Current == SessionState.Connected))
             {
                 OnPropertyChanged(nameof(Terminal));
+                OnPropertyChanged(nameof(DisplayTerminal));
                 OnPropertyChanged(nameof(CanOpenSftp));
                 OnPropertyChanged(nameof(SftpUnavailableReason));
                 OnPropertyChanged(nameof(SftpToolTip));

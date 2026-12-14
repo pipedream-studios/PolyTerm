@@ -28,6 +28,14 @@ public sealed class SessionEventArgs : EventArgs
     /// gate. Not set on <see cref="ISessionManager.SessionClosed"/>.
     /// </summary>
     public bool IsSaved { get; init; } = true;
+
+    /// <summary>
+    /// On <see cref="ISessionManager.SessionClosed"/>, whether the session ended because something asked for it
+    /// through <see cref="ISessionManager.CloseAsync"/> (the user closing the tab, an MCP close) rather than on its
+    /// own (the remote shell exiting, a dropped connection, an unplugged serial adapter). A tab can use this to keep
+    /// a session that ended on its own on screen (issue #351). Not set on <see cref="ISessionManager.SessionOpened"/>.
+    /// </summary>
+    public bool EndedByRequest { get; init; }
 }
 
 /// <summary>Raised via <see cref="IFramebufferChannel.RegionUpdated"/> when a rectangular region of the remote desktop changes.</summary>
