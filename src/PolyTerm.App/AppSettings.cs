@@ -75,6 +75,15 @@ internal sealed class AppSettings : IJsonOnDeserialized
     [JsonPropertyName("terminalCopyOnSelect")]
     public bool TerminalCopyOnSelect { get; set; }
 
+    /// <summary>
+    /// Keep a terminal tab open when its session ends on its own (the remote shell exits, the connection drops, a
+    /// serial adapter is unplugged), with its output and the reason it ended, and Reconnect and Close buttons
+    /// (View → Keep Ended Sessions Open, issue #351). Off by default, so the tab closes as it always has. A tab the
+    /// user closes always goes. App-wide only.
+    /// </summary>
+    [JsonPropertyName("keepEndedTabsOpen")]
+    public bool KeepEndedTabsOpen { get; set; }
+
     [JsonPropertyName("mcpApprovalPolicy")]
     public string McpApprovalPolicy { get; set; } = "Prompt";
 

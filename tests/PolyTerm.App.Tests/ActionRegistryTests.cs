@@ -61,7 +61,8 @@ public sealed class ActionRegistryTests : IDisposable
             "action.import.mremoteng", "action.macros.manage", "action.mcp.policyAllow", "action.mcp.policyDeny",
             "action.mcp.policyPrompt", "action.mcp.rateLimit", "action.palette.open", "action.recording.pause",
             "action.recording.resume", "action.recording.start", "action.recording.stop", "action.recording.toggle",
-            "action.session.ctrlAltDelete", "action.session.detached", "action.sftp.customiseToolbar",
+            "action.session.ctrlAltDelete", "action.session.detached", "action.session.keepEndedTabs",
+            "action.sftp.customiseToolbar",
             "action.sftp.delete", "action.sftp.download", "action.sftp.edit", "action.sftp.newFolder",
             "action.sftp.permissions", "action.sftp.refresh", "action.sftp.rename", "action.sftp.toggle",
             "action.sftp.up", "action.sftp.upload", "action.shell.new", "action.tab.close",
@@ -124,6 +125,7 @@ public sealed class ActionRegistryTests : IDisposable
     [InlineData("action.toolbar.customise", "CustomiseToolbar")]
     [InlineData("action.sftp.customiseToolbar", "CustomiseSftpToolbar")]
     [InlineData("action.terminal.copyOnSelect", "ToggleCopyOnSelect")]
+    [InlineData("action.session.keepEndedTabs", "ToggleKeepEndedTabs")]
     [InlineData("action.vault.settings", "VaultSettings")]
     [InlineData("action.vault.bitwardenLogin", "BitwardenLogin")]
     [InlineData("action.help.logFolder", "OpenLogFolder")]
@@ -404,6 +406,33 @@ public sealed class ActionRegistryTests : IDisposable
 
         _viewModel.ActiveTab = tab;
         customise.IsEnabled.Should().BeTrue();
+    }
+
+    [Fact]
+    public void KeepEndedTabs_FollowsItsStateSetter()
+    {
+        var keep = Action("action.session.keepEndedTabs");
+        keep.IsChecked.Should().BeFalse("it is off until chosen");
+        _registry.SetKeepEndedTabs(true);
+        keep.IsChecked.Should().BeTrue();
+        _registry.SetKeepEndedTabs(false);
+        keep.IsChecked.Should().BeFalse();
+    }
+
+    [Fact]
+    public void Recording_IsDisabled_WhenTheActiveTabHasEnded()
+    {
+        var start = Action("action.recording.start");
+        var toggle = Action("action.recording.toggle");
+
+        var tab = OpenTab();
+        start.IsEnabled.Should().BeTrue();
+        toggle.IsEnabled.Should().BeTrue();
+
+        tab.MarkEnded();
+
+        start.IsEnabled.Should().BeFalse("an ended session produces no more output");
+        toggle.IsEnabled.Should().BeFalse();
     }
 
     [Fact]

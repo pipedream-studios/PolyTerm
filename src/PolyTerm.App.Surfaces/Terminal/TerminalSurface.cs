@@ -49,6 +49,10 @@ public sealed class TerminalSurface : Control
     public static readonly StyledProperty<bool> CopyOnSelectProperty =
         AvaloniaProperty.Register<TerminalSurface, bool>(nameof(CopyOnSelect));
 
+    /// <summary>Backs <see cref="IsReadOnly"/>.</summary>
+    public static readonly StyledProperty<bool> IsReadOnlyProperty =
+        AvaloniaProperty.Register<TerminalSurface, bool>(nameof(IsReadOnly));
+
     /// <summary>
     /// Updated whenever the remote process sends an OSC 0/1/2 title sequence.
     /// Bind this to a view-model property with <c>Mode=OneWayToSource</c> to propagate
@@ -113,6 +117,16 @@ public sealed class TerminalSurface : Control
         set => SetValue(CopyOnSelectProperty, value);
     }
 
+    /// <summary>
+    /// True once the session behind the channel has ended (issue #351): the screen and scrollback can still be
+    /// scrolled, selected and copied, but typing, pasting and resizing send nothing to the channel.
+    /// </summary>
+    public bool IsReadOnly
+    {
+        get => GetValue(IsReadOnlyProperty);
+        set => SetValue(IsReadOnlyProperty, value);
+    }
+
     /// <summary>The terminal title most recently reported by the remote process via OSC 0/1/2.</summary>
     public string EmulatorTitle
     {
@@ -124,6 +138,9 @@ public sealed class TerminalSurface : Control
 
     private ITerminalEmulator? _emulator;
     private ITerminalChannel? _attachedChannel;
+
+    // Where typed, pasted and resize requests go: nowhere once the session has ended.
+    private ITerminalChannel? SendTarget => IsReadOnly ? null : _attachedChannel;
 
     private double _cellWidth;
     private double _cellHeight;
@@ -293,10 +310,10 @@ public sealed class TerminalSurface : Control
     protected override void OnTextInput(TextInputEventArgs e)
     {
         base.OnTextInput(e);
-        if (_attachedChannel is null || string.IsNullOrEmpty(e.Text)) return;
+        if (SendTarget is not { } channel || string.IsNullOrEmpty(e.Text)) return;
         e.Handled = true;
         SnapToBottom();
-        _ = _attachedChannel.SendInputAsync(Encoding.UTF8.GetBytes(e.Text)).AsTask();
+        _ = channel.SendInputAsync(Encoding.UTF8.GetBytes(e.Text)).AsTask();
     }
 
     protected override void OnKeyDown(KeyEventArgs e)
@@ -327,6 +344,9 @@ public sealed class TerminalSurface : Control
                 return;
         }
 
+        // An ended session has nowhere to send keys; leave them unhandled.
+        if (SendTarget is not { } channel) return;
+
         // Ctrl+letter → control characters ^A (0x01) … ^Z (0x1A)
         // Require ONLY Ctrl (not Ctrl+Shift) to avoid stealing Ctrl+Shift+C/V above
         if (e.KeyModifiers == KeyModifiers.Control && e.Key is >= Key.A and <= Key.Z)
@@ -334,7 +354,7 @@ public sealed class TerminalSurface : Control
             e.Handled = true;
             SnapToBottom();
             var ctrl = (byte)((int)e.Key - (int)Key.A + 1);
-            _ = _attachedChannel.SendInputAsync(new[] { ctrl }).AsTask();
+            _ = channel.SendInputAsync(new[] { ctrl }).AsTask();
             return;
         }
 
@@ -342,7 +362,7 @@ public sealed class TerminalSurface : Control
         if (bytes is null) return;
         e.Handled = true;
         SnapToBottom();
-        _ = _attachedChannel.SendInputAsync(bytes).AsTask();
+        _ = channel.SendInputAsync(bytes).AsTask();
     }
 
     protected override void OnSizeChanged(SizeChangedEventArgs e)
@@ -362,7 +382,7 @@ public sealed class TerminalSurface : Control
             _emulator?.Resize(cols, rows);
             _scrollOffset = Math.Min(_scrollOffset, _emulator?.ScrollbackLineCount ?? 0);
         }
-        _ = _attachedChannel?.ResizeAsync(cols, rows).AsTask();
+        _ = SendTarget?.ResizeAsync(cols, rows).AsTask();
     }
 
     // ─── Mouse input ──────────────────────────────────────────────────────────
@@ -485,7 +505,7 @@ public sealed class TerminalSurface : Control
         {
             copy.IsEnabled         = !string.IsNullOrEmpty(GetSelectedText());
             copyAll.IsEnabled      = _emulator is not null;
-            paste.IsEnabled        = _attachedChannel is not null;
+            paste.IsEnabled        = SendTarget is not null;
             selectAll.IsEnabled    = _emulator is not null;
             clearBuffer.IsEnabled  = _emulator is not null;
             clear.IsEnabled        = _emulator is not null;
@@ -623,9 +643,9 @@ public sealed class TerminalSurface : Control
     {
         var text = await (TopLevel.GetTopLevel(this)?.Clipboard?.TryGetTextAsync()
             ?? Task.FromResult<string?>(null)).ConfigureAwait(false);
-        if (string.IsNullOrEmpty(text) || _attachedChannel is null) return;
+        if (string.IsNullOrEmpty(text) || SendTarget is not { } channel) return;
         SnapToBottom();
-        await _attachedChannel.SendInputAsync(Encoding.UTF8.GetBytes(text)).ConfigureAwait(false);
+        await channel.SendInputAsync(Encoding.UTF8.GetBytes(text)).ConfigureAwait(false);
     }
 
     // ─── Render ───────────────────────────────────────────────────────────────

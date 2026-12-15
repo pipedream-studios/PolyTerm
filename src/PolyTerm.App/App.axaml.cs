@@ -173,6 +173,16 @@ public sealed partial class App : Application
         TerminalCopyOnSelectChanged?.Invoke(null, EventArgs.Empty);
     }
 
+    /// <summary>
+    /// Persists the keep-ended-tabs setting (issue #351). Nothing needs telling: the main window's view model is
+    /// given the new value by the caller, and reads it when a session ends.
+    /// </summary>
+    internal static void SetKeepEndedTabsOpen(bool enabled)
+    {
+        Settings.KeepEndedTabsOpen = enabled;
+        Settings.Save();
+    }
+
     /// <summary>Publishes the resolved terminal font as <see cref="TerminalFontResourceKey"/> so tab headers can bind it with DynamicResource.</summary>
     internal static void ApplyTerminalFontResource()
     {

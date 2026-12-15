@@ -240,6 +240,52 @@ public sealed class SessionManagerTests
         profile.Settings["username"].GetString().Should().Be("initial", "the caller's profile is left unchanged");
     }
 
+    /// <summary>
+    /// A tab can stay open for a session that ended on its own (issue #351), so <c>SessionClosed</c> has to say which
+    /// endings were asked for through <c>CloseAsync</c> (the user's close, an MCP close) and which weren't.
+    /// </summary>
+    [Fact]
+    public async Task SessionClosed_SaysWhetherCloseAsyncAskedForTheEnd()
+    {
+        var profile = new ConnectionProfile { Name = "term", ProtocolId = "ssh" };
+        var store = new Mock<IProfileStore>();
+        store.Setup(s => s.ResolveAsync(profile.Id, It.IsAny<CancellationToken>())).ReturnsAsync(profile);
+
+        var opened = new List<Mock<IProtocolSession>>();
+        void End(Mock<IProtocolSession> session) => session.Raise(s => s.StateChanged += null, session.Object,
+            new SessionStateChangedEventArgs { Previous = SessionState.Connected, Current = SessionState.Closed });
+
+        var descriptor = new Mock<IProtocolDescriptor>();
+        descriptor.Setup(d => d.CreateSession(It.IsAny<SessionContext>()))
+            .Returns((SessionContext ctx) =>
+            {
+                var session = new Mock<IProtocolSession>();
+                session.SetupGet(s => s.SessionId).Returns(ctx.SessionId);
+                session.Setup(s => s.ConnectAsync(It.IsAny<CancellationToken>())).Returns(Task.CompletedTask);
+                session.Setup(s => s.DisconnectAsync(It.IsAny<CancellationToken>()))
+                    .Returns(() => { End(session); return Task.CompletedTask; });
+                opened.Add(session);
+                return session.Object;
+            });
+        var registry = new Mock<IProtocolRegistry>();
+        registry.Setup(r => r.Find("ssh")).Returns(descriptor.Object);
+
+        var manager = new SessionManager(registry.Object, store.Object, Array.Empty<ICredentialProvider>(),
+            Mock.Of<IHostKeyPolicy>(), NullLogger<SessionManager>.Instance);
+        var ended = new Dictionary<Guid, bool>();
+        manager.SessionClosed += (_, e) => ended[e.Session.SessionId] = e.EndedByRequest;
+
+        var ct = TestContext.Current.CancellationToken;
+        var asked = await manager.OpenAsync(profile.Id, ct);
+        var onItsOwn = await manager.OpenAsync(profile.Id, ct);
+
+        await manager.CloseAsync(asked.SessionId, ct);
+        End(opened[1]); // the remote end hangs up
+
+        ended[asked.SessionId].Should().BeTrue("CloseAsync asked for it");
+        ended[onItsOwn.SessionId].Should().BeFalse("nothing asked for it");
+    }
+
     private static ConnectionProfile ProfileWithSavedLogin() => new()
     {
         Name = "win",

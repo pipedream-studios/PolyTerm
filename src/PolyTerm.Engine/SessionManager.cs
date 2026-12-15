@@ -21,6 +21,9 @@ internal sealed class SessionManager : ISessionManager
     private readonly Dictionary<Guid, IProtocolSession> _sessions = [];
     private readonly object _lock = new();
 
+    // Sessions CloseAsync has been asked to end, so SessionClosed can say it was asked for (issue #351). Under _lock.
+    private readonly HashSet<Guid> _closeRequested = [];
+
     public SessionManager(
         IProtocolRegistry registry,
         IProfileStore profiles,
@@ -249,6 +252,7 @@ internal sealed class SessionManager : ISessionManager
 
         if (session is null) return;
 
+        lock (_lock) { _closeRequested.Add(sessionId); }
         await session.DisconnectAsync(ct).ConfigureAwait(false);
     }
 
@@ -284,8 +288,13 @@ internal sealed class SessionManager : ISessionManager
 
         if (e.Current is SessionState.Closed or SessionState.Faulted)
         {
-            lock (_lock) { _sessions.Remove(session.SessionId); }
-            SessionClosed?.Invoke(this, new SessionEventArgs { Session = session });
+            bool requested;
+            lock (_lock)
+            {
+                _sessions.Remove(session.SessionId);
+                requested = _closeRequested.Remove(session.SessionId);
+            }
+            SessionClosed?.Invoke(this, new SessionEventArgs { Session = session, EndedByRequest = requested });
             _logger.LogInformation("Session {SessionId} closed (state={State})", session.SessionId, e.Current);
         }
     }

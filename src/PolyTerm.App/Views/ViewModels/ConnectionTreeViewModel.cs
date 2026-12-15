@@ -241,6 +241,19 @@ public sealed partial class ConnectionTreeViewModel : ViewModelBase
         retryWithLogin: login => _sessions.OpenDirectWithLoginAsync(profile, login),
         savedProfileId: null);
 
+    /// <summary>
+    /// Opens a new session from the profile an ended tab had (issue #351), the way it was opened the first time: by
+    /// id for a saved connection, so edits made since count and a missing login is asked for, or from the profile as
+    /// it stands for a transient one. Shares <see cref="ConnectCoreAsync"/>'s status-bar progress and login prompts.
+    /// </summary>
+    internal Task ConnectAgainAsync(ConnectionProfile profile, bool isSaved) => !isSaved
+        ? ConnectDirectAsync(profile)
+        : ConnectCoreAsync(
+            profile.Name,
+            initialConnect: () => _sessions.OpenAsync(profile.Id),
+            retryWithLogin: login => _sessions.OpenWithLoginAsync(profile.Id, login),
+            savedProfileId: profile.Id);
+
     private async Task ConnectCoreAsync(
         string name,
         Func<Task> initialConnect,

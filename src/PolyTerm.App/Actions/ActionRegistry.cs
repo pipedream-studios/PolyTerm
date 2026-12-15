@@ -18,7 +18,7 @@ public sealed class ActionRegistry
     private readonly Dictionary<string, UiAction> _byId;
     private readonly UiAction _sftp, _recordStart, _recordPause, _recordResume, _recordStop, _recordToggle,
         _broadcast, _tree, _ctrlAltDelete, _themeDark, _themeLight, _themeSystem,
-        _sftpCustomiseToolbar, _copyOnSelect, _bitwardenLogin;
+        _sftpCustomiseToolbar, _copyOnSelect, _keepEndedTabs, _bitwardenLogin;
     private readonly UiAction _sftpUp, _sftpRefresh, _sftpNewFolder, _sftpEdit, _sftpRename, _sftpPermissions,
         _sftpDelete, _sftpDownload, _sftpUpload;
     private SessionTabViewModel? _tab;
@@ -95,6 +95,12 @@ public sealed class ActionRegistry
             handlers.ToggleCopyOnSelect)
         {
             MenuHeader = "C_opy on Select", ShowToolTipInMenu = true, OfferedOnToolbar = false,
+        };
+        _keepEndedTabs = new("action.session.keepEndedTabs", "Keep Ended Sessions",
+            "When a terminal session ends by itself, keep its tab open with its output, the reason it ended, and Reconnect and Close buttons.",
+            "🔌", handlers.ToggleKeepEndedTabs)
+        {
+            MenuHeader = "_Keep Ended Sessions Open", ShowToolTipInMenu = true, OfferedOnToolbar = false,
         };
         _bitwardenLogin = new("action.vault.bitwardenLogin", "Bitwarden", "Bitwarden Login…", "🔑",
             handlers.BitwardenLogin)
@@ -266,6 +272,7 @@ public sealed class ActionRegistry
             },
             _sftpCustomiseToolbar,
             _copyOnSelect,
+            _keepEndedTabs,
             new("action.vault.settings", "Vault", "Vault Provider…", "🔐", handlers.VaultSettings)
             {
                 MenuHeader = "_Vault Provider…", OfferedOnToolbar = false,
@@ -319,6 +326,9 @@ public sealed class ActionRegistry
     /// <summary>Updates the checked state of the Copy on Select action to match the saved setting.</summary>
     public void SetCopyOnSelect(bool enabled) => _copyOnSelect.IsChecked = enabled;
 
+    /// <summary>Updates the checked state of the Keep Ended Sessions Open action to match the saved setting (issue #351).</summary>
+    public void SetKeepEndedTabs(bool enabled) => _keepEndedTabs.IsChecked = enabled;
+
     /// <summary>Shows or hides the Bitwarden Login action (visible only when Bitwarden is the active provider).</summary>
     public void SetBitwardenLoginAvailable(bool available) => _bitwardenLogin.IsVisible = available;
 
@@ -345,7 +355,8 @@ public sealed class ActionRegistry
     {
         // A tab also raises changes such as its title, often and for nothing here.
         if (e.PropertyName == nameof(SessionTabViewModel.SftpBrowser)) WatchBrowser(_tab?.SftpBrowser);
-        if (e.PropertyName is nameof(SessionTabViewModel.IsRecording)
+        if (e.PropertyName is nameof(SessionTabViewModel.IsEnded)
+            or nameof(SessionTabViewModel.IsRecording)
             or nameof(SessionTabViewModel.SftpBrowser)
             or nameof(SessionTabViewModel.SftpPanelOpen)
             or nameof(SessionTabViewModel.IsRecordingPaused)
@@ -399,7 +410,7 @@ public sealed class ActionRegistry
         // An action that toggles something shows when it's on (issue #483): SFTP for the active tab's panel.
         _sftp.IsChecked       = _tab?.SftpPanelOpen == true;
 
-        _recordStart.IsEnabled  = _tab is not null;
+        _recordStart.IsEnabled  = _tab is { IsEnded: false };
         _recordStart.IsVisible  = _tab?.IsRecording != true;
         _recordPause.IsVisible  = _tab?.IsRecordingActive == true;
         _recordResume.IsVisible = _tab?.IsRecordingPaused == true;
@@ -407,7 +418,7 @@ public sealed class ActionRegistry
         _recordStop.IsVisible   = _tab?.IsRecording == true;
 
         var step = RecordingStep();
-        _recordToggle.IsEnabled = _tab is not null;
+        _recordToggle.IsEnabled = _tab is { IsEnded: false };
         _recordToggle.Label     = step.Label;
         _recordToggle.ToolTip   = step.ToolTip;
         _recordToggle.Glyph     = step.Glyph;

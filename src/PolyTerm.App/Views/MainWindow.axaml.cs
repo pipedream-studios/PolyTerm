@@ -266,6 +266,8 @@ public sealed partial class MainWindow : Window
             // than just checking whether a URL string happens to be set.
             _actions.SetBitwardenLoginAvailable(App.Services.GetService<BitwardenApiClient>() is not null);
             _actions.SetCopyOnSelect(App.Settings.TerminalCopyOnSelect);
+            vm.KeepEndedTabsOpen = App.Settings.KeepEndedTabsOpen;
+            _actions.SetKeepEndedTabs(App.Settings.KeepEndedTabsOpen);
             ShowMenuBar();
             ShowThemeState();
             ShowToolbar();
@@ -418,6 +420,7 @@ public sealed partial class MainWindow : Window
         CustomiseToolbar     = CustomiseToolbar,
         CustomiseSftpToolbar = CustomiseSftpToolbar,
         ToggleCopyOnSelect   = ToggleCopyOnSelect,
+        ToggleKeepEndedTabs  = ToggleKeepEndedTabs,
         VaultSettings        = () => RunAction(() => RunVaultActionAsync(VaultAction.OpenVaultProvider), "Vault Provider"),
         BitwardenLogin       = () => RunAction(BitwardenQuickLoginAsync, "Bitwarden Login"),
         OpenLogFolder        = () => RunAction(OpenLogFolderAsync, "Open Log Folder"),
@@ -921,6 +924,14 @@ public sealed partial class MainWindow : Window
     {
         App.SetTerminalCopyOnSelect(!App.Settings.TerminalCopyOnSelect);
         _actions?.SetCopyOnSelect(App.Settings.TerminalCopyOnSelect);
+    }
+
+    // Flips the saved value and tells the view model, which reads it as sessions end (issue #351).
+    private void ToggleKeepEndedTabs()
+    {
+        App.SetKeepEndedTabsOpen(!App.Settings.KeepEndedTabsOpen);
+        if (DataContext is MainViewModel vm) vm.KeepEndedTabsOpen = App.Settings.KeepEndedTabsOpen;
+        _actions?.SetKeepEndedTabs(App.Settings.KeepEndedTabsOpen);
     }
 
     private async void VaultStatus_ActionRequested(object? sender, VaultAction action) => await RunVaultActionAsync(action);

@@ -44,6 +44,17 @@ public sealed partial class MainViewModel : ViewModelBase
     /// <summary>Opens a picker over <see cref="DetachedSessions"/> and returns the chosen one, or null if cancelled/empty. Same View-wiring pattern as <see cref="ConfirmCloseAsync"/>.</summary>
     public Func<IReadOnlyList<DetachedSessionItem>, Task<DetachedSessionItem?>>? PickDetachedSessionAsync { get; set; }
 
+    /// <summary>
+    /// Keeps a terminal tab open, read-only, when its session ends on its own (View → Keep Ended Sessions Open, issue
+    /// #351): with its output, why it ended, and Reconnect and Close buttons. A session the user closes (the tab's ✕, an
+    /// MCP close) still takes its tab with it, as do graphical and web sessions, which have no scrollback to keep. Set by
+    /// the main window from the saved setting. Off, tabs close as they always did.
+    /// </summary>
+    [ObservableProperty] private bool _keepEndedTabsOpen;
+
+    // Whether each open session came from a saved profile, so a tab can reconnect the right way (issue #351).
+    private readonly System.Collections.Concurrent.ConcurrentDictionary<Guid, bool> _sessionIsSaved = new();
+
     /// <summary>When true, the broadcast bar is shown and <see cref="BroadcastAsync"/> sends the submitted text to every open tab that accepts broadcast input.</summary>
     [ObservableProperty] private bool _broadcastEnabled;
 
@@ -250,6 +261,13 @@ public sealed partial class MainViewModel : ViewModelBase
     [RelayCommand]
     private async Task CloseTabAsync(SessionTabViewModel tab)
     {
+        // An ended tab has no session left to close or detach: ask nothing, just let it go.
+        if (tab.IsEnded)
+        {
+            RemoveTab(tab);
+            return;
+        }
+
         var onClose = GetSetting(tab.Profile.Settings, "onClose") ?? "Ask";
         if (onClose == "Ask")
         {
@@ -358,9 +376,55 @@ public sealed partial class MainViewModel : ViewModelBase
 
     private SessionTabViewModel MakeTab(IProtocolSession session) => new(session)
     {
-        OnCloseRequested = t => CloseTabAsync(t),
-        ProtocolIcon     = ConnectionTree.GetProtocolIcon(session.Profile.ProtocolId),
+        OnCloseRequested     = t => CloseTabAsync(t),
+        OnReconnectRequested = t => ReconnectTabAsync(t),
+        IsSavedProfile       = _sessionIsSaved.GetValueOrDefault(session.SessionId, true),
+        ProtocolIcon         = ConnectionTree.GetProtocolIcon(session.Profile.ProtocolId),
     };
+
+    /// <summary>Removes <paramref name="tab"/> and disposes it, then makes the last tab the active one. UI thread only.</summary>
+    private void RemoveTab(SessionTabViewModel tab)
+    {
+        _sessionIsSaved.TryRemove(tab.SessionId, out _);
+        Tabs.Remove(tab);
+        tab.Dispose();
+        ActiveTab = Tabs.LastOrDefault();
+    }
+
+    /// <summary>
+    /// Opens a new session from <paramref name="tab"/>'s profile, through the same connect flow as the connection tree
+    /// (login prompts, vault fixes), and puts its tab where the ended one was, which goes. If the connect fails the
+    /// ended tab stays, with the error in the banner (issue #351). UI thread, as the tab's command runs there.
+    /// </summary>
+    private async Task ReconnectTabAsync(SessionTabViewModel tab)
+    {
+        var index = Tabs.IndexOf(tab);
+        if (index < 0) return;
+
+        var known = Tabs.Select(t => t.SessionId).ToHashSet();
+        try
+        {
+            await ConnectionTree.ConnectAgainAsync(tab.Profile, tab.IsSavedProfile).ConfigureAwait(false);
+        }
+        catch (Exception ex)
+        {
+            Avalonia.Threading.Dispatcher.UIThread.Post(() => ConnectionError = ex.Message);
+            return;
+        }
+
+        // Queued after OnSessionOpened's own post, so the new tab is in Tabs by the time this runs.
+        Avalonia.Threading.Dispatcher.UIThread.Post(() =>
+        {
+            var fresh = Tabs.FirstOrDefault(t => !known.Contains(t.SessionId) && t.Profile.Id == tab.Profile.Id);
+            if (fresh is null || !Tabs.Contains(tab)) return;
+
+            Tabs.Remove(tab);
+            _sessionIsSaved.TryRemove(tab.SessionId, out _);
+            tab.Dispose();
+            Tabs.Move(Tabs.IndexOf(fresh), Math.Min(index, Tabs.Count - 1));
+            ActiveTab = fresh;
+        });
+    }
 
     /// <summary>Wraps the newly opened session in a tab, adds it to <see cref="Tabs"/>, and makes it the <see cref="ActiveTab"/>.</summary>
     private void OnSessionOpened(object? sender, SessionEventArgs e)
@@ -377,8 +441,10 @@ public sealed partial class MainViewModel : ViewModelBase
         }
 
         // Surface post-connect session faults (e.g. RDP server disconnect, serial adapter pulled) in the
-        // main error banner before OnSessionClosed removes the tab (issue #380; until issue 351 lands).
+        // main error banner before OnSessionClosed removes the tab (issue #380). With Keep Ended Sessions Open on, a
+        // terminal's tab stays and shows the reason too (issue #351).
         e.Session.ErrorOccurred += OnSessionErrorOccurred;
+        _sessionIsSaved[e.Session.SessionId] = e.IsSaved;
 
         var tab = MakeTab(e.Session);
         Avalonia.Threading.Dispatcher.UIThread.Post(() =>
@@ -403,6 +469,8 @@ public sealed partial class MainViewModel : ViewModelBase
     /// reassigns <see cref="ActiveTab"/> - or, if the session had no tab (detached), just removes it
     /// from <see cref="DetachedSessions"/> instead. A detached session can still genuinely disconnect
     /// on its own (the remote end drops it) with nothing watching it, so this has to handle both cases.
+    /// With <see cref="KeepEndedTabsOpen"/> on, a terminal session that ended on its own isn't removed: its tab is
+    /// marked ended and stays (issue #351).
     /// </summary>
     private void OnSessionClosed(object? sender, SessionEventArgs e)
     {
@@ -412,9 +480,12 @@ public sealed partial class MainViewModel : ViewModelBase
             Avalonia.Threading.Dispatcher.UIThread.Post(() =>
             {
                 e.Session.ErrorOccurred -= OnSessionErrorOccurred;
-                Tabs.Remove(tab);
-                tab.Dispose();
-                ActiveTab = Tabs.LastOrDefault();
+                if (KeepEndedTabsOpen && !e.EndedByRequest && tab.Surface == SurfaceKind.Terminal)
+                {
+                    tab.MarkEnded();
+                    return;
+                }
+                RemoveTab(tab);
             });
             return;
         }
@@ -425,12 +496,17 @@ public sealed partial class MainViewModel : ViewModelBase
             Avalonia.Threading.Dispatcher.UIThread.Post(() =>
             {
                 e.Session.ErrorOccurred -= OnSessionErrorOccurred;
+                _sessionIsSaved.TryRemove(e.Session.SessionId, out _);
                 DetachedSessions.Remove(detached);
             });
             return;
         }
 
-        Avalonia.Threading.Dispatcher.UIThread.Post(() => e.Session.ErrorOccurred -= OnSessionErrorOccurred);
+        Avalonia.Threading.Dispatcher.UIThread.Post(() =>
+        {
+            e.Session.ErrorOccurred -= OnSessionErrorOccurred;
+            _sessionIsSaved.TryRemove(e.Session.SessionId, out _);
+        });
     }
 
     private static string? GetSetting(Dictionary<string, JsonElement> settings, string key) =>
