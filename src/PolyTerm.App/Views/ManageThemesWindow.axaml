@@ -9,6 +9,30 @@
         ShowInTaskbar="False"
         WindowStartupLocation="CenterOwner">
 
+  <Window.Resources>
+    <!-- One variant of a theme, in the Installed and Browse lists: its main colours, then its icons and font on its colours (issue #629). -->
+    <DataTemplate x:Key="VariantPreviewTemplate" x:DataType="views:VariantPreview">
+      <StackPanel Spacing="3" Margin="0,0,10,4">
+        <Border HorizontalAlignment="Left" BorderThickness="1" CornerRadius="3" ClipToBounds="True" ToolTip.Tip="{Binding Label}"
+                BorderBrush="{DynamicResource SystemControlForegroundBaseMediumBrush}">
+          <ItemsControl ItemsSource="{Binding Colours}">
+            <ItemsControl.ItemsPanel>
+              <ItemsPanelTemplate>
+                <StackPanel Orientation="Horizontal" />
+              </ItemsPanelTemplate>
+            </ItemsControl.ItemsPanel>
+            <ItemsControl.ItemTemplate>
+              <DataTemplate x:DataType="IBrush">
+                <Border Width="20" Height="14" Background="{Binding}" />
+              </DataTemplate>
+            </ItemsControl.ItemTemplate>
+          </ItemsControl>
+        </Border>
+        <views:ThemeSampleView DataContext="{Binding Sample}" />
+      </StackPanel>
+    </DataTemplate>
+  </Window.Resources>
+
   <Window.Styles>
     <!-- As the main window's tabs: Fluent's own are oversized here too. -->
     <Style Selector="TabItem">
@@ -67,6 +91,14 @@
                              Foreground="{DynamicResource SystemControlForegroundBaseMediumBrush}" />
                   <TextBlock Text="{Binding Description}" FontSize="11" TextWrapping="Wrap"
                              IsVisible="{Binding Description, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
+                  <ItemsControl ItemsSource="{Binding Previews}" Margin="0,5,0,1"
+                                ItemTemplate="{StaticResource VariantPreviewTemplate}">
+                    <ItemsControl.ItemsPanel>
+                      <ItemsPanelTemplate>
+                        <WrapPanel Orientation="Horizontal" />
+                      </ItemsPanelTemplate>
+                    </ItemsControl.ItemsPanel>
+                  </ItemsControl>
                 </StackPanel>
                 <Button Grid.Column="1" Content="Licence" Padding="6,3" Margin="0,0,4,0" VerticalAlignment="Center"
                         Click="License_Click" IsVisible="{Binding HasLicense}"
@@ -110,31 +142,13 @@
                                  Foreground="{DynamicResource SystemControlForegroundBaseMediumBrush}" />
                       <TextBlock Text="{Binding Description}" FontSize="11" TextWrapping="Wrap"
                                  IsVisible="{Binding Description, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
-                      <ItemsControl ItemsSource="{Binding Previews}" Margin="0,5,0,1">
+                      <ItemsControl ItemsSource="{Binding Previews}" Margin="0,5,0,1"
+                                    ItemTemplate="{StaticResource VariantPreviewTemplate}">
                         <ItemsControl.ItemsPanel>
                           <ItemsPanelTemplate>
-                            <StackPanel Orientation="Horizontal" Spacing="8" />
+                            <WrapPanel Orientation="Horizontal" />
                           </ItemsPanelTemplate>
                         </ItemsControl.ItemsPanel>
-                        <ItemsControl.ItemTemplate>
-                          <DataTemplate x:DataType="views:VariantPreview">
-                            <Border BorderThickness="1" CornerRadius="3" ClipToBounds="True" ToolTip.Tip="{Binding Label}"
-                                    BorderBrush="{DynamicResource SystemControlForegroundBaseMediumBrush}">
-                              <ItemsControl ItemsSource="{Binding Colours}">
-                                <ItemsControl.ItemsPanel>
-                                  <ItemsPanelTemplate>
-                                    <StackPanel Orientation="Horizontal" />
-                                  </ItemsPanelTemplate>
-                                </ItemsControl.ItemsPanel>
-                                <ItemsControl.ItemTemplate>
-                                  <DataTemplate x:DataType="IBrush">
-                                    <Border Width="20" Height="14" Background="{Binding}" />
-                                  </DataTemplate>
-                                </ItemsControl.ItemTemplate>
-                              </ItemsControl>
-                            </Border>
-                          </DataTemplate>
-                        </ItemsControl.ItemTemplate>
                       </ItemsControl>
                     </StackPanel>
                     <Button Grid.Column="1" Content="Licence" Padding="6,3" Margin="0,0,4,0" VerticalAlignment="Center"
