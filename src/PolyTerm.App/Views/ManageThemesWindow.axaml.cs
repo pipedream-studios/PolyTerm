@@ -49,8 +49,12 @@ public sealed partial class ManageThemesWindow : Window
         {
             themes.ThemesChanged -= ListThemes;
             themes.Changed -= MarkTheOneInUse;
+            ReleaseBrowsePictures();
         };
     }
+
+    /// <summary>Whether a font family is installed here, for the font samples. Tests replace it.</summary>
+    internal Func<string, bool> IsFontInstalled { get; set; } = InterfaceFont.IsInstalled;
 
     /// <summary>Gets the themes repository's zip. Tests replace it, so that they don't use the network.</summary>
     internal Func<CancellationToken, Task<byte[]>> Download { get; set; } = cancel => ThemeRepository.DownloadAsync(cancel);
@@ -61,7 +65,7 @@ public sealed partial class ManageThemesWindow : Window
     private void ListThemes(object? sender, EventArgs e)
     {
         var selected = (ThemeList.SelectedItem as ThemeRow)?.Id;
-        _rows = [.. _themes!.Themes.Select(theme => new ThemeRow(theme, _installed!.HasLicense(theme.Id)))];
+        _rows = [.. _themes!.Themes.Select(theme => new ThemeRow(theme, _installed!.HasLicense(theme.Id), _installed.BaseColors, IsFontInstalled))];
         MarkTheOneInUse(sender, e);
         ThemeList.ItemsSource = _rows;
         ThemeList.SelectedItem = _rows.Find(row => row.Id == selected);
@@ -228,7 +232,7 @@ public sealed partial class ManageThemesWindow : Window
             _browseRows =
             [
                 .. packages.Where(package => package.Theme is not null)
-                    .Select(package => new BrowseRow(package, package.Theme!, _installed.BaseColors))
+                    .Select(package => new BrowseRow(package, package.Theme!, _installed.BaseColors, IsFontInstalled))
                     .OrderBy(row => row.Name, StringComparer.CurrentCultureIgnoreCase),
             ];
             MarkWhatIsInstalled();
@@ -250,6 +254,23 @@ public sealed partial class ManageThemesWindow : Window
         finally
         {
             Closed -= Stop;
+        }
+    }
+
+    /// <summary>
+    /// Lets go of the pictures the Browse samples decoded (issue #629). Those themes' icon sets are only here for the
+    /// list, so nothing else holds them; a built-in set is the one in use, and is left alone.
+    /// </summary>
+    private void ReleaseBrowsePictures()
+    {
+        foreach (var set in _browseRows.Select(row => row.Theme.Icons).OfType<IconSet>())
+        {
+            if (IconLibrary.BuiltIn.Values.Contains(set)) continue;
+            foreach (var image in set.Icons.Values.Select(icon => icon.Image).OfType<IconImage>())
+            {
+                image.Dark.Dispose();
+                image.Light.Dispose();
+            }
         }
     }
 
@@ -304,8 +325,13 @@ public sealed partial class ManageThemesWindow : Window
 }
 
 /// <summary>A theme in the Manage Themes list.</summary>
-internal sealed partial class ThemeRow(ThemeDefinition theme, bool hasLicense = false) : ObservableObject
+internal sealed partial class ThemeRow(
+    ThemeDefinition theme, bool hasLicense = false, ThemeBase? baseColors = null, Func<string, bool>? isInstalled = null) : ObservableObject
 {
+    /// <summary>The theme's icons and font on each variant's colours (issue #629); none for a row made without the base colours.</summary>
+    public IReadOnlyList<VariantPreview> Previews { get; } =
+        baseColors is null ? [] : VariantPreview.Of(theme, baseColors, isInstalled ?? InterfaceFont.IsInstalled);
+
     public string Id => theme.Id;
 
     public string Name => theme.Name;
@@ -341,7 +367,8 @@ internal sealed partial class ThemeRow(ThemeDefinition theme, bool hasLicense = 
 }
 
 /// <summary>A theme in the themes repository, in the Browse list (issue #564).</summary>
-internal sealed partial class BrowseRow(ThemePackage package, ThemeDefinition theme, ThemeBase baseColors) : ObservableObject
+internal sealed partial class BrowseRow(
+    ThemePackage package, ThemeDefinition theme, ThemeBase baseColors, Func<string, bool> isInstalled) : ObservableObject
 {
     public ThemePackage Package => package;
 
@@ -360,13 +387,8 @@ internal sealed partial class BrowseRow(ThemePackage package, ThemeDefinition th
 
     public string LicenseLabel => $"Licence of {Name}";
 
-    /// <summary>One strip of colours for each variant the theme has.</summary>
-    public IReadOnlyList<VariantPreview> Previews { get; } =
-    [
-        .. new[] { (Variant: theme.Dark, Dark: true), (Variant: theme.Light, Dark: false) }
-            .Where(v => v.Variant is not null)
-            .Select(v => VariantPreview.Of(v.Variant!, v.Dark, baseColors)),
-    ];
+    /// <summary>One strip of colours, with the theme's icons and font on them, for each variant the theme has.</summary>
+    public IReadOnlyList<VariantPreview> Previews { get; } = VariantPreview.Of(theme, baseColors, isInstalled);
 
     public string InstallLabel => $"Install {Name}";
 
@@ -388,18 +410,31 @@ internal sealed partial class BrowseRow(ThemePackage package, ThemeDefinition th
     private bool _inUse;
 }
 
-/// <summary>A variant's main colours, as they look: what the theme leaves out is the base's, and nothing is see-through.</summary>
-internal sealed record VariantPreview(string Label, IReadOnlyList<IBrush> Colours)
+/// <summary>
+/// A variant's main colours, as they look (what the theme leaves out is the base's, and nothing is see-through), and
+/// <see cref="Sample"/>, its icons and font on those colours (issue #629).
+/// </summary>
+internal sealed record VariantPreview(string Label, IReadOnlyList<IBrush> Colours, ThemeSample Sample)
 {
     private static readonly string[] s_shown =
         [ThemeBase.WindowBackground, ThemeBase.ChromeBackground, ThemeBase.Divider, ThemeBase.Accent, ThemeBase.TextMuted];
 
-    public static VariantPreview Of(ThemeVariantDefinition variant, bool dark, ThemeBase baseColors)
+    /// <summary>One preview for each variant <paramref name="theme"/> has, Dark first.</summary>
+    public static IReadOnlyList<VariantPreview> Of(ThemeDefinition theme, ThemeBase baseColors, Func<string, bool> isInstalled) =>
+    [
+        .. new[] { (Variant: theme.Dark, Dark: true), (Variant: theme.Light, Dark: false) }
+            .Where(v => v.Variant is not null)
+            .Select(v => Of(theme, v.Variant!, v.Dark, baseColors, isInstalled)),
+    ];
+
+    public static VariantPreview Of(
+        ThemeDefinition theme, ThemeVariantDefinition variant, bool dark, ThemeBase baseColors, Func<string, bool> isInstalled)
     {
         var window = ColorContrast.Over(ColourOf(ThemeBase.WindowBackground), baseColors.Window(dark));
         return new VariantPreview(dark ? "Dark" : "Light",
             [.. s_shown.Select(name => new ImmutableSolidColorBrush(
-                name == ThemeBase.WindowBackground ? window : ColorContrast.Over(ColourOf(name), window)))]);
+                name == ThemeBase.WindowBackground ? window : ColorContrast.Over(ColourOf(name), window)))],
+            ThemePreview.Describe(theme, variant, dark, window, baseColors, isInstalled));
 
         Color ColourOf(string name) =>
             variant.Overrides.TryGetValue(name, out var own) ? own : baseColors.Get(name, dark) ?? baseColors.Window(dark);

@@ -341,7 +341,7 @@ public sealed class BrowseThemesTests : IDisposable
         var json = ThemeTestHost.Theme(light: """ "colors": { "Fluent.WindowBackground": "#80C0A0E0" } """, id: "a");
         var package = _installed.ReadRepository(Repository(("themes/a/theme.json", json))).Single();
 
-        var light = new BrowseRow(package, package.Theme!, _installed.BaseColors).Previews.Single();
+        var light = new BrowseRow(package, package.Theme!, _installed.BaseColors, _ => true).Previews.Single();
 
         light.Colours.Cast<ISolidColorBrush>().First().Color.Should()
             .Be(ColorContrast.Over(Color.Parse("#80C0A0E0"), _installed.BaseColors.Window(dark: false)));

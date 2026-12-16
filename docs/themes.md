@@ -44,6 +44,20 @@ restart.
 [PolyTerm-Themes](https://github.com/pipedream-studios/PolyTerm-Themes), with a strip of each variant's
 main colours: window, toolbar, dividers, accent and secondary text.
 
+- **Icons and font.** Under each strip is a small box in the variant's window colour and text colour, so
+  Dark and Light each look as they will. It shows four icons from the theme's icon set (a folder, an SSH
+  session, a Remote Desktop session and a settings icon), drawn as the set draws them: emoji or text
+  symbols, outline, filled, or the theme's own PNG or SVG files. An icon the set doesn't have is the
+  default set's, as it is in use. An icon with a colour of its own in the variant has that colour.
+  Below the icons is the theme's name in the theme's font and size, if it sets either. A font that isn't
+  installed on this computer isn't drawn in some other font: the box says "*font* isn't installed here"
+  instead. A theme that sets no font has no sample line. Hovering over the box, or a screen reader, gives
+  the same in words, such as "Icons: outline. Font: Inter 13".
+- The Installed tab has the same boxes.
+- **What it costs.** The list only draws the rows that are on screen, and a row reads only its four icons:
+  an SVG file is read, and a PNG decoded, for those and no others, and not when the theme is listed.
+  The pictures decoded for Browse are released when the window closes.
+
 - **Licence** opens the theme's licence text, which can be read before the theme is installed. It is only
   there for a theme with a [`LICENSE.txt`](#the-licence-file). The Installed tab has the same button for
   installed themes. The text is plain: it can be selected and copied, and nothing in it is a link.

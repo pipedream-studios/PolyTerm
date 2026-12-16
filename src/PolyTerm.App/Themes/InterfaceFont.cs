@@ -159,6 +159,7 @@ internal sealed class InterfaceFont
             .Distinct(StringComparer.OrdinalIgnoreCase)
             .Order(StringComparer.OrdinalIgnoreCase)];
 
-    private static bool IsInstalled(string family) =>
+    /// <summary>Whether <paramref name="family"/> is an installed font, by Avalonia's font manager.</summary>
+    internal static bool IsInstalled(string family) =>
         FontManager.Current.SystemFonts.Any(f => f.Name.Equals(family, StringComparison.OrdinalIgnoreCase));
 }
