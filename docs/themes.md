@@ -62,15 +62,20 @@ main colours: window, toolbar, dividers, accent and secondary text.
   there for a theme with a [`LICENSE.txt`](#the-licence-file). The Installed tab has the same button for
   installed themes. The text is plain: it can be selected and copied, and nothing in it is a link.
 
-- Opening the tab downloads the repository's zip from GitHub. PolyTerm doesn't contact GitHub for themes
-  at any other time. The download is kept in memory until the window closes. It is limited to 32 MiB, and
-  fails if no data arrives for 30 seconds or if it takes longer than 5 minutes in all, so a slow connection
-  can still finish a large download. The themes with image files are in that one zip, so the limit is also
-  what the repository's themes have to fit in together.
+- **What it downloads (issue #628).** Opening the tab downloads one small file from GitHub, the
+  [index](#the-themes-repository-index) of the newest release of the themes repository, and the list, with its
+  colour strips and fonts, is drawn from it. PolyTerm doesn't contact GitHub for themes at any other time. A
+  theme's own files come one zip at a time, from the same release, and only when they are needed: when the
+  theme is installed or updated, when its **Licence** is opened, and, for a theme with icons of its own, when its
+  row is first drawn, so that its icons can be shown (until they arrive it shows the default ones; nothing is
+  said if that fails). At most three zips download at once, and each is kept in memory until the window closes.
+  A zip that isn't the size and SHA-256 the index gives for it is refused. Each download fails if no data arrives
+  for 30 seconds or if it takes longer than 5 minutes in all, so a slow connection can still finish a large one.
+  An index for a newer version of PolyTerm is refused with a message to update.
 - **Install** doesn't switch to the theme. The button then becomes **Use**.
-- **Update…** is offered when the installed theme's files differ from the repository's, images included, and
-  asks before replacing them. Files are compared, not versions (`LICENSE.txt` too), so it is also offered
-  for a theme you have changed yourself. Nothing updates by itself.
+- **Update…** is offered when the installed theme's files differ from the index's, images included, and
+  asks before replacing them. Files are compared by size and SHA-256, not versions (`LICENSE.txt` too), so it is also offered
+  for a theme you have changed yourself, and nothing is downloaded to find out. Nothing updates by itself.
 - A theme this version can't use isn't listed. The tab says how many there are, and the log says why.
 
 **Import from Zip…** takes a zip of up to 16 MiB with one theme in it. `theme.json` is at the top of the
@@ -328,9 +333,9 @@ stricter than the app:
   without a word. The check reads every part of the file and that its pixels unpack to the size it says.
 - **`theme.json`.** At most 32 KiB, and UTF-8 text without a byte order mark. Browse reads the themes
   repository's [index](#the-themes-repository-index), which holds each `theme.json` as text.
-- **Size.** The themes in a folder have to take no more than 20 MiB together, counting every file. PolyTerm
-  refuses a download of the repository over 32 MiB, and then Browse stops working for everyone, so there is
-  room to spare.
+- **Size.** The themes in a folder have to take no more than 20 MiB together, counting every file. PolyTerm 1.3.x
+  downloads the whole repository as one zip, refuses one over 32 MiB, and then its Browse stops working for
+  everyone, so there is room to spare. Later versions take one theme at a time and aren't held back by it.
 - In a folder of themes, each name is used once, and a built-in theme's name isn't used.
 
 Without the SDK, importing a zip of the theme in **Manage Themes…** shows what the app makes of it.
@@ -354,7 +359,7 @@ It checks the themes first, and writes nothing if one fails. What it writes:
 | Field | Meaning |
 |---|---|
 | `format` | The layout, `1`. PolyTerm refuses a higher number and asks the user to update. |
-| `tag` | The release the zips are in. Browse takes each zip from that release, which never changes. |
+| `tag` | The release the zips are in. Browse takes each zip from that release, which never changes, so the index and the zips can't disagree. |
 | `themes[].id` | The theme's ID, which is its folder's name. |
 | `themes[].themeJson` | The theme's `theme.json`, as it is. The list (name, author, licence, colours, font) is read from it. |
 | `themes[].ownIcons` | The theme has its own `icons.json`, so its icons need its zip. |

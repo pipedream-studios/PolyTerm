@@ -255,8 +255,9 @@ public sealed class ThemeLicenseTests : IDisposable
         _installed.ReadLicense(id).Should().Be((null, null));
     }
 
-    private ManageThemesWindow Open(Func<CancellationToken, Task<byte[]>>? download = null)
+    private ManageThemesWindow Open(byte[]? repository = null)
     {
+        var repo = repository is null ? new FakeThemeRepository() : FakeThemeRepository.FromRepositoryZip(repository);
         var window = new ManageThemesWindow(_manager, _installed, id => _manager.Apply(id, _manager.Appearance))
         {
             // The real one opens a dialog, which would wait for ever here.
@@ -266,8 +267,9 @@ public sealed class ThemeLicenseTests : IDisposable
                 _shown.Add((title, text));
                 return Task.CompletedTask;
             },
+            GetIndex = repo.GetIndex,
+            GetZip = repo.GetZip,
         };
-        if (download is not null) window.Download = download;
         window.Show();
         Dispatcher.UIThread.RunJobs();
         return window;
@@ -345,7 +347,6 @@ public sealed class ThemeLicenseTests : IDisposable
                 {
                     ("themes/mine/theme.json", Theme()), ("themes/mine/LICENSE.txt", Mit),
                     ("themes/bare/theme.json", Theme("bare")),
-                    ("themes/broken/theme.json", Theme("broken")), ("themes/broken/LICENSE.txt", "\u001b"),
                 })
                 {
                     using var entry = archive.CreateEntry("Repo-main/" + path).Open();
@@ -355,7 +356,7 @@ public sealed class ThemeLicenseTests : IDisposable
             return stream.ToArray();
         }
 
-        var window = Open(_ => Task.FromResult(Repository()));
+        var window = Open(Repository());
         await window.BrowseAsync();
         // Selecting the tab after the download has been listed, so that it doesn't download again.
         window.FindControl<TabControl>("Tabs")!.SelectedIndex = 1;

@@ -79,9 +79,11 @@ public sealed class ThemePreviewTests : IDisposable
 
     private ManageThemesWindow OpenBrowse(byte[] zip, Func<string, bool>? isInstalled = null)
     {
+        var repo = FakeThemeRepository.FromRepositoryZip(zip);
         var window = new ManageThemesWindow(_manager, _installed, id => _manager.Apply(id, _manager.Appearance))
         {
-            Download = _ => Task.FromResult(zip),
+            GetIndex = repo.GetIndex,
+            GetZip = repo.GetZip,
             IsFontInstalled = isInstalled ?? (_ => true),
         };
         window.Show();
@@ -94,7 +96,7 @@ public sealed class ThemePreviewTests : IDisposable
     private static ThemeSample Sample(BrowseRow row, int variant = 0) => row.Previews[variant].Sample;
 
     private BrowseRow RowOf(ThemePackage package, Func<string, bool>? isInstalled = null) =>
-        new(package, package.Theme!, _installed.BaseColors, isInstalled ?? (_ => true));
+        new(package.EntryOf(), package.Theme!, _installed.BaseColors, isInstalled ?? (_ => true));
 
     [AvaloniaFact]
     public void TheDefaultSet_IsDescribedAsEmoji_AndATheme_WithNoFont_SaysItsFontIsNotSet()
@@ -251,13 +253,14 @@ public sealed class ThemePreviewTests : IDisposable
     }
 
     [AvaloniaFact]
-    public void ClosingTheWindow_ReleasesTheBrowsePictures_AndLeavesABuiltInSetAlone()
+    public async Task ClosingTheWindow_ReleasesTheBrowsePictures_AndLeavesABuiltInSetAlone()
     {
         var window = OpenBrowse(Repository(
             ("themes/a/theme.json", Text(Theme("a", "./icons.json"))), ("themes/a/icons.json", Text(Images)),
             ("themes/a/icons/folder.png", Png()), ("themes/a/icons/ssh.svg", Text(Svg)),
             ("themes/b/theme.json", Text(Theme("b", "lucide")))));
         var row = window.FindControl<ListBox>("BrowseList")!.Items.Cast<BrowseRow>().First(r => r.Id == "a");
+        await window.LoadIconsAsync(row);
         var file = row.Theme.Icons!.Icons["tree.folder"].Image!.Dark;
         file.Bitmap.Should().NotBeNull();
 

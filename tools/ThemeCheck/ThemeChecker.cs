@@ -18,11 +18,15 @@ internal static class ThemeChecker
     public const string LicenseFile = ThemeLicense.FileName;
 
     /// <summary>
-    /// The most all the themes may take together, in bytes. The repository's zip holds them as they are (images
-    /// hardly shrink) and must come under what the app takes (<see cref="ThemeRepository.MaxZip"/>, 32 MiB), with room for
-    /// the repository's other files. Well under it, so that one theme merged late can't make Browse fail for everyone.
+    /// The most all the themes may take together, in bytes. PolyTerm 1.3.x downloads the whole repository as one zip
+    /// (<see cref="LegacyMaxZip"/>), which holds them as they are (images hardly shrink) and has to come under what
+    /// those versions take, with room for the repository's other files. Well under it, so that one theme merged late can't
+    /// make their Browse fail for everyone. Newer versions download one theme at a time and don't depend on this (issue #628).
     /// </summary>
     public const long MaxTotalBytes = 20L * 1024 * 1024;
+
+    /// <summary>The most PolyTerm 1.3.x will download of the repository's zip, in bytes.</summary>
+    public const long LegacyMaxZip = 32L * 1024 * 1024;
 
     /// <summary>The licences the themes repository accepts, as SPDX identifiers (decided on issue #576).</summary>
     public static readonly IReadOnlyList<string> AcceptedLicenses =
@@ -59,7 +63,7 @@ internal static class ThemeChecker
         var total = results.Where(result => Directory.Exists(Path.Combine(path, result.Item1)))
             .Sum(result => SizeOf(Path.Combine(path, result.Item1)));
         if (total > MaxTotalBytes)
-            results.Add(("All the themes together", [$"They take {Mebibytes(total)} MiB, and the most the repository holds is {Mebibytes(MaxTotalBytes)} MiB: PolyTerm won't download more than {ThemeRepository.MaxZip / (1024 * 1024)} MiB, and Browse would stop working for everyone."]));
+            results.Add(("All the themes together", [$"They take {Mebibytes(total)} MiB, and the most the repository holds is {Mebibytes(MaxTotalBytes)} MiB: PolyTerm 1.3.x won't download more than {LegacyMaxZip / (1024 * 1024)} MiB, and its Browse would stop working for everyone."]));
         return results;
     }
 
