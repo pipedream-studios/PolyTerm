@@ -337,11 +337,13 @@ public sealed class ToolbarEditorTests : IDisposable
     public void EveryOfferedAction_CanBeOnTheToolbarAtOnce_AndDrawsOnce()
     {
         var editor = Edit([]);
-        foreach (var entry in editor.Available.ToList()) editor.Add(entry);
+        foreach (var entry in editor.Available.Where(e => !e.IsParameterisedTemplate).ToList())
+            editor.Add(entry);
 
-        editor.Available.Should().BeEmpty();
+        editor.Available.Should().OnlyContain(e => e.IsParameterisedTemplate);
         using var layout = ToolbarLayout.Build(_registry, editor.ToItems());
-        layout.Left.OfType<UiAction>().Select(a => a.Id).Should().BeEquivalentTo(Offered);
+        var plainOffered = _registry.Actions.Where(a => a.OfferedOnToolbar && a.Toolbar == ToolbarLayoutStore.Main && !a.IsParameterised).Select(a => a.Id);
+        layout.Left.OfType<UiAction>().Select(a => a.Id).Should().BeEquivalentTo(plainOffered);
     }
 
     // ---- The chosen item (issue #477) ----

@@ -1,5 +1,6 @@
 using System.ComponentModel;
 using PolyTerm.App.CommandPalette;
+using PolyTerm.App.Macros;
 using PolyTerm.App.ViewModels;
 
 namespace PolyTerm.App.Actions;
@@ -14,8 +15,12 @@ public sealed class ActionRegistry
     private const string RecordingActiveColor = "PolyTerm.Recording.Active";
     private const string SftpDefaultToolTip = "Toggle SFTP Panel";
 
+    private sealed record BoundEntry(UiAction Template, UiAction Bound, string Parameter, string? FallbackLabel);
+
     private readonly MainViewModel _viewModel;
+    private readonly ActionHandlers _handlers;
     private readonly Dictionary<string, UiAction> _byId;
+    private readonly List<BoundEntry> _bound = [];
     private readonly UiAction _sftp, _recordStart, _recordPause, _recordResume, _recordStop, _recordToggle,
         _broadcast, _tree, _ctrlAltDelete, _themeDark, _themeLight, _themeSystem,
         _sftpCustomiseToolbar, _copyOnSelect, _keepEndedTabs, _bitwardenLogin;
@@ -39,6 +44,7 @@ public sealed class ActionRegistry
     public ActionRegistry(MainViewModel viewModel, ActionHandlers handlers)
     {
         _viewModel = viewModel;
+        _handlers  = handlers;
 
         _sftp = new("action.sftp.toggle", "SFTP", SftpDefaultToolTip, "📁", handlers.ToggleSftp)
         {
@@ -293,10 +299,55 @@ public sealed class ActionRegistry
             {
                 MenuHeader = "E_xit",
             },
+            new("action.connection.connect", "Connect…", "Connect to a saved connection", "🔌", () => { })
+            {
+                Category = "Connect",
+                ParameterSpec = new ActionParameterSpec
+                {
+                    PickerTitle     = "Choose a connection",
+                    EmptyMessage    = "No saved connections yet.",
+                    MissingLabel    = "Missing connection",
+                    MissingToolTip  = "This connection no longer exists.",
+                    PaletteCategory = "Connect",
+                    GetChoices      = () => SavedConnectionNodes().Select(ToConnectionChoice).ToList(),
+                    Resolve         = param => FindSavedConnection(param) is { } node ? ToConnectionChoice(node) : null,
+                    Execute         = param =>
+                    {
+                        if (FindSavedConnection(param) is not { CanConnect: true } node) return;
+                        if (_handlers.ConnectSaved is { } connect) connect(node);
+                        else node.ConnectCommand.Execute(null);
+                    },
+                },
+            },
+            new("action.macros.run", "Run Macro…", "Run a saved macro", "▶", () => { })
+            {
+                Category = "Macros",
+                PaletteOnlyWhenEnabled = true,
+                ParameterSpec = new ActionParameterSpec
+                {
+                    PickerTitle             = "Choose a macro",
+                    EmptyMessage            = "No saved macros yet.",
+                    MissingLabel            = "Missing macro",
+                    MissingToolTip          = "This macro no longer exists.",
+                    PaletteCategory         = "Macros",
+                    PaletteTitlePrefix      = "Run Macro: ",
+                    IsGloballyEnabled       = CanRunMacro,
+                    GloballyDisabledToolTip = "Open a terminal session to run this macro.",
+                    GetChoices              = () => LoadMacros().Select(ToMacroChoice).ToList(),
+                    Resolve                 = param => FindMacro(param) is { } macro ? ToMacroChoice(macro) : null,
+                    Execute                 = param =>
+                    {
+                        if (!CanRunMacro() || FindMacro(param) is not { } macro) return;
+                        _handlers.RunMacro?.Invoke(macro);
+                    },
+                },
+            },
         ];
         _byId = Actions.ToDictionary(a => a.Id, StringComparer.Ordinal);
 
         _viewModel.PropertyChanged += OnViewModelPropertyChanged;
+        _viewModel.ConnectionTree.PropertyChanged += OnConnectionTreePropertyChanged;
+        MacroStore.Changed += OnMacrosChanged;
         WatchActiveTab();
         UpdateState();
     }
@@ -308,13 +359,78 @@ public sealed class ActionRegistry
     public UiAction? Find(string id) => _byId.GetValueOrDefault(id);
 
     /// <summary>
-    /// The command palette's view of the registry: an entry for each action that has a
-    /// <see cref="UiAction.PaletteTitle"/>. State only hides entries marked
-    /// <see cref="UiAction.PaletteOnlyWhenEnabled"/>.
+    /// Creates a live, bound <see cref="UiAction"/> for a parameterised action (issue #530), tracked by this registry
+    /// so its label, icon and enabled state update as connections, macros and tabs change. Call <see cref="Unbind"/>
+    /// when the toolbar holding it is disposed. Returns null if <paramref name="id"/> is unknown or not parameterised.
     /// </summary>
-    public IEnumerable<PaletteCommand> PaletteCommands() => Actions
-        .Where(a => a.PaletteTitle is not null && (a.IsEnabled || !a.PaletteOnlyWhenEnabled))
-        .Select(a => new PaletteCommand(a.PaletteTitle!, a.Category, a.Shortcut, a.Execute));
+    public UiAction? Bind(string id, string parameter, string? fallbackLabel = null)
+    {
+        if (Find(id) is not { ParameterSpec: { } spec } template) return null;
+        var bound = new UiAction(
+            template.Id,
+            !string.IsNullOrWhiteSpace(fallbackLabel) ? fallbackLabel : spec.MissingLabel,
+            spec.MissingToolTip,
+            template.Glyph,
+            () => spec.Execute(parameter))
+        {
+            Parameter               = parameter,
+            ShowToolTipWhenDisabled = true,
+            AutomationId            = $"ToolbarButton.{template.Id}.{parameter}",
+            Toolbar                 = template.Toolbar,
+            Compact                 = template.Compact,
+        };
+        var entry = new BoundEntry(template, bound, parameter, fallbackLabel);
+        _bound.Add(entry);
+        UpdateBound(entry);
+        return bound;
+    }
+
+    /// <summary>Stops tracking a bound action created by <see cref="Bind"/>.</summary>
+    public void Unbind(UiAction bound)
+    {
+        for (var i = _bound.Count - 1; i >= 0; i--)
+        {
+            if (ReferenceEquals(_bound[i].Bound, bound))
+            {
+                _bound.RemoveAt(i);
+                return;
+            }
+        }
+    }
+
+    /// <summary>Refreshes every bound parameterised action's label, icon, tooltip and enabled state.</summary>
+    public void RefreshParameterised()
+    {
+        foreach (var entry in _bound) UpdateBound(entry);
+    }
+
+    /// <summary>
+    /// The command palette's view of the registry: an entry for each plain action that has a
+    /// <see cref="UiAction.PaletteTitle"/>, plus one entry per currently available choice of each parameterised action
+    /// (issue #530). State only hides entries marked <see cref="UiAction.PaletteOnlyWhenEnabled"/>.
+    /// </summary>
+    public IEnumerable<PaletteCommand> PaletteCommands()
+    {
+        foreach (var a in Actions)
+        {
+            if (a.ParameterSpec is { } spec)
+            {
+                if (a.PaletteOnlyWhenEnabled && spec.IsGloballyEnabled?.Invoke() == false) continue;
+                foreach (var choice in spec.GetChoices())
+                {
+                    if (!choice.IsEnabled) continue;
+                    var title = string.IsNullOrEmpty(spec.PaletteTitlePrefix) ? choice.Label : spec.PaletteTitlePrefix + choice.Label;
+                    var category = choice.Category ?? spec.PaletteCategory ?? a.Category;
+                    var value = choice.Value;
+                    yield return new PaletteCommand(title, category, null, () => spec.Execute(value));
+                }
+            }
+            else if (a.PaletteTitle is not null && (a.IsEnabled || !a.PaletteOnlyWhenEnabled))
+            {
+                yield return new PaletteCommand(a.PaletteTitle, a.Category, a.Shortcut, a.Execute);
+            }
+        }
+    }
 
     /// <summary>
     /// Sets whether the Dark, Light and System actions apply: they don't while the theme in use has only one
@@ -336,9 +452,95 @@ public sealed class ActionRegistry
     public void Detach()
     {
         _viewModel.PropertyChanged -= OnViewModelPropertyChanged;
+        _viewModel.ConnectionTree.PropertyChanged -= OnConnectionTreePropertyChanged;
+        MacroStore.Changed -= OnMacrosChanged;
         if (_tab is not null) _tab.PropertyChanged -= OnTabPropertyChanged;
         _tab = null;
+        _bound.Clear();
         WatchBrowser(null);
+    }
+
+    private void OnConnectionTreePropertyChanged(object? sender, PropertyChangedEventArgs e)
+    {
+        if (e.PropertyName == nameof(ConnectionTreeViewModel.RootNodes))
+            RefreshParameterised();
+    }
+
+    private void OnMacrosChanged(object? sender, EventArgs e) => RefreshParameterised();
+
+    private IEnumerable<ConnectionNodeViewModel> SavedConnectionNodes() =>
+        FlattenSavedNodes(_viewModel.ConnectionTree.RootNodes);
+
+    private static IEnumerable<ConnectionNodeViewModel> FlattenSavedNodes(IEnumerable<ConnectionNodeViewModel> nodes)
+    {
+        foreach (var node in nodes)
+        {
+            if (!node.IsFolder && !node.IsAdHoc)
+                yield return node;
+            foreach (var child in FlattenSavedNodes(node.Children))
+                yield return child;
+        }
+    }
+
+    private ConnectionNodeViewModel? FindSavedConnection(string parameter) =>
+        Guid.TryParse(parameter, out var id)
+            ? SavedConnectionNodes().FirstOrDefault(n => n.Profile.Id == id)
+            : null;
+
+    private static ActionParameterChoice ToConnectionChoice(ConnectionNodeViewModel node) => new(
+        Value: node.Profile.Id.ToString("D"),
+        Label: node.Name,
+        ToolTip: $"Connect to {node.Name}",
+        IconId: node.IconId,
+        Glyph: node.Icon,
+        IsEnabled: node.CanConnect,
+        DisabledToolTip: node.UnavailableReason);
+
+    private IReadOnlyList<MacroDefinition> LoadMacros() => _handlers.GetMacros?.Invoke() ?? [];
+
+    private MacroDefinition? FindMacro(string parameter) =>
+        Guid.TryParse(parameter, out var id)
+            ? LoadMacros().FirstOrDefault(m => m.Id == id)
+            : null;
+
+    private static ActionParameterChoice ToMacroChoice(MacroDefinition macro) => new(
+        Value: macro.Id.ToString("D"),
+        Label: macro.Name,
+        ToolTip: $"Run macro: {macro.Name}");
+
+    private bool CanRunMacro() =>
+        _tab is { IsEnded: false, Terminal: not null }
+        || (_viewModel.BroadcastEnabled && _viewModel.Tabs.Any(t => !t.IsEnded && t.Terminal is not null));
+
+    private static void UpdateBound(BoundEntry entry)
+    {
+        var spec = entry.Template.ParameterSpec!;
+        var bound = entry.Bound;
+        if (spec.Resolve(entry.Parameter) is not { } choice)
+        {
+            bound.IsEnabled       = false;
+            bound.Label           = !string.IsNullOrWhiteSpace(entry.FallbackLabel) ? entry.FallbackLabel : spec.MissingLabel;
+            bound.ToolTip         = spec.MissingToolTip;
+            bound.DisabledToolTip = spec.MissingToolTip;
+            bound.IconId          = entry.Template.IconId;
+            bound.Glyph           = entry.Template.Glyph;
+            return;
+        }
+
+        var globallyEnabled = spec.IsGloballyEnabled?.Invoke() ?? true;
+        var enabled = choice.IsEnabled && globallyEnabled;
+        var toolTip = !choice.IsEnabled && choice.DisabledToolTip is not null
+            ? choice.DisabledToolTip
+            : !globallyEnabled && spec.GloballyDisabledToolTip is not null
+                ? spec.GloballyDisabledToolTip
+                : choice.ToolTip;
+
+        bound.IsEnabled       = enabled;
+        bound.Label           = choice.Label;
+        bound.ToolTip         = toolTip;
+        bound.DisabledToolTip = enabled ? null : toolTip;
+        bound.IconId          = choice.IconId ?? entry.Template.IconId;
+        bound.Glyph           = choice.Glyph ?? entry.Template.Glyph;
     }
 
     private void OnViewModelPropertyChanged(object? sender, PropertyChangedEventArgs e)
@@ -432,6 +634,7 @@ public sealed class ActionRegistry
         _sftpCustomiseToolbar.IsEnabled = _tab?.SftpPanelOpen == true;
 
         UpdateSftpState();
+        RefreshParameterised();
     }
 
     /// <summary>The SFTP actions apply while the active tab has a browser, as its buttons did.</summary>

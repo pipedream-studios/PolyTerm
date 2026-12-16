@@ -100,8 +100,10 @@ public sealed partial class MainToolbar : UserControl
                     IsChecked = action.IsChecked,
                 };
                 entry.Bind(IsEnabledProperty, new Binding(nameof(UiAction.IsEnabled)) { Source = action });
-                Avalonia.Automation.AutomationProperties.SetAutomationId(entry, $"OverflowItem.{action.Id}");
+                Avalonia.Automation.AutomationProperties.SetAutomationId(entry,
+                    action.Parameter is null ? $"OverflowItem.{action.Id}" : $"OverflowItem.{action.Id}.{action.Parameter}");
                 ToolTip.SetTip(entry, action.ToolTip);
+                ToolTip.SetShowOnDisabled(entry, action.ShowToolTipWhenDisabled);
                 items.Add(entry);
             }
             else if (item is ToolbarSeparator { IsVisible: true } && items.Count > 0 && items[items.Count - 1] is not Separator)

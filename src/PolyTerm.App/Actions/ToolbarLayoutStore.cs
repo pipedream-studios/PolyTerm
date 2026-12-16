@@ -24,15 +24,25 @@ internal sealed class ToolbarLayoutStore(AppSettings settings, Action save)
     public const string Sftp = "sftp";
 
     private const string ItemsKey = "items", ShowLabelsKey = "showLabels", IconSizeKey = "iconSize", SpacingKey = "spacing";
+    private const string ActionKey = "action", ParamKey = "param", LabelKey = "label";
 
     /// <summary>A toolbar's saved layout was set or reset. The argument is the toolbar's name.</summary>
     public event EventHandler<string>? Changed;
 
     /// <summary>Whether this toolbar has a saved list of items. Saved options alone don't count: the built-in items still apply.</summary>
-    public bool IsCustomised(string toolbar) => Items(Entry(toolbar)) is not null;
+    public bool IsCustomised(string toolbar) => ParseItems(Entry(toolbar)) is not null;
 
-    /// <summary>This toolbar's saved items, or <paramref name="builtIn"/> if it has none.</summary>
-    public IReadOnlyList<string> Get(string toolbar, IReadOnlyList<string> builtIn) => Items(Entry(toolbar)) ?? builtIn;
+    /// <summary>This toolbar's saved items as plain IDs, or <paramref name="builtIn"/> if it has none.</summary>
+    public IReadOnlyList<string> Get(string toolbar, IReadOnlyList<string> builtIn) =>
+        ParseItems(Entry(toolbar)) is { } saved ? saved.Select(i => i.Id).ToList() : builtIn;
+
+    /// <summary>This toolbar's saved items (including parameterised ones, issue #530), or <paramref name="builtIn"/> if it has none.</summary>
+    public IReadOnlyList<ToolbarItem> GetItems(string toolbar, IReadOnlyList<ToolbarItem> builtIn) =>
+        ParseItems(Entry(toolbar)) ?? builtIn;
+
+    /// <summary>Convenience overload taking plain built-in item IDs.</summary>
+    public IReadOnlyList<ToolbarItem> GetItems(string toolbar, IReadOnlyList<string> builtIn) =>
+        ParseItems(Entry(toolbar)) ?? builtIn.Select(id => new ToolbarItem(id)).ToList();
 
     /// <summary>How this toolbar looks: what is saved, and the default for whatever isn't (or isn't a value this build knows).</summary>
     public ToolbarOptions GetOptions(string toolbar)
@@ -59,12 +69,22 @@ internal sealed class ToolbarLayoutStore(AppSettings settings, Action save)
     /// </summary>
     public void Set(string toolbar, IEnumerable<string> items) => Set(toolbar, items, GetOptions(toolbar));
 
+    /// <summary>Saves the items (including parameterised items, issue #530) for this toolbar and leaves how it looks as it is.</summary>
+    public void SetItems(string toolbar, IEnumerable<ToolbarItem> items) => SetItems(toolbar, items, GetOptions(toolbar));
+
     /// <summary>
     /// Saves the items and the look of this toolbar. <paramref name="items"/> of null means the built-in items,
     /// which a later build's new actions join. Saving the built-in items with the default look is the same as
     /// <see cref="Reset"/>.
     /// </summary>
-    public void Set(string toolbar, IEnumerable<string>? items, ToolbarOptions options)
+    public void Set(string toolbar, IEnumerable<string>? items, ToolbarOptions options) =>
+        SetItems(toolbar, items?.Select(id => new ToolbarItem(id)), options);
+
+    /// <summary>
+    /// Saves the items (plain strings and parameterised item objects, issue #530) and the look of this toolbar.
+    /// Unknown keys on both the toolbar object and individual item objects are preserved.
+    /// </summary>
+    public void SetItems(string toolbar, IEnumerable<ToolbarItem>? items, ToolbarOptions options)
     {
         var entry = new JsonObject();
         // Keys from a newer build stay where they were.
@@ -74,7 +94,7 @@ internal sealed class ToolbarLayoutStore(AppSettings settings, Action save)
                     entry[property.Name] = JsonNode.Parse(property.Value.GetRawText());
 
         if (items is not null)
-            entry[ItemsKey] = new JsonArray(items.Select(i => (JsonNode?)JsonValue.Create(i)).ToArray());
+            entry[ItemsKey] = new JsonArray(items.Select(SerializeItem).ToArray());
         if (!options.ShowLabels) entry[ShowLabelsKey] = false;
         if (options.IconSize != ToolbarIconSize.Normal) entry[IconSizeKey] = options.IconSize.ToString().ToLowerInvariant();
         if (options.Spacing != ToolbarSpacing.Normal) entry[SpacingKey] = options.Spacing.ToString().ToLowerInvariant();
@@ -92,6 +112,19 @@ internal sealed class ToolbarLayoutStore(AppSettings settings, Action save)
         Changed?.Invoke(this, toolbar);
     }
 
+    private static JsonNode? SerializeItem(ToolbarItem item)
+    {
+        if (item.IsPlainString) return JsonValue.Create(item.Id);
+
+        var obj = new JsonObject { [ActionKey] = item.Id };
+        if (item.Parameter is not null) obj[ParamKey] = item.Parameter;
+        if (!string.IsNullOrWhiteSpace(item.Label)) obj[LabelKey] = item.Label;
+        if (item.Extra is not null)
+            foreach (var (key, raw) in item.Extra)
+                obj[key] = JsonNode.Parse(raw);
+        return obj;
+    }
+
     /// <summary>Goes back to this toolbar's built-in layout and look. Does nothing if it has no saved entry.</summary>
     public void Reset(string toolbar)
     {
@@ -105,10 +138,11 @@ internal sealed class ToolbarLayoutStore(AppSettings settings, Action save)
         settings.Toolbars?.TryGetValue(toolbar, out var value) == true ? value : null;
 
     /// <summary>
-    /// The items in a toolbar's entry, or null if it has none. A value that isn't a list of strings (the settings
-    /// file is meant to be editable by hand) counts as none, so a typo costs the layout and not the rest of the settings.
+    /// The items in a toolbar's entry, or null if it has none. Each element may be a plain string or an object
+    /// <c>{"action": "...", "param": "...", "label": "..."}</c> (issue #530; unknown keys on the object are kept).
+    /// Anything else counts as none, so a typo costs the layout and not the rest of the settings.
     /// </summary>
-    private static IReadOnlyList<string>? Items(JsonElement? entry)
+    private static IReadOnlyList<ToolbarItem>? ParseItems(JsonElement? entry)
     {
         var list = entry switch
         {
@@ -118,11 +152,48 @@ internal sealed class ToolbarLayoutStore(AppSettings settings, Action save)
         };
         if (list is not { ValueKind: JsonValueKind.Array } array) return null;
 
-        var result = new List<string>();
+        var result = new List<ToolbarItem>();
         foreach (var item in array.EnumerateArray())
         {
-            if (item.ValueKind != JsonValueKind.String) return null;
-            result.Add(item.GetString()!);
+            if (item.ValueKind == JsonValueKind.String)
+            {
+                result.Add(new ToolbarItem(item.GetString()!));
+            }
+            else if (item.ValueKind == JsonValueKind.Object)
+            {
+                if (!item.TryGetProperty(ActionKey, out var actionProp) || actionProp.ValueKind != JsonValueKind.String)
+                    return null;
+                var actionId = actionProp.GetString();
+                if (string.IsNullOrEmpty(actionId)) return null;
+
+                string? param = null;
+                if (item.TryGetProperty(ParamKey, out var paramProp) && paramProp.ValueKind != JsonValueKind.Null)
+                {
+                    if (paramProp.ValueKind != JsonValueKind.String) return null;
+                    param = paramProp.GetString();
+                }
+
+                string? label = null;
+                if (item.TryGetProperty(LabelKey, out var labelProp) && labelProp.ValueKind != JsonValueKind.Null)
+                {
+                    if (labelProp.ValueKind != JsonValueKind.String) return null;
+                    label = labelProp.GetString();
+                }
+
+                Dictionary<string, string>? extra = null;
+                foreach (var prop in item.EnumerateObject())
+                {
+                    if (prop.Name is ActionKey or ParamKey or LabelKey) continue;
+                    var normalized = JsonNode.Parse(prop.Value.GetRawText())?.ToJsonString() ?? prop.Value.GetRawText();
+                    (extra ??= new Dictionary<string, string>(StringComparer.Ordinal))[prop.Name] = normalized;
+                }
+
+                result.Add(new ToolbarItem(actionId, param, label, extra));
+            }
+            else
+            {
+                return null;
+            }
         }
         return result;
     }

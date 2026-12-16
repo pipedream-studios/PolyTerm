@@ -300,7 +300,30 @@ internal sealed class ToolbarEditStrip : Border
         if (!source.FromPalette) _editor.MoveToGap(source.StripIndex, gap);
         else if (source.Entry.IsSeparator) _editor.AddSeparatorAt(gap);
         else if (source.Entry.IsSpacer) _editor.AddSpacerAt(gap);
+        else if (source.Entry.IsParameterisedTemplate)
+        {
+            // Post so the platform drag-and-drop operation finishes before opening the modal picker.
+            var actionId = source.Entry.Id;
+            Dispatcher.UIThread.Post(() => _ = DropParameterisedAsync(actionId, gap));
+        }
         else if (_editor.Available.Contains(source.Entry)) _editor.AddAt(source.Entry, gap);
+    }
+
+    private async Task DropParameterisedAsync(string actionId, int gap)
+    {
+        if (Palette() is not { } palette) return;
+        var choice = await palette.PickParameterAsync(actionId);
+        if (choice is null) return;
+        var at = _editor.AddParameterisedAt(actionId, choice, gap);
+        if (at < 0)
+        {
+            Announce($"{choice.Label} is on the toolbar already.");
+            return;
+        }
+        var count = _editor.Current.Count;
+        Announce(at == 0
+            ? $"Added {choice.Label} at the start of the toolbar, 1 of {count}."
+            : $"Added {choice.Label} after {_editor.Current[at - 1].Title}, {at + 1} of {count}.");
     }
 
     private void OnDragOver(object? sender, DragEventArgs e)

@@ -48,7 +48,9 @@ public sealed class ToolbarLayout : IDisposable
         "action.sftp.newFolder", "action.sftp.download", "action.sftp.upload",
     ];
 
+    private readonly ActionRegistry? _registry;
     private readonly List<UiAction> _watched = [];
+    private readonly List<UiAction> _bound = [];
 
     /// <summary>What the left-aligned group shows, in order.</summary>
     public IReadOnlyList<object> Left { get; }
@@ -59,54 +61,83 @@ public sealed class ToolbarLayout : IDisposable
     /// <summary>Whether the items have a <see cref="Spacer"/>. On the SFTP toolbar that is whether it has a path box.</summary>
     public bool HasSpacer { get; }
 
-    private ToolbarLayout(List<object> left, List<object> right, bool hasSpacer)
+    private ToolbarLayout(ActionRegistry registry, List<object> left, List<object> right, bool hasSpacer, List<UiAction> bound)
     {
+        _registry = registry;
         Left  = left;
         Right = right;
         HasSpacer = hasSpacer;
+        _bound = bound;
     }
 
     /// <summary>
-    /// Builds a layout from its item list: action IDs, <see cref="Separator"/> and <see cref="Spacer"/>.
-    /// Items it can't use are left out of what is shown, and the list itself isn't touched, so a saved layout
-    /// keeps them:
+    /// Builds a layout from a list of plain item names: action IDs, <see cref="Separator"/> and <see cref="Spacer"/>.
+    /// </summary>
+    public static ToolbarLayout Build(ActionRegistry registry, IEnumerable<string> items) =>
+        Build(registry, items.Select(id => new ToolbarItem(id)));
+
+    /// <summary>
+    /// Builds a layout from its item list: plain action IDs, parameterised actions (issue #530),
+    /// <see cref="Separator"/> and <see cref="Spacer"/>. Items it can't use are left out of what is shown, and the
+    /// list itself isn't touched, so a saved layout keeps them:
     /// <list type="bullet">
-    /// <item>an ID the registry doesn't have (one from a newer build);</item>
-    /// <item>an action that is already shown, as a second button for it would only repeat the first;</item>
+    /// <item>an ID the registry doesn't have (one from a newer build), or a parameterised action with no value;</item>
+    /// <item>an action (with the same parameter value, if any) that is already shown;</item>
     /// <item>a second <see cref="Spacer"/>, since the first already starts the right-aligned group.</item>
     /// </list>
+    /// A parameterised action whose saved value no longer exists is still shown, as an unavailable (disabled) button.
     /// </summary>
-    public static ToolbarLayout Build(ActionRegistry registry, IEnumerable<string> items)
+    public static ToolbarLayout Build(ActionRegistry registry, IEnumerable<ToolbarItem> items)
     {
         List<object> left = [], right = [];
+        List<UiAction> bound = [];
         var target = left;
-        var shown = new HashSet<string>(StringComparer.Ordinal);
+        var shown = new HashSet<(string Id, string? Parameter)>();
         var spaced = false;
         foreach (var item in items)
         {
-            if (item == Spacer)
+            if (item.IsSpacer)
             {
                 if (spaced) continue;
                 spaced = true;
                 target = right;
             }
-            else if (item == Separator)
+            else if (item.IsSeparator)
+            {
                 target.Add(new ToolbarSeparator());
-            else if (registry.Find(item) is { } action && shown.Add(item))
+            }
+            else if (item.Parameter is not null)
+            {
+                if (shown.Contains(item.IdentityKey)) continue;
+                if (registry.Bind(item.Id, item.Parameter, item.Label) is { } boundAction)
+                {
+                    shown.Add(item.IdentityKey);
+                    bound.Add(boundAction);
+                    target.Add(boundAction);
+                }
+            }
+            else if (registry.Find(item.Id) is { IsParameterised: false } action && shown.Add(item.IdentityKey))
+            {
                 target.Add(action);
+            }
         }
 
-        var layout = new ToolbarLayout(left, right, spaced);
+        var layout = new ToolbarLayout(registry, left, right, spaced, bound);
         layout.Follow(left);
         layout.Follow(right);
         return layout;
     }
 
-    /// <summary>Stops following the actions. What the layout shows stays as it was.</summary>
+    /// <summary>Stops following the actions and unbinds any parameterised actions. What the layout shows stays as it was.</summary>
     public void Dispose()
     {
         foreach (var action in _watched) action.PropertyChanged -= OnActionChanged;
         _watched.Clear();
+        if (_registry is not null)
+        {
+            foreach (var action in _bound) _registry.Unbind(action);
+        }
+        _bound.Clear();
     }
 
     private void Follow(List<object> group)

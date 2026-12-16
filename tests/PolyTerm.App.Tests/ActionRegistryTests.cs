@@ -56,9 +56,10 @@ public sealed class ActionRegistryTests : IDisposable
         // rename or remove an ID that has shipped.
         _registry.Actions.Select(a => a.Id).Should().BeEquivalentTo(
         [
-            "action.app.exit", "action.broadcast.toggle", "action.connection.new", "action.connection.quick",
-            "action.folder.new", "action.help.about", "action.help.logFolder", "action.import.mobaxterm",
-            "action.import.mremoteng", "action.macros.manage", "action.mcp.policyAllow", "action.mcp.policyDeny",
+            "action.app.exit", "action.broadcast.toggle", "action.connection.connect", "action.connection.new",
+            "action.connection.quick", "action.folder.new", "action.help.about", "action.help.logFolder",
+            "action.import.mobaxterm", "action.import.mremoteng", "action.macros.manage", "action.macros.run",
+            "action.mcp.policyAllow", "action.mcp.policyDeny",
             "action.mcp.policyPrompt", "action.mcp.rateLimit", "action.palette.open", "action.recording.pause",
             "action.recording.resume", "action.recording.start", "action.recording.stop", "action.recording.toggle",
             "action.session.ctrlAltDelete", "action.session.detached", "action.session.keepEndedTabs",

@@ -1,3 +1,6 @@
+using PolyTerm.App.Macros;
+using PolyTerm.App.ViewModels;
+
 namespace PolyTerm.App.Actions;
 
 /// <summary>
@@ -40,4 +43,13 @@ public sealed record ActionHandlers
     public required Action OpenLogFolder { get; init; }
     public required Action About { get; init; }
     public required Action Exit { get; init; }
+
+    /// <summary>Connects to a saved connection node (issue #530). Defaults to running the node's own <see cref="ConnectionNodeViewModel.ConnectCommand"/>.</summary>
+    public Action<ConnectionNodeViewModel>? ConnectSaved { get; init; }
+
+    /// <summary>Loads the saved macros for <c>action.macros.run</c> (issue #530). Defaults to an empty list when not supplied (for example in unit tests).</summary>
+    public Func<IReadOnlyList<MacroDefinition>>? GetMacros { get; init; }
+
+    /// <summary>Runs a saved macro against the active session (or broadcast when enabled, issue #530).</summary>
+    public Action<MacroDefinition>? RunMacro { get; init; }
 }

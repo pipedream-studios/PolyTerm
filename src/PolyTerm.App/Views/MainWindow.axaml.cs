@@ -169,7 +169,7 @@ public sealed partial class MainWindow : Window
     {
         if (_actions is null) return;
         var previous = _toolbarLayout;
-        _toolbarLayout = ToolbarLayout.Build(_actions, App.Toolbars.Get(ToolbarLayoutStore.Main, ToolbarLayout.DefaultMain));
+        _toolbarLayout = ToolbarLayout.Build(_actions, App.Toolbars.GetItems(ToolbarLayoutStore.Main, ToolbarLayout.DefaultMain));
         Toolbar.Show(_toolbarLayout, App.Toolbars.GetOptions(ToolbarLayoutStore.Main));
         previous?.Dispose();
     }
@@ -183,7 +183,7 @@ public sealed partial class MainWindow : Window
         if (_actions is null) return;
         var previous = _sftpToolbarLayout;
         var store = App.Toolbars;
-        _sftpToolbarLayout = ToolbarLayout.Build(_actions, store.Get(ToolbarLayoutStore.Sftp, ToolbarLayout.DefaultSftp));
+        _sftpToolbarLayout = ToolbarLayout.Build(_actions, store.GetItems(ToolbarLayoutStore.Sftp, ToolbarLayout.DefaultSftp));
         SftpBrowserView.SetToolbar(this, new ToolbarContext(_sftpToolbarLayout, store.GetOptions(ToolbarLayoutStore.Sftp),
             Customise: panel => RunAction(() => EditToolbarAsync(ToolbarLayoutStore.Sftp, ToolbarLayout.DefaultSftp, panel.BeginEdit, panel.EndEdit), "Customise SFTP Toolbar"),
             Reset: () => store.Reset(ToolbarLayoutStore.Sftp),
@@ -218,7 +218,8 @@ public sealed partial class MainWindow : Window
         _editingToolbar = true;
         try
         {
-            var editor = new ToolbarEditor(_actions, App.Toolbars.Get(toolbar, builtIn), App.Toolbars.GetOptions(toolbar), builtIn, toolbar);
+            var builtInItems = builtIn.Select(id => new ToolbarItem(id)).ToList();
+            var editor = new ToolbarEditor(_actions, App.Toolbars.GetItems(toolbar, builtInItems), App.Toolbars.GetOptions(toolbar), builtInItems, toolbar);
             var palette = new ToolbarPaletteWindow(editor);
             var closed = new TaskCompletionSource();
             palette.Closed += (_, _) => closed.TrySetResult();
@@ -227,7 +228,7 @@ public sealed partial class MainWindow : Window
             palette.Show(this);
             await closed.Task;
             end();
-            if (palette.Accepted) SaveToolbar(toolbar, builtIn, editor);
+            if (palette.Accepted) SaveToolbar(toolbar, builtInItems, editor);
         }
         finally
         {
@@ -235,13 +236,16 @@ public sealed partial class MainWindow : Window
         }
     }
 
-    private static void SaveToolbar(string toolbar, IReadOnlyList<string> builtIn, ToolbarEditor editor)
+    private static void SaveToolbar(string toolbar, IReadOnlyList<ToolbarItem> builtIn, ToolbarEditor editor)
     {
         // The built-in items go in as "none", so an action a later build adds still reaches this toolbar.
         if (editor.IsDefault)
             App.Toolbars.Reset(toolbar);
         else
-            App.Toolbars.Set(toolbar, editor.ToItems().SequenceEqual(builtIn) ? null : editor.ToItems(), editor.Options);
+        {
+            var items = editor.ToToolbarItems();
+            App.Toolbars.SetItems(toolbar, items.SequenceEqual(builtIn) ? null : items, editor.Options);
+        }
     }
 
     private void ResetToolbar_Click(object? sender, RoutedEventArgs e) => App.Toolbars.Reset(ToolbarLayoutStore.Main);
@@ -426,11 +430,24 @@ public sealed partial class MainWindow : Window
         OpenLogFolder        = () => RunAction(OpenLogFolderAsync, "Open Log Folder"),
         About                = () => RunAction(() => new AboutWindow().ShowDialog(this), "About PolyTerm"),
         Exit                 = ExitApp,
+        ConnectSaved         = node => RunAction(() => node.ConnectCommand.ExecuteAsync(null), "Connect"),
+        GetMacros            = MacroStore.Load,
+        RunMacro             = macro => RunAction(() => RunMacroAsync(vm, macro), "Run Macro"),
     };
 
+    private static async Task RunMacroAsync(MainViewModel vm, MacroDefinition macro)
+    {
+        var text = MacroExpander.Expand(macro.Body, vm.ActiveTab?.Profile, vm.ActiveTab?.Title, vm.ActiveTab?.LoginUsername);
+        if (macro.AppendEnter) text += "\r";
+        if (vm.BroadcastEnabled)
+            await vm.BroadcastCommand.ExecuteAsync(text);
+        else if (vm.ActiveTab?.Terminal is { } terminal)
+            await terminal.SendInputAsync(Encoding.UTF8.GetBytes(text));
+    }
+
     /// <summary>
-    /// Every entry in the command palette: the registry's actions, the themes, then the saved connections. A
-    /// new action reaches the palette by having a <see cref="UiAction.PaletteTitle"/>.
+    /// Every entry in the command palette: the registry's actions (including expanded saved connections and macros,
+    /// issue #530), the themes, and any ad-hoc detected COM port connections.
     /// </summary>
     private List<PaletteCommand> BuildPaletteCommands()
     {
@@ -438,12 +455,9 @@ public sealed partial class MainWindow : Window
 
         if (DataContext is MainViewModel vm)
         {
-            // "Go to connection" (VS Code's "Go to File", applied to saved connections) — reuses the
-            // exact same ConnectCommand the tree's own double-click already calls (see
-            // ConnectionNode_DoubleTapped), so this can never drift out of sync with what double-
-            // clicking a tree row actually does. Folders and protocol-unavailable entries (e.g. RDP on
-            // non-Windows) are excluded, matching CanConnect's existing gate on the tree UI itself.
-            foreach (var node in FlattenConnectableNodes(vm.ConnectionTree.RootNodes))
+            // Saved connections come from ActionRegistry via action.connection.connect; only ad-hoc nodes
+            // (detected USB COM ports, issue #33) are appended here.
+            foreach (var node in FlattenConnectableNodes(vm.ConnectionTree.RootNodes).Where(n => n.IsAdHoc))
                 commands.Add(new(node.Name, "Connect", null, () => RunAction(() => node.ConnectCommand.ExecuteAsync(null), "Connect")));
         }
 
