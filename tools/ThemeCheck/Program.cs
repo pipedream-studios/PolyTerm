@@ -1,6 +1,7 @@
 // Checks themes with the app's own loader (issue #563), for authors and for the PolyTerm-Themes repository's
-// pull requests. How to run it: docs/themes.md. Exits with 0 if every theme is good, 1 if one isn't, and 2 if
-// there was nothing to check.
+// pull requests, and with --publish builds what that repository publishes for Browse (issue #628). How to run
+// it: docs/themes.md. Exits with 0 if every theme is good, 1 if one isn't, and 2 if there was nothing to check
+// or the arguments were wrong.
 
 using Avalonia;
 using Avalonia.Headless;
@@ -10,14 +11,38 @@ using Avalonia.Themes.Fluent;
 using PolyTerm.App.Themes;
 using PolyTerm.ThemeCheck;
 
-if (args.Length != 1 || !Directory.Exists(args[0]))
+const string Usage = """
+    Usage: ThemeCheck <a theme's folder, or a folder of theme folders>
+           ThemeCheck --publish <empty output folder> --tag <release tag> <a folder of theme folders>
+    """;
+
+string? output = null, tag = null, themes = null;
+for (var i = 0; i < args.Length; i++)
 {
-    Console.Error.WriteLine("Usage: ThemeCheck <a theme's folder, or a folder of theme folders>");
-    return 2;
+    switch (args[i])
+    {
+        case "--publish" when output is null && i + 1 < args.Length: output = args[++i]; break;
+        case "--tag" when tag is null && i + 1 < args.Length: tag = args[++i]; break;
+        case var other when themes is null && !other.StartsWith("--", StringComparison.Ordinal): themes = other; break;
+        default: return Usage2();
+    }
 }
+if (themes is null || !Directory.Exists(themes) || (output is null) != (tag is null)) return Usage2();
 
 AppBuilder.Configure<CheckApp>().UseHeadless(new AvaloniaHeadlessPlatformOptions()).SetupWithoutStarting();
-var results = ThemeChecker.Check(args[0], ThemeBase.FromApplication(Application.Current!));
+var baseColors = ThemeBase.FromApplication(Application.Current!);
+IReadOnlyList<(string Name, IReadOnlyList<string> Problems)> results;
+if (output is not null)
+{
+    var (index, published) = ThemePublisher.Publish(themes, output, tag!, baseColors);
+    results = published;
+    if (index is not null) Console.WriteLine($"Wrote the index and {index.Themes.Count} zips to {Plain(output)}.");
+}
+else
+{
+    results = ThemeChecker.Check(themes, baseColors);
+}
+
 if (results.Count == 0)
 {
     Console.Error.WriteLine("There are no themes there.");
@@ -30,6 +55,12 @@ foreach (var (name, problems) in results)
     foreach (var problem in problems) Console.WriteLine($"        - {Plain(problem)}");
 }
 return results.All(result => result.Problems.Count == 0) ? 0 : 1;
+
+static int Usage2()
+{
+    Console.Error.WriteLine(Usage);
+    return 2;
+}
 
 // Messages quote the theme. A line break in one could pass for a command to the CI runner that prints it.
 static string Plain(string text) => string.Concat(text.Select(c => char.IsControl(c) ? '?' : c));

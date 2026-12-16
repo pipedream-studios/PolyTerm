@@ -326,12 +326,40 @@ stricter than the app:
   reported with the app's reason, as are SVG files it can't draw. A PNG has to decode too: the app only reads a
   PNG's header when it loads a theme, and a file that passes that but is damaged shows the fallback icon
   without a word. The check reads every part of the file and that its pixels unpack to the size it says.
+- **`theme.json`.** At most 32 KiB, and UTF-8 text without a byte order mark. Browse reads the themes
+  repository's [index](#the-themes-repository-index), which holds each `theme.json` as text.
 - **Size.** The themes in a folder have to take no more than 20 MiB together, counting every file. PolyTerm
   refuses a download of the repository over 32 MiB, and then Browse stops working for everyone, so there is
   room to spare.
 - In a folder of themes, each name is used once, and a built-in theme's name isn't used.
 
 Without the SDK, importing a zip of the theme in **Manage Themes…** shows what the app makes of it.
+
+### The themes repository's index
+
+What the [themes repository](#adding-a-theme) publishes for Browse
+([#628](https://github.com/pipedream-studios/PolyTerm/issues/628)). Each time a pull request is merged, a
+workflow runs `tools/ThemeCheck` with `--publish`, which writes the files and publishes them as a GitHub release:
+
+```bash
+dotnet run --project tools/ThemeCheck -- --publish <empty output folder> --tag <release tag> <folder of theme folders>
+```
+
+It checks the themes first, and writes nothing if one fails. What it writes:
+
+- **`<id>.zip`** for each theme, with the theme's files at the top of the zip, which is what **Import from
+  Zip…** reads. The same themes give the same zips.
+- **`index.json`**, which Browse downloads in place of the whole repository:
+
+| Field | Meaning |
+|---|---|
+| `format` | The layout, `1`. PolyTerm refuses a higher number and asks the user to update. |
+| `tag` | The release the zips are in. Browse takes each zip from that release, which never changes. |
+| `themes[].id` | The theme's ID, which is its folder's name. |
+| `themes[].themeJson` | The theme's `theme.json`, as it is. The list (name, author, licence, colours, font) is read from it. |
+| `themes[].ownIcons` | The theme has its own `icons.json`, so its icons need its zip. |
+| `themes[].zip` | The zip's `name` (`<id>.zip`), `size` and `sha256`. The download is refused if it doesn't match. |
+| `themes[].files` | Every file the theme installs, with `name`, `size` and `sha256` (lower-case hexadecimal). An installed theme that differs from these has an update. |
 
 ## Adding a theme
 
