@@ -102,6 +102,7 @@ internal static class ThemeChecker
         if (theme.Author is null) problems.Add("It needs an \"author\".");
         if (WhyNotAcceptedLicense(theme.License) is { } why) problems.Add(why);
         problems.AddRange(CheckLicenseFile(Path.Combine(path, LicenseFile)));
+        problems.AddRange(CheckThemeFile(Path.Combine(path, InstalledThemes.ThemeFile)));
 
         var iconsFile = Path.Combine(path, InstalledThemes.IconsFile);
         var usesOwnIcons = theme.Icons is not null && !IconLibrary.BuiltIn.Values.Contains(theme.Icons);
@@ -145,6 +146,21 @@ internal static class ThemeChecker
         if (length > ThemeLicense.MaxBytes) return [$"{LicenseFile} is {length} bytes, and the most is {ThemeLicense.MaxBytes}."];
         // Read as it is, so that a byte order mark is seen.
         return ThemeLicense.Check(File.ReadAllBytes(file)).Why is { } why ? [$"{LicenseFile} {why}."] : [];
+    }
+
+    /// <summary>
+    /// What Browse needs of <c>theme.json</c> (issue #628): the index holds it as text, so it is held to a size well
+    /// under the app's own limit, and it has to be UTF-8 without a byte order mark, so that the text and the file are the same.
+    /// </summary>
+    private static IEnumerable<string> CheckThemeFile(string file)
+    {
+        var bytes = File.ReadAllBytes(file);
+        if (bytes.Length > ThemeIndex.MaxThemeJsonBytes)
+            return [$"{InstalledThemes.ThemeFile} is {bytes.Length} bytes, and the most that Browse lists is {ThemeIndex.MaxThemeJsonBytes}."];
+        var text = new UTF8Encoding(false, throwOnInvalidBytes: false).GetString(bytes);
+        return !bytes.AsSpan().StartsWith(Encoding.UTF8.Preamble) && Encoding.UTF8.GetBytes(text).AsSpan().SequenceEqual(bytes)
+            ? []
+            : [$"{InstalledThemes.ThemeFile} has to be UTF-8 text without a byte order mark."];
     }
 
     /// <summary>The image files <c>icons.json</c> names, or none if it can't be read.</summary>
