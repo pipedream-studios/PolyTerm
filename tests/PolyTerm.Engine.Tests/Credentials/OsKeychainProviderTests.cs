@@ -71,6 +71,22 @@ public sealed class OsKeychainProviderTests : IDisposable
     }
 
     [Fact]
+    public async Task DeleteAsync_ThroughTheWriterInterface_RemovesTheEntry()
+    {
+        Assert.SkipUnless(CanRun, SkipReason);
+
+        var provider = new OsKeychainProvider(NullLogger<OsKeychainProvider>.Instance);
+        ICredentialWriter writer = provider;
+        var target = UniqueTarget();
+        var reference = await writer.WriteAsync(target, "dave", "yet-another-secret", TestContext.Current.CancellationToken);
+
+        await writer.DeleteAsync(target, TestContext.Current.CancellationToken);
+
+        using var material = await provider.ResolveAsync(reference, TestContext.Current.CancellationToken);
+        material.Secret.Should().BeNull("the writer interface's delete should remove the entry the same way the static one does");
+    }
+
+    [Fact]
     public async Task DeleteAsync_OnATargetThatWasNeverWritten_IsASafeNoOp()
     {
         Assert.SkipUnless(CanRun, SkipReason);

@@ -595,6 +595,12 @@ public sealed class ConnectionTreeSaveLoginTests
                 return Task.FromResult(new CredentialReference(ProviderId, $"{key}|{username}"));
             }
 
+            public Task DeleteAsync(string key, CancellationToken ct = default)
+            {
+                _passwords.Remove(key);
+                return Task.CompletedTask;
+            }
+
             public Task<CredentialMaterial> ResolveAsync(CredentialReference reference, CancellationToken ct = default)
             {
                 var parts = reference.ItemRef.Split('|', 2);

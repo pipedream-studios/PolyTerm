@@ -997,6 +997,9 @@ public sealed partial class NewConnectionViewModel : ViewModelBase
         if (IsCredentialInherited) inherit |= InheritanceMask.Credential;
         if (IsUsernameInherited)   inherit |= InheritanceMask.Settings;
 
+        // Read before the profile (which is the existing one, edited in place) takes on the new credential.
+        var previousCredential = _existing?.Credential;
+
         var profile = _existing ?? new ConnectionProfile { Name = "", ProtocolId = protocolId };
         profile.ProtocolId = protocolId;
         profile.Name     = Name.Trim();
@@ -1048,6 +1051,10 @@ public sealed partial class NewConnectionViewModel : ViewModelBase
         }
 
         await _store.SaveAsync(profile).ConfigureAwait(false);
+
+        // A password in the keychain that this save cleared, inherited over or replaced with a vault entry
+        // (issue #617). Only after the save, so that a failed one keeps it.
+        await OsKeychainCleanup.ReleaseAsync(_credWriter, _store, previousCredential).ConfigureAwait(false);
 
         // Saved/RequestClose (which triggers Window.Close()) must run on the UI thread - folded into
         // the same dispatcher call as the tree reload rather than left after it, since resuming after

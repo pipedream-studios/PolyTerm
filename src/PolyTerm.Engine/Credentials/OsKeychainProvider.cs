@@ -129,6 +129,9 @@ public sealed class OsKeychainProvider : ICredentialProvider, ICredentialDescrib
         }
     }
 
+    // Explicit, because the static DeleteAsync above (which needs no provider instance) has the same signature.
+    Task ICredentialWriter.DeleteAsync(string key, CancellationToken ct) => DeleteAsync(key, ct);
+
     private static Task<CredentialMaterial> ResolveWindowsAsync(CredentialReference reference, CancellationToken ct)
     {
         var (target, username) = ParseItemRef(reference.ItemRef);

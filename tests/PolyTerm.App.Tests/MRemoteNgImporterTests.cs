@@ -548,5 +548,7 @@ public sealed class MRemoteNgImporterTests
             Writes.Add((key, username, password));
             return Task.FromResult(new CredentialReference("os-keychain", $"{key}|{username}"));
         }
+
+        public Task DeleteAsync(string key, CancellationToken ct = default) => Task.CompletedTask;
     }
 }

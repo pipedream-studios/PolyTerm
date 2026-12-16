@@ -374,11 +374,20 @@ public sealed partial class ConnectionTreeViewModel : ViewModelBase
         }
     }
 
-    /// <summary>Deletes the node's profile from the store and reloads the tree. A no-op for ad-hoc nodes (issue #33) — they were never saved, so there's nothing to delete.</summary>
+    /// <summary>
+    /// Deletes the node's profile from the store, and its password from the OS keychain unless another profile
+    /// still refers to it (issue #617), then reloads the tree. A no-op for ad-hoc nodes (issue #33) — they were
+    /// never saved, so there's nothing to delete.
+    /// </summary>
     internal async Task DeleteNodeAsync(ConnectionNodeViewModel node)
     {
         if (node.IsAdHoc) return;
+
+        // As stored: the node's own copy can be out of date.
+        var credential = (await _store.GetByIdAsync(node.Profile.Id).ConfigureAwait(false))?.Credential
+            ?? node.Profile.Credential;
         await _store.DeleteAsync(node.Profile.Id).ConfigureAwait(false);
+        await OsKeychainCleanup.ReleaseAsync(_credentialWriter, _store, credential).ConfigureAwait(false);
         await LoadAsync().ConfigureAwait(false);
     }
 

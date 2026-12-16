@@ -323,7 +323,8 @@ public sealed partial class EditFolderViewModel : ViewModelBase
 
         SaveError = null;
 
-        CredentialReference? nextCredential = _folder.Credential;
+        var previousCredential = _folder.Credential;
+        CredentialReference? nextCredential = previousCredential;
         if (_pickedCredential is not null)
         {
             nextCredential = _pickedCredential;
@@ -363,6 +364,10 @@ public sealed partial class EditFolderViewModel : ViewModelBase
             _folder.Settings.Remove(ProfileInheritance.UsernameSettingKey);
 
         await _store.SaveAsync(_folder).ConfigureAwait(false);
+
+        // A password in the keychain that this save cleared or replaced with a vault entry (issue #617).
+        await OsKeychainCleanup.ReleaseAsync(_credWriter, _store, previousCredential).ConfigureAwait(false);
+
         await Avalonia.Threading.Dispatcher.UIThread.InvokeAsync(async () =>
         {
             await _tree.LoadCommand.ExecuteAsync(null);
