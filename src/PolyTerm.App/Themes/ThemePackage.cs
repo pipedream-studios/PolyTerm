@@ -32,7 +32,7 @@ internal sealed record ThemePackage(
     /// <summary>
     /// For importing one theme's zip: far more than a theme needs (its images are at most
     /// <see cref="IconImageReader.MaxBytesPerSet"/>), with room for files PolyTerm doesn't read, such as a screenshot.
-    /// The themes repository's zip has its own, larger limit: <see cref="ThemeRepository.MaxZip"/>.
+    /// A theme from the themes repository is much smaller: <see cref="ThemeIndex.MaxZipBytes"/>.
     /// </summary>
     public const int MaxZipBytes = 16 * 1024 * 1024;
 
@@ -53,37 +53,6 @@ internal sealed record ThemePackage(
         {
             return Refused(source, ex.Message, problems);
         }
-    }
-
-    /// <summary>
-    /// Reads every theme in the themes repository's own zip (issue #564), where they are at
-    /// <c>&lt;top folder&gt;/themes/&lt;id&gt;/</c>. One that can't be used is in the list too, without its
-    /// <see cref="Theme"/>. UI thread only, as the loader is.
-    /// </summary>
-    /// <exception cref="InvalidDataException">It isn't a zip file, or it has no themes.</exception>
-    public static IReadOnlyList<ThemePackage> ReadRepository(byte[] zip, ThemeBase baseColors, ILogger logger)
-    {
-        using var archive = OpenZip(zip);
-        var packages = new List<ThemePackage>();
-        var index = Index(archive);
-        foreach (var entry in archive.Entries)
-        {
-            if (entry.FullName.Split('/') is not [_, "themes", var folder, InstalledThemes.ThemeFile]) continue;
-            var problems = new ProblemLogger(logger);
-            try
-            {
-                var package = Read(index, entry, folder, baseColors, problems);
-                // Folders are unique, so this also keeps two themes from having the same ID.
-                packages.Add(package.Theme is { } theme && theme.Id != folder
-                    ? Refused(folder, $"its ID is \"{theme.Id}\", which isn't its folder's name", problems)
-                    : package);
-            }
-            catch (Exception ex)
-            {
-                packages.Add(Refused(folder, ex.Message, problems));
-            }
-        }
-        return packages.Count > 0 ? packages : throw new InvalidDataException("it has no themes");
     }
 
     /// <summary>The entries by full name, so that finding a theme's files isn't a search of the whole zip each time. The first of a name wins.</summary>

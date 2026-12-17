@@ -13,7 +13,7 @@ using Xunit;
 
 namespace PolyTerm.App.Tests;
 
-/// <summary>The Browse tab of Manage Themes, and the download behind it (issue #564). Nothing here uses the network.</summary>
+/// <summary>The Browse tab of Manage Themes, and the downloads behind it (issues #564 and #628). Nothing here uses the network.</summary>
 public sealed class BrowseThemesTests : IDisposable
 {
     private const string Icons = """{ "formatVersion": 1, "id": "own", "icons": { "tree.folder": { "paths": ["M1 1h2"] } } }""";
@@ -22,9 +22,9 @@ public sealed class BrowseThemesTests : IDisposable
     private readonly ListLogger _logger = new();
     private readonly ThemeManager _manager;
     private readonly InstalledThemes _installed;
+    private readonly FakeThemeRepository _repo = new();
     private readonly List<string> _asked = [];
     private bool _answer = true;
-    private int _downloads;
 
     public BrowseThemesTests()
     {
@@ -45,7 +45,7 @@ public sealed class BrowseThemesTests : IDisposable
     private static string Theme(string id, string icons = "classic", string chrome = "#202040") =>
         ThemeTestHost.Theme(dark: $$""" "colors": { "Fluent.ChromeBackground": "{{chrome}}" } """, id: id, icons: icons);
 
-    /// <summary>A zip laid out as GitHub's, with the paths given from the repository's top folder.</summary>
+    /// <summary>A zip laid out as GitHub's was, with the paths given from the repository's top folder, for making packages that are installed already.</summary>
     private static byte[] Repository(params (string Path, string Text)[] files) =>
         Repository([.. files.Select(file => (file.Path, Encoding.UTF8.GetBytes(file.Text)))]);
 
@@ -65,7 +65,7 @@ public sealed class BrowseThemesTests : IDisposable
         return stream.ToArray();
     }
 
-    private ManageThemesWindow Open(Func<CancellationToken, Task<byte[]>> download)
+    private ManageThemesWindow Open()
     {
         var window = new ManageThemesWindow(_manager, _installed, id => _manager.Apply(id, _manager.Appearance))
         {
@@ -74,20 +74,17 @@ public sealed class BrowseThemesTests : IDisposable
                 _asked.Add(title);
                 return Task.FromResult(_answer);
             },
-            Download = cancel =>
-            {
-                _downloads++;
-                return download(cancel);
-            },
+            GetIndex = _repo.GetIndex,
+            GetZip = _repo.GetZip,
         };
         window.Show();
         Dispatcher.UIThread.RunJobs();
         return window;
     }
 
-    private ManageThemesWindow OpenBrowse(byte[] zip)
+    private ManageThemesWindow OpenBrowse()
     {
-        var window = Open(_ => Task.FromResult(zip));
+        var window = Open();
         SelectTab(window, 1);
         return window;
     }
@@ -103,6 +100,8 @@ public sealed class BrowseThemesTests : IDisposable
 
     private static bool Shows(ManageThemesWindow window, string control) => window.FindControl<Control>(control)!.IsVisible;
 
+    private static string? Said(ManageThemesWindow window) => window.FindControl<SelectableTextBlock>("ResultTitle")!.Text;
+
     /// <summary>What the row offers, as its buttons say it.</summary>
     private static string Offers(BrowseRow row) => string.Join(", ", new[]
     {
@@ -110,12 +109,13 @@ public sealed class BrowseThemesTests : IDisposable
     }.OfType<string>());
 
     [AvaloniaFact]
-    public void OnlyOpeningTheTab_Downloads_AndOnlyOnce()
+    public void OnlyOpeningTheTab_DownloadsTheIndex_AndOnlyOnce()
     {
-        var window = Open(_ => Task.FromResult(Repository(("themes/a/theme.json", Theme("a")))));
+        _repo.Add("a", Theme("a"));
+        var window = Open();
         window.FindControl<ListBox>("ThemeList")!.SelectedIndex = 1;
         Dispatcher.UIThread.RunJobs();
-        _downloads.Should().Be(0);
+        _repo.Requests.Should().BeEmpty();
 
         SelectTab(window, 1);
         Rows(window).Should().ContainSingle();
@@ -123,24 +123,26 @@ public sealed class BrowseThemesTests : IDisposable
         SelectTab(window, 0);
         SelectTab(window, 1);
 
-        _downloads.Should().Be(1);
+        _repo.Requests.Should().Equal("index");
         window.Close();
     }
 
     [AvaloniaFact]
     public void TheList_HasTheUsableThemesByName_AndSaysHowManyWereLeftOut()
     {
-        var window = OpenBrowse(Repository(
-            ("README.md", "x"), ("theme.json", Theme("top")), ("other/c/theme.json", Theme("c")),
-            ("themes/b/theme.json", Theme("b")), ("themes/a/theme.json", Theme("a")),
-            ("themes/broken/theme.json", "{"), ("themes/renamed/theme.json", Theme("a")), ("themes/polyterm/theme.json", Theme("polyterm")),
-            ("themes/newer/theme.json", Theme("newer").Replace("\"formatVersion\": 1", "\"formatVersion\": 2"))));
+        _repo.Add("b", Theme("b")).Add("a", Theme("a"))
+            .Add("broken", "{").Add("renamed", Theme("a")).Add("polyterm", Theme("polyterm"))
+            .Add("newer", Theme("newer").Replace("\"formatVersion\": 1", "\"formatVersion\": 2"));
+
+        var window = OpenBrowse();
 
         Rows(window).Select(r => r.Id).Should().Equal("a", "b");
         Shows(window, "BrowseList").Should().BeTrue();
         Shows(window, "LeftOutText").Should().BeTrue();
         window.FindControl<TextBlock>("LeftOutText")!.Text.Should().StartWith("4 themes aren't listed");
         _logger.Warnings.Should().Contain(m => m.Contains("renamed") && m.Contains("folder's name"));
+        _logger.Warnings.Should().Contain(m => m.Contains("polyterm") && m.Contains("built-in"));
+        _repo.Requests.Should().Equal("index");
         Directory.Exists(_root).Should().BeFalse("nothing is stored by browsing");
         window.Close();
     }
@@ -148,7 +150,8 @@ public sealed class BrowseThemesTests : IDisposable
     [AvaloniaFact]
     public async Task Installing_DoesntSwitch_AndTheRowFollowsWhatIsInstalled()
     {
-        var window = OpenBrowse(Repository(("themes/a/theme.json", Theme("a", "./icons.json")), ("themes/a/icons.json", Icons)));
+        _repo.Add("a", Theme("a", "./icons.json"), Icons);
+        var window = OpenBrowse();
         var row = Rows(window).Single();
         Shows(window, "LeftOutText").Should().BeFalse();
         Offers(row).Should().Be("Install");
@@ -159,6 +162,7 @@ public sealed class BrowseThemesTests : IDisposable
         _asked.Should().BeEmpty();
         _installed.Load().Should().ContainSingle().Which.Icons!.Id.Should().Be("own");
         window.FindControl<TabControl>("Tabs")!.SelectedIndex.Should().Be(1);
+        _repo.Requests.Should().Equal("index", "zip:a");
 
         _manager.Apply("a", ThemeManager.Dark);
         Offers(row).Should().Be("In use");
@@ -169,24 +173,27 @@ public sealed class BrowseThemesTests : IDisposable
     }
 
     [AvaloniaFact]
-    public async Task AnInstalledThemeThatDiffers_IsOfferedAnUpdate_WhichAsksFirst()
+    public async Task AnInstalledThemeThatDiffers_IsOfferedAnUpdate_WithoutADownload_WhichAsksFirst()
     {
         var old = _installed.ReadRepository(Repository(("themes/a/theme.json", Theme("a", chrome: "#402020")))).Single();
         _installed.Install(old);
         _manager.Add(old.Theme!);
         _manager.Apply("a", ThemeManager.Dark);
-        var window = OpenBrowse(Repository(("themes/a/theme.json", Theme("a"))));
+        _repo.Add("a", Theme("a"));
+        var window = OpenBrowse();
         var row = Rows(window).Single();
         Offers(row).Should().Be("Update, In use");
+        _repo.Requests.Should().Equal("index");
 
         _answer = false;
         await window.InstallAsync(row);
         _asked.Should().Equal("Update Theme");
         _installed.Matches(old).Should().BeTrue();
+        _repo.ZipRequests.Should().Be(0, "nothing is downloaded for an update that was declined");
 
         _answer = true;
         await window.InstallAsync(row);
-        _installed.Matches(row.Package).Should().BeTrue();
+        _installed.Matches(row.Package!).Should().BeTrue();
         _manager.Current.Should().BeSameAs(row.Theme, "the theme in use shows its new colours at once");
         Offers(row).Should().Be("In use");
         window.Close();
@@ -208,6 +215,9 @@ public sealed class BrowseThemesTests : IDisposable
         [("themes/a/theme.json", Encoding.UTF8.GetBytes(Theme("a", "./icons.json"))),
          ("themes/a/icons.json", Encoding.UTF8.GetBytes(ImageIcons)), ("themes/a/icons/folder.png", Png(fill))]);
 
+    private FakeThemeRepository WithImageInTheRepository(byte fill) => _repo.Add("a", Theme("a", "./icons.json"),
+        ("icons.json", Encoding.UTF8.GetBytes(ImageIcons)), ("icons/folder.png", Png(fill)));
+
     [AvaloniaFact]
     public async Task ATheme_WhereOnlyAnImageChanged_IsOfferedAnUpdate_ThatReplacesTheImageAtOnce()
     {
@@ -215,7 +225,8 @@ public sealed class BrowseThemesTests : IDisposable
         old.Problems.Should().BeEmpty();
         _installed.Install(old);
         _manager.Add(old.Theme!);
-        var window = OpenBrowse(WithImage(2));
+        WithImageInTheRepository(2);
+        var window = OpenBrowse();
         var row = Rows(window).Single();
         Offers(row).Should().Be("Update, Use");
         _installed.Matches(old).Should().BeTrue();
@@ -236,10 +247,10 @@ public sealed class BrowseThemesTests : IDisposable
     [AvaloniaFact]
     public void FilesPutThereByHand_AreOnlyUsableOnceInstalled()
     {
-        var zip = Repository(("themes/a/theme.json", Theme("a")));
-        _installed.Install(_installed.ReadRepository(zip).Single());
+        _installed.Install(_installed.ReadRepository(Repository(("themes/a/theme.json", Theme("a")))).Single());
+        _repo.Add("a", Theme("a"));
 
-        var window = OpenBrowse(zip);
+        var window = OpenBrowse();
 
         Offers(Rows(window).Single()).Should().Be("Install");
         window.Close();
@@ -264,10 +275,32 @@ public sealed class BrowseThemesTests : IDisposable
     }
 
     [AvaloniaFact]
+    public void Matching_NeedsTheSameSizeAndHashOfEveryFile_AndNoFileTheIndexLacks()
+    {
+        var own = _installed.ReadRepository(Repository(("themes/a/theme.json", Theme("a", "./icons.json")), ("themes/a/icons.json", Icons))).Single();
+        _installed.Install(own);
+        var entry = own.EntryOf();
+        _installed.Matches(entry).Should().BeTrue();
+
+        // The same size, so that only the hash tells.
+        File.WriteAllText(Path.Combine(_root, "a", "icons.json"), Icons.Replace("M1 1h2", "M1 1h3"));
+        _installed.Matches(entry).Should().BeFalse();
+        File.WriteAllText(Path.Combine(_root, "a", "icons.json"), Icons);
+        _installed.Matches(entry).Should().BeTrue();
+
+        File.WriteAllText(Path.Combine(_root, "a", "LICENSE.txt"), "An extra licence.");
+        _installed.Matches(entry).Should().BeFalse("the index has none, and an update removes it");
+        File.Delete(Path.Combine(_root, "a", "LICENSE.txt"));
+        _installed.Matches(entry).Should().BeTrue();
+
+        _installed.Matches(entry with { Id = "unknown" }).Should().BeFalse();
+    }
+
+    [AvaloniaFact]
     public void AFailedDownload_SaysWhy_AndTryAgainWorks()
     {
-        Func<byte[]> answer = () => throw new ThemeDownloadException("GitHub couldn't be reached.");
-        var window = Open(_ => Task.FromResult(answer()));
+        _repo.IndexAnswer = () => throw new ThemeDownloadException("GitHub couldn't be reached.");
+        var window = Open();
         SelectTab(window, 1);
         Shows(window, "FailedPanel").Should().BeTrue();
         window.FindControl<SelectableTextBlock>("FailedText")!.Text.Should().Be("GitHub couldn't be reached.");
@@ -275,7 +308,7 @@ public sealed class BrowseThemesTests : IDisposable
         // Coming back to the tab doesn't contact GitHub again by itself.
         SelectTab(window, 0);
         SelectTab(window, 1);
-        _downloads.Should().Be(1);
+        _repo.Requests.Should().Equal("index");
 
         void TryAgain()
         {
@@ -283,13 +316,14 @@ public sealed class BrowseThemesTests : IDisposable
             Dispatcher.UIThread.RunJobs();
         }
 
-        answer = () => "<html>"u8.ToArray();
+        _repo.IndexAnswer = () => throw new InvalidDataException("it is for a newer version of PolyTerm: update PolyTerm to browse themes");
         TryAgain();
-        window.FindControl<SelectableTextBlock>("FailedText")!.Text.Should().Contain("isn't a zip file");
-        answer = () => Repository(("README.md", "x"));
+        window.FindControl<SelectableTextBlock>("FailedText")!.Text.Should().Be("The download can't be used: it is for a newer version of PolyTerm: update PolyTerm to browse themes.");
+        _repo.IndexAnswer = () => new ThemeIndex(1, "index-test", []);
         TryAgain();
         window.FindControl<SelectableTextBlock>("FailedText")!.Text.Should().Contain("no themes");
-        answer = () => Repository(("themes/a/theme.json", Theme("a")));
+        _repo.IndexAnswer = null;
+        _repo.Add("a", Theme("a"));
         TryAgain();
         Shows(window, "FailedPanel").Should().BeFalse();
         Rows(window).Should().ContainSingle();
@@ -300,12 +334,13 @@ public sealed class BrowseThemesTests : IDisposable
     public void ClosingTheWindow_StopsTheDownload()
     {
         CancellationToken token = default;
-        var window = Open(async cancel =>
+        var window = Open();
+        window.GetIndex = async cancel =>
         {
             token = cancel;
             await Task.Delay(Timeout.Infinite, cancel);
-            return [];
-        });
+            return null!;
+        };
         SelectTab(window, 1);
         Shows(window, "LoadingPanel").Should().BeTrue();
 
@@ -317,12 +352,141 @@ public sealed class BrowseThemesTests : IDisposable
     }
 
     [AvaloniaFact]
+    public async Task ATheme_WithIconsOfItsOwn_GetsThemWhenItsRowIsDrawn_AndInstallsFromTheSameDownload()
+    {
+        var gate = new TaskCompletionSource();
+        _repo.ZipGate = gate.Task;
+        _repo.Add("a", Theme("a", "./icons.json"), Icons);
+        var window = OpenBrowse();
+        var row = Rows(window).Single();
+        row.Entry.OwnIcons.Should().BeTrue();
+        row.Package.Should().BeNull();
+        row.Theme.Icons.Should().BeNull("the default icons are shown until its own come");
+        _repo.Requests.Should().Equal("index", "zip:a");
+
+        gate.SetResult();
+        await row.Loading!;
+
+        row.Package.Should().NotBeNull();
+        row.Theme.Icons!.Id.Should().Be("own");
+        row.Previews.Should().NotBeEmpty().And.OnlyContain(p => p.Sample.Set != null && p.Sample.Set.Id == "own");
+        await window.LoadIconsAsync(row);
+        await window.InstallAsync(row);
+        await window.ShowLicenseAsync(row);
+        _repo.Requests.Should().Equal("index", "zip:a");
+        window.Close();
+    }
+
+    [AvaloniaFact]
+    public async Task ATheme_WithoutIconsOfItsOwn_IsDrawnAndListedWithoutItsZip()
+    {
+        _repo.Add("a", Theme("a"));
+        var window = OpenBrowse();
+        var row = Rows(window).Single();
+
+        row.Entry.OwnIcons.Should().BeFalse();
+        row.Previews.Should().NotBeEmpty();
+        _repo.ZipRequests.Should().Be(0);
+        window.Close();
+        await Task.CompletedTask;
+    }
+
+    [AvaloniaFact]
+    public async Task TwoAsksForTheSameTheme_ShareOneDownload_AndTheButtonsWait()
+    {
+        var gate = new TaskCompletionSource();
+        _repo.ZipGate = gate.Task;
+        _repo.Add("a", Theme("a", "./icons.json"), Icons);
+        var window = OpenBrowse();
+        var row = Rows(window).Single();
+
+        var icons = window.LoadIconsAsync(row);
+        var install = window.InstallAsync(row);
+        row.Busy.Should().BeTrue();
+        gate.SetResult();
+        await icons;
+        await install;
+
+        row.Busy.Should().BeFalse();
+        _repo.ZipRequests.Should().Be(1);
+        _installed.Contains("a").Should().BeTrue();
+        window.Close();
+    }
+
+    [AvaloniaFact]
+    public async Task AFailedZip_LeavesTheDefaultIcons_AndInstallingSaysWhy_AndTheNextTryAsksAgain()
+    {
+        _repo.Add("a", Theme("a", "./icons.json"), Icons);
+        _repo.ZipAnswer = _ => throw new ThemeDownloadException("GitHub couldn't be reached.");
+        var window = OpenBrowse();
+        var row = Rows(window).Single();
+
+        await window.LoadIconsAsync(row);
+        row.Package.Should().BeNull();
+        row.Theme.Icons.Should().BeNull();
+        Shows(window, "ResultPanel").Should().BeFalse("nobody asked for the theme");
+
+        await window.InstallAsync(row);
+        Said(window).Should().Contain("couldn't be downloaded");
+        window.FindControl<SelectableTextBlock>("ResultDetails")!.Text.Should().Be("GitHub couldn't be reached.");
+        _installed.Contains("a").Should().BeFalse();
+        row.Busy.Should().BeFalse();
+
+        _repo.ZipAnswer = null;
+        await window.InstallAsync(row);
+        _installed.Contains("a").Should().BeTrue();
+        _repo.ZipRequests.Should().Be(4, "when the row was drawn, when asked for its icons, and then twice by installing");
+        window.Close();
+    }
+
+    [AvaloniaFact]
+    public async Task AZipThatIsNotTheTheme_IsRefused()
+    {
+        _repo.Add("a", Theme("a")).Add("b", Theme("b"));
+        _repo.ZipAnswer = id => id == "a" ? FakeThemeRepository.Zip([("theme.json", Encoding.UTF8.GetBytes(Theme("b")))]) : null;
+        var window = OpenBrowse();
+
+        await window.InstallAsync(Rows(window).First(row => row.Id == "a"));
+
+        Said(window).Should().Contain("couldn't be downloaded");
+        _installed.Contains("a").Should().BeFalse();
+        _installed.Contains("b").Should().BeFalse();
+        window.Close();
+    }
+
+    [AvaloniaFact]
+    public async Task TheLicence_IsDownloadedWhenAskedFor_AndShown()
+    {
+        var licence = "The MIT License\n\nPermission is hereby granted...\n";
+        _repo.Add("a", Theme("a"), ("LICENSE.txt", Encoding.UTF8.GetBytes(licence)));
+        _repo.Add("b", Theme("b"));
+        var window = OpenBrowse();
+        string? shown = null;
+        window.ShowLicenseText = (title, text) =>
+        {
+            shown = $"{title}: {text}";
+            return Task.CompletedTask;
+        };
+        var rows = Rows(window);
+        rows.Single(row => row.Id == "a").HasLicense.Should().BeTrue();
+        rows.Single(row => row.Id == "b").HasLicense.Should().BeFalse();
+        _repo.ZipRequests.Should().Be(0);
+
+        await window.ShowLicenseAsync(rows.Single(row => row.Id == "a"));
+
+        shown.Should().Be($"Licence of a: {licence}");
+        _repo.Requests.Should().Equal("index", "zip:a");
+        window.Close();
+    }
+
+    [AvaloniaFact]
     public void ThePreview_HasAStripForEachVariant_WithTheBasesColoursWhereTheThemeHasNone()
     {
         var json = ThemeTestHost.Theme(
             dark: """ "colors": { "Fluent.WindowBackground": "#201030", "Fluent.ChromeBackground": "#80000000", "Fluent.Accent": "#9A4FC0" } """,
             light: "", id: "a");
-        var window = OpenBrowse(Repository(("themes/a/theme.json", json)));
+        _repo.Add("a", json);
+        var window = OpenBrowse();
         var previews = Rows(window).Single().Previews;
 
         previews.Select(p => p.Label).Should().Equal("Dark", "Light");
@@ -341,25 +505,62 @@ public sealed class BrowseThemesTests : IDisposable
         var json = ThemeTestHost.Theme(light: """ "colors": { "Fluent.WindowBackground": "#80C0A0E0" } """, id: "a");
         var package = _installed.ReadRepository(Repository(("themes/a/theme.json", json))).Single();
 
-        var light = new BrowseRow(package, package.Theme!, _installed.BaseColors, _ => true).Previews.Single();
+        var light = new BrowseRow(package.EntryOf(), package.Theme!, _installed.BaseColors, _ => true).Previews.Single();
 
         light.Colours.Cast<ISolidColorBrush>().First().Color.Should()
             .Be(ColorContrast.Over(Color.Parse("#80C0A0E0"), _installed.BaseColors.Window(dark: false)));
     }
 
+    private static readonly Uri Anywhere = new("https://example.invalid/file");
+
     [AvaloniaFact]
-    public async Task TheDownload_ReturnsWhatGitHubSends()
+    public async Task TheIndex_IsTheNewestReleases_AndIsReadAndChecked()
     {
+        var index = new FakeThemeRepository().Add("a", Theme("a")).Index;
         HttpRequestMessage? sent = null;
-        var bytes = await ThemeRepository.DownloadAsync(CancellationToken.None, new Handler((request, _) =>
+
+        var got = await ThemeRepository.GetIndexAsync(CancellationToken.None, new Handler((request, _) =>
         {
             sent = request;
-            return Answer(new ByteArrayContent([1, 2, 3]));
+            return Answer(new ByteArrayContent(index.ToJson()));
         }));
 
-        bytes.Should().Equal(1, 2, 3);
-        sent!.RequestUri!.AbsoluteUri.Should().Be(ThemeRepository.ZipUrl);
+        got.Should().BeEquivalentTo(index);
+        sent!.RequestUri!.AbsoluteUri.Should().Be("https://github.com/pipedream-studios/PolyTerm-Themes/releases/latest/download/index.json");
         sent.Headers.UserAgent.ToString().Should().Be("PolyTerm");
+
+        var bad = () => ThemeRepository.GetIndexAsync(CancellationToken.None, new Handler((_, _) => Answer(new ByteArrayContent("<html>"u8.ToArray()))));
+        await bad.Should().ThrowAsync<InvalidDataException>();
+    }
+
+    [AvaloniaFact]
+    public async Task AZip_IsFromTheReleaseTheIndexIsFor_AndHasToBeTheOneItDescribes()
+    {
+        var repo = new FakeThemeRepository().Add("a", Theme("a"));
+        var index = repo.Index;
+        var theme = index.Themes.Single();
+        var zip = await repo.GetZip(index, theme, CancellationToken.None);
+        HttpRequestMessage? sent = null;
+
+        var got = await ThemeRepository.GetZipAsync(index, theme, CancellationToken.None, new Handler((request, _) =>
+        {
+            sent = request;
+            return Answer(new ByteArrayContent(zip));
+        }));
+
+        got.Should().Equal(zip);
+        sent!.RequestUri!.AbsoluteUri.Should().Be("https://github.com/pipedream-studios/PolyTerm-Themes/releases/download/index-test/a.zip");
+
+        async Task Refused(byte[] bytes, string reason)
+        {
+            var download = () => ThemeRepository.GetZipAsync(index, theme, CancellationToken.None, new Handler((_, _) => Answer(new ByteArrayContent(bytes))));
+            (await download.Should().ThrowAsync<ThemeDownloadException>()).Which.Message.Should().Contain(reason);
+        }
+        var changed = (byte[])zip.Clone();
+        changed[^1] ^= 1;
+        await Refused(changed, "isn't the one the themes index describes");
+        await Refused(zip[..^1], "isn't the one the themes index describes");
+        await Refused([.. zip, 0], "larger than");
     }
 
     [AvaloniaFact]
@@ -368,15 +569,15 @@ public sealed class BrowseThemesTests : IDisposable
         async Task Fails(string reason, Func<HttpRequestMessage, CancellationToken, Task<HttpResponseMessage>> send,
             TimeSpan? stall = null, TimeSpan? total = null)
         {
-            var download = () => ThemeRepository.DownloadAsync(CancellationToken.None, new Handler(send), stall, total);
+            var download = () => ThemeRepository.DownloadAsync(Anywhere, 1000, CancellationToken.None, new Handler(send), stall, total);
             (await download.Should().ThrowAsync<ThemeDownloadException>()).Which.Message.Should().Contain(reason);
         }
 
         await Fails("couldn't be reached", (_, _) => throw new HttpRequestException("No such host"));
         await Fails("(503)", (_, _) => Task.FromResult(new HttpResponseMessage(HttpStatusCode.ServiceUnavailable)));
         // The size is known at once, or it is only found out as the bytes come.
-        await Fails("32 MiB", (_, _) => Answer(new ByteArrayContent(new byte[ThemeRepository.MaxZip + 1])));
-        await Fails("32 MiB", (_, _) => Answer(new StreamContent(new Zeros())));
+        await Fails("1000 bytes", (_, _) => Answer(new ByteArrayContent(new byte[1001])));
+        await Fails("1000 bytes", (_, _) => Answer(new StreamContent(new Zeros())));
         await Fails("too long", async (_, cancel) =>
         {
             await Task.Delay(Timeout.Infinite, cancel);
@@ -391,12 +592,12 @@ public sealed class BrowseThemesTests : IDisposable
     {
         // 8 pieces, 40 ms apart: 320 ms in all, with the stall limit at 200 ms.
         byte[] zip = [1, 2, 3, 4, 5, 6, 7, 8];
-        var slow = await ThemeRepository.DownloadAsync(CancellationToken.None,
+        var slow = await ThemeRepository.DownloadAsync(Anywhere, 1000, CancellationToken.None,
             new Handler((_, _) => Answer(new StreamContent(new Trickle(zip, TimeSpan.FromMilliseconds(40))))),
             stallLimit: TimeSpan.FromMilliseconds(200));
         slow.Should().Equal(zip);
 
-        var download = () => ThemeRepository.DownloadAsync(CancellationToken.None,
+        var download = () => ThemeRepository.DownloadAsync(Anywhere, 1000, CancellationToken.None,
             new Handler((_, _) => Answer(new StreamContent(new Trickle(zip, TimeSpan.FromMilliseconds(40))))),
             stallLimit: TimeSpan.FromMilliseconds(200), timeLimit: TimeSpan.FromMilliseconds(100));
         (await download.Should().ThrowAsync<ThemeDownloadException>()).Which.Message.Should().Be("The download took too long.");
@@ -406,7 +607,7 @@ public sealed class BrowseThemesTests : IDisposable
     public async Task ACancelledDownload_IsntAFailure()
     {
         using var cancel = new CancellationTokenSource();
-        var download = ThemeRepository.DownloadAsync(cancel.Token, new Handler(async (_, token) =>
+        var download = ThemeRepository.DownloadAsync(Anywhere, 1000, cancel.Token, new Handler(async (_, token) =>
         {
             await Task.Delay(Timeout.Infinite, token);
             return new HttpResponseMessage();

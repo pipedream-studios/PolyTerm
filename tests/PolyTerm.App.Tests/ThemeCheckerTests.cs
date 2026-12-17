@@ -380,7 +380,7 @@ public sealed class ThemeCheckerTests : IDisposable
     [AvaloniaFact]
     public void TheThemesTogether_AreHeldWellUnderTheRepositoryZipLimit()
     {
-        ThemeChecker.MaxTotalBytes.Should().BeLessThan(PolyTerm.App.Themes.ThemeRepository.MaxZip * 3 / 4);
+        ThemeChecker.MaxTotalBytes.Should().BeLessThan(ThemeChecker.LegacyMaxZip * 3 / 4);
 
         Add("a", Theme("a", name: "Alpha"));
         var heavy = Add("b", Theme("b", name: "Beta"));

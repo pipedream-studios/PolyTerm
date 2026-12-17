@@ -3,37 +3,62 @@ using System.Net.Http;
 namespace PolyTerm.App.Themes;
 
 /// <summary>
-/// Downloads the themes repository (issue #564) as the zip GitHub makes of it, which gives the list of themes
-/// and their files in one request, from the same commit. Only called when the user asks to see the themes.
+/// Downloads from the themes repository (issues #564 and #628). The repository publishes a release on every merge,
+/// with an index of its themes and a zip for each. <see cref="GetIndexAsync"/> gets the index of the newest release, which is all
+/// it takes to show the list; a theme's zip is only downloaded when it is installed, updated or its icons are drawn.
+/// Only called when the user asks to see the themes.
 /// </summary>
 internal static class ThemeRepository
 {
-    public const string ZipUrl = "https://github.com/pipedream-studios/PolyTerm-Themes/archive/refs/heads/main.zip";
+    private const string Releases = "https://github.com/pipedream-studios/PolyTerm-Themes/releases";
 
-    /// <summary>
-    /// The most the repository's zip may be (issue #574). Browse fails for everyone when it is over, so it has to stay
-    /// well clear of what the repository holds: a theme's images are at most 1 MiB, and PNG files don't compress,
-    /// so this is room for about 25 image themes, and the themes repository's own size check keeps it from being reached.
-    /// </summary>
-    public const int MaxZip = 32 * 1024 * 1024;
+    /// <summary>The index of the newest release. GitHub sends it on to that release's own file, and doesn't cache that answer.</summary>
+    public const string IndexUrl = Releases + "/latest/download/" + ThemeIndex.FileName;
 
     /// <summary>
     /// How long the download may go without any data arriving. It is not a limit on the download, so a slow connection
-    /// can still finish a large zip: at 32 MiB, 30 s for the whole would need 9 Mbit/s.
+    /// can still finish one.
     /// </summary>
     public static readonly TimeSpan StallLimit = TimeSpan.FromSeconds(30);
 
-    /// <summary>For the whole download, so that a connection that trickles doesn't keep the Browse tab waiting for ever.</summary>
+    /// <summary>For a whole download, so that a connection that trickles doesn't keep the Browse tab waiting for ever.</summary>
     public static readonly TimeSpan TimeLimit = TimeSpan.FromMinutes(5);
 
-    /// <summary>The repository's zip.</summary>
+    /// <summary>Where a theme's zip is: in the release the index is for, whose files never change.</summary>
+    public static string ZipUrl(ThemeIndex index, IndexTheme theme) => $"{Releases}/download/{index.Tag}/{theme.Zip.Name}";
+
+    /// <summary>The newest release's index.</summary>
     /// <param name="cancel">Stops the download, with an <see cref="OperationCanceledException"/>.</param>
     /// <param name="handler">What sends the request, or null for the network. Tests pass one.</param>
+    /// <exception cref="ThemeDownloadException">It couldn't be downloaded. The message is for the user.</exception>
+    /// <exception cref="InvalidDataException">It was downloaded, but it can't be used, and the message says why.</exception>
+    public static async Task<ThemeIndex> GetIndexAsync(CancellationToken cancel, HttpMessageHandler? handler = null)
+    {
+        var bytes = await DownloadAsync(new Uri(IndexUrl), ThemeIndex.MaxBytes, cancel, handler);
+        return ThemeIndex.Parse(bytes);
+    }
+
+    /// <summary>
+    /// A theme's zip, checked against the size and SHA-256 the index gives for it. Bytes that don't match are never
+    /// returned: they would be a damaged download, or a release that isn't the one the index is for.
+    /// </summary>
+    /// <exception cref="ThemeDownloadException">It couldn't be downloaded, or isn't what the index says it is. The message is for the user.</exception>
+    public static async Task<byte[]> GetZipAsync(
+        ThemeIndex index, IndexTheme theme, CancellationToken cancel, HttpMessageHandler? handler = null)
+    {
+        var zip = await DownloadAsync(new Uri(ZipUrl(index, theme)), theme.Zip.Size, cancel, handler);
+        if (zip.Length != theme.Zip.Size || ThemeIndex.Hash(zip) != theme.Zip.Sha256)
+            throw new ThemeDownloadException($"The download of \"{theme.Id}\" isn't the one the themes index describes, so it was not used.");
+        return zip;
+    }
+
+    /// <summary>Downloads <paramref name="url"/>, which can't be longer than <paramref name="maxBytes"/>.</summary>
     /// <param name="stallLimit">Null for <see cref="StallLimit"/>.</param>
     /// <param name="timeLimit">Null for <see cref="TimeLimit"/>.</param>
     /// <exception cref="ThemeDownloadException">It failed. The message is for the user.</exception>
     public static async Task<byte[]> DownloadAsync(
-        CancellationToken cancel, HttpMessageHandler? handler = null, TimeSpan? stallLimit = null, TimeSpan? timeLimit = null)
+        Uri url, long maxBytes, CancellationToken cancel, HttpMessageHandler? handler = null,
+        TimeSpan? stallLimit = null, TimeSpan? timeLimit = null)
     {
         var stalls = stallLimit ?? StallLimit;
         using var limited = CancellationTokenSource.CreateLinkedTokenSource(cancel);
@@ -44,22 +69,22 @@ internal static class ThemeRepository
         {
             using var http = new HttpClient(handler ?? new SocketsHttpHandler()) { Timeout = Timeout.InfiniteTimeSpan };
             http.DefaultRequestHeaders.UserAgent.ParseAdd("PolyTerm");
-            using var response = await http.GetAsync(ZipUrl, HttpCompletionOption.ResponseHeadersRead, stalled.Token);
+            using var response = await http.GetAsync(url, HttpCompletionOption.ResponseHeadersRead, stalled.Token);
             if (!response.IsSuccessStatusCode)
                 throw new ThemeDownloadException($"GitHub answered with an error ({(int)response.StatusCode}).");
-            if (response.Content.Headers.ContentLength > MaxZip) throw TooLarge();
+            if (response.Content.Headers.ContentLength > maxBytes) throw TooLarge(maxBytes);
 
             await using var body = await response.Content.ReadAsStreamAsync(stalled.Token);
-            using var zip = new MemoryStream();
+            using var download = new MemoryStream();
             var buffer = new byte[81920];
             int read;
             while ((read = await body.ReadAsync(buffer, stalled.Token)) > 0)
             {
-                if (zip.Length + read > MaxZip) throw TooLarge();
-                zip.Write(buffer, 0, read);
+                if (download.Length + read > maxBytes) throw TooLarge(maxBytes);
+                download.Write(buffer, 0, read);
                 stalled.CancelAfter(stalls);
             }
-            return zip.ToArray();
+            return download.ToArray();
         }
         catch (OperationCanceledException ex) when (!cancel.IsCancellationRequested)
         {
@@ -72,9 +97,12 @@ internal static class ThemeRepository
             throw new ThemeDownloadException($"GitHub couldn't be reached. Check your network connection.{Environment.NewLine}{ex.Message}", ex);
         }
 
-        static ThemeDownloadException TooLarge() => new($"The download is larger than {MaxZip / (1024 * 1024)} MiB.");
+        static ThemeDownloadException TooLarge(long max) =>
+            new(max >= 1024 * 1024
+                ? $"The download is larger than {max / (1024 * 1024)} MiB."
+                : $"The download is larger than the {max} bytes it should be.");
     }
 }
 
-/// <summary>The themes repository couldn't be downloaded. The message is for the user.</summary>
+/// <summary>Something from the themes repository couldn't be downloaded. The message is for the user.</summary>
 internal sealed class ThemeDownloadException(string message, Exception? inner = null) : Exception(message, inner);

@@ -1,4 +1,6 @@
+using System.Text;
 using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.Abstractions;
 using PolyTerm.App.Icons;
 
 namespace PolyTerm.App.Themes;
@@ -87,9 +89,29 @@ internal sealed class InstalledThemes(string folder, ThemeBase baseColors, ILogg
     /// <summary>Reads and checks the theme in a zip file, without installing it (issue #562). Never throws.</summary>
     public ThemePackage ReadZip(Stream zip, string source) => ThemePackage.Read(zip, source, baseColors, logger);
 
-    /// <summary>Reads and checks the themes in the themes repository's zip, without installing any (issue #564).</summary>
-    /// <exception cref="InvalidDataException">It isn't a zip file, or it has no themes.</exception>
-    public IReadOnlyList<ThemePackage> ReadRepository(byte[] zip) => ThemePackage.ReadRepository(zip, baseColors, logger);
+    /// <summary>
+    /// The theme the themes index lists (issue #628), read from its <c>theme.json</c> alone, which is all the Browse
+    /// list needs: names, colours and font. A theme with icons of its own gets the default ones until its zip has
+    /// been downloaded, so what the loader says about those is not a problem to log here. Null if it can't be
+    /// used by this version of PolyTerm, and then why is logged. Never throws. UI thread only, as the loader is.
+    /// </summary>
+    public ThemeDefinition? ReadListed(IndexTheme entry)
+    {
+        try
+        {
+            var quiet = new ProblemLogger(NullLogger.Instance);
+            using var stream = new MemoryStream(Encoding.UTF8.GetBytes(entry.ThemeJson), writable: false);
+            var theme = ThemeLoader.Load(stream, entry.Id, () => null, IconLibrary.BuiltIn, baseColors, quiet, null);
+            if (theme is not null && theme.Id == entry.Id && WhyNotAnId(theme.Id) is null) return theme;
+            logger.LogWarning("Theme {Source} in the themes index can't be used: {Reason}", entry.Id,
+                theme is null ? string.Join(" ", quiet.Problems) : theme.Id != entry.Id ? $"its ID is \"{theme.Id}\", which isn't its folder's name" : WhyNotAnId(theme.Id)!);
+        }
+        catch (Exception ex)
+        {
+            logger.LogWarning("Theme {Source} in the themes index can't be used: {Reason}", entry.Id, ex.Message);
+        }
+        return null;
+    }
 
     /// <summary>What installed themes' colours are laid over.</summary>
     public ThemeBase BaseColors => baseColors;
@@ -98,42 +120,41 @@ internal sealed class InstalledThemes(string folder, ThemeBase baseColors, ILogg
     public bool Contains(string id) => WhyNotAnId(id) is null && File.Exists(Path.Combine(folder, id, ThemeFile));
 
     /// <summary>
-    /// Whether the installed theme with <paramref name="package"/>'s ID has the same files as it. False if there
-    /// is none, or it can't be read. Never throws.
+    /// Whether the installed theme with <paramref name="entry"/>'s ID has the same files as the themes index says it
+    /// has (issue #628): the same size and SHA-256 for each, and no <c>icons.json</c> or <c>LICENSE.txt</c> the
+    /// index doesn't have. False if there is none, or it can't be read. Never throws.
     /// </summary>
-    public bool Matches(ThemePackage package)
+    public bool Matches(IndexTheme entry)
     {
-        if (package.Theme is not { } theme || !Contains(theme.Id)) return false;
+        if (!Contains(entry.Id)) return false;
         try
         {
-            var path = Path.Combine(folder, theme.Id);
-            var icons = Path.Combine(path, IconsFile);
-            var license = Path.Combine(path, ThemeLicense.FileName);
-            // The images the theme names are the same ones if icons.json is, so those in the package are all to compare.
-            return Same(Path.Combine(path, ThemeFile), package.ThemeFile, ThemeLoader.MaxFileBytes)
-                // A licence the package doesn't have, because it has none or couldn't use it, isn't one to keep.
-                && (package.LicenseFile is { } licenseFile
-                    ? new FileInfo(license) is { Exists: true } info && !IsLinkOrReparsePoint(info)
-                        && Same(license, licenseFile, ThemeLicense.MaxBytes)
-                    : !File.Exists(license))
-                && (package.IconsFile is { } iconsFile
-                    ? File.Exists(icons) && Same(icons, iconsFile, IconSetLoader.MaxFileBytes)
-                    : !File.Exists(icons))
-                // One that is missing, or is a link, which the loader doesn't follow, isn't the same.
-                && package.Images.All(image => ImagePath(path, image.Key) is { } file && IsNotLink(file)
-                    && Same(file, image.Value, IconImageReader.MaxFileBytes));
+            var path = Path.Combine(folder, entry.Id);
+            // The images the theme names are the same ones if icons.json is, so those in the index are all to compare.
+            return entry.Files.All(file => Same(path, file))
+                // A file the index doesn't have, because the theme has none or it couldn't be used, isn't one to keep.
+                && entry.Files.Any(file => file.Name == IconsFile) == File.Exists(Path.Combine(path, IconsFile))
+                && entry.Files.Any(file => file.Name == ThemeLicense.FileName) == File.Exists(Path.Combine(path, ThemeLicense.FileName));
         }
         catch (Exception ex)
         {
-            logger.LogWarning("Installed theme {Source} couldn't be compared: {Reason}", theme.Id, ex.Message);
+            logger.LogWarning("Installed theme {Source} couldn't be compared: {Reason}", entry.Id, ex.Message);
             return false;
         }
 
-        static bool Same(string path, ReadOnlyMemory<byte> contents, int maxBytes)
+        static bool Same(string themeFolder, IndexFile file)
         {
-            using var stream = File.OpenRead(path);
-            return DataFile.ReadCapped(stream, maxBytes).Span.SequenceEqual(contents.Span);
+            var isImage = file.Name.StartsWith(IconImageReader.Folder, StringComparison.Ordinal);
+            var path = isImage ? ImagePath(themeFolder, file.Name) : Path.Combine(themeFolder, file.Name);
+            // An image that is missing, or is a link, which the loader doesn't follow, isn't the same. Nor is a licence that is one.
+            if (path is null || (isImage && !IsNotLink(path)) || (file.Name == ThemeLicense.FileName && !IsPlainFile(path))) return false;
+            var info = new FileInfo(path);
+            if (!info.Exists || info.Length != file.Size) return false;
+            using var stream = info.OpenRead();
+            return ThemeIndex.Hash(DataFile.ReadCapped(stream, (int)Math.Min(file.Size, int.MaxValue)).Span) == file.Sha256;
         }
+
+        static bool IsPlainFile(string path) => new FileInfo(path) is { Exists: true } info && !IsLinkOrReparsePoint(info);
     }
 
     /// <summary>Whether the installed theme <paramref name="id"/> has a <c>LICENSE.txt</c>, which may still be one that can't be shown. Never throws.</summary>

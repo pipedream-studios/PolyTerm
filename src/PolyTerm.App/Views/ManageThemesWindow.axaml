@@ -152,14 +152,14 @@
                       </ItemsControl>
                     </StackPanel>
                     <Button Grid.Column="1" Content="Licence" Padding="6,3" Margin="0,0,4,0" VerticalAlignment="Center"
-                            Click="License_Click" IsVisible="{Binding HasLicense}"
+                            Click="License_Click" IsVisible="{Binding HasLicense}" IsEnabled="{Binding !Busy}"
                             AutomationProperties.Name="{Binding LicenseLabel}" />
                     <Button Grid.Column="2" Content="Update…" Padding="6,3" Margin="0,0,4,0" VerticalAlignment="Center"
-                            Click="Install_Click" IsVisible="{Binding CanUpdate}"
+                            Click="Install_Click" IsVisible="{Binding CanUpdate}" IsEnabled="{Binding !Busy}"
                             ToolTip.Tip="The themes repository's copy differs from the installed one"
                             AutomationProperties.Name="{Binding UpdateLabel}" />
                     <Panel Grid.Column="3" VerticalAlignment="Center">
-                      <Button Content="Install" Padding="6,3" Click="Install_Click" IsVisible="{Binding CanInstall}"
+                      <Button Content="Install" Padding="6,3" Click="Install_Click" IsVisible="{Binding CanInstall}" IsEnabled="{Binding !Busy}"
                               AutomationProperties.Name="{Binding InstallLabel}" />
                       <Button Content="Use" Padding="6,3" Click="Use_Click" IsVisible="{Binding CanUse}"
                               AutomationProperties.Name="{Binding UseLabel}" />
