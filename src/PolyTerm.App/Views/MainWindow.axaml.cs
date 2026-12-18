@@ -435,14 +435,41 @@ public sealed partial class MainWindow : Window
         RunMacro             = macro => RunAction(() => RunMacroAsync(vm, macro), "Run Macro"),
     };
 
-    private static async Task RunMacroAsync(MainViewModel vm, MacroDefinition macro)
+    private async Task RunMacroAsync(MainViewModel vm, MacroDefinition macro)
+    {
+        if (vm.BroadcastEnabled)
+            await BroadcastMacroAsync(vm, macro);
+        else
+            await SendMacroToActiveSessionAsync(vm, macro);
+
+        // Return focus to the active terminal so subsequent typing (or Enter/Space) reaches the session rather
+        // than re-triggering the toolbar button that was just clicked.
+        Avalonia.Threading.Dispatcher.UIThread.Post(FocusActiveTerminal, Avalonia.Threading.DispatcherPriority.Input);
+    }
+
+    private void FocusActiveTerminal() =>
+        this.GetVisualDescendants().OfType<TerminalSurface>().FirstOrDefault(t => t.IsEffectivelyVisible)?.Focus();
+
+    private static string ExpandMacroText(MainViewModel vm, MacroDefinition macro)
     {
         var text = MacroExpander.Expand(macro.Body, vm.ActiveTab?.Profile, vm.ActiveTab?.Title, vm.ActiveTab?.LoginUsername);
-        if (macro.AppendEnter) text += "\r";
-        if (vm.BroadcastEnabled)
-            await vm.BroadcastCommand.ExecuteAsync(text);
-        else if (vm.ActiveTab?.Terminal is { } terminal)
-            await terminal.SendInputAsync(Encoding.UTF8.GetBytes(text));
+        return macro.AppendEnter ? text + "\r" : text;
+    }
+
+    private static async Task<bool> SendMacroToActiveSessionAsync(MainViewModel vm, MacroDefinition macro)
+    {
+        if (vm.ActiveTab?.Terminal is not { } terminal) return false;
+        var text = ExpandMacroText(vm, macro);
+        await terminal.SendInputAsync(Encoding.UTF8.GetBytes(text));
+        return true;
+    }
+
+    private static async Task<bool> BroadcastMacroAsync(MainViewModel vm, MacroDefinition macro)
+    {
+        if (!vm.BroadcastEnabled) return false;
+        var text = ExpandMacroText(vm, macro);
+        await vm.BroadcastCommand.ExecuteAsync(text);
+        return true;
     }
 
     /// <summary>
@@ -854,24 +881,8 @@ public sealed partial class MainWindow : Window
 
         var macrosVm = new MacrosViewModel(MacroStore.Load(), MacroStore.Save)
         {
-            SendToActiveSessionAsync = async macro =>
-            {
-                if (vm.ActiveTab?.Terminal is not { } terminal) return false;
-                var text = MacroExpander.Expand(macro.Body, vm.ActiveTab.Profile, vm.ActiveTab.Title,
-                    vm.ActiveTab.LoginUsername);
-                if (macro.AppendEnter) text += "\r";
-                await terminal.SendInputAsync(Encoding.UTF8.GetBytes(text));
-                return true;
-            },
-            BroadcastAsync = async macro =>
-            {
-                if (!vm.BroadcastEnabled) return false;
-                var text = MacroExpander.Expand(macro.Body, vm.ActiveTab?.Profile, vm.ActiveTab?.Title,
-                    vm.ActiveTab?.LoginUsername);
-                if (macro.AppendEnter) text += "\r";
-                await vm.BroadcastCommand.ExecuteAsync(text);
-                return true;
-            },
+            SendToActiveSessionAsync = macro => SendMacroToActiveSessionAsync(vm, macro),
+            BroadcastAsync           = macro => BroadcastMacroAsync(vm, macro),
         };
 
         new MacrosWindow { DataContext = macrosVm }.Show(this);

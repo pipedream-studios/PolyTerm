@@ -93,7 +93,8 @@ public sealed partial class MainToolbar : UserControl
             {
                 var entry = new MenuItem
                 {
-                    Header = action.Label,
+                    // An underscore in a name is doubled so that it isn't taken for an access key.
+                    Header = action.Label.Replace("_", "__", StringComparison.Ordinal),
                     Command = action.Command,
                     Icon = new IconPresenter { IconId = action.IconId, FallbackText = action.Glyph, Size = 16 },
                     ToggleType = action.IsChecked ? MenuItemToggleType.CheckBox : MenuItemToggleType.None,

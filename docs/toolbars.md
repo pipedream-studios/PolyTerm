@@ -141,7 +141,9 @@ by ID in `settings.json`, and the ones with a `PaletteTitle` stay in the command
   toolbar ([#454](https://github.com/pipedream-studios/PolyTerm/issues/454)) offers them as available.
 - **A value that isn't a valid list of items** (strings or item objects with a string `action`) counts as no
   entry, so a typo costs the layout and not the rest of the settings. Toolbars this build doesn't know are written
-  back as they were.
+  back as they were. Note that builds from before [#530](https://github.com/pipedream-studios/PolyTerm/issues/530)
+  only accept lists of strings, so they treat a layout containing an item object as unsaved (showing the built-in
+  toolbar, and overwriting the saved layout if edited in that older build).
 - **Changes apply while the app runs.** `ToolbarLayoutStore.Set` and `Reset` save the settings and raise
   `Changed`, and the main window rebuilds. Editing `settings.json` by hand is read at the next start.
 

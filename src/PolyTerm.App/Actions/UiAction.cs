@@ -27,7 +27,8 @@ public sealed record ActionParameterChoice(
     string? Glyph = null,
     string? Category = null,
     bool IsEnabled = true,
-    string? DisabledToolTip = null);
+    string? DisabledToolTip = null,
+    string? Detail = null);
 
 /// <summary>
 /// Describes how a parameterised <see cref="UiAction"/> (issue #530) lists its choices, resolves a saved parameter

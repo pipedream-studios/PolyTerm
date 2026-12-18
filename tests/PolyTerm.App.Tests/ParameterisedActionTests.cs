@@ -130,6 +130,42 @@ public sealed class ParameterisedActionTests : IDisposable
     }
 
     [Fact]
+    public void BoundConnection_RenamedThenDeletedWithoutRestart_KeepsRenamedLabel()
+    {
+        var box = AddSavedConnection("Old Name");
+        var bound = _registry.Bind("action.connection.connect", box.Profile.Id.ToString("D"), "Old Name")!;
+        bound.Label.Should().Be("Old Name");
+
+        // Rename in place and reload RootNodes.
+        var renamedProfile = new ConnectionProfile { Id = box.Profile.Id, Name = "New Name", ProtocolId = "ssh" };
+        _viewModel.ConnectionTree.RootNodes = [new ConnectionNodeViewModel(renamedProfile, _viewModel.ConnectionTree)];
+        bound.Label.Should().Be("New Name");
+
+        // Delete in the same session: disabled button should keep the renamed label, not revert to "Old Name".
+        _viewModel.ConnectionTree.RootNodes = [];
+        bound.IsEnabled.Should().BeFalse();
+        bound.Label.Should().Be("New Name");
+    }
+
+    [Fact]
+    public void ConnectSaved_IncludesFolderPathDetailForNestedConnections()
+    {
+        var prodFolder = new ConnectionNodeViewModel(
+            new ConnectionProfile { Id = Guid.NewGuid(), Name = "Prod", IsFolder = true }, _viewModel.ConnectionTree);
+        var euFolder = new ConnectionNodeViewModel(
+            new ConnectionProfile { Id = Guid.NewGuid(), Name = "EU", IsFolder = true }, _viewModel.ConnectionTree);
+        var box = new ConnectionNodeViewModel(
+            new ConnectionProfile { Id = Guid.NewGuid(), Name = "ops_box", ProtocolId = "ssh" }, _viewModel.ConnectionTree);
+        euFolder.Children.Add(box);
+        prodFolder.Children.Add(euFolder);
+        _viewModel.ConnectionTree.RootNodes = [prodFolder];
+
+        var choice = _registry["action.connection.connect"].ParameterSpec!.GetChoices().Single();
+        choice.Label.Should().Be("ops_box");
+        choice.Detail.Should().Be("Prod / EU");
+    }
+
+    [Fact]
     public void RunMacro_RequiresActiveTerminalTab_AndRunsWhenOneIsOpen()
     {
         var macro = AddMacro("Deploy");
@@ -295,17 +331,32 @@ public sealed class ParameterisedActionTests : IDisposable
     {
         ActionParameterChoice[] choices =
         [
-            new("1", "Alpha SSH", "Connect to Alpha SSH"),
-            new("2", "Beta RDP", "Connect to Beta RDP"),
+            new("1", "Alpha SSH", "Connect to Alpha SSH", Detail: "Prod / US"),
+            new("2", "Beta RDP", "Connect to Beta RDP", Detail: "Prod / EU"),
         ];
         var picker = new ToolbarParameterPickerWindow("Choose a connection", "None.", choices);
+        picker.Styles.Add(new FluentTheme());
+        var content = picker.Content;
+        picker.Content = null;
+        picker.Content = content;
         picker.Show();
         try
         {
+            Dispatcher.UIThread.RunJobs();
             picker.VisibleChoices.Should().HaveCount(2);
-            picker.SetFilter("beta");
+
+            // Filtering with rendered ListBox rows exercises row recycling (regression for BuildRow null item crash).
+            picker.SetFilter("b");
+            Dispatcher.UIThread.RunJobs();
             picker.VisibleChoices.Select(c => c.Label).Should().Equal("Beta RDP");
 
+            // Filter also matches folder detail.
+            picker.SetFilter("us");
+            Dispatcher.UIThread.RunJobs();
+            picker.VisibleChoices.Select(c => c.Label).Should().Equal("Alpha SSH");
+
+            picker.SetFilter("beta");
+            Dispatcher.UIThread.RunJobs();
             picker.ConfirmSelected();
             picker.SelectedChoice.Should().Be(choices[1]);
         }
@@ -313,6 +364,17 @@ public sealed class ParameterisedActionTests : IDisposable
         {
             picker.Close();
         }
+    }
+
+    [AvaloniaFact]
+    public void OverflowMenu_DoublesUnderscoresInBoundActionLabel()
+    {
+        var box = AddSavedConnection("ops_box");
+        var bound = _registry.Bind("action.connection.connect", box.Profile.Id.ToString("D"), "ops_box")!;
+
+        var flyout = MainToolbar.BuildMenu([bound]);
+        var item = flyout.Items.OfType<MenuItem>().Single();
+        item.Header.Should().Be("ops__box");
     }
 
     [AvaloniaFact]

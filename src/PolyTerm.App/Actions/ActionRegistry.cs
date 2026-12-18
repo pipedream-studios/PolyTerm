@@ -15,7 +15,13 @@ public sealed class ActionRegistry
     private const string RecordingActiveColor = "PolyTerm.Recording.Active";
     private const string SftpDefaultToolTip = "Toggle SFTP Panel";
 
-    private sealed record BoundEntry(UiAction Template, UiAction Bound, string Parameter, string? FallbackLabel);
+    private sealed class BoundEntry(UiAction template, UiAction bound, string parameter, string? fallbackLabel)
+    {
+        public UiAction Template { get; } = template;
+        public UiAction Bound { get; } = bound;
+        public string Parameter { get; } = parameter;
+        public string? LastKnownLabel { get; set; } = fallbackLabel;
+    }
 
     private readonly MainViewModel _viewModel;
     private readonly ActionHandlers _handlers;
@@ -309,11 +315,11 @@ public sealed class ActionRegistry
                     MissingLabel    = "Missing connection",
                     MissingToolTip  = "This connection no longer exists.",
                     PaletteCategory = "Connect",
-                    GetChoices      = () => SavedConnectionNodes().Select(ToConnectionChoice).ToList(),
-                    Resolve         = param => FindSavedConnection(param) is { } node ? ToConnectionChoice(node) : null,
+                    GetChoices      = () => SavedConnectionNodes().Select(n => ToConnectionChoice(n.Node, n.FolderPath)).ToList(),
+                    Resolve         = param => FindSavedConnection(param) is { } match ? ToConnectionChoice(match.Node, match.FolderPath) : null,
                     Execute         = param =>
                     {
-                        if (FindSavedConnection(param) is not { CanConnect: true } node) return;
+                        if (FindSavedConnection(param) is not { Node: { CanConnect: true } node }) return;
                         if (_handlers.ConnectSaved is { } connect) connect(node);
                         else node.ConnectCommand.Execute(null);
                     },
@@ -468,33 +474,46 @@ public sealed class ActionRegistry
 
     private void OnMacrosChanged(object? sender, EventArgs e) => RefreshParameterised();
 
-    private IEnumerable<ConnectionNodeViewModel> SavedConnectionNodes() =>
-        FlattenSavedNodes(_viewModel.ConnectionTree.RootNodes);
+    private IEnumerable<(ConnectionNodeViewModel Node, string? FolderPath)> SavedConnectionNodes() =>
+        FlattenSavedNodes(_viewModel.ConnectionTree.RootNodes, folderPath: null);
 
-    private static IEnumerable<ConnectionNodeViewModel> FlattenSavedNodes(IEnumerable<ConnectionNodeViewModel> nodes)
+    private static IEnumerable<(ConnectionNodeViewModel Node, string? FolderPath)> FlattenSavedNodes(
+        IEnumerable<ConnectionNodeViewModel> nodes, string? folderPath)
     {
         foreach (var node in nodes)
         {
-            if (!node.IsFolder && !node.IsAdHoc)
-                yield return node;
-            foreach (var child in FlattenSavedNodes(node.Children))
-                yield return child;
+            if (node.IsFolder)
+            {
+                var nextPath = folderPath is null ? node.Name : $"{folderPath} / {node.Name}";
+                foreach (var child in FlattenSavedNodes(node.Children, nextPath))
+                    yield return child;
+            }
+            else if (!node.IsAdHoc)
+            {
+                yield return (node, folderPath);
+            }
         }
     }
 
-    private ConnectionNodeViewModel? FindSavedConnection(string parameter) =>
-        Guid.TryParse(parameter, out var id)
-            ? SavedConnectionNodes().FirstOrDefault(n => n.Profile.Id == id)
-            : null;
+    private (ConnectionNodeViewModel Node, string? FolderPath)? FindSavedConnection(string parameter)
+    {
+        if (!Guid.TryParse(parameter, out var id)) return null;
+        foreach (var entry in SavedConnectionNodes())
+        {
+            if (entry.Node.Profile.Id == id) return entry;
+        }
+        return null;
+    }
 
-    private static ActionParameterChoice ToConnectionChoice(ConnectionNodeViewModel node) => new(
+    private static ActionParameterChoice ToConnectionChoice(ConnectionNodeViewModel node, string? folderPath) => new(
         Value: node.Profile.Id.ToString("D"),
         Label: node.Name,
         ToolTip: $"Connect to {node.Name}",
         IconId: node.IconId,
         Glyph: node.Icon,
         IsEnabled: node.CanConnect,
-        DisabledToolTip: node.UnavailableReason);
+        DisabledToolTip: node.UnavailableReason,
+        Detail: folderPath);
 
     private IReadOnlyList<MacroDefinition> LoadMacros() => _handlers.GetMacros?.Invoke() ?? [];
 
@@ -519,13 +538,16 @@ public sealed class ActionRegistry
         if (spec.Resolve(entry.Parameter) is not { } choice)
         {
             bound.IsEnabled       = false;
-            bound.Label           = !string.IsNullOrWhiteSpace(entry.FallbackLabel) ? entry.FallbackLabel : spec.MissingLabel;
+            bound.Label           = !string.IsNullOrWhiteSpace(entry.LastKnownLabel) ? entry.LastKnownLabel : spec.MissingLabel;
             bound.ToolTip         = spec.MissingToolTip;
             bound.DisabledToolTip = spec.MissingToolTip;
             bound.IconId          = entry.Template.IconId;
             bound.Glyph           = entry.Template.Glyph;
             return;
         }
+
+        if (!string.IsNullOrWhiteSpace(choice.Label))
+            entry.LastKnownLabel = choice.Label;
 
         var globallyEnabled = spec.IsGloballyEnabled?.Invoke() ?? true;
         var enabled = choice.IsEnabled && globallyEnabled;

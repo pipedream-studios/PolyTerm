@@ -123,7 +123,9 @@ internal sealed class ToolbarParameterPickerWindow : Window
         var query = _filter.Text?.Trim() ?? "";
         var filtered = query.Length == 0
             ? _allChoices
-            : _allChoices.Where(c => c.Label.Contains(query, StringComparison.OrdinalIgnoreCase)).ToList();
+            : _allChoices.Where(c =>
+                c.Label.Contains(query, StringComparison.OrdinalIgnoreCase)
+                || (c.Detail is not null && c.Detail.Contains(query, StringComparison.OrdinalIgnoreCase))).ToList();
 
         _list.ItemsSource = filtered;
         _list.SelectedIndex = filtered.Count > 0 ? 0 : -1;
@@ -157,8 +159,10 @@ internal sealed class ToolbarParameterPickerWindow : Window
         }
     }
 
-    private static Control BuildRow(ActionParameterChoice choice)
+    private static Control BuildRow(ActionParameterChoice? choice)
     {
+        if (choice is null) return new Panel();
+
         var icon = new IconPresenter
         {
             IconId = choice.IconId,
@@ -179,6 +183,16 @@ internal sealed class ToolbarParameterPickerWindow : Window
             Spacing = 8,
             Children = { icon, label },
         };
+        if (!string.IsNullOrWhiteSpace(choice.Detail))
+        {
+            row.Children.Add(new TextBlock
+            {
+                Text = choice.Detail,
+                VerticalAlignment = VerticalAlignment.Center,
+                Opacity = 0.55,
+                FontSize = 11,
+            });
+        }
         if (!choice.IsEnabled && !string.IsNullOrWhiteSpace(choice.DisabledToolTip))
             ToolTip.SetTip(row, choice.DisabledToolTip);
         return row;
