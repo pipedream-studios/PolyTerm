@@ -13,7 +13,9 @@ using PolyTerm.App.Actions;
 using PolyTerm.App.CommandPalette;
 using PolyTerm.App.Import;
 using PolyTerm.App.Macros;
+using PolyTerm.App.Surfaces.Framebuffer;
 using PolyTerm.App.Surfaces.Terminal;
+using PolyTerm.App.Surfaces.Web;
 using PolyTerm.App.Themes;
 using PolyTerm.App.Vault;
 using PolyTerm.App.ViewModels;
@@ -442,13 +444,19 @@ public sealed partial class MainWindow : Window
         else
             await SendMacroToActiveSessionAsync(vm, macro);
 
-        // Return focus to the active terminal so subsequent typing (or Enter/Space) reaches the session rather
-        // than re-triggering the toolbar button that was just clicked.
-        Avalonia.Threading.Dispatcher.UIThread.Post(FocusActiveTerminal, Avalonia.Threading.DispatcherPriority.Input);
+        // Return focus to the active tab's surface (terminal, remote desktop or web) — or clear focus if none can
+        // take it — so subsequent typing or Space/Enter never re-triggers the toolbar button that was just clicked.
+        Avalonia.Threading.Dispatcher.UIThread.Post(() => FocusActiveSurface(this), Avalonia.Threading.DispatcherPriority.Input);
     }
 
-    private void FocusActiveTerminal() =>
-        this.GetVisualDescendants().OfType<TerminalSurface>().FirstOrDefault(t => t.IsEffectivelyVisible)?.Focus();
+    internal static void FocusActiveSurface(TopLevel host)
+    {
+        var surface = host.GetVisualDescendants()
+            .OfType<Control>()
+            .FirstOrDefault(c => c is TerminalSurface or FramebufferSurface or WebSurface && c is { IsEffectivelyVisible: true, Focusable: true });
+        if (surface is not null && surface.Focus()) return;
+        host.FocusManager?.Focus(null);
+    }
 
     private static string ExpandMacroText(MainViewModel vm, MacroDefinition macro)
     {

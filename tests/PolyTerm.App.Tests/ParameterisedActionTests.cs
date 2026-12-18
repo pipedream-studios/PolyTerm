@@ -8,6 +8,7 @@ using Avalonia.VisualTree;
 using AwesomeAssertions;
 using PolyTerm.App.Actions;
 using PolyTerm.App.Macros;
+using PolyTerm.App.Surfaces.Framebuffer;
 using PolyTerm.App.ViewModels;
 using PolyTerm.App.Views;
 using PolyTerm.Engine;
@@ -419,11 +420,96 @@ public sealed class ParameterisedActionTests : IDisposable
             editor.Current.Select(e => e.Title).Should().Equal("New", "Prod");
             editor.Current[1].Parameter.Should().Be(box.Profile.Id.ToString("D"));
             palette.Status.Should().Contain("Added Prod");
+            // Focus returns to the template tile so the next Enter does not activate Done (regression).
+            visual.IsFocused.Should().BeTrue();
+            palette.Accepted.Should().BeFalse();
         }
         finally
         {
             palette.Close();
             main.Close();
+        }
+    }
+
+    [AvaloniaFact]
+    public void PaletteWindow_CancelPicker_RestoresKeyboardFocusToTemplateTile()
+    {
+        Dispatcher.UIThread.RunJobs();
+        AddSavedConnection("Prod");
+        var editor = new ToolbarEditor(_registry, [new ToolbarItem("action.connection.new")], ToolbarOptions.Default,
+            [new ToolbarItem("action.connection.new")]);
+
+        var main = new Window { Width = 900, Height = 200 };
+        main.Styles.Add(new FluentTheme());
+        main.Content = new ToolbarEditStrip(editor);
+        main.Show();
+
+        ToolbarPaletteWindow? palette = null;
+        palette = new ToolbarPaletteWindow(editor)
+        {
+            PickParameterOverride = _ =>
+            {
+                // Simulate Linux/macOS losing focus on the palette tile when the modal picker opens and closes.
+                palette!.FocusManager?.Focus(null);
+                return Task.FromResult<ActionParameterChoice?>(null);
+            },
+        };
+        palette.Styles.Add(new FluentTheme());
+        var content = palette.Content;
+        palette.Content = null;
+        palette.Content = content;
+        palette.Show(main);
+        try
+        {
+            Dispatcher.UIThread.RunJobs();
+            var visual = palette.GetVisualDescendants().OfType<ToolbarTile>().Single(t => t.Entry.Id == "action.connection.connect");
+            visual.RaiseEvent(new KeyEventArgs
+            {
+                RoutedEvent = InputElement.KeyDownEvent,
+                Source = visual,
+                Key = Key.Enter,
+            });
+            Dispatcher.UIThread.RunJobs();
+
+            visual.IsFocused.Should().BeTrue();
+            palette.Accepted.Should().BeFalse();
+        }
+        finally
+        {
+            palette.Close();
+            main.Close();
+        }
+    }
+
+    [AvaloniaFact]
+    public void FocusActiveSurface_MovesFocusOffToolbarButton_ForFramebufferAndWhenNoSurfaceCanFocus()
+    {
+        var button = new Button { Content = "Macro" };
+        var fb = new FramebufferSurface { Focusable = true };
+        var win = new Window { Width = 400, Height = 300, Content = new StackPanel { Children = { button, fb } } };
+        win.Styles.Add(new FluentTheme());
+        win.Show();
+        try
+        {
+            Dispatcher.UIThread.RunJobs();
+            button.Focus();
+            button.IsFocused.Should().BeTrue();
+
+            MainWindow.FocusActiveSurface(win);
+            fb.IsFocused.Should().BeTrue();
+            button.IsFocused.Should().BeFalse();
+
+            // When no focusable surface is visible (e.g. non-focusable web surface), focus is cleared from the button.
+            fb.IsVisible = false;
+            button.Focus();
+            button.IsFocused.Should().BeTrue();
+
+            MainWindow.FocusActiveSurface(win);
+            button.IsFocused.Should().BeFalse();
+        }
+        finally
+        {
+            win.Close();
         }
     }
 

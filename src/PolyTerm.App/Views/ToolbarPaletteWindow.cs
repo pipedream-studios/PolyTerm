@@ -140,7 +140,7 @@ internal sealed class ToolbarPaletteWindow : Window
     {
         if (entry.IsParameterisedTemplate)
         {
-            _ = AddParameterisedWithKeysAsync(entry);
+            _ = AddParameterisedWithKeysAsync(entry, index);
             return;
         }
         var at = _editor.AddAfterChosen(entry);
@@ -162,20 +162,35 @@ internal sealed class ToolbarPaletteWindow : Window
         }, DispatcherPriority.Loaded);
     }
 
-    private async Task AddParameterisedWithKeysAsync(ToolbarEntry entry)
+    private async Task AddParameterisedWithKeysAsync(ToolbarEntry entry, int index)
     {
-        var choice = await PickParameterAsync(entry.Id);
-        if (choice is null) return;
-        var at = _editor.AddParameterisedAfterChosen(entry.Id, choice);
-        if (at < 0)
+        try
         {
-            Announce($"{choice.Label} is on the toolbar already.");
-            return;
+            var choice = await PickParameterAsync(entry.Id);
+            if (choice is null) return;
+            var at = _editor.AddParameterisedAfterChosen(entry.Id, choice);
+            if (at < 0)
+            {
+                Announce($"{choice.Label} is on the toolbar already.");
+                return;
+            }
+            var count = _editor.Current.Count;
+            Announce(at == 0
+                ? $"Added {choice.Label} at the start of the toolbar, 1 of {count}."
+                : $"Added {choice.Label} after {_editor.Current[at - 1].Title}, {at + 1} of {count}.");
         }
-        var count = _editor.Current.Count;
-        Announce(at == 0
-            ? $"Added {choice.Label} at the start of the toolbar, 1 of {count}."
-            : $"Added {choice.Label} after {_editor.Current[at - 1].Title}, {at + 1} of {count}.");
+        finally
+        {
+            // Restore keyboard focus to the tile in the palette (on Linux and macOS closing the modal picker
+            // leaves focus unset so the next Enter would activate Done).
+            Dispatcher.UIThread.Post(() =>
+            {
+                var tiles = ActionTiles();
+                var target = tiles.FirstOrDefault(t => t.Entry.Id == entry.Id)
+                    ?? (tiles.Count > 0 ? tiles[Math.Min(index, tiles.Count - 1)] : LayoutTiles().First());
+                target.FocusAs(NavigationMethod.Directional);
+            }, DispatcherPriority.Loaded);
+        }
     }
 
     /// <summary>Gives keyboard focus to the chosen button on the toolbar being edited, in the window that owns this one.</summary>
