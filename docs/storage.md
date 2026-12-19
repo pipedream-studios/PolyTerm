@@ -142,7 +142,7 @@ All three are DI singletons, registered by extensions in `EngineServiceCollectio
 `AddPolyTermEngine` always adds the OS keychain, and the app adds at most one external vault.
 
 Each external vault has a definition in `PolyTerm.App/Vault` (its ID, name, platforms, set-up note, settings and
-how to make its provider), listed in `VaultRegistry`. `settings.json` holds the chosen vault's ID in
+how to make its provider), listed in `VaultRegistry` ([adding one](vault-clients.md)). `settings.json` holds the chosen vault's ID in
 `vaultProvider` and each vault's settings under `vaults.<id>`. The values are also written to the top-level
 properties that held them before (`keePassRpcPort`, `bitwarden…`), so that an older build still finds them.
 

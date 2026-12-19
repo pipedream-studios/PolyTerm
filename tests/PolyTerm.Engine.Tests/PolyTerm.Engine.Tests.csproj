@@ -10,6 +10,11 @@
   </ItemGroup>
 
   <ItemGroup>
+    <!-- The fake vault apps, shared with PolyTerm.App.Tests (issue #647). -->
+    <Compile Include="..\Shared\Vaults\*.cs" Link="Shared\Vaults\%(Filename).cs" />
+  </ItemGroup>
+
+  <ItemGroup>
     <PackageReference Include="xunit.v3" />
     <PackageReference Include="xunit.runner.visualstudio" />
     <PackageReference Include="Microsoft.NET.Test.Sdk" />

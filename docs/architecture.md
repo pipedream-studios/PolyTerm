@@ -40,7 +40,8 @@ PolyTerm.Cli   PolyTerm.Mcp   PolyTerm.App (Avalonia UI) + PolyTerm.App.Surfaces
   vault's live part (`ActiveVault`): its status bar states, notices, actions and unlock at connect. Vault Provider
   builds each vault's panel from the definition too: its set-up note, settings, buttons and status line. The
   credential picker works from the provider, which can say its store can't be listed (`ICredentialLookup`), so
-  entries are looked up by the connection's address instead.
+  entries are looked up by the connection's address instead. [`vault-clients.md`](vault-clients.md) says how to add a
+  vault.
 - **Protocol modules** — eight `IProtocolDescriptor` implementations across six projects today
   (`PolyTerm.Protocols.Ssh`, `.LocalShell`, `.RdpFreerdp`, `.Vnc`, `.Telnet` — telnet/raw/rlogin, three
   descriptors in one project — `.Serial`, `.Web` — http/https, two descriptors in one project).

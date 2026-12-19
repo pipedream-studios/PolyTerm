@@ -1,9 +1,4 @@
 using System.Net;
-using System.Net.WebSockets;
-using System.Numerics;
-using System.Security.Cryptography;
-using System.Text;
-using System.Text.Json;
 using Avalonia.Controls;
 using Avalonia.Headless.XUnit;
 using Avalonia.Interactivity;
@@ -12,17 +7,15 @@ using Microsoft.Extensions.Logging.Abstractions;
 using PolyTerm.App.Views;
 using PolyTerm.Engine.Credentials;
 using PolyTerm.Engine.Storage;
+using PolyTerm.TestSupport;
 using Xunit;
 
 namespace PolyTerm.App.Tests;
 
 /// <summary>
-/// Drives <see cref="KeePassPairingDialog"/> (issue #120's in-app SRP pairing flow) end-to-end against a
-/// real fake WebSocket server — not just constructor/property assertions — since opening the dialog is
+/// Drives <see cref="KeePassPairingDialog"/> (issue #120's in-app SRP pairing flow) end-to-end against
+/// <see cref="FakeKeePassRpcServer"/> — not just constructor/property assertions — since opening the dialog is
 /// what actually triggers the handshake (<c>OnOpened</c> → <see cref="KeePassRpcClient.BeginPairingAsync"/>).
-/// The fake server here is a trimmed-down sibling of <c>KeePassRpcClientTests</c>' one (SRP pairing
-/// only, no JSON-RPC — this dialog never calls that), reusing the same protocol-constant crypto
-/// primitives from <see cref="KeePassRpcClient"/> via <c>InternalsVisibleTo</c>.
 /// </summary>
 public sealed class KeePassPairingDialogTests
 {
@@ -31,7 +24,7 @@ public sealed class KeePassPairingDialogTests
     [AvaloniaFact]
     public async Task Opening_RunsTheHandshake_AndConfirmingWithTheRightCode_ClosesTrue_AndPersistsThePairing()
     {
-        using var server = new FakeKeePassPairingServer(PairingCode);
+        using var server = new FakeKeePassRpcServer(PairingCode);
         var pairingStore = new KeePassPairingStore(TempDbPath(), NullLogger<KeePassPairingStore>.Instance);
 
         var owner = new Window();
@@ -63,7 +56,7 @@ public sealed class KeePassPairingDialogTests
     [AvaloniaFact]
     public async Task Opening_RunsTheHandshake_AndConfirmingWithTheWrongCode_ShowsAnError_AndDoesNotClose()
     {
-        using var server = new FakeKeePassPairingServer(PairingCode);
+        using var server = new FakeKeePassRpcServer(PairingCode);
         var pairingStore = new KeePassPairingStore(TempDbPath(), NullLogger<KeePassPairingStore>.Instance);
 
         var owner = new Window();
@@ -112,7 +105,7 @@ public sealed class KeePassPairingDialogTests
     [AvaloniaFact]
     public async Task WhenKeePassRefusesPolyTermsOrigin_TheSetUpStepsAndConfigItemAreShown_AndTryAgainPairsOnceItIsPermitted()
     {
-        using var server = new FakeKeePassPairingServer(PairingCode) { RejectOrigin = true };
+        using var server = new FakeKeePassRpcServer(PairingCode) { RejectOrigin = true };
         var pairingStore = new KeePassPairingStore(TempDbPath(), NullLogger<KeePassPairingStore>.Instance);
 
         var owner = new Window();
@@ -215,196 +208,5 @@ public sealed class KeePassPairingDialogTests
         var port = ((IPEndPoint)listener.LocalEndpoint).Port;
         listener.Stop();
         return port;
-    }
-}
-
-/// <summary>Trimmed-down sibling of <c>KeePassRpcClientTests</c>' fake server — SRP pairing only, no JSON-RPC.</summary>
-file sealed class FakeKeePassPairingServer : IDisposable
-{
-    private readonly string _pairingCode;
-    private readonly HttpListener _listener;
-    private readonly CancellationTokenSource _cts = new();
-    private readonly Task _acceptLoop;
-
-    private static readonly string[] s_keysDoNotMatch = ["Keys do not match"];
-    private static readonly string[] s_minimumSecurityLevel = ["2"];
-
-    public int Port { get; }
-    public string? PairedSharedKeyHex { get; private set; }
-
-    /// <summary>Behave like a KeePassRPC whose permitted origins don't include PolyTerm's (issue #497).</summary>
-    public bool RejectOrigin { get; set; }
-
-    public FakeKeePassPairingServer(string pairingCode)
-    {
-        _pairingCode = pairingCode;
-        Port = GetFreeTcpPort();
-        _listener = new HttpListener();
-        _listener.Prefixes.Add($"http://localhost:{Port}/");
-        _listener.Start();
-        _acceptLoop = Task.Run(AcceptLoopAsync);
-    }
-
-    private async Task AcceptLoopAsync()
-    {
-        while (!_cts.IsCancellationRequested)
-        {
-            HttpListenerContext ctx;
-            try { ctx = await _listener.GetContextAsync().WaitAsync(_cts.Token).ConfigureAwait(false); }
-            catch (Exception ex) when (ex is OperationCanceledException or ObjectDisposedException or HttpListenerException)
-            {
-                return;
-            }
-
-            if (!ctx.Request.IsWebSocketRequest) { ctx.Response.StatusCode = 400; ctx.Response.Close(); continue; }
-
-            // Like KeePassRPC (issue #497): any origin gets a socket; one it doesn't permit has its first message answered by closing it.
-            var origin = ctx.Request.Headers["Origin"];
-            var permitted = !RejectOrigin && !string.IsNullOrEmpty(origin) && origin.StartsWith("polyterm://", StringComparison.Ordinal);
-
-            var wsCtx = await ctx.AcceptWebSocketAsync(null).ConfigureAwait(false);
-            _ = permitted
-                ? Task.Run(() => HandleConnectionAsync(wsCtx.WebSocket))
-                : Task.Run(() => CloseOnFirstMessageAsync(wsCtx.WebSocket));
-        }
-    }
-
-    private async Task CloseOnFirstMessageAsync(WebSocket ws)
-    {
-        try
-        {
-            await ReceiveTextAsync(ws, _cts.Token).ConfigureAwait(false);
-            await ws.CloseOutputAsync(WebSocketCloseStatus.NormalClosure, null, _cts.Token).ConfigureAwait(false);
-        }
-        catch (Exception ex) when (ex is WebSocketException or OperationCanceledException or ObjectDisposedException)
-        {
-            // The client hung up first; nothing to do.
-        }
-    }
-
-    private async Task HandleConnectionAsync(WebSocket ws)
-    {
-        string? astr = null;
-        BigInteger a = default, v = default, bPriv = default, bPub = default;
-        string? salt = null, bstr = null, pendingClientId = null;
-
-        try
-        {
-            while (ws.State == WebSocketState.Open && !_cts.IsCancellationRequested)
-            {
-                var messageJson = await ReceiveTextAsync(ws, _cts.Token).ConfigureAwait(false);
-                if (messageJson is null) return;
-
-                using var doc = JsonDocument.Parse(messageJson);
-                var root = doc.RootElement;
-                if (!root.TryGetProperty("srp", out var srp) || srp.ValueKind != JsonValueKind.Object
-                    || !srp.TryGetProperty("stage", out var stageEl)) continue;
-
-                // Like KeePassRPC: every setup message must carry a securityLevel of at least its minimum (default 2),
-                // or it's answered with AUTH_CLIENT_SECURITY_LEVEL_TOO_LOW, sent as the enum's name.
-                if (!srp.TryGetProperty("securityLevel", out var levelEl) || levelEl.ValueKind != JsonValueKind.Number || levelEl.GetInt32() < 2)
-                {
-                    await SendTextAsync(ws, JsonSerializer.Serialize(new
-                    {
-                        protocol = "setup", version = 0,
-                        error = new { code = "AUTH_CLIENT_SECURITY_LEVEL_TOO_LOW", messageParams = s_minimumSecurityLevel },
-                    }), _cts.Token).ConfigureAwait(false);
-                    continue;
-                }
-
-                var stage = stageEl.GetString();
-                if (stage == "identifyToServer")
-                {
-                    pendingClientId = srp.GetProperty("I").GetString();
-                    astr = srp.GetProperty("A").GetString();
-                    a = KeePassRpcClient.ParseKprpcHex(astr!);
-
-                    salt = new BigInteger(RandomNumberGenerator.GetBytes(32), isUnsigned: true, isBigEndian: true).ToString(System.Globalization.CultureInfo.InvariantCulture);
-                    var x = KeePassRpcClient.HashToBigInteger(salt + _pairingCode);
-                    v = BigInteger.ModPow(KeePassRpcClient.G, x, KeePassRpcClient.N);
-                    bPriv = KeePassRpcClient.RandomBigInteger(32);
-                    bPub = KeePassRpcClient.K * v + BigInteger.ModPow(KeePassRpcClient.G, bPriv, KeePassRpcClient.N); // not reduced, as in KeePassRPC
-                    bstr = KeePassRpcClient.ToKprpcHex(bPub);
-
-                    await SendTextAsync(ws, JsonSerializer.Serialize(new
-                    {
-                        protocol = "setup", version = 0,
-                        srp = new { stage = "identifyToClient", s = salt, B = bstr },
-                    }), _cts.Token).ConfigureAwait(false);
-                }
-                else if (stage == "proofToServer" && salt is not null)
-                {
-                    var mClient = srp.GetProperty("M").GetString();
-                    var u = KeePassRpcClient.HashToBigInteger(astr + bstr);
-                    var avu = a * BigInteger.ModPow(v, u, KeePassRpcClient.N);
-                    var s = BigInteger.ModPow(avu, bPriv, KeePassRpcClient.N);
-                    var sstr = KeePassRpcClient.ToKprpcHex(s);
-                    var expectedM = KeePassRpcClient.HashHex(astr + bstr + sstr);
-
-                    if (expectedM != mClient)
-                    {
-                        await SendTextAsync(ws, JsonSerializer.Serialize(new
-                        {
-                            protocol = "setup", version = 0,
-                            error = new { code = "AUTH_FAILED", messageParams = s_keysDoNotMatch },
-                        }), _cts.Token).ConfigureAwait(false);
-                        continue;
-                    }
-
-                    var m2 = KeePassRpcClient.HashHex(astr + expectedM + sstr);
-                    PairedSharedKeyHex = KeePassRpcClient.HashHex(sstr);
-                    _ = pendingClientId;
-
-                    await SendTextAsync(ws, JsonSerializer.Serialize(new
-                    {
-                        protocol = "setup", version = 0,
-                        srp = new { stage = "proofToClient", M2 = m2 },
-                    }), _cts.Token).ConfigureAwait(false);
-                }
-            }
-        }
-        catch (Exception ex) when (ex is OperationCanceledException or WebSocketException)
-        {
-            // Expected: KeePassRpcClient.DisposeAsync() Aborts rather than closing gracefully.
-        }
-    }
-
-    private static async Task SendTextAsync(WebSocket ws, string json, CancellationToken ct)
-    {
-        var bytes = Encoding.UTF8.GetBytes(json);
-        await ws.SendAsync(bytes, WebSocketMessageType.Text, endOfMessage: true, ct).ConfigureAwait(false);
-    }
-
-    private static async Task<string?> ReceiveTextAsync(WebSocket ws, CancellationToken ct)
-    {
-        using var ms = new MemoryStream();
-        var buffer = new byte[8192];
-        WebSocketReceiveResult result;
-        do
-        {
-            result = await ws.ReceiveAsync(buffer, ct).ConfigureAwait(false);
-            if (result.MessageType == WebSocketMessageType.Close) return null;
-            ms.Write(buffer, 0, result.Count);
-        } while (!result.EndOfMessage);
-
-        return Encoding.UTF8.GetString(ms.ToArray());
-    }
-
-    private static int GetFreeTcpPort()
-    {
-        var listener = new System.Net.Sockets.TcpListener(IPAddress.Loopback, 0);
-        listener.Start();
-        var port = ((IPEndPoint)listener.LocalEndpoint).Port;
-        listener.Stop();
-        return port;
-    }
-
-    public void Dispose()
-    {
-        _cts.Cancel();
-        _listener.Stop();
-        try { _acceptLoop.Wait(TimeSpan.FromSeconds(2)); } catch { /* best-effort */ }
-        _listener.Close();
-        _cts.Dispose();
     }
 }
