@@ -1,0 +1,13 @@
+[Desktop Entry]
+Type=Application
+Version=1.0
+Name=PolyTerm
+GenericName=Remote Connections Manager
+Comment=Multi-protocol remote connections manager (SSH, RDP, VNC, Telnet, Serial, HTTP/S)
+Exec=polyterm-gui
+Icon=polyterm
+Terminal=false
+Categories=Network;RemoteAccess;TerminalEmulator;
+Keywords=ssh;rdp;vnc;telnet;serial;sftp;terminal;remote;
+StartupNotify=true
+StartupWMClass=PolyTerm

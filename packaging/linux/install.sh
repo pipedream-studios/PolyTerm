@@ -1,0 +1,351 @@
+#!/usr/bin/env bash
+#
+# Installs or uninstalls a Linux portable PolyTerm distribution (issue #197).
+#
+# Shipped inside the release tarball and also invoked by build-portable-tarball.sh --install.
+#
+# Default (per-user):
+#   App files:      ~/.local/opt/polyterm
+#   Symlinks:       ~/.local/bin/{polyterm,polyterm-gui,polyterm-mcp}
+#   Desktop entry:  ${XDG_DATA_HOME:-~/.local/share}/applications/polyterm.desktop
+#   Icons:          ${XDG_DATA_HOME:-~/.local/share}/icons/hicolor/<size>/apps/polyterm.png
+#
+# With --system (run with sudo):
+#   App files:      /opt/polyterm
+#   Symlinks:       /usr/local/bin/{polyterm,polyterm-gui,polyterm-mcp}
+#   Desktop entry:  /usr/local/share/applications/polyterm.desktop
+#   Icons:          /usr/local/share/icons/hicolor/<size>/apps/polyterm.png
+#
+# Usage:
+#   ./install.sh [--system] [--install-dir DIR] [--bin-dir DIR] [--data-dir DIR]
+#   ./install.sh --uninstall [--system] [--install-dir DIR] [--bin-dir DIR] [--data-dir DIR]
+
+set -euo pipefail
+
+SYSTEM=0
+UNINSTALL=0
+CUSTOM_INSTALL_DIR=""
+CUSTOM_BIN_DIR=""
+CUSTOM_DATA_DIR=""
+
+usage() {
+  cat <<'EOF'
+Usage:
+  ./install.sh [options]
+  ./install.sh --uninstall [options]
+
+Options:
+  --system             Install/uninstall system-wide under /opt/polyterm and /usr/local
+  --uninstall          Remove an existing installation (keeps user settings in ~/.config/PolyTerm)
+  --install-dir DIR    Override the app installation directory
+  --bin-dir DIR        Override the symlink directory
+  --data-dir DIR       Override the XDG data directory (applications/ and icons/)
+  -h, --help           Show this help message
+EOF
+}
+
+while [[ $# -gt 0 ]]; do
+  case "$1" in
+    --system) SYSTEM=1; shift ;;
+    --uninstall) UNINSTALL=1; shift ;;
+    --install-dir)
+      if [[ $# -lt 2 || -z "$2" ]]; then
+        echo "Error: --install-dir requires a directory path." >&2
+        exit 1
+      fi
+      CUSTOM_INSTALL_DIR="$2"
+      shift 2
+      ;;
+    --bin-dir)
+      if [[ $# -lt 2 || -z "$2" ]]; then
+        echo "Error: --bin-dir requires a directory path." >&2
+        exit 1
+      fi
+      CUSTOM_BIN_DIR="$2"
+      shift 2
+      ;;
+    --data-dir)
+      if [[ $# -lt 2 || -z "$2" ]]; then
+        echo "Error: --data-dir requires a directory path." >&2
+        exit 1
+      fi
+      CUSTOM_DATA_DIR="$2"
+      shift 2
+      ;;
+    -h|--help)
+      usage
+      exit 0
+      ;;
+    *)
+      echo "Unknown argument: $1" >&2
+      usage >&2
+      exit 1
+      ;;
+  esac
+done
+
+if [[ "$SYSTEM" -eq 1 ]]; then
+  INSTALL_DIR="/opt/polyterm"
+  BIN_DIR="/usr/local/bin"
+  DATA_DIR="/usr/local/share"
+else
+  INSTALL_DIR="$HOME/.local/opt/polyterm"
+  BIN_DIR="$HOME/.local/bin"
+  DATA_DIR="${XDG_DATA_HOME:-$HOME/.local/share}"
+fi
+
+[[ -n "$CUSTOM_INSTALL_DIR" ]] && INSTALL_DIR="$CUSTOM_INSTALL_DIR"
+[[ -n "$CUSTOM_BIN_DIR" ]] && BIN_DIR="$CUSTOM_BIN_DIR"
+[[ -n "$CUSTOM_DATA_DIR" ]] && DATA_DIR="$CUSTOM_DATA_DIR"
+
+# Strip trailing slashes (except root "/") for predictable path comparisons.
+strip_trailing_slash() {
+  local p="$1"
+  while [[ "$p" != "/" && "$p" == */ ]]; do
+    p="${p%/}"
+  done
+  printf '%s' "$p"
+}
+
+INSTALL_DIR="$(strip_trailing_slash "$INSTALL_DIR")"
+BIN_DIR="$(strip_trailing_slash "$BIN_DIR")"
+DATA_DIR="$(strip_trailing_slash "$DATA_DIR")"
+
+APPS_DIR="$DATA_DIR/applications"
+ICONS_DIR="$DATA_DIR/icons/hicolor"
+DESKTOP_FILE="$APPS_DIR/polyterm.desktop"
+ICON_SIZES=(16x16 32x32 48x48 64x64 128x128 256x256)
+
+# Resolve a path's canonical form even when the final component does not exist yet.
+canonical_path() {
+  local target="$1"
+  if [[ -d "$target" ]]; then
+    (cd "$target" && pwd -P)
+  else
+    local parent base
+    parent="$(dirname "$target")"
+    base="$(basename "$target")"
+    if [[ -d "$parent" ]]; then
+      local real_parent
+      real_parent="$(cd "$parent" && pwd -P)"
+      if [[ "$real_parent" == "/" ]]; then
+        printf '/%s' "$base"
+      else
+        printf '%s/%s' "$real_parent" "$base"
+      fi
+    else
+      printf '%s' "$target"
+    fi
+  fi
+}
+
+check_safe_install_dir() {
+  local resolved
+  resolved="$(canonical_path "$1")"
+  case "$resolved" in
+    ""|"/"|"$HOME"|"/opt"|"/usr"|"/usr/local"|"/home"|"/root"|"/tmp"|"/var")
+      echo "Error: refusing to operate on unsafe install directory '$1' (resolved: '$resolved')." >&2
+      exit 1
+      ;;
+  esac
+}
+
+refresh_desktop_caches() {
+  if command -v update-desktop-database >/dev/null 2>&1 && [[ -d "$APPS_DIR" ]]; then
+    update-desktop-database "$APPS_DIR" >/dev/null 2>&1 || true
+  fi
+  if command -v gtk-update-icon-cache >/dev/null 2>&1 && [[ -d "$ICONS_DIR" ]]; then
+    gtk-update-icon-cache -q -f -t "$ICONS_DIR" >/dev/null 2>&1 || true
+  fi
+}
+
+if [[ "$SYSTEM" -eq 1 && "$EUID" -ne 0 && -z "$CUSTOM_INSTALL_DIR" && -z "$CUSTOM_BIN_DIR" && -z "$CUSTOM_DATA_DIR" ]]; then
+  if [[ "$UNINSTALL" -eq 1 ]]; then
+    echo "Error: --system --uninstall requires root privileges (try: sudo $0 --system --uninstall)." >&2
+  else
+    echo "Error: --system requires root privileges (try: sudo $0 --system)." >&2
+  fi
+  exit 1
+fi
+
+check_safe_install_dir "$INSTALL_DIR"
+
+if [[ "$UNINSTALL" -eq 1 ]]; then
+  echo "== Uninstalling PolyTerm =="
+  REAL_INSTALL_DIR="$(canonical_path "$INSTALL_DIR")"
+  REMOVED_ANY=0
+
+  for name in polyterm polyterm-gui polyterm-mcp; do
+    link_path="$BIN_DIR/$name"
+    if [[ -L "$link_path" ]]; then
+      target="$(readlink "$link_path")"
+      if [[ "$target" == "$INSTALL_DIR/"* || "$target" == "$REAL_INSTALL_DIR/"* ]]; then
+        rm -f "$link_path"
+        echo "Removed symlink: $link_path"
+        REMOVED_ANY=1
+      else
+        echo "Skipping $link_path (points to '$target', not inside '$INSTALL_DIR')."
+      fi
+    elif [[ -e "$link_path" ]]; then
+      echo "Skipping $link_path (not a symlink)."
+    fi
+  done
+
+  if [[ -f "$DESKTOP_FILE" ]]; then
+    rm -f "$DESKTOP_FILE"
+    echo "Removed desktop entry: $DESKTOP_FILE"
+    REMOVED_ANY=1
+  fi
+
+  for size in "${ICON_SIZES[@]}"; do
+    icon_file="$ICONS_DIR/$size/apps/polyterm.png"
+    if [[ -f "$icon_file" ]]; then
+      rm -f "$icon_file"
+      echo "Removed icon: $icon_file"
+      REMOVED_ANY=1
+    fi
+  done
+
+  if [[ -d "$INSTALL_DIR" ]]; then
+    if [[ -f "$INSTALL_DIR/PolyTerm" || -f "$INSTALL_DIR/cli/polyterm" || -f "$INSTALL_DIR/install.sh" ]]; then
+      rm -rf "$INSTALL_DIR"
+      echo "Removed app directory: $INSTALL_DIR"
+      REMOVED_ANY=1
+    else
+      echo "Error: '$INSTALL_DIR' does not look like a PolyTerm installation; refusing to remove it." >&2
+      exit 1
+    fi
+  fi
+
+  refresh_desktop_caches
+
+  if [[ "$REMOVED_ANY" -eq 1 ]]; then
+    echo "== PolyTerm uninstalled =="
+  else
+    echo "No PolyTerm installation found at $INSTALL_DIR."
+  fi
+  echo "User settings and profiles in ~/.config/PolyTerm were not touched."
+  exit 0
+fi
+
+# --- Install ---
+
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)"
+
+for required in \
+  "$SCRIPT_DIR/PolyTerm" \
+  "$SCRIPT_DIR/cli/polyterm" \
+  "$SCRIPT_DIR/mcp/polyterm-mcp" \
+  "$SCRIPT_DIR/share/applications/polyterm.desktop" \
+  "$SCRIPT_DIR/share/icons/hicolor/256x256/apps/polyterm.png"
+do
+  if [[ ! -f "$required" ]]; then
+    echo "Error: expected file not found: $required" >&2
+    echo "Run install.sh from an extracted Linux release tarball, or use packaging/linux/build-portable-tarball.sh --install." >&2
+    exit 1
+  fi
+done
+
+# Fail before modifying anything if a non-symlink file occupies any target symlink name.
+for name in polyterm polyterm-gui polyterm-mcp; do
+  link_path="$BIN_DIR/$name"
+  if [[ -e "$link_path" && ! -L "$link_path" ]]; then
+    echo "Error: $link_path already exists and is not a symlink; refusing to overwrite." >&2
+    exit 1
+  fi
+done
+
+echo "== Installing PolyTerm to $INSTALL_DIR =="
+
+mkdir -p "$(dirname "$INSTALL_DIR")"
+REAL_INSTALL_DIR="$(canonical_path "$INSTALL_DIR")"
+
+if [[ "$SCRIPT_DIR" == "$REAL_INSTALL_DIR" ]]; then
+  echo "Files are already in $INSTALL_DIR; refreshing symlinks and desktop integration."
+else
+  STAGE_TMP="$(mktemp -d "$(dirname "$INSTALL_DIR")/.polyterm-install.XXXXXX")"
+  cleanup_tmp() {
+    if [[ -n "${STAGE_TMP:-}" && -d "$STAGE_TMP" ]]; then
+      rm -rf "$STAGE_TMP"
+    fi
+  }
+  trap cleanup_tmp EXIT
+
+  cp -a "$SCRIPT_DIR/." "$STAGE_TMP/"
+  # mktemp creates directories with mode 0700; make the installed directory traversable (and
+  # world-readable for --system installs so non-root users can launch the app).
+  chmod 755 "$STAGE_TMP"
+  if [[ "$SYSTEM" -eq 1 ]]; then
+    chmod -R u+rwX,go+rX,go-w "$STAGE_TMP"
+  fi
+  rm -rf "$INSTALL_DIR"
+  mv "$STAGE_TMP" "$INSTALL_DIR"
+  STAGE_TMP=""
+  trap - EXIT
+fi
+
+chmod +x \
+  "$INSTALL_DIR/PolyTerm" \
+  "$INSTALL_DIR/cli/polyterm" \
+  "$INSTALL_DIR/mcp/polyterm-mcp" \
+  "$INSTALL_DIR/install.sh"
+
+mkdir -p "$BIN_DIR"
+ln -sfn "$INSTALL_DIR/cli/polyterm" "$BIN_DIR/polyterm"
+ln -sfn "$INSTALL_DIR/PolyTerm" "$BIN_DIR/polyterm-gui"
+ln -sfn "$INSTALL_DIR/mcp/polyterm-mcp" "$BIN_DIR/polyterm-mcp"
+
+echo "Linked binaries in $BIN_DIR:"
+echo "  polyterm     -> $INSTALL_DIR/cli/polyterm"
+echo "  polyterm-gui -> $INSTALL_DIR/PolyTerm"
+echo "  polyterm-mcp -> $INSTALL_DIR/mcp/polyterm-mcp"
+
+# Write desktop entry with the resolved polyterm-gui path so desktop launchers work even when
+# ~/.local/bin is not in the display manager's PATH.
+mkdir -p "$APPS_DIR"
+EXEC_CMD="$BIN_DIR/polyterm-gui"
+if [[ "$EXEC_CMD" =~ [[:space:]\"\'\\\>\<\~\|\&\;\$\*\?\#\(\)\`] ]]; then
+  ESCAPED="${EXEC_CMD//\\/\\\\}"
+  ESCAPED="${ESCAPED//\"/\\\"}"
+  EXEC_CMD="\"$ESCAPED\""
+fi
+
+DESKTOP_TMP="$(mktemp "$APPS_DIR/.polyterm.desktop.XXXXXX")"
+while IFS= read -r line || [[ -n "$line" ]]; do
+  if [[ "$line" == Exec=* ]]; then
+    printf 'Exec=%s\n' "$EXEC_CMD"
+  else
+    printf '%s\n' "$line"
+  fi
+done < "$INSTALL_DIR/share/applications/polyterm.desktop" > "$DESKTOP_TMP"
+chmod 644 "$DESKTOP_TMP"
+mv "$DESKTOP_TMP" "$DESKTOP_FILE"
+echo "Installed desktop entry: $DESKTOP_FILE"
+
+for size in "${ICON_SIZES[@]}"; do
+  src_icon="$INSTALL_DIR/share/icons/hicolor/$size/apps/polyterm.png"
+  if [[ -f "$src_icon" ]]; then
+    mkdir -p "$ICONS_DIR/$size/apps"
+    cp "$src_icon" "$ICONS_DIR/$size/apps/polyterm.png"
+    chmod 644 "$ICONS_DIR/$size/apps/polyterm.png"
+  fi
+done
+echo "Installed hicolor icons under: $ICONS_DIR"
+
+refresh_desktop_caches
+
+echo "== PolyTerm installed =="
+if [[ ":$PATH:" != *":$BIN_DIR:"* ]]; then
+  echo "Note: $BIN_DIR is not in your current PATH."
+  echo "Add it to your shell profile to run polyterm from the terminal, e.g.:"
+  echo "  export PATH=\"$BIN_DIR:\$PATH\""
+fi
+
+UNINSTALL_CMD="$(printf '%q' "$INSTALL_DIR/install.sh") --uninstall"
+if [[ "$SYSTEM" -eq 1 ]]; then
+  UNINSTALL_CMD="sudo $(printf '%q' "$INSTALL_DIR/install.sh") --system --uninstall"
+fi
+[[ -n "$CUSTOM_INSTALL_DIR" ]] && UNINSTALL_CMD+=" --install-dir $(printf '%q' "$INSTALL_DIR")"
+[[ -n "$CUSTOM_BIN_DIR" ]] && UNINSTALL_CMD+=" --bin-dir $(printf '%q' "$BIN_DIR")"
+[[ -n "$CUSTOM_DATA_DIR" ]] && UNINSTALL_CMD+=" --data-dir $(printf '%q' "$DATA_DIR")"
+echo "To uninstall later, run: $UNINSTALL_CMD"
