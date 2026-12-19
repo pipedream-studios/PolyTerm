@@ -120,7 +120,7 @@ public sealed partial class CredentialPickerDialog : Window
         if (checkVault && SelectedVaultStatus is not null)
         {
             _loadCheckingVault = generation;
-            vaultCheck = _vault!.Monitor.RefreshAsync(verifyBitwarden: false);
+            vaultCheck = _vault!.Monitor.RefreshAsync(verify: false);
         }
 
         // This runs from an async void event handler, so anything that escapes here reaches the UI

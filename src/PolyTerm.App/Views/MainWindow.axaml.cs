@@ -20,7 +20,6 @@ using PolyTerm.App.Themes;
 using PolyTerm.App.Vault;
 using PolyTerm.App.ViewModels;
 using PolyTerm.Engine;
-using PolyTerm.Engine.Credentials;
 using PolyTerm.Protocols.Ssh.X11;
 
 namespace PolyTerm.App.Views;
@@ -121,8 +120,8 @@ public sealed partial class MainWindow : Window
         FitToScreen();
         _awaitingFrameSize = FrameSize is null;
 
-        // The vault item's first KeePass check, then one each time the window gains focus, at most every 30 s
-        // (issue #487). Both are no-ops unless KeePass is the active provider.
+        // The vault item's first check, then one each time the window gains focus, at most every 30 s (issue #487).
+        // Both are no-ops unless this run's vault is one that has to be asked, as KeePass is.
         _ = (DataContext as MainViewModel)?.Vault?.StartAsync();
         Activated += (_, _) => _ = (DataContext as MainViewModel)?.Vault?.OnWindowActivatedAsync();
 
@@ -264,13 +263,9 @@ public sealed partial class MainWindow : Window
         {
             _actions?.Detach();
             _actions = new ActionRegistry(vm, ActionHandlersFor(vm));
-            // Only shown when Bitwarden is the currently active saved provider - that's exactly the
-            // condition under which a live BitwardenApiClient exists in this running instance's DI
-            // container at all (AppCompositionRoot only registers it then; see VaultSettingsWindow's own
-            // comment on the same gate). A URL typed into Settings but not yet saved/active wouldn't have
-            // a running client to log into either, so checking the live registration is more accurate
-            // than just checking whether a URL string happens to be set.
-            _actions.SetBitwardenLoginAvailable(App.Services.GetService<BitwardenApiClient>() is not null);
+            // Only shown when the vault this run uses has a log-in; one chosen in settings but waiting for a
+            // restart has nothing running to log in to.
+            _actions.SetVaultLogIn(vm.Vault?.Active is { LogInAction: not null } vault ? vault.Definition.DisplayName : null);
             _actions.SetCopyOnSelect(App.Settings.TerminalCopyOnSelect);
             vm.KeepEndedTabsOpen = App.Settings.KeepEndedTabsOpen;
             _actions.SetKeepEndedTabs(App.Settings.KeepEndedTabsOpen);
@@ -428,7 +423,7 @@ public sealed partial class MainWindow : Window
         ToggleCopyOnSelect   = ToggleCopyOnSelect,
         ToggleKeepEndedTabs  = ToggleKeepEndedTabs,
         VaultSettings        = () => RunAction(() => RunVaultActionAsync(VaultAction.OpenVaultProvider), "Vault Provider"),
-        BitwardenLogin       = () => RunAction(BitwardenQuickLoginAsync, "Bitwarden Login"),
+        VaultLogIn           = () => RunAction(VaultLogInAsync, "Vault Login"),
         OpenLogFolder        = () => RunAction(OpenLogFolderAsync, "Open Log Folder"),
         About                = () => RunAction(() => new AboutWindow().ShowDialog(this), "About PolyTerm"),
         Exit                 = ExitApp,
@@ -981,31 +976,30 @@ public sealed partial class MainWindow : Window
         var monitor = vm?.Keyring;
         try
         {
-            switch (action)
+            if (action == VaultAction.KeyringUnlock && monitor?.Keyring is { } keyring)
             {
-                case VaultAction.KeyringUnlock when monitor?.Keyring is { } keyring:
-                    // The keyring shows its own prompt; nothing to say if it was cancelled, the item still shows Locked.
-                    if (await keyring.UnlockAsync().ConfigureAwait(true)) vm?.ShowStatusNotice("Keyring unlocked");
-                    break;
-                case VaultAction.KeyringHelp when monitor?.State is { } state:
-                    var checkAgain = await new ConfirmDialog("Linux Keyring", KeyringStatusDescriber.Help(state),
-                        "Check Again", destructive: false).ShowDialog<bool>(this).ConfigureAwait(true);
-                    if (!checkAgain) return;
-                    break;
+                // The keyring shows its own prompt; nothing to say if it was cancelled, the item still shows Locked.
+                if (await keyring.UnlockAsync().ConfigureAwait(true)) vm?.ShowStatusNotice("Keyring unlocked");
+            }
+            else if (action == VaultAction.KeyringHelp && monitor?.State is { } state)
+            {
+                var checkAgain = await new ConfirmDialog("Linux Keyring", KeyringStatusDescriber.Help(state),
+                    "Check Again", destructive: false).ShowDialog<bool>(this).ConfigureAwait(true);
+                if (!checkAgain) return;
             }
 
             if (monitor is not null) await monitor.RefreshAsync().ConfigureAwait(true);
         }
         catch (Exception ex)
         {
-            App.Services.GetService<ILogger<MainWindow>>()?.LogWarning(ex, "Keyring action {Action} failed.", action);
-            vm?.ShowStatusNotice($"{VaultStatusDescriber.Label(action).TrimEnd('…')} failed: {ex.Message}");
+            App.Services.GetService<ILogger<MainWindow>>()?.LogWarning(ex, "Keyring action {Action} failed.", action.Id);
+            vm?.ShowStatusNotice($"{action.Label.TrimEnd('…')} failed: {ex.Message}");
         }
     }
 
     /// <summary>
-    /// Runs one of the vault item's actions (issue #487), then has the item read the vault again: Bitwarden reports
-    /// its own changes, but KeePass is only known by checking. Never throws, since its callers are async void.
+    /// Runs one of the vault item's actions (issue #487), then has the item read the vault again: some vaults are
+    /// only known by checking. Never throws, since its callers are async void.
     /// </summary>
     /// <param name="action">The action.</param>
     /// <param name="owner">The window its dialog opens over: this one unless given, such as the credential picker (issue #491).</param>
@@ -1018,80 +1012,42 @@ public sealed partial class MainWindow : Window
         try
         {
             var done = true;
-            switch (action)
-            {
-                case VaultAction.BitwardenUnlock or VaultAction.BitwardenLogIn when monitor?.Bitwarden is { } bitwarden:
-                    done = await new BitwardenLoginDialog(bitwarden, bitwarden.CheckStatus()).ShowDialog<bool>(owner).ConfigureAwait(true);
-                    break;
-                case VaultAction.BitwardenLock when monitor?.Bitwarden is { } bitwarden:
-                    bitwarden.Lock();
-                    break;
-                case VaultAction.KeePassPair:
-                    done = await new KeePassPairingDialog(
-                            monitor?.KeePassPort ?? App.Settings.Get(KeePassVault.Port),
-                            App.Services.GetRequiredService<Engine.Storage.KeePassPairingStore>(),
-                            App.Services.GetRequiredService<ILogger<KeePassRpcClient>>())
-                        .ShowDialog<bool>(owner).ConfigureAwait(true);
-                    break;
-                case VaultAction.KeePassForgetPairing:
-                    await App.Services.GetRequiredService<Engine.Storage.KeePassPairingStore>().RemoveAsync().ConfigureAwait(true);
-                    vm?.ShowStatusNotice("KeePass pairing forgotten. Pair again to use KeePass.");
-                    break;
-                case VaultAction.OpenVaultProvider:
-                    await new VaultSettingsWindow().ShowDialog(owner).ConfigureAwait(true);
-                    break;
-                case VaultAction.Refresh:
-                    break; // the refresh below is the action
-                default:
-                    done = false;
-                    break;
-            }
+            if (action == VaultAction.OpenVaultProvider)
+                await new VaultSettingsWindow().ShowDialog(owner).ConfigureAwait(true);
+            else if (action != VaultAction.Refresh) // for Refresh, the refresh below is the action
+                done = monitor?.Active is { } vault
+                    && await vault.RunAsync(action, owner, notice => vm?.ShowStatusNotice(notice)).ConfigureAwait(true);
 
-            if (monitor is not null) await monitor.RefreshAsync(verifyBitwarden: action == VaultAction.Refresh).ConfigureAwait(true);
+            if (monitor is not null) await monitor.RefreshAsync(verify: action == VaultAction.Refresh).ConfigureAwait(true);
             return done;
         }
         catch (Exception ex)
         {
-            App.Services.GetService<ILogger<MainWindow>>()?.LogWarning(ex, "Vault action {Action} failed.", action);
-            vm?.ShowStatusNotice($"{VaultStatusDescriber.Label(action).TrimEnd('…')} failed: {ex.Message}");
+            App.Services.GetService<ILogger<MainWindow>>()?.LogWarning(ex, "Vault action {Action} failed.", action.Id);
+            vm?.ShowStatusNotice($"{action.Label.TrimEnd('…')} failed: {ex.Message}");
             return false;
         }
     }
 
     /// <summary>
     /// Offers to fix a vault that a connect from the tree couldn't get its credential from (issue #490): the vault
-    /// item's own dialog for a locked or logged-out Bitwarden or an unpaired KeePass, or Retry for a KeePass that
-    /// isn't running or has no open database, which PolyTerm can't fix itself. KeePass is checked again first, and
-    /// Bitwarden read again, so a vault fixed meanwhile (by another connect's prompt, or in KeePass) answers true
-    /// without asking. Never throws: a failure counts as cancelled, and the connect shows its own error.
+    /// does that itself (<see cref="ActiveVault.FixAsync"/>), with its own dialog where PolyTerm can fix the problem
+    /// and Retry where it can't. Never throws: a failure counts as cancelled, and the connect shows its own error.
     /// </summary>
     /// <returns>True to try the connect again.</returns>
     internal async Task<bool> FixVaultAsync(VaultUnavailableException problem)
     {
-        var vm = DataContext as MainViewModel;
-        var monitor = vm?.Vault;
+        var monitor = (DataContext as MainViewModel)?.Vault;
+        if (monitor?.Active is not { } vault) return false;
         try
         {
-            if (problem.Problem is VaultProblem.BitwardenLocked or VaultProblem.BitwardenLoggedOut)
+            return await vault.FixAsync(problem, action => RunVaultActionAsync(action), async message =>
             {
-                if (monitor?.Bitwarden is not { } bitwarden) return false;
-                var status = bitwarden.CheckStatus();
-                if (status == BitwardenAuthStatus.Unlocked) return true;
-                await RunVaultActionAsync(status == BitwardenAuthStatus.Locked ? VaultAction.BitwardenUnlock : VaultAction.BitwardenLogIn)
-                    .ConfigureAwait(true);
-                return bitwarden.CheckStatus() == BitwardenAuthStatus.Unlocked;
-            }
-
-            var port = monitor?.KeePassPort ?? App.Settings.Get(KeePassVault.Port);
-            var keePass = await App.Services.GetRequiredService<KeePassStatusChecker>().CheckAsync(port).ConfigureAwait(true);
-            if (keePass.State == KeePassConnectionState.Connected) return true;
-            if (keePass.State is KeePassConnectionState.NotPaired or KeePassConnectionState.PairingRejected)
-                return await RunVaultActionAsync(VaultAction.KeePassPair).ConfigureAwait(true);
-
-            var retry = await new ConfirmDialog("KeePass", VaultStatusDescriber.KeePassRetryPrompt(keePass.State, port) ?? problem.Message,
-                "Retry", destructive: false).ShowDialog<bool>(this).ConfigureAwait(true);
-            if (monitor is not null) await monitor.RefreshAsync().ConfigureAwait(true);
-            return retry;
+                var retry = await new ConfirmDialog(vault.Definition.DisplayName, message, "Retry", destructive: false)
+                    .ShowDialog<bool>(this).ConfigureAwait(true);
+                await monitor.RefreshAsync().ConfigureAwait(true);
+                return retry;
+            }).ConfigureAwait(true);
         }
         catch (Exception ex)
         {
@@ -1100,16 +1056,11 @@ public sealed partial class MainWindow : Window
         }
     }
 
-    /// <summary>
-    /// Opens <see cref="BitwardenLoginDialog"/> directly from the menu bar, without going through the
-    /// full Vault Provider settings window first - only reachable when the Bitwarden Login action is
-    /// visible (Bitwarden is the active provider), so <c>BitwardenApiClient</c> is guaranteed registered here.
-    /// </summary>
-    private async Task BitwardenQuickLoginAsync()
+    /// <summary>The menu bar's vault login: the vault's own, without going through the status bar item.</summary>
+    private async Task VaultLogInAsync()
     {
-        var controller = App.Services.GetRequiredService<BitwardenApiClient>();
-        var status = await controller.CheckStatusAsync().ConfigureAwait(true);
-        await new BitwardenLoginDialog(controller, status).ShowDialog<bool>(this).ConfigureAwait(true);
+        if ((DataContext as MainViewModel)?.Vault?.Active?.LogInAction is { } logIn)
+            await RunVaultActionAsync(logIn).ConfigureAwait(true);
     }
 
     /// <summary>Brings View → Theme and the Dark, Light and System actions up to date with the theme in use.</summary>

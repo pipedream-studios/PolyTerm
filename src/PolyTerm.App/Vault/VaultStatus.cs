@@ -1,5 +1,4 @@
 using System.Globalization;
-using PolyTerm.Engine.Credentials;
 
 namespace PolyTerm.App.Vault;
 
@@ -13,20 +12,23 @@ public enum VaultSeverity
 }
 
 /// <summary>
-/// Something a vault item can do: its click runs one, its menu lists several (issue #487). The keyring item
-/// (issue #489) uses the Keyring actions and Refresh.
+/// Something a status bar item can do: its click runs one, its menu lists several (issue #487). A vault defines its
+/// own (issue #645) and runs them in <see cref="ActiveVault.RunAsync"/>; these are the ones no vault owns.
 /// </summary>
-public enum VaultAction
+/// <param name="Id">Tells actions apart, such as <c>vault.refresh</c>.</param>
+/// <param name="Label">The menu text.</param>
+public sealed record VaultAction(string Id, string Label)
 {
-    BitwardenUnlock,
-    BitwardenLogIn,
-    BitwardenLock,
-    KeePassPair,
-    KeePassForgetPairing,
-    Refresh,
-    OpenVaultProvider,
-    KeyringUnlock,
-    KeyringHelp,
+    /// <summary>Reads the state again, checking with the vault.</summary>
+    public static VaultAction Refresh { get; } = new("vault.refresh", "Refresh Status");
+
+    public static VaultAction OpenVaultProvider { get; } = new("vault.provider", "Vault Provider…");
+
+    /// <summary>For the keyring item (issue #489).</summary>
+    public static VaultAction KeyringUnlock { get; } = new("keyring.unlock", "Unlock Keyring…");
+
+    /// <summary>For the keyring item (issue #489).</summary>
+    public static VaultAction KeyringHelp { get; } = new("keyring.help", "What to Do…");
 }
 
 /// <summary>What a status bar vault item shows, and what it offers (issues #487 and #489).</summary>
@@ -34,7 +36,9 @@ public enum VaultAction
 /// <param name="Severity">The colour.</param>
 /// <param name="IconId">The icon, from the active icon set.</param>
 /// <param name="Tooltip">The detail: server or port, account or database, and when it was last checked.</param>
-/// <param name="PrimaryAction">What a click does.</param>
+/// <param name="PrimaryAction">
+/// What a click does: <see cref="VaultAction.OpenVaultProvider"/>, or the vault's own action that fixes this state.
+/// </param>
 /// <param name="MenuActions">What the right-click menu lists, in order.</param>
 /// <param name="Subject">What the item is about, for screen readers.</param>
 public sealed record VaultStatus(
@@ -51,7 +55,7 @@ public sealed record VaultStatus(
     public bool IsDanger => Severity == VaultSeverity.Danger;
 
     /// <summary>For screen readers: the state, and what a click does.</summary>
-    public string AccessibleName => $"{Subject}, {Text}. Click: {VaultStatusDescriber.Label(PrimaryAction)}";
+    public string AccessibleName => $"{Subject}, {Text}. Click: {PrimaryAction.Label}";
 }
 
 /// <summary>What a status bar vault item binds to: the vault's monitor, or the keyring's (issue #489).</summary>
@@ -63,93 +67,23 @@ public interface IVaultStatusSource : System.ComponentModel.INotifyPropertyChang
     bool HasStatus { get; }
 }
 
-/// <summary>What the vault item needs to know to describe the vault.</summary>
-/// <param name="ActiveProvider">The ID of the vault this run uses, set at start-up, or <see cref="VaultRegistry.NoneId"/>.</param>
-/// <param name="SavedProvider">The provider in settings now. When it differs from <paramref name="ActiveProvider"/>, a restart is pending.</param>
-/// <param name="Bitwarden">Bitwarden's state, when it's the active provider.</param>
-/// <param name="BitwardenAccount">The account logged in this run, locked or not.</param>
-/// <param name="BitwardenServer">The vault server.</param>
-/// <param name="KeePass">The last KeePass check, when KeePass is the active provider; null until the first one finishes.</param>
-/// <param name="KeePassPort">The KeePassRPC port this run uses.</param>
-/// <param name="CheckedAt">When the state was last read or checked.</param>
-public sealed record VaultStatusInput(
-    string ActiveProvider,
-    string SavedProvider,
-    BitwardenAuthStatus? Bitwarden = null,
-    string? BitwardenAccount = null,
-    string? BitwardenServer = null,
-    KeePassStatus? KeePass = null,
-    int KeePassPort = 0,
-    DateTimeOffset? CheckedAt = null);
-
-/// <summary>Turns a <see cref="VaultStatusInput"/> into what the vault item shows. Pure, so each state can be tested.</summary>
+/// <summary>
+/// What every vault's status shares. Each vault describes its own states; this adds the one that's about settings, a
+/// change waiting for a restart. Pure, so each state can be tested.
+/// </summary>
 public static class VaultStatusDescriber
 {
-    public const string BitwardenName = "Bitwarden";
-    public const string KeePassName = "KeePass";
-
     public const string UnlockedIcon = "vault.unlocked";
     public const string LockedIcon = "vault.locked";
     public const string ProblemIcon = "vault.problem";
 
-    /// <summary>The menu text for <paramref name="action"/>.</summary>
-    public static string Label(VaultAction action) => action switch
+    /// <summary>What the item shows while the vault chosen in settings isn't the one this run uses.</summary>
+    /// <param name="active">The name of the vault this run uses, or null for none.</param>
+    /// <param name="saved">The name of the vault chosen now, or null for none. Not the same vault as <paramref name="active"/>.</param>
+    public static VaultStatus PendingRestart(string? active, string? saved)
     {
-        VaultAction.BitwardenUnlock      => "Unlock…",
-        VaultAction.BitwardenLogIn       => "Log In…",
-        VaultAction.BitwardenLock        => "Lock",
-        VaultAction.KeePassPair          => "Pair with KeePass…",
-        VaultAction.KeePassForgetPairing => "Forget Pairing",
-        VaultAction.Refresh              => "Refresh Status",
-        VaultAction.OpenVaultProvider    => "Vault Provider…",
-        VaultAction.KeyringUnlock        => "Unlock Keyring…",
-        VaultAction.KeyringHelp          => "What to Do…",
-        _ => action.ToString(),
-    };
-
-    /// <summary>What the vault item shows, or null when it should be hidden: no external vault, and no change waiting for a restart.</summary>
-    public static VaultStatus? Describe(VaultStatusInput input)
-    {
-        var active = Normalise(input.ActiveProvider);
-        var saved = Normalise(input.SavedProvider);
-
-        if (active != saved) return PendingRestart(active, saved);
-
-        return active switch
-        {
-            BitwardenName => DescribeBitwarden(input),
-            KeePassName => DescribeKeePass(input),
-            _ => null,
-        };
-    }
-
-    /// <summary>
-    /// The <c>ProviderId</c> of the credential provider that <paramref name="activeProvider"/> registers, or null
-    /// for none: how the credential picker knows which of its providers the vault state is about (issue #491).
-    /// </summary>
-    public static string? ProviderIdFor(string? activeProvider) => VaultRegistry.Find(activeProvider)?.Id;
-
-    /// <summary>
-    /// The button the credential picker shows next to the vault's state (issue #491), or null for none: the item's
-    /// own Unlock, Log In or Pair, or <see cref="VaultAction.Refresh"/> (labelled <see cref="PickerLabel"/>) for a
-    /// problem that's fixed outside PolyTerm, such as KeePass not running or its database locked.
-    /// </summary>
-    public static VaultAction? PickerAction(VaultStatus status) => status.PrimaryAction switch
-    {
-        VaultAction.BitwardenUnlock or VaultAction.BitwardenLogIn or VaultAction.KeePassPair => status.PrimaryAction,
-        _ => status.Severity is VaultSeverity.Warning or VaultSeverity.Danger ? VaultAction.Refresh : null,
-    };
-
-    /// <summary>The credential picker's text for <paramref name="action"/>: the menu's, but "Check Again" for Refresh.</summary>
-    public static string PickerLabel(VaultAction action) => action == VaultAction.Refresh ? "Check Again" : Label(action);
-
-    /// <summary>The vault's name from its ID (or name), or "None".</summary>
-    private static string Normalise(string? provider) => VaultRegistry.Find(provider)?.DisplayName ?? "None";
-
-    private static VaultStatus PendingRestart(string active, string saved)
-    {
-        var inUse = active == "None" ? "only the OS keychain is in use" : $"{active} is still in use";
-        return saved == "None"
+        var inUse = active is null ? "only the OS keychain is in use" : $"{active} is still in use";
+        return saved is null
             ? new VaultStatus($"{active}: restart to turn off", VaultSeverity.Neutral, LockedIcon,
                 $"{active} was turned off in Vault Provider. It stops being used when PolyTerm restarts; until then {inUse}.",
                 VaultAction.OpenVaultProvider, [VaultAction.OpenVaultProvider])
@@ -158,136 +92,21 @@ public static class VaultStatusDescriber
                 VaultAction.OpenVaultProvider, [VaultAction.OpenVaultProvider]);
     }
 
-    private static VaultStatus DescribeBitwarden(VaultStatusInput input)
-    {
-        var lines = new List<string> { $"Bitwarden vault at {input.BitwardenServer ?? "an unknown server"}" };
-        VaultStatus status;
-        switch (input.Bitwarden)
-        {
-            case BitwardenAuthStatus.Unlocked:
-                lines.Add($"Unlocked, as {input.BitwardenAccount}.");
-                status = new VaultStatus("Bitwarden: Unlocked", VaultSeverity.Success, UnlockedIcon, "",
-                    VaultAction.OpenVaultProvider,
-                    [VaultAction.BitwardenLock, VaultAction.Refresh, VaultAction.OpenVaultProvider]);
-                break;
-            case BitwardenAuthStatus.Locked:
-                lines.Add($"Locked. Logged in earlier as {input.BitwardenAccount}: unlock with the master password.");
-                status = new VaultStatus("Bitwarden: Locked", VaultSeverity.Warning, LockedIcon, "",
-                    VaultAction.BitwardenUnlock,
-                    [VaultAction.BitwardenUnlock, VaultAction.Refresh, VaultAction.OpenVaultProvider]);
-                break;
-            default:
-                lines.Add("Not logged in. Connections can't use Bitwarden credentials until you log in.");
-                status = new VaultStatus("Bitwarden: Logged out", VaultSeverity.Warning, LockedIcon, "",
-                    VaultAction.BitwardenLogIn,
-                    [VaultAction.BitwardenLogIn, VaultAction.Refresh, VaultAction.OpenVaultProvider]);
-                break;
-        }
-
-        return status with { Tooltip = Finish(lines, input.CheckedAt) };
-    }
-
-    private static VaultStatus DescribeKeePass(VaultStatusInput input)
-    {
-        var port = input.KeePass?.Port ?? input.KeePassPort;
-        var lines = new List<string> { $"KeePass through KeePassRPC on port {port.ToString(CultureInfo.InvariantCulture)}" };
-        VaultStatus status;
-        switch (input.KeePass?.State)
-        {
-            case null:
-                lines.Add("Checking whether KeePass is running…");
-                status = new VaultStatus("KeePass: Checking…", VaultSeverity.Neutral, LockedIcon, "",
-                    VaultAction.OpenVaultProvider, [VaultAction.Refresh, VaultAction.OpenVaultProvider]);
-                break;
-            case KeePassConnectionState.NotPaired:
-                lines.Add("PolyTerm isn't paired with KeePass yet. Pairing needs KeePass running, and shows a code there.");
-                status = new VaultStatus("KeePass: Not paired", VaultSeverity.Warning, LockedIcon, "",
-                    VaultAction.KeePassPair,
-                    [VaultAction.KeePassPair, VaultAction.Refresh, VaultAction.OpenVaultProvider]);
-                break;
-            case KeePassConnectionState.NotRunning:
-                lines.Add("Nothing answered. Is KeePass running, with the KeePassRPC plugin on this port?");
-                if (input.KeePass.Error is { Length: > 0 } error) lines.Add(error);
-                status = new VaultStatus("KeePass: Not running", VaultSeverity.Danger, ProblemIcon, "",
-                    VaultAction.OpenVaultProvider,
-                    [VaultAction.KeePassForgetPairing, VaultAction.Refresh, VaultAction.OpenVaultProvider]);
-                break;
-            case KeePassConnectionState.PairingRejected:
-                lines.Add("KeePass rejected PolyTerm's pairing; it may have been revoked in KeePass. Pair again.");
-                status = new VaultStatus("KeePass: Pairing rejected", VaultSeverity.Danger, ProblemIcon, "",
-                    VaultAction.KeePassPair,
-                    [VaultAction.KeePassPair, VaultAction.KeePassForgetPairing, VaultAction.Refresh, VaultAction.OpenVaultProvider]);
-                break;
-            case KeePassConnectionState.DatabaseLocked:
-                lines.Add("KeePass is running, but no database is open, or it's locked. Unlock it in KeePass.");
-                status = new VaultStatus("KeePass: Locked", VaultSeverity.Warning, LockedIcon, "",
-                    VaultAction.OpenVaultProvider,
-                    [VaultAction.KeePassForgetPairing, VaultAction.Refresh, VaultAction.OpenVaultProvider]);
-                break;
-            default:
-                lines.Add($"Connected to the database {input.KeePass.DatabaseName}.");
-                status = new VaultStatus("KeePass: Connected", VaultSeverity.Success, UnlockedIcon, "",
-                    VaultAction.OpenVaultProvider,
-                    [VaultAction.KeePassForgetPairing, VaultAction.Refresh, VaultAction.OpenVaultProvider]);
-                break;
-        }
-
-        return status with { Tooltip = Finish(lines, input.KeePass is null ? null : input.CheckedAt) };
-    }
-
     /// <summary>
-    /// The status-bar notice for how Bitwarden's start-up auto-unlock went (issue #488), or null when there's
-    /// nothing to say: no saved login to try, or the user unlocked it first.
+    /// The button the credential picker shows next to the vault's state (issue #491), or null for none: the item's
+    /// own action that fixes it, such as Unlock or Pair, or <see cref="VaultAction.Refresh"/> (labelled
+    /// <see cref="PickerLabel"/>) for a problem that's fixed outside PolyTerm, such as KeePass not running.
     /// </summary>
-    public static string? AutoUnlockNotice(BitwardenAutoUnlockResult result) => result switch
-    {
-        BitwardenAutoUnlockResult.Unlocked => "Bitwarden unlocked automatically",
-        BitwardenAutoUnlockResult.ServerUnavailable => "Bitwarden couldn't unlock automatically: the vault server isn't available",
-        BitwardenAutoUnlockResult.Refused => "Bitwarden couldn't unlock automatically: the saved login has expired. Log in again.",
-        BitwardenAutoUnlockResult.Unreadable => "Bitwarden couldn't unlock automatically: the saved login is unreadable. Log in again.",
-        _ => null,
-    };
+    public static VaultAction? PickerAction(VaultStatus status) =>
+        status.PrimaryAction != VaultAction.OpenVaultProvider ? status.PrimaryAction
+        : status.Severity is VaultSeverity.Warning or VaultSeverity.Danger ? VaultAction.Refresh
+        : null;
 
-    /// <summary>
-    /// What a connect asks when KeePass can't supply its credential and PolyTerm can't fix that itself (issue #490):
-    /// KeePass isn't running, or has no open database. Null for the other states, which have their own dialog or none.
-    /// </summary>
-    public static string? KeePassRetryPrompt(KeePassConnectionState state, int port) => state switch
-    {
-        KeePassConnectionState.NotRunning =>
-            $"KeePass isn't answering on port {port}. Start KeePass, with the KeePassRPC plugin installed, and unlock its database. Then choose Retry.",
-        KeePassConnectionState.DatabaseLocked =>
-            "KeePass has no open database. Open or unlock it in KeePass, then choose Retry.",
-        _ => null,
-    };
+    /// <summary>The credential picker's text for <paramref name="action"/>: the menu's, but "Check Again" for Refresh.</summary>
+    public static string PickerLabel(VaultAction action) => action == VaultAction.Refresh ? "Check Again" : action.Label;
 
-    /// <summary>
-    /// The status-bar notice for a KeePass change an automatic check found (issue #488), or null when the state
-    /// didn't change. Changes to or from <see cref="KeePassConnectionState.NotPaired"/> get none: pairing is
-    /// PolyTerm's own setting, so only the user changes it.
-    /// </summary>
-    public static string? KeePassChangeNotice(KeePassConnectionState before, KeePassConnectionState after)
-    {
-        if (before == after || before == KeePassConnectionState.NotPaired || after == KeePassConnectionState.NotPaired)
-            return null;
-
-        return after switch
-        {
-            KeePassConnectionState.NotRunning => "KeePass stopped responding",
-            KeePassConnectionState.PairingRejected => "KeePass rejected PolyTerm's pairing. Pair again to use KeePass.",
-            KeePassConnectionState.DatabaseLocked => before == KeePassConnectionState.NotRunning
-                ? "KeePass is responding again, but its database is locked"
-                : "KeePass database locked",
-            _ => before switch
-            {
-                KeePassConnectionState.NotRunning => "KeePass is responding again",
-                KeePassConnectionState.DatabaseLocked => "KeePass database unlocked",
-                _ => "KeePass connected",
-            },
-        };
-    }
-
-    private static string Finish(List<string> lines, DateTimeOffset? checkedAt)
+    /// <summary>A tooltip's lines, ending with when the state was last read, if it has been.</summary>
+    internal static string Tooltip(List<string> lines, DateTimeOffset? checkedAt)
     {
         if (checkedAt is { } at)
             lines.Add($"Last checked {at.ToLocalTime().ToString("T", CultureInfo.CurrentCulture)}");

@@ -18,20 +18,20 @@ public sealed class KeyringStatusTests
     // ----- What each state shows -----
 
     [Theory]
-    [InlineData(KeyringProblem.SecretToolMissing, "Keyring: secret-tool missing", VaultSeverity.Danger, "vault.problem", VaultAction.KeyringHelp)]
-    [InlineData(KeyringProblem.NoSecretService, "Keyring: Not available", VaultSeverity.Danger, "vault.problem", VaultAction.KeyringHelp)]
-    [InlineData(KeyringProblem.NoDefaultKeyring, "Keyring: Not set up", VaultSeverity.Warning, "vault.locked", VaultAction.KeyringHelp)]
-    [InlineData(KeyringProblem.Locked, "Keyring: Locked", VaultSeverity.Warning, "vault.locked", VaultAction.KeyringUnlock)]
+    [InlineData(KeyringProblem.SecretToolMissing, "Keyring: secret-tool missing", VaultSeverity.Danger, "vault.problem", "What to Do…")]
+    [InlineData(KeyringProblem.NoSecretService, "Keyring: Not available", VaultSeverity.Danger, "vault.problem", "What to Do…")]
+    [InlineData(KeyringProblem.NoDefaultKeyring, "Keyring: Not set up", VaultSeverity.Warning, "vault.locked", "What to Do…")]
+    [InlineData(KeyringProblem.Locked, "Keyring: Locked", VaultSeverity.Warning, "vault.locked", "Unlock Keyring…")]
     public void EachProblem_HasItsText_Colour_Icon_AndClickAction(
-        KeyringProblem problem, string text, VaultSeverity severity, string icon, VaultAction click)
+        KeyringProblem problem, string text, VaultSeverity severity, string icon, string click)
     {
         var status = Describe(problem)!;
 
         status.Text.Should().Be(text);
         status.Severity.Should().Be(severity);
         status.IconId.Should().Be(icon);
-        status.PrimaryAction.Should().Be(click);
-        status.AccessibleName.Should().Be($"Linux keyring, {text}. Click: {VaultStatusDescriber.Label(click)}");
+        status.PrimaryAction.Label.Should().Be(click);
+        status.AccessibleName.Should().Be($"Linux keyring, {text}. Click: {click}");
     }
 
     [Fact]
@@ -40,9 +40,6 @@ public sealed class KeyringStatusTests
         Describe(KeyringProblem.Locked)!.MenuActions.Should().Equal(VaultAction.KeyringUnlock, VaultAction.Refresh);
         foreach (var problem in new[] { KeyringProblem.SecretToolMissing, KeyringProblem.NoSecretService, KeyringProblem.NoDefaultKeyring })
             Describe(problem)!.MenuActions.Should().Equal(VaultAction.KeyringHelp, VaultAction.Refresh);
-
-        VaultStatusDescriber.Label(VaultAction.KeyringUnlock).Should().Be("Unlock Keyring…");
-        VaultStatusDescriber.Label(VaultAction.KeyringHelp).Should().Be("What to Do…");
     }
 
     [Fact]

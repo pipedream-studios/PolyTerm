@@ -172,14 +172,14 @@ public sealed class BitwardenApiClientTests
 
         var loggedOut = await provider.Invoking(p => p.ResolveAsync(reference, TestContext.Current.CancellationToken))
             .Should().ThrowAsync<VaultUnavailableException>();
-        loggedOut.Which.Problem.Should().Be(VaultProblem.BitwardenLoggedOut);
+        loggedOut.Which.Problem.Should().Be(VaultProblem.LoggedOut);
         loggedOut.Which.Message.Should().Be("Bitwarden vault is not unlocked.");
 
         (await client.LoginAsync(Email, MasterPassword, null, TestContext.Current.CancellationToken)).Success.Should().BeTrue();
         client.Lock();
 
         (await provider.Invoking(p => p.ResolveAsync(reference, TestContext.Current.CancellationToken))
-            .Should().ThrowAsync<VaultUnavailableException>()).Which.Problem.Should().Be(VaultProblem.BitwardenLocked);
+            .Should().ThrowAsync<VaultUnavailableException>()).Which.Problem.Should().Be(VaultProblem.Locked);
     }
 
     [Fact]
@@ -1246,7 +1246,7 @@ public sealed class BitwardenApiClientTests
                 TestContext.Current.CancellationToken))
             .Should().ThrowAsync<VaultUnavailableException>();
 
-        ex.Which.Problem.Should().Be(VaultProblem.BitwardenLocked);
+        ex.Which.Problem.Should().Be(VaultProblem.Locked);
         ex.Which.Message.Should().Contain("Bitwarden").And.Contain("expired");
         client.CheckStatus().Should().Be(BitwardenAuthStatus.Locked);
         client.AccountEmail.Should().Be(Email, "locking keeps the account email so Unlock only asks for the master password");
@@ -1270,7 +1270,7 @@ public sealed class BitwardenApiClientTests
                 TestContext.Current.CancellationToken))
             .Should().ThrowAsync<VaultUnavailableException>();
 
-        ex.Which.Problem.Should().Be(VaultProblem.BitwardenLocked);
+        ex.Which.Problem.Should().Be(VaultProblem.Locked);
         client.CheckStatus().Should().Be(BitwardenAuthStatus.Locked);
         server.RefreshCallCount.Should().Be(0);
     }
@@ -1293,7 +1293,7 @@ public sealed class BitwardenApiClientTests
                 TestContext.Current.CancellationToken))
             .Should().ThrowAsync<VaultUnavailableException>();
 
-        ex.Which.Problem.Should().Be(VaultProblem.BitwardenLocked);
+        ex.Which.Problem.Should().Be(VaultProblem.Locked);
         client.CheckStatus().Should().Be(BitwardenAuthStatus.Locked);
         server.RefreshCallCount.Should().Be(1);
         server.SyncCallCount.Should().Be(2);

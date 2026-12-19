@@ -124,7 +124,7 @@ internal sealed class BitwardenProvider : ICredentialProvider, ICredentialBrowse
         var status = _client.CheckStatus();
         if (status != BitwardenAuthStatus.Unlocked)
             throw new VaultUnavailableException(
-                status == BitwardenAuthStatus.Locked ? VaultProblem.BitwardenLocked : VaultProblem.BitwardenLoggedOut,
+                status == BitwardenAuthStatus.Locked ? VaultProblem.Locked : VaultProblem.LoggedOut,
                 "Bitwarden vault is not unlocked.");
 
         var sync = await _client.SyncAsync(ct).ConfigureAwait(false);

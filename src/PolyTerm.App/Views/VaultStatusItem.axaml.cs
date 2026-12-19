@@ -42,7 +42,7 @@ public sealed partial class VaultStatusItem : UserControl
 
         foreach (var action in status.MenuActions)
         {
-            var item = new MenuItem { Header = VaultStatusDescriber.Label(action) };
+            var item = new MenuItem { Header = action.Label };
             item.Click += (_, _) => ActionRequested?.Invoke(this, action);
             ItemMenu.Items.Add(item);
         }

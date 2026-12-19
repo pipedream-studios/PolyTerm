@@ -36,7 +36,8 @@ PolyTerm.Cli   PolyTerm.Mcp   PolyTerm.App (Avalonia UI) + PolyTerm.App.Surfaces
   `HostKeyStore` (SQLite), `TofuHostKeyPolicy`, `ProtocolRegistry`, and the built-in credential
   providers (`OsKeychainProvider`, `KeePassProvider`, `BitwardenProvider`). Registered via
   `EngineServiceCollectionExtensions.AddPolyTermEngine(...)`; an external vault has its own extension, called
-  from its definition in the app (see [`storage.md`](storage.md#providers)).
+  from its definition in the app (see [`storage.md`](storage.md#providers)). The definition also makes the chosen
+  vault's live part (`ActiveVault`): its status bar states, notices, actions and unlock at connect.
 - **Protocol modules** — eight `IProtocolDescriptor` implementations across six projects today
   (`PolyTerm.Protocols.Ssh`, `.LocalShell`, `.RdpFreerdp`, `.Vnc`, `.Telnet` — telnet/raw/rlogin, three
   descriptors in one project — `.Serial`, `.Web` — http/https, two descriptors in one project).

@@ -29,7 +29,7 @@ public sealed class ActionRegistry
     private readonly List<BoundEntry> _bound = [];
     private readonly UiAction _sftp, _recordStart, _recordPause, _recordResume, _recordStop, _recordToggle,
         _broadcast, _tree, _ctrlAltDelete, _themeDark, _themeLight, _themeSystem,
-        _sftpCustomiseToolbar, _copyOnSelect, _keepEndedTabs, _bitwardenLogin;
+        _sftpCustomiseToolbar, _copyOnSelect, _keepEndedTabs, _vaultLogIn;
     private readonly UiAction _sftpUp, _sftpRefresh, _sftpNewFolder, _sftpEdit, _sftpRename, _sftpPermissions,
         _sftpDelete, _sftpDownload, _sftpUpload;
     private SessionTabViewModel? _tab;
@@ -114,10 +114,11 @@ public sealed class ActionRegistry
         {
             MenuHeader = "_Keep Ended Sessions Open", ShowToolTipInMenu = true, OfferedOnToolbar = false,
         };
-        _bitwardenLogin = new("action.vault.bitwardenLogin", "Bitwarden", "Bitwarden Login…", "🔑",
-            handlers.BitwardenLogin)
+        // Hidden until SetVaultLogIn names a vault. The ID names Bitwarden, the first vault with a log-in: IDs are a
+        // public contract and aren't renamed.
+        _vaultLogIn = new("action.vault.bitwardenLogin", "Vault", "Vault Login…", "🔑", handlers.VaultLogIn)
         {
-            MenuHeader = "_Bitwarden Login…", IsVisible = false, OfferedOnToolbar = false,
+            MenuHeader = "Vault _Login…", IsVisible = false, OfferedOnToolbar = false,
         };
         // These pick between a theme's two variants, so a theme with one has no use for them.
         _themeDark = new("action.theme.dark", "Dark", "Theme: Dark", "🌙", handlers.ThemeDark)
@@ -289,7 +290,7 @@ public sealed class ActionRegistry
             {
                 MenuHeader = "_Vault Provider…", OfferedOnToolbar = false,
             },
-            _bitwardenLogin,
+            _vaultLogIn,
             new("action.help.logFolder", "Logs", "Show PolyTerm's log files and crash reports.", "📂",
                 handlers.OpenLogFolder)
             {
@@ -451,8 +452,20 @@ public sealed class ActionRegistry
     /// <summary>Updates the checked state of the Keep Ended Sessions Open action to match the saved setting (issue #351).</summary>
     public void SetKeepEndedTabs(bool enabled) => _keepEndedTabs.IsChecked = enabled;
 
-    /// <summary>Shows or hides the Bitwarden Login action (visible only when Bitwarden is the active provider).</summary>
-    public void SetBitwardenLoginAvailable(bool available) => _bitwardenLogin.IsVisible = available;
+    /// <summary>
+    /// Shows the login action for the vault this run uses, named after it, or hides it: null when that vault has no
+    /// log-in.
+    /// </summary>
+    public void SetVaultLogIn(string? vaultName)
+    {
+        if (vaultName is not null)
+        {
+            _vaultLogIn.Label      = vaultName;
+            _vaultLogIn.ToolTip    = $"{vaultName} Login…";
+            _vaultLogIn.MenuHeader = $"_{vaultName} Login…";
+        }
+        _vaultLogIn.IsVisible = vaultName is not null;
+    }
 
     /// <summary>Stops following the view model. The actions keep their last state.</summary>
     public void Detach()

@@ -3,7 +3,6 @@ using Avalonia.Headless.XUnit;
 using Avalonia.Interactivity;
 using Avalonia.Threading;
 using AwesomeAssertions;
-using Microsoft.Extensions.Logging.Abstractions;
 using Moq;
 using PolyTerm.App.Vault;
 using PolyTerm.App.Views;
@@ -48,7 +47,7 @@ public sealed class CredentialPickerVaultTests
     }
 
     private static VaultStatusMonitor KeePassMonitor(FakeKeePass keePass, string saved = "KeePass") =>
-        new("KeePass", () => saved, null, keePass.CheckAsync, 12546, () => DateTimeOffset.Now, action => action());
+        TestVaults.KeePass(keePass.CheckAsync, () => saved);
 
     private static Mock<ICredentialProvider> Keychain()
     {
@@ -110,11 +109,8 @@ public sealed class CredentialPickerVaultTests
     [AvaloniaFact]
     public async Task LoggedOutBitwarden_ShowsLogIn()
     {
-        using var client = new BitwardenApiClient(
-            new BitwardenProviderOptions { BaseUrl = "https://vault.example.com" },
-            new OsKeychainProvider(NullLogger<OsKeychainProvider>.Instance),
-            NullLogger<BitwardenApiClient>.Instance);
-        using var monitor = new VaultStatusMonitor("Bitwarden", () => "Bitwarden", client, null, 0, () => DateTimeOffset.Now, action => action());
+        using var client = TestVaults.BitwardenClient();
+        using var monitor = TestVaults.Monitor(new BitwardenActiveVault(client, () => ""));
         var provider = new Mock<ICredentialProvider>();
         provider.Setup(p => p.ProviderId).Returns("bitwarden");
         provider.Setup(p => p.DisplayName).Returns("Bitwarden");
@@ -199,7 +195,7 @@ public sealed class CredentialPickerVaultTests
 
         await ClickActionAsync(picker);
 
-        asked.Should().Equal((VaultAction.KeePassPair, (Window)picker));
+        asked.Should().Equal((KeePassActiveVault.Pair, (Window)picker));
         StateText(picker).Should().Be("KeePass: Connected");
         ActionButton(picker).IsVisible.Should().BeFalse();
         Listed(picker).Should().ContainSingle().Which.DisplayName.Should().Be("prod-server");

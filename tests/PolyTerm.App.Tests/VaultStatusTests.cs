@@ -2,8 +2,8 @@ using System.Net;
 using System.Security.Cryptography;
 using System.Text;
 using AwesomeAssertions;
-using Microsoft.Extensions.Logging.Abstractions;
 using PolyTerm.App.Vault;
+using PolyTerm.Engine;
 using PolyTerm.Engine.Credentials;
 using Xunit;
 
@@ -17,31 +17,28 @@ public sealed class VaultStatusTests
 {
     private static readonly DateTimeOffset s_now = new(2026, 12, 3, 9, 30, 0, TimeSpan.Zero);
 
-    private static VaultStatus Bitwarden(BitwardenAuthStatus state) => VaultStatusDescriber.Describe(new VaultStatusInput(
-        "Bitwarden", "Bitwarden", state, state == BitwardenAuthStatus.Unauthenticated ? null : "me@example.com",
-        "https://vault.example.com", CheckedAt: s_now))!;
+    private static VaultStatus Bitwarden(BitwardenAuthStatus state) => BitwardenActiveVault.Describe(
+        state, state == BitwardenAuthStatus.Unauthenticated ? null : "me@example.com", "https://vault.example.com", s_now);
 
     private static VaultStatus KeePass(KeePassConnectionState? state, string? database = null, string? error = null) =>
-        VaultStatusDescriber.Describe(new VaultStatusInput(
-            "KeePass", "KeePass",
-            KeePass: state is { } s ? new KeePassStatus(s, 12546, database, error) : null,
-            KeePassPort: 12546, CheckedAt: s_now))!;
+        KeePassActiveVault.Describe(
+            state is { } s ? new KeePassStatus(s, 12546, database, error) : null, 12546, s_now);
 
     // ----- Bitwarden -----
 
     [Theory]
-    [InlineData(BitwardenAuthStatus.Unlocked, "Bitwarden: Unlocked", VaultSeverity.Success, "vault.unlocked", VaultAction.OpenVaultProvider)]
-    [InlineData(BitwardenAuthStatus.Locked, "Bitwarden: Locked", VaultSeverity.Warning, "vault.locked", VaultAction.BitwardenUnlock)]
-    [InlineData(BitwardenAuthStatus.Unauthenticated, "Bitwarden: Logged out", VaultSeverity.Warning, "vault.locked", VaultAction.BitwardenLogIn)]
+    [InlineData(BitwardenAuthStatus.Unlocked, "Bitwarden: Unlocked", VaultSeverity.Success, "vault.unlocked", "vault.provider")]
+    [InlineData(BitwardenAuthStatus.Locked, "Bitwarden: Locked", VaultSeverity.Warning, "vault.locked", "bitwarden.unlock")]
+    [InlineData(BitwardenAuthStatus.Unauthenticated, "Bitwarden: Logged out", VaultSeverity.Warning, "vault.locked", "bitwarden.logIn")]
     public void Bitwarden_EachState_HasItsText_Colour_Icon_AndClickAction(
-        BitwardenAuthStatus state, string text, VaultSeverity severity, string icon, VaultAction click)
+        BitwardenAuthStatus state, string text, VaultSeverity severity, string icon, string click)
     {
         var status = Bitwarden(state);
 
         status.Text.Should().Be(text);
         status.Severity.Should().Be(severity);
         status.IconId.Should().Be(icon);
-        status.PrimaryAction.Should().Be(click);
+        status.PrimaryAction.Id.Should().Be(click);
         status.AccessibleName.Should().Contain(text);
     }
 
@@ -49,11 +46,11 @@ public sealed class VaultStatusTests
     public void Bitwarden_Menus_OfferLockWhenUnlocked_UnlockWhenLocked_AndLogInWhenLoggedOut()
     {
         Bitwarden(BitwardenAuthStatus.Unlocked).MenuActions.Should().Equal(
-            VaultAction.BitwardenLock, VaultAction.Refresh, VaultAction.OpenVaultProvider);
+            BitwardenActiveVault.Lock, VaultAction.Refresh, VaultAction.OpenVaultProvider);
         Bitwarden(BitwardenAuthStatus.Locked).MenuActions.Should().Equal(
-            VaultAction.BitwardenUnlock, VaultAction.Refresh, VaultAction.OpenVaultProvider);
+            BitwardenActiveVault.Unlock, VaultAction.Refresh, VaultAction.OpenVaultProvider);
         Bitwarden(BitwardenAuthStatus.Unauthenticated).MenuActions.Should().Equal(
-            VaultAction.BitwardenLogIn, VaultAction.Refresh, VaultAction.OpenVaultProvider);
+            BitwardenActiveVault.LogIn, VaultAction.Refresh, VaultAction.OpenVaultProvider);
     }
 
     [Fact]
@@ -68,21 +65,21 @@ public sealed class VaultStatusTests
     // ----- KeePass -----
 
     [Theory]
-    [InlineData(null, "KeePass: Checking…", VaultSeverity.Neutral, "vault.locked", VaultAction.OpenVaultProvider)]
-    [InlineData(KeePassConnectionState.NotPaired, "KeePass: Not paired", VaultSeverity.Warning, "vault.locked", VaultAction.KeePassPair)]
-    [InlineData(KeePassConnectionState.NotRunning, "KeePass: Not running", VaultSeverity.Danger, "vault.problem", VaultAction.OpenVaultProvider)]
-    [InlineData(KeePassConnectionState.PairingRejected, "KeePass: Pairing rejected", VaultSeverity.Danger, "vault.problem", VaultAction.KeePassPair)]
-    [InlineData(KeePassConnectionState.DatabaseLocked, "KeePass: Locked", VaultSeverity.Warning, "vault.locked", VaultAction.OpenVaultProvider)]
-    [InlineData(KeePassConnectionState.Connected, "KeePass: Connected", VaultSeverity.Success, "vault.unlocked", VaultAction.OpenVaultProvider)]
+    [InlineData(null, "KeePass: Checking…", VaultSeverity.Neutral, "vault.locked", "vault.provider")]
+    [InlineData(KeePassConnectionState.NotPaired, "KeePass: Not paired", VaultSeverity.Warning, "vault.locked", "keepass.pair")]
+    [InlineData(KeePassConnectionState.NotRunning, "KeePass: Not running", VaultSeverity.Danger, "vault.problem", "vault.provider")]
+    [InlineData(KeePassConnectionState.PairingRejected, "KeePass: Pairing rejected", VaultSeverity.Danger, "vault.problem", "keepass.pair")]
+    [InlineData(KeePassConnectionState.DatabaseLocked, "KeePass: Locked", VaultSeverity.Warning, "vault.locked", "vault.provider")]
+    [InlineData(KeePassConnectionState.Connected, "KeePass: Connected", VaultSeverity.Success, "vault.unlocked", "vault.provider")]
     public void KeePass_EachState_HasItsText_Colour_Icon_AndClickAction(
-        KeePassConnectionState? state, string text, VaultSeverity severity, string icon, VaultAction click)
+        KeePassConnectionState? state, string text, VaultSeverity severity, string icon, string click)
     {
         var status = KeePass(state);
 
         status.Text.Should().Be(text);
         status.Severity.Should().Be(severity);
         status.IconId.Should().Be(icon);
-        status.PrimaryAction.Should().Be(click);
+        status.PrimaryAction.Id.Should().Be(click);
         status.AccessibleName.Should().Contain(text);
     }
 
@@ -91,13 +88,13 @@ public sealed class VaultStatusTests
     {
         KeePass(null).MenuActions.Should().Equal(VaultAction.Refresh, VaultAction.OpenVaultProvider);
         KeePass(KeePassConnectionState.NotPaired).MenuActions.Should().Equal(
-            VaultAction.KeePassPair, VaultAction.Refresh, VaultAction.OpenVaultProvider);
+            KeePassActiveVault.Pair, VaultAction.Refresh, VaultAction.OpenVaultProvider);
         KeePass(KeePassConnectionState.PairingRejected).MenuActions.Should().Equal(
-            VaultAction.KeePassPair, VaultAction.KeePassForgetPairing, VaultAction.Refresh, VaultAction.OpenVaultProvider);
+            KeePassActiveVault.Pair, KeePassActiveVault.ForgetPairing, VaultAction.Refresh, VaultAction.OpenVaultProvider);
         foreach (var state in new[] { KeePassConnectionState.NotRunning, KeePassConnectionState.DatabaseLocked, KeePassConnectionState.Connected })
         {
             KeePass(state).MenuActions.Should().Equal(
-                [VaultAction.KeePassForgetPairing, VaultAction.Refresh, VaultAction.OpenVaultProvider], state.ToString());
+                [KeePassActiveVault.ForgetPairing, VaultAction.Refresh, VaultAction.OpenVaultProvider], state.ToString());
         }
     }
 
@@ -116,32 +113,32 @@ public sealed class VaultStatusTests
     [InlineData("None")]
     [InlineData("")]
     [InlineData("Something else")]
-    public void NoExternalVault_HidesTheItem(string provider)
+    public async Task NoExternalVault_HidesTheItem_AndHasNothingToDo(string provider)
     {
-        VaultStatusDescriber.Describe(new VaultStatusInput(provider, provider)).Should().BeNull();
+        using var monitor = TestVaults.Monitor(null, () => provider);
+
+        await monitor.StartAsync();
+        await monitor.RefreshAsync();
+        await monitor.OnConnectionFailedAsync();
+        await monitor.ReportStartUpAsync();
+
+        monitor.HasStatus.Should().BeFalse();
     }
 
     [Theory]
-    [InlineData("None", "Bitwarden", "Bitwarden: restart to use")]
-    [InlineData("None", "KeePass", "KeePass: restart to use")]
+    [InlineData(null, "Bitwarden", "Bitwarden: restart to use")]
+    [InlineData(null, "KeePass", "KeePass: restart to use")]
     [InlineData("KeePass", "Bitwarden", "Bitwarden: restart to use")]
-    [InlineData("Bitwarden", "None", "Bitwarden: restart to turn off")]
-    [InlineData("KeePass", "None", "KeePass: restart to turn off")]
-    public void AChangedProvider_SaysARestartIsNeeded_AndOpensVaultProvider(string active, string saved, string text)
+    [InlineData("Bitwarden", null, "Bitwarden: restart to turn off")]
+    [InlineData("KeePass", null, "KeePass: restart to turn off")]
+    public void AChangedProvider_SaysARestartIsNeeded_AndOpensVaultProvider(string? active, string? saved, string text)
     {
-        var status = VaultStatusDescriber.Describe(new VaultStatusInput(active, saved, BitwardenAuthStatus.Unlocked))!;
+        var status = VaultStatusDescriber.PendingRestart(active, saved);
 
         status.Text.Should().Be(text);
         status.Severity.Should().Be(VaultSeverity.Neutral);
         status.PrimaryAction.Should().Be(VaultAction.OpenVaultProvider);
         status.MenuActions.Should().Equal(VaultAction.OpenVaultProvider);
-    }
-
-    [Fact]
-    public void EveryAction_HasAMenuLabel()
-    {
-        foreach (var action in Enum.GetValues<VaultAction>())
-            VaultStatusDescriber.Label(action).Should().NotBe(action.ToString(), action.ToString());
     }
 
     // ----- the monitor: when KeePass is checked -----
@@ -164,7 +161,7 @@ public sealed class VaultStatusTests
     private string _saved = "KeePass";
 
     private VaultStatusMonitor KeePassMonitor(FakeKeePass keePass) =>
-        new("KeePass", () => _saved, null, keePass.CheckAsync, 12546, () => _clock, action => action());
+        TestVaults.KeePass(keePass.CheckAsync, () => _saved, () => _clock);
 
     [Fact]
     public async Task Monitor_ChecksKeePassAtStartUp_AndShowsTheResult()
@@ -337,7 +334,7 @@ public sealed class VaultStatusTests
     [InlineData(KeePassConnectionState.Connected, KeePassConnectionState.NotPaired, null)]
     public void KeePassChangeNotice_SaysWhatChanged_AndNothingForPairingOrNoChange(
         KeePassConnectionState before, KeePassConnectionState after, string? notice) =>
-        VaultStatusDescriber.KeePassChangeNotice(before, after).Should().Be(notice);
+        KeePassActiveVault.ChangeNotice(before, after).Should().Be(notice);
 
     [Theory]
     [InlineData(KeePassConnectionState.NotRunning,
@@ -347,7 +344,7 @@ public sealed class VaultStatusTests
     [InlineData(KeePassConnectionState.PairingRejected, null)]
     [InlineData(KeePassConnectionState.Connected, null)]
     public void KeePassRetryPrompt_OnlyForWhatPolyTermCantFixItself(KeePassConnectionState state, string? prompt) =>
-        VaultStatusDescriber.KeePassRetryPrompt(state, 12546).Should().Be(prompt);
+        KeePassActiveVault.RetryPrompt(state, 12546).Should().Be(prompt);
 
     [Theory]
     [InlineData(BitwardenAutoUnlockResult.Unlocked, "Bitwarden unlocked automatically")]
@@ -358,33 +355,72 @@ public sealed class VaultStatusTests
     [InlineData(BitwardenAutoUnlockResult.AlreadyUnlocked, null)]
     public async Task Notices_AutoUnlock_SaysHowItWent_UnlessThereWasNothingToTry(BitwardenAutoUnlockResult result, string? notice)
     {
-        using var monitor = new VaultStatusMonitor("Bitwarden", () => "Bitwarden", null, null, 0, () => _clock, action => action());
+        using var client = TestVaults.BitwardenClient();
+        using var bitwarden = new BitwardenActiveVault(client, () => "me@example.com");
+
+        (await bitwarden.ReportAutoUnlockAsync(Task.FromResult(result))).Should().Be(notice);
+    }
+
+    [Fact]
+    public async Task Notices_AutoUnlockThatThrows_SaysWhy()
+    {
+        using var client = TestVaults.BitwardenClient();
+        using var bitwarden = new BitwardenActiveVault(client, () => "me@example.com");
+
+        var notice = await bitwarden.ReportAutoUnlockAsync(
+            Task.FromException<BitwardenAutoUnlockResult>(new InvalidOperationException("keychain broke")));
+
+        notice.Should().Be("Bitwarden couldn't unlock automatically: keychain broke");
+    }
+
+    [Fact]
+    public async Task Bitwarden_StartUp_DoesNothing_BeforeTheFirstLogin()
+    {
+        using var client = TestVaults.BitwardenClient();
+        using var bitwarden = new BitwardenActiveVault(client, () => "");
+
+        (await bitwarden.StartUpAsync()).Should().BeNull();
+    }
+
+    [Theory]
+    [InlineData("Unlocked by itself", null, "Unlocked by itself")]
+    [InlineData(null, "keychain broke", "Bitwarden: keychain broke")]
+    [InlineData(null, null, null)]
+    public async Task Monitor_ReportsTheVaultsStartUp(string? result, string? error, string? notice)
+    {
+        var vault = new FakeActiveVault
+        {
+            StartUp = () => error is null ? Task.FromResult(result) : throw new InvalidOperationException(error),
+        };
+        using var monitor = TestVaults.Monitor(vault);
         var notices = new List<string>();
         monitor.AttachNotices(notices.Add);
 
-        await monitor.ReportAutoUnlockAsync(Task.FromResult(result));
+        await monitor.ReportStartUpAsync();
 
         if (notice is null) notices.Should().BeEmpty();
         else notices.Should().Equal(notice);
     }
 
     [Fact]
-    public async Task Notices_AutoUnlockThatThrows_SaysWhy()
+    public void Monitor_ReadsTheVaultAgain_WhenItSaysItChanged_AndStopsOnDispose()
     {
-        using var monitor = new VaultStatusMonitor("Bitwarden", () => "Bitwarden", null, null, 0, () => _clock, action => action());
-        var notices = new List<string>();
-        monitor.AttachNotices(notices.Add);
+        var vault = new FakeActiveVault();
+        var monitor = TestVaults.Monitor(vault);
+        vault.Text = "Bitwarden: Changed";
+        monitor.Status!.Text.Should().Be("Bitwarden: As made");
 
-        await monitor.ReportAutoUnlockAsync(Task.FromException<BitwardenAutoUnlockResult>(new InvalidOperationException("keychain broke")));
+        vault.SayChanged();
+        monitor.Status!.Text.Should().Be("Bitwarden: Changed");
 
-        notices.Should().Equal("Bitwarden couldn't unlock automatically: keychain broke");
+        monitor.Dispose();
+        vault.Disposed.Should().BeTrue();
     }
 
     [Fact]
     public async Task Monitor_ReadsACheckThatThrows_AsNotRunning()
     {
-        using var monitor = new VaultStatusMonitor("KeePass", () => "KeePass", null,
-            _ => throw new InvalidOperationException("boom"), 12546, () => _clock, action => action());
+        using var monitor = TestVaults.KeePass(_ => throw new InvalidOperationException("boom"), now: () => _clock);
 
         await monitor.StartAsync();
 
@@ -392,19 +428,47 @@ public sealed class VaultStatusTests
         monitor.Status.Tooltip.Should().Contain("boom");
     }
 
-    [Fact]
-    public async Task Monitor_NeverChecksKeePass_WhenItIsntTheActiveProvider()
+    // ----- unlock at connect (issue #490) -----
+
+    private static readonly VaultUnavailableException s_problem = new(VaultProblem.Locked, "the provider's message");
+
+    [Theory]
+    [InlineData(KeePassConnectionState.Connected, null, null, true)]
+    [InlineData(KeePassConnectionState.NotPaired, "keepass.pair", null, true)]
+    [InlineData(KeePassConnectionState.PairingRejected, "keepass.pair", null, true)]
+    [InlineData(KeePassConnectionState.NotRunning, null, "KeePass isn't answering on port 12546.", true)]
+    [InlineData(KeePassConnectionState.DatabaseLocked, null, "KeePass has no open database.", true)]
+    public async Task KeePass_Fix_PairsWhereThatHelps_AndOtherwiseAsksToRetry(
+        KeePassConnectionState state, string? ran, string? asked, bool retry)
     {
-        var keePass = new FakeKeePass();
-        _saved = "None";
-        using var monitor = new VaultStatusMonitor("None", () => _saved, null, keePass.CheckAsync, 12546, () => _clock, action => action());
+        var keePass = new FakeKeePass { Result = KeePassIn(state) };
+        using var vault = new KeePassActiveVault(12546, keePass.CheckAsync);
+        var actions = new List<string>();
+        var prompts = new List<string>();
 
-        await monitor.StartAsync();
-        await monitor.RefreshAsync();
-        await monitor.OnConnectionFailedAsync();
+        var result = await vault.FixAsync(s_problem,
+            action => { actions.Add(action.Id); return Task.FromResult(true); },
+            message => { prompts.Add(message); return Task.FromResult(true); });
 
-        keePass.Checks.Should().Be(0);
-        monitor.HasStatus.Should().BeFalse();
+        result.Should().Be(retry);
+        actions.Should().Equal(ran is null ? [] : [ran]);
+        if (asked is null) prompts.Should().BeEmpty();
+        else prompts.Should().ContainSingle().Which.Should().StartWith(asked);
+    }
+
+    [Fact]
+    public async Task Bitwarden_Fix_LogsInWhenLoggedOut_AndGivesUpIfThatDidNotWork()
+    {
+        using var client = TestVaults.BitwardenClient();
+        using var vault = new BitwardenActiveVault(client, () => "");
+        var actions = new List<VaultAction>();
+
+        var result = await vault.FixAsync(s_problem,
+            action => { actions.Add(action); return Task.FromResult(false); },
+            _ => throw new InvalidOperationException("Bitwarden never asks to retry"));
+
+        result.Should().BeFalse();
+        actions.Should().Equal(BitwardenActiveVault.LogIn);
     }
 
     [Fact]
@@ -424,36 +488,32 @@ public sealed class VaultStatusTests
 
     [Theory]
     [InlineData(BitwardenAuthStatus.Unlocked, null)]
-    [InlineData(BitwardenAuthStatus.Locked, VaultAction.BitwardenUnlock)]
-    [InlineData(BitwardenAuthStatus.Unauthenticated, VaultAction.BitwardenLogIn)]
-    public void PickerAction_ForBitwarden_IsUnlockOrLogIn_AndNoneWhenUnlocked(BitwardenAuthStatus state, VaultAction? action) =>
-        VaultStatusDescriber.PickerAction(Bitwarden(state)).Should().Be(action);
+    [InlineData(BitwardenAuthStatus.Locked, "bitwarden.unlock")]
+    [InlineData(BitwardenAuthStatus.Unauthenticated, "bitwarden.logIn")]
+    public void PickerAction_ForBitwarden_IsUnlockOrLogIn_AndNoneWhenUnlocked(BitwardenAuthStatus state, string? action) =>
+        VaultStatusDescriber.PickerAction(Bitwarden(state))?.Id.Should().Be(action);
 
     [Theory]
     [InlineData(null, null)]
-    [InlineData(KeePassConnectionState.NotPaired, VaultAction.KeePassPair)]
-    [InlineData(KeePassConnectionState.PairingRejected, VaultAction.KeePassPair)]
-    [InlineData(KeePassConnectionState.NotRunning, VaultAction.Refresh)]
-    [InlineData(KeePassConnectionState.DatabaseLocked, VaultAction.Refresh)]
+    [InlineData(KeePassConnectionState.NotPaired, "keepass.pair")]
+    [InlineData(KeePassConnectionState.PairingRejected, "keepass.pair")]
+    [InlineData(KeePassConnectionState.NotRunning, "vault.refresh")]
+    [InlineData(KeePassConnectionState.DatabaseLocked, "vault.refresh")]
     [InlineData(KeePassConnectionState.Connected, null)]
-    public void PickerAction_ForKeePass_IsPair_OrCheckAgainForWhatsFixedInKeePass(KeePassConnectionState? state, VaultAction? action) =>
-        VaultStatusDescriber.PickerAction(KeePass(state, "Work")).Should().Be(action);
+    public void PickerAction_ForKeePass_IsPair_OrCheckAgainForWhatsFixedInKeePass(KeePassConnectionState? state, string? action)
+    {
+        var picked = VaultStatusDescriber.PickerAction(KeePass(state, "Work"));
+
+        (picked?.Id).Should().Be(action);
+    }
 
     [Fact]
     public void PickerLabel_IsTheMenusText_ButCheckAgainForRefresh()
     {
         VaultStatusDescriber.PickerLabel(VaultAction.Refresh).Should().Be("Check Again");
-        VaultStatusDescriber.PickerLabel(VaultAction.BitwardenUnlock).Should().Be("Unlock…");
-        VaultStatusDescriber.PickerLabel(VaultAction.KeePassPair).Should().Be("Pair with KeePass…");
+        VaultStatusDescriber.PickerLabel(BitwardenActiveVault.Unlock).Should().Be("Unlock…");
+        VaultStatusDescriber.PickerLabel(KeePassActiveVault.Pair).Should().Be("Pair with KeePass…");
     }
-
-    [Theory]
-    [InlineData("Bitwarden", "bitwarden")]
-    [InlineData("KeePass", "keepass")]
-    [InlineData("None", null)]
-    [InlineData(null, null)]
-    public void ProviderIdFor_IsTheRegisteredProvidersId(string? provider, string? id) =>
-        VaultStatusDescriber.ProviderIdFor(provider).Should().Be(id);
 
     [Fact]
     public async Task Monitor_ProviderStatus_IsTheVaultsOwnState_EvenWhileARestartIsPending()
@@ -474,7 +534,7 @@ public sealed class VaultStatusTests
     public void Monitor_ProviderStatus_IsNull_WithNoExternalVault()
     {
         _saved = "Bitwarden";
-        using var monitor = new VaultStatusMonitor("None", () => _saved, null, null, 0, () => _clock, action => action());
+        using var monitor = TestVaults.Monitor(null, () => _saved, () => _clock);
 
         monitor.Status!.Text.Should().Be("Bitwarden: restart to use");
         monitor.ProviderStatus.Should().BeNull();
@@ -484,13 +544,10 @@ public sealed class VaultStatusTests
     [Fact]
     public void Monitor_ForBitwarden_ReadsTheClientsState()
     {
-        using var client = new BitwardenApiClient(
-            new BitwardenProviderOptions { BaseUrl = "https://vault.example.com" },
-            new OsKeychainProvider(NullLogger<OsKeychainProvider>.Instance),
-            NullLogger<BitwardenApiClient>.Instance);
-        using var monitor = new VaultStatusMonitor("Bitwarden", () => "Bitwarden", client, null, 0, () => _clock, action => action());
+        using var client = TestVaults.BitwardenClient();
+        using var monitor = TestVaults.Monitor(new BitwardenActiveVault(client, () => ""), now: () => _clock);
 
-        monitor.Bitwarden.Should().BeSameAs(client);
+        monitor.ProviderId.Should().Be("bitwarden");
         monitor.Status!.Text.Should().Be("Bitwarden: Logged out");
         monitor.Status.Tooltip.Should().Contain("https://vault.example.com");
     }
@@ -501,11 +558,8 @@ public sealed class VaultStatusTests
     public async Task Monitor_Refresh_VerifiesBitwardenSession_AndLocksWhenServerRefusesRefresh()
     {
         using var server = new MiniBitwardenServer();
-        using var client = new BitwardenApiClient(
-            new BitwardenProviderOptions { BaseUrl = server.BaseUrl },
-            new OsKeychainProvider(NullLogger<OsKeychainProvider>.Instance),
-            NullLogger<BitwardenApiClient>.Instance);
-        using var monitor = new VaultStatusMonitor("Bitwarden", () => "Bitwarden", client, null, 0, () => _clock, action => action());
+        using var client = TestVaults.BitwardenClient(server.BaseUrl);
+        using var monitor = TestVaults.Monitor(new BitwardenActiveVault(client, () => ""), now: () => _clock);
 
         (await client.LoginAsync(MiniBitwardenServer.Email, MiniBitwardenServer.Password, null, TestContext.Current.CancellationToken))
             .Success.Should().BeTrue();

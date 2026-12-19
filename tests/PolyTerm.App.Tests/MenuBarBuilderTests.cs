@@ -90,7 +90,7 @@ public sealed class MenuBarBuilderTests : IDisposable
         Describe(TopMenu(menu, "_View").Items).Should().Equal(
             "_Command Palette…", "---", "_Connection Tree", "_SFTP Sidebar", "---",
             "_Theme", "Terminal _Appearance…", "Customise Tool_bar…", "Customise SFTP Toolbar…",
-            "C_opy on Select", "_Keep Ended Sessions Open", "_Vault Provider…", "_Bitwarden Login…");
+            "C_opy on Select", "_Keep Ended Sessions Open", "_Vault Provider…", "Vault _Login…");
 
         Describe(TopMenu(menu, "_Help").Items).Should().Equal(
             "Open _Log Folder", "---", "_About PolyTerm");
@@ -249,19 +249,21 @@ public sealed class MenuBarBuilderTests : IDisposable
             mapGesture: NativeMenuMirror.ToMacGesture);
 
         var viewMenu = native.Items.OfType<NativeMenuItem>().Single(i => i.Header == "View").Menu!;
-        var nativeBitwarden = viewMenu.Items.OfType<NativeMenuItem>().Single(i => i.Header == "Bitwarden Login…");
+        var nativeLogIn = viewMenu.Items.OfType<NativeMenuItem>().Single(i => i.Header == "Vault Login…");
         var nativeCopy = viewMenu.Items.OfType<NativeMenuItem>().Single(i => i.Header == "Copy on Select");
 
-        var bitwarden = FindItem(menu, "_View", "_Bitwarden Login…");
+        var logIn = FindItem(menu, "_View", "Vault _Login…");
         var copy = FindItem(menu, "_View", "C_opy on Select");
 
-        bitwarden.IsVisible.Should().BeFalse();
-        nativeBitwarden.IsVisible.Should().BeFalse();
+        logIn.IsVisible.Should().BeFalse();
+        nativeLogIn.IsVisible.Should().BeFalse();
 
-        _registry.SetBitwardenLoginAvailable(true);
+        _registry.SetVaultLogIn("Bitwarden");
         Dispatcher.UIThread.RunJobs();
-        bitwarden.IsVisible.Should().BeTrue();
-        nativeBitwarden.IsVisible.Should().BeTrue();
+        logIn.IsVisible.Should().BeTrue();
+        nativeLogIn.IsVisible.Should().BeTrue();
+        logIn.Header.Should().Be("_Bitwarden Login…");
+        nativeLogIn.Header.Should().Be("Bitwarden Login…");
 
         copy.ToggleType.Should().Be(MenuItemToggleType.CheckBox);
         nativeCopy.ToggleType.Should().Be(MenuItemToggleType.CheckBox);

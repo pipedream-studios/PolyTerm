@@ -120,7 +120,7 @@ public sealed class McpBridgeServiceConnectionFailureTests
             offered++;
             return Task.FromResult(true);
         };
-        h.OpenThrows(new VaultUnavailableException(VaultProblem.BitwardenLocked, "Bitwarden vault is not unlocked."));
+        h.OpenThrows(new VaultUnavailableException(VaultProblem.Locked, "Bitwarden vault is not unlocked."));
 
         var act = () => h.OpenAsync();
 

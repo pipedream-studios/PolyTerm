@@ -70,16 +70,12 @@ internal static class AppCompositionRoot
         services.AddSingleton<ComPortWatcherService>();
         services.AddSingleton<IComPortWatcher>(sp => sp.GetRequiredService<ComPortWatcherService>());
 
-        // The status bar's vault item (issue #487). Which provider and port this run uses is fixed here, at
-        // start-up, like the providers registered above; a change in settings shows as a pending restart.
-        var activeVault = App.Settings.VaultProvider;
-        var keePassPort = App.Settings.Get(KeePassVault.Port);
+        // The status bar's vault item (issue #487). Which vault this run uses is fixed here, at start-up, like the
+        // providers registered above; a change in settings shows as a pending restart.
+        var activeVault = VaultRegistry.Find(App.Settings.VaultProvider);
         services.AddSingleton(sp => new VaultStatusMonitor(
-            activeVault,
+            activeVault?.Activate(sp, App.Settings),
             () => App.Settings.VaultProvider,
-            sp.GetService<BitwardenApiClient>(),
-            ct => sp.GetRequiredService<KeePassStatusChecker>().CheckAsync(keePassPort, ct),
-            keePassPort,
             () => DateTimeOffset.Now,
             action => Avalonia.Threading.Dispatcher.UIThread.Post(action),
             sp.GetRequiredService<ILogger<VaultStatusMonitor>>()));

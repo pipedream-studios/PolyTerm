@@ -13,7 +13,6 @@ using PolyTerm.App.Serial;
 using PolyTerm.App.Themes;
 using PolyTerm.App.ViewModels;
 using PolyTerm.App.Views;
-using PolyTerm.Engine.Credentials;
 using PolyTerm.Protocols.Ssh.X11;
 
 namespace PolyTerm.App;
@@ -48,15 +47,10 @@ public sealed partial class App : Application
             // logger behind them (issues #450, #452).
             StartThemes(Services.GetRequiredService<ILoggerFactory>());
 
-            // Bitwarden login persistence: fire-and-forget, never blocks startup - TryAutoUnlockAsync
-            // itself never throws (missing keychain entry, revoked refresh token, unsupported platform
-            // all just report what happened), and is a no-op with zero network calls when there's no persisted
-            // "Remember this device" entry to try in the first place. BitwardenApiClient is only
-            // registered when Bitwarden is the active saved provider (see AppCompositionRoot), so
-            // GetService (not GetRequiredService) is deliberate here. The vault item says how it went in the
-            // status bar (issue #488), keeping the notice until the window is up.
-            if (Services.GetService<BitwardenApiClient>() is { } bitwarden && Settings.Get(Vault.BitwardenVault.LastEmail) is { Length: > 0 } lastEmail)
-                _ = Services.GetRequiredService<Vault.VaultStatusMonitor>().ReportAutoUnlockAsync(bitwarden.TryAutoUnlockAsync(lastEmail));
+            // Anything this run's vault does by itself at start-up, such as Bitwarden's "Remember this device"
+            // login: fire-and-forget, never blocks startup. The vault item says how it went in the status bar
+            // (issue #488), keeping the notice until the window is up.
+            _ = Services.GetRequiredService<Vault.VaultStatusMonitor>().ReportStartUpAsync();
 
             // Start the MCP named-pipe server so polyterm-mcp.exe can connect
             Services.GetRequiredService<McpBridgeService>().Start();
