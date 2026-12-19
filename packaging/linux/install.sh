@@ -163,6 +163,84 @@ is_polyterm_install_dir() {
   [[ -f "$dir/PolyTerm" && -f "$dir/cli/polyterm" && -f "$dir/mcp/polyterm-mcp" ]]
 }
 
+# Populate MANIFEST_ENTRIES from $1/MANIFEST.txt (excluding MANIFEST.txt itself) and validate paths.
+# When $2 == "require_present", fail if any listed file is missing on disk.
+read_manifest() {
+  local base_dir="$1"
+  local mode="${2:-}"
+  local manifest_file="$base_dir/MANIFEST.txt"
+  MANIFEST_ENTRIES=()
+
+  if [[ ! -f "$manifest_file" ]]; then
+    echo "Error: manifest not found: $manifest_file" >&2
+    exit 1
+  fi
+
+  local rel
+  while IFS= read -r rel || [[ -n "$rel" ]]; do
+    [[ -z "$rel" || "$rel" == "MANIFEST.txt" ]] && continue
+    if [[ "$rel" == /* || "$rel" == ".." || "$rel" == "../"* || "$rel" == *"/.." || "$rel" == *"/../"* ]]; then
+      echo "Error: unsafe path in $manifest_file: '$rel'" >&2
+      exit 1
+    fi
+    if [[ "$mode" == "require_present" && ! -e "$base_dir/$rel" && ! -L "$base_dir/$rel" ]]; then
+      echo "Error: packaged file listed in $manifest_file is missing: '$rel'" >&2
+      exit 1
+    fi
+    MANIFEST_ENTRIES+=("$rel")
+  done < "$manifest_file"
+
+  if [[ "${#MANIFEST_ENTRIES[@]}" -eq 0 ]]; then
+    echo "Error: $manifest_file is empty." >&2
+    exit 1
+  fi
+}
+
+# Return 0 if every file and symlink inside $1 is listed in $1/MANIFEST.txt (or is MANIFEST.txt).
+dir_has_only_manifest_files() {
+  local dir="$1"
+  [[ -f "$dir/MANIFEST.txt" ]] || return 1
+  local extra
+  extra="$(
+    comm -23 \
+      <(cd "$dir" && find . -mindepth 1 ! -path './MANIFEST.txt' \( -type f -o -type l \) -printf '%P\n' | LC_ALL=C sort) \
+      <(sed '/^$/d; /^MANIFEST\.txt$/d' "$dir/MANIFEST.txt" | LC_ALL=C sort)
+  )"
+  [[ -z "$extra" ]]
+}
+
+# Remove only files listed in $1/MANIFEST.txt (plus MANIFEST.txt) and any manifest-owned ancestor
+# directories that become empty, leaving unrelated files and directories untouched.
+remove_manifest_files() {
+  local dir="$1"
+  read_manifest "$dir"
+
+  local -A seen_dirs=()
+  local rel parent
+  for rel in "${MANIFEST_ENTRIES[@]}"; do
+    rm -f "$dir/$rel"
+    parent="$(dirname "$rel")"
+    while [[ "$parent" != "." && "$parent" != "/" ]]; do
+      seen_dirs["$parent"]=1
+      parent="$(dirname "$parent")"
+    done
+  done
+  rm -f "$dir/MANIFEST.txt"
+
+  if [[ "${#seen_dirs[@]}" -gt 0 ]]; then
+    local sub
+    while IFS= read -r sub; do
+      [[ -n "$sub" ]] && rmdir "$dir/$sub" 2>/dev/null || true
+    done < <(printf '%s\n' "${!seen_dirs[@]}" | LC_ALL=C sort -r)
+  fi
+
+  if rmdir "$dir" 2>/dev/null; then
+    echo "Removed app directory: $dir"
+  else
+    echo "Removed PolyTerm files from $dir (kept directory because other files remain)."
+  fi
+}
+
 check_safe_install_dir() {
   local resolved real_home
   resolved="$(canonical_path "$1")"
@@ -230,9 +308,14 @@ if [[ "$UNINSTALL" -eq 1 ]]; then
     echo "Error: '$INSTALL_DIR' is not a directory; refusing to uninstall." >&2
     exit 1
   fi
-  if [[ -d "$INSTALL_DIR" ]] && ! is_polyterm_install_dir "$INSTALL_DIR"; then
-    echo "Error: '$INSTALL_DIR' does not look like a PolyTerm installation (expected PolyTerm, cli/polyterm, and mcp/polyterm-mcp); refusing to remove it." >&2
-    exit 1
+  if [[ -d "$INSTALL_DIR" ]]; then
+    if ! is_polyterm_install_dir "$INSTALL_DIR"; then
+      echo "Error: '$INSTALL_DIR' does not look like a PolyTerm installation (expected PolyTerm, cli/polyterm, and mcp/polyterm-mcp); refusing to remove it." >&2
+      exit 1
+    fi
+    if [[ -f "$INSTALL_DIR/MANIFEST.txt" ]]; then
+      read_manifest "$INSTALL_DIR"
+    fi
   fi
 
   echo "== Uninstalling PolyTerm =="
@@ -271,8 +354,12 @@ if [[ "$UNINSTALL" -eq 1 ]]; then
   done
 
   if [[ -d "$INSTALL_DIR" ]]; then
-    rm -rf "$INSTALL_DIR"
-    echo "Removed app directory: $INSTALL_DIR"
+    if [[ -f "$INSTALL_DIR/MANIFEST.txt" ]]; then
+      remove_manifest_files "$INSTALL_DIR"
+    else
+      rm -rf "$INSTALL_DIR"
+      echo "Removed app directory: $INSTALL_DIR"
+    fi
     REMOVED_ANY=1
   fi
 
@@ -327,9 +414,15 @@ if [[ "$SCRIPT_DIR" != "$REAL_INSTALL_DIR" && ( -e "$INSTALL_DIR" || -L "$INSTAL
     echo "Error: '$INSTALL_DIR' already exists and is not a directory; refusing to overwrite." >&2
     exit 1
   fi
-  if [[ -n "$(ls -A "$INSTALL_DIR")" ]] && ! is_polyterm_install_dir "$INSTALL_DIR"; then
-    echo "Error: '$INSTALL_DIR' is not empty and does not look like an existing PolyTerm installation; refusing to overwrite it." >&2
-    exit 1
+  if [[ -n "$(ls -A "$INSTALL_DIR")" ]]; then
+    if ! is_polyterm_install_dir "$INSTALL_DIR"; then
+      echo "Error: '$INSTALL_DIR' is not empty and does not look like an existing PolyTerm installation; refusing to overwrite it." >&2
+      exit 1
+    fi
+    if [[ -f "$INSTALL_DIR/MANIFEST.txt" ]] && ! dir_has_only_manifest_files "$INSTALL_DIR"; then
+      echo "Error: '$INSTALL_DIR' contains files outside MANIFEST.txt; uninstall first or choose a dedicated --install-dir." >&2
+      exit 1
+    fi
   fi
 fi
 
@@ -341,10 +434,20 @@ REAL_INSTALL_DIR="$(canonical_path "$INSTALL_DIR")"
 if [[ "$SCRIPT_DIR" == "$REAL_INSTALL_DIR" ]]; then
   echo "Files are already in $INSTALL_DIR; refreshing symlinks and desktop integration."
   if [[ "$SYSTEM" -eq 1 ]]; then
-    chmod 755 "$INSTALL_DIR"
-    chmod -R u+rwX,go+rX,go-w "$INSTALL_DIR"
-    if [[ "$EUID" -eq 0 ]]; then
-      chown -R root:root "$INSTALL_DIR"
+    read_manifest "$INSTALL_DIR" require_present
+    (
+      cd "$INSTALL_DIR"
+      chmod u+rwX,go+rX,go-w -- "${MANIFEST_ENTRIES[@]}" "MANIFEST.txt"
+      if [[ "$EUID" -eq 0 ]]; then
+        chown -h root:root -- "${MANIFEST_ENTRIES[@]}" "MANIFEST.txt"
+      fi
+    )
+    if dir_has_only_manifest_files "$INSTALL_DIR"; then
+      chmod 755 "$INSTALL_DIR"
+      chmod -R u+rwX,go+rX,go-w "$INSTALL_DIR"
+      if [[ "$EUID" -eq 0 ]]; then
+        chown -R root:root "$INSTALL_DIR"
+      fi
     fi
   fi
 else
@@ -359,25 +462,7 @@ else
   # Copy only the files listed in MANIFEST.txt (plus MANIFEST.txt itself) so extracting the
   # flat tarball into a shared folder like ~/Downloads never pulls unrelated files into the
   # install directory (or exposes private files under --system).
-  MANIFEST_ENTRIES=()
-  while IFS= read -r rel || [[ -n "$rel" ]]; do
-    [[ -z "$rel" || "$rel" == "MANIFEST.txt" ]] && continue
-    if [[ "$rel" == /* || "$rel" == ".." || "$rel" == "../"* || "$rel" == *"/.." || "$rel" == *"/../"* ]]; then
-      echo "Error: unsafe path in MANIFEST.txt: '$rel'" >&2
-      exit 1
-    fi
-    if [[ ! -e "$SCRIPT_DIR/$rel" && ! -L "$SCRIPT_DIR/$rel" ]]; then
-      echo "Error: packaged file listed in MANIFEST.txt is missing: '$rel'" >&2
-      exit 1
-    fi
-    MANIFEST_ENTRIES+=("$rel")
-  done < "$SCRIPT_DIR/MANIFEST.txt"
-
-  if [[ "${#MANIFEST_ENTRIES[@]}" -eq 0 ]]; then
-    echo "Error: MANIFEST.txt is empty." >&2
-    exit 1
-  fi
-
+  read_manifest "$SCRIPT_DIR" require_present
   (cd "$SCRIPT_DIR" && cp -a --parents -- "${MANIFEST_ENTRIES[@]}" "MANIFEST.txt" "$STAGE_TMP/")
   # mktemp creates directories with mode 0700; make the installed directory traversable (and
   # root-owned, world-readable for --system installs so non-root users can launch but not modify it).
