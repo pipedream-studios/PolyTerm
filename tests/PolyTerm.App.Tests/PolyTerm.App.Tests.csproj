@@ -15,6 +15,11 @@
   </ItemGroup>
 
   <ItemGroup>
+    <!-- The fake vault apps, shared with PolyTerm.Engine.Tests (issue #647). -->
+    <Compile Include="..\Shared\Vaults\*.cs" Link="Shared\Vaults\%(Filename).cs" />
+  </ItemGroup>
+
+  <ItemGroup>
     <!-- The dev-time icon importer's flattening, for SvgPathDataTests: the tool isn't in the solution. -->
     <Compile Include="..\..\tools\IconImport\SvgPathData.cs" Link="IconImport\SvgPathData.cs" />
     <!-- The theme checker's rules, for ThemeCheckerTests: that tool isn't in the solution either. -->

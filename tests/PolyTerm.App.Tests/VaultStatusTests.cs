@@ -1,10 +1,8 @@
-using System.Net;
-using System.Security.Cryptography;
-using System.Text;
 using AwesomeAssertions;
 using PolyTerm.App.Vault;
 using PolyTerm.Engine;
 using PolyTerm.Engine.Credentials;
+using PolyTerm.TestSupport;
 using Xunit;
 
 namespace PolyTerm.App.Tests;
@@ -557,119 +555,23 @@ public sealed class VaultStatusTests
     [Fact]
     public async Task Monitor_Refresh_VerifiesBitwardenSession_AndLocksWhenServerRefusesRefresh()
     {
-        using var server = new MiniBitwardenServer();
+        using var server = new FakeVaultwardenServer();
+        server.AddAccount("me@example.com", "test-master-password");
         using var client = TestVaults.BitwardenClient(server.BaseUrl);
         using var monitor = TestVaults.Monitor(new BitwardenActiveVault(client, () => ""), now: () => _clock);
 
-        (await client.LoginAsync(MiniBitwardenServer.Email, MiniBitwardenServer.Password, null, TestContext.Current.CancellationToken))
+        (await client.LoginAsync("me@example.com", "test-master-password", null, TestContext.Current.CancellationToken))
             .Success.Should().BeTrue();
         monitor.Status!.Text.Should().Be("Bitwarden: Unlocked");
 
         // Expire the access token while allowing refresh: Refresh Status refreshes silently and stays Unlocked.
-        server.RequiredAccessToken = "refreshed-token";
+        server.RequiredAccessToken = "refreshed-access-token";
         await monitor.RefreshAsync();
         monitor.Status!.Text.Should().Be("Bitwarden: Unlocked");
 
         // Now revoke the session so refresh is refused: Refresh Status detects it and transitions to Locked.
-        server.RequiredAccessToken = "never-matches";
-        server.RefreshStatusCode = (int)HttpStatusCode.BadRequest;
+        server.Deauthorise();
         await monitor.RefreshAsync();
         monitor.Status!.Text.Should().Be("Bitwarden: Locked");
-    }
-
-    /// <summary>Minimal local HTTP server for Bitwarden login/refresh/revision-date in status-bar tests (issue #500).</summary>
-    private sealed class MiniBitwardenServer : IDisposable
-    {
-        public const string Email = "me@example.com";
-        public const string Password = "test-master-password";
-        private static readonly BitwardenKdfConfig Kdf = new(0, 5, null, null);
-
-        private readonly HttpListener _listener = new();
-        private readonly CancellationTokenSource _cts = new();
-        private readonly Task _loop;
-        private readonly string _tokenBody;
-
-        public string BaseUrl { get; }
-        public string? RequiredAccessToken { get; set; }
-        public int RefreshStatusCode { get; set; } = 200;
-
-        public MiniBitwardenServer()
-        {
-            var port = GetFreeTcpPort();
-            BaseUrl = $"http://localhost:{port}";
-            _tokenBody = $$"""{"access_token":"initial-token","refresh_token":"initial-refresh","Key":"{{BuildKeyEncString()}}"}""";
-            _listener.Prefixes.Add(BaseUrl + "/");
-            _listener.Start();
-            _loop = Task.Run(ServeAsync);
-        }
-
-        private async Task ServeAsync()
-        {
-            while (!_cts.IsCancellationRequested)
-            {
-                HttpListenerContext ctx;
-                try { ctx = await _listener.GetContextAsync().WaitAsync(_cts.Token).ConfigureAwait(false); }
-                catch (Exception ex) when (ex is OperationCanceledException or ObjectDisposedException or HttpListenerException)
-                {
-                    return;
-                }
-
-                using var reader = new StreamReader(ctx.Request.InputStream);
-                var body = await reader.ReadToEndAsync(_cts.Token).ConfigureAwait(false);
-                var (status, response) = ctx.Request.Url!.AbsolutePath switch
-                {
-                    "/identity/accounts/prelogin" => (200, """{"kdf":0,"kdfIterations":5,"kdfMemory":null,"kdfParallelism":null}"""),
-                    "/identity/connect/token" when body.Contains("grant_type=refresh_token") =>
-                        (RefreshStatusCode, RefreshStatusCode == 200 ? """{"access_token":"refreshed-token","refresh_token":"rotated-refresh"}""" : """{"error":"invalid_grant"}"""),
-                    "/identity/connect/token" => (200, _tokenBody),
-                    "/api/accounts/revision-date" => RequiredAccessToken is null || ctx.Request.Headers["Authorization"] == $"Bearer {RequiredAccessToken}"
-                        ? (200, """{"RevisionDate":1700000000000}""")
-                        : (401, ""),
-                    _ => (404, ""),
-                };
-
-                ctx.Response.StatusCode = status;
-                var bytes = Encoding.UTF8.GetBytes(response);
-                // Content-Length, and no zero-length write: see FakeVaultwardenServer.RespondAsync (issue #584).
-                ctx.Response.ContentLength64 = bytes.Length;
-                if (bytes.Length > 0)
-                    await ctx.Response.OutputStream.WriteAsync(bytes, _cts.Token).ConfigureAwait(false);
-                ctx.Response.Close();
-            }
-        }
-
-        private static string BuildKeyEncString()
-        {
-            var stretchedKey = BitwardenCrypto.StretchKey(BitwardenCrypto.DeriveMasterKey(Password, Email, Kdf));
-            var userKey = RandomNumberGenerator.GetBytes(64);
-            using var aes = Aes.Create();
-            aes.Key = stretchedKey[..32];
-            aes.GenerateIV();
-            using var enc = aes.CreateEncryptor();
-            var cipher = enc.TransformFinalBlock(userKey, 0, userKey.Length);
-            var macInput = new byte[aes.IV.Length + cipher.Length];
-            aes.IV.CopyTo(macInput, 0);
-            cipher.CopyTo(macInput, aes.IV.Length);
-            var mac = HMACSHA256.HashData(stretchedKey[32..], macInput);
-            return $"2.{Convert.ToBase64String(aes.IV)}|{Convert.ToBase64String(cipher)}|{Convert.ToBase64String(mac)}";
-        }
-
-        private static int GetFreeTcpPort()
-        {
-            var tcp = new System.Net.Sockets.TcpListener(IPAddress.Loopback, 0);
-            tcp.Start();
-            var port = ((IPEndPoint)tcp.LocalEndpoint).Port;
-            tcp.Stop();
-            return port;
-        }
-
-        public void Dispose()
-        {
-            _cts.Cancel();
-            _listener.Stop();
-            try { _loop.Wait(TimeSpan.FromSeconds(2)); } catch { }
-            _listener.Close();
-            _cts.Dispose();
-        }
     }
 }
