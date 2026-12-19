@@ -210,9 +210,7 @@ public sealed partial class SftpBrowserView : UserControl
             _ = vm.ChmodAsync(entry);
     }
 
-    /// <summary>Resolves the <see cref="RemoteEntryViewModel"/> targeted by a context-menu command (via the placement target's data context).</summary>
+    /// <summary>Resolves the <see cref="RemoteEntryViewModel"/> targeted by a context-menu command (via the menu item's inherited data context).</summary>
     private static RemoteEntryViewModel? TryGetContextEntry(object? sender) =>
-        sender is MenuItem { Parent: ContextMenu cm } &&
-        cm.PlacementTarget?.DataContext is RemoteEntryViewModel entry
-            ? entry : null;
+        sender is MenuItem { DataContext: RemoteEntryViewModel entry } ? entry : null;
 }
