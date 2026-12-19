@@ -22,10 +22,14 @@ internal static class MacroStore
         }
     }
 
+    /// <summary>Raised after <see cref="Save"/> writes the macro list, so toolbar buttons and other listeners can refresh.</summary>
+    public static event EventHandler? Changed;
+
     /// <summary>Persists the macro list to disk. Failures are swallowed — macros are best-effort, like <see cref="AppSettings"/>.</summary>
     public static void Save(IReadOnlyList<MacroDefinition> macros)
     {
         try { File.WriteAllText(FilePath, JsonSerializer.Serialize(macros)); }
         catch { }
+        Changed?.Invoke(null, EventArgs.Empty);
     }
 }

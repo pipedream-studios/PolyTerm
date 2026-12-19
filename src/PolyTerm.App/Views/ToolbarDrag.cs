@@ -177,6 +177,11 @@ internal static class ToolbarDrag
     {
         var icon = new IconPresenter { IconId = entry.IconId, FallbackText = entry.Glyph, Size = 22, HorizontalAlignment = HorizontalAlignment.Center };
         var label = new TextBlock { Text = entry.Title, FontSize = 10, HorizontalAlignment = HorizontalAlignment.Center, Margin = new Thickness(0, 2, 0, 0) };
+        if (entry.IsUnavailable)
+        {
+            icon.Opacity = 0.4;
+            label.Opacity = 0.55;
+        }
         var tile = new ToolbarTile(entry)
         {
             Padding = new Thickness(9, 5),
@@ -275,6 +280,11 @@ internal static class ToolbarDrag
 
         var icon = new IconPresenter { IconId = entry.IconId, FallbackText = entry.Glyph, VerticalAlignment = VerticalAlignment.Center };
         var label = new TextBlock { Text = entry.Title, VerticalAlignment = VerticalAlignment.Center };
+        if (entry.IsUnavailable)
+        {
+            icon.Opacity = 0.4;
+            label.Opacity = 0.55;
+        }
         tile.Content = new StackPanel
         {
             Orientation = Orientation.Horizontal, Spacing = 4, HorizontalAlignment = HorizontalAlignment.Center, Children = { icon, label },
@@ -317,7 +327,7 @@ internal static class ToolbarDrag
     /// <summary>What every tile does, wherever it is: its name and tooltip, a hover colour, and a drag when the pointer moves with the button down.</summary>
     private static void MakeDraggable(ToolbarTile tile, ToolbarEntry entry, Func<Control, int>? indexOf, Func<bool>? canDrag)
     {
-        AutomationProperties.SetAutomationId(tile, $"ToolbarTile.{entry.Id}");
+        AutomationProperties.SetAutomationId(tile, entry.Parameter is null ? $"ToolbarTile.{entry.Id}" : $"ToolbarTile.{entry.Id}.{entry.Parameter}");
         AutomationProperties.SetName(tile, entry.Title);
         AutomationProperties.SetHelpText(tile, entry.Detail);
         ToolTip.SetTip(tile, entry.Detail);

@@ -4,8 +4,8 @@ using CommunityToolkit.Mvvm.ComponentModel;
 namespace PolyTerm.App.Actions;
 
 /// <summary>
-/// One tile when a toolbar is edited by dragging: an action, a separator, the spacer, or an item this build doesn't
-/// know.
+/// One tile when a toolbar is edited by dragging: an action, a parameterised action (template or bound, issue #530),
+/// a separator, the spacer, or an item this build doesn't know.
 /// </summary>
 public sealed record ToolbarEntry(string Id, string Title, string Detail)
 {
@@ -18,8 +18,24 @@ public sealed record ToolbarEntry(string Id, string Title, string Detail)
     /// <summary>Which of the icon and text a button shows on the SFTP toolbar, as <see cref="UiAction.Compact"/> says.</summary>
     public CompactButton Compact { get; init; }
 
-    public bool IsSeparator => Id == ToolbarLayout.Separator;
-    public bool IsSpacer => Id == ToolbarLayout.Spacer;
+    /// <summary>The saved parameter value for a bound parameterised tile, or null for plain actions, templates and layout items.</summary>
+    public string? Parameter { get; init; }
+
+    /// <summary>Optional cached label saved in settings so a missing target still names what it pointed to.</summary>
+    public string? SavedLabel { get; init; }
+
+    /// <summary>Unknown JSON keys preserved from a saved item object (key -> raw JSON text).</summary>
+    public IReadOnlyDictionary<string, string>? Extra { get; init; }
+
+    /// <summary>True on a palette tile for a parameterised action that prompts for a value when added.</summary>
+    public bool IsParameterisedTemplate { get; init; }
+
+    /// <summary>True on a toolbar tile whose parameterised target no longer exists.</summary>
+    public bool IsUnavailable { get; init; }
+
+    public bool IsParameterised => Parameter is not null;
+    public bool IsSeparator => Id == ToolbarLayout.Separator && Parameter is null && Extra is null;
+    public bool IsSpacer => Id == ToolbarLayout.Spacer && Parameter is null && Extra is null;
 }
 
 /// <summary>
@@ -36,7 +52,8 @@ public sealed record ToolbarEntry(string Id, string Title, string Detail)
 /// </remarks>
 public sealed partial class ToolbarEditor : ObservableObject
 {
-    private readonly IReadOnlyList<string> _builtIn;
+    private readonly ActionRegistry _registry;
+    private readonly IReadOnlyList<ToolbarItem> _builtIn;
     private readonly List<ToolbarEntry> _all;
     private readonly HashSet<string> _offered;
     private readonly ToolbarEntry _spacer;
@@ -85,6 +102,7 @@ public sealed partial class ToolbarEditor : ObservableObject
     /// </summary>
     public int AddAfterChosen(ToolbarEntry entry)
     {
+        if (entry.IsParameterisedTemplate) return -1;
         var gap = Chosen < 0 ? Current.Count : Chosen + 1;
         var at = entry.IsSeparator ? AddSeparatorAt(gap)
             : entry.IsSpacer ? AddSpacerAt(gap)
@@ -94,16 +112,72 @@ public sealed partial class ToolbarEditor : ObservableObject
         return at;
     }
 
+    /// <summary>The parameter specification for a parameterised action ID, or null if not parameterised.</summary>
+    public ActionParameterSpec? GetParameterSpec(string actionId) => _registry.Find(actionId)?.ParameterSpec;
+
+    /// <summary>Whether the toolbar already contains an item with this action ID and parameter value.</summary>
+    public bool HasItem(string actionId, string? parameter) =>
+        Current.Any(e => e.Id == actionId && string.Equals(e.Parameter, parameter, StringComparison.Ordinal));
+
+    /// <summary>The choices for <paramref name="actionId"/> that are not already on the toolbar.</summary>
+    public IReadOnlyList<ActionParameterChoice> GetAvailableChoices(string actionId) =>
+        GetParameterSpec(actionId)?.GetChoices().Where(c => !HasItem(actionId, c.Value)).ToList() ?? [];
+
+    /// <summary>
+    /// Adds a bound parameterised action at <paramref name="index"/> (issue #530). Returns where it went, or -1 if
+    /// the action isn't parameterised or the same <c>(actionId, choice.Value)</c> is already on the toolbar.
+    /// </summary>
+    public int AddParameterisedAt(string actionId, ActionParameterChoice choice, int index)
+    {
+        if (_registry.Find(actionId) is not { IsParameterised: true } action) return -1;
+        if (HasItem(actionId, choice.Value)) return -1;
+        var entry = new ToolbarEntry(action.Id, choice.Label, choice.ToolTip)
+        {
+            Parameter  = choice.Value,
+            SavedLabel = choice.Label,
+            IconId     = choice.IconId ?? action.IconId,
+            Glyph      = choice.Glyph ?? action.Glyph,
+            Compact    = action.Compact,
+        };
+        return InsertAt(entry, index);
+    }
+
+    /// <summary>
+    /// Adds a bound parameterised action after the <see cref="Chosen"/> item (or at the end if none is) and chooses it.
+    /// Returns where it went, or -1 if it could not be added.
+    /// </summary>
+    public int AddParameterisedAfterChosen(string actionId, ActionParameterChoice choice)
+    {
+        var gap = Chosen < 0 ? Current.Count : Chosen + 1;
+        var at = AddParameterisedAt(actionId, choice, gap);
+        if (at >= 0) Chosen = at;
+        return at;
+    }
+
     /// <param name="toolbar">Which toolbar this edits (<see cref="UiAction.Toolbar"/>): only its actions are offered.</param>
     public ToolbarEditor(ActionRegistry registry, IReadOnlyList<string> items, ToolbarOptions options, IReadOnlyList<string> builtIn,
         string toolbar = ToolbarLayoutStore.Main)
+        : this(registry, items.Select(id => new ToolbarItem(id)).ToList(), options, builtIn.Select(id => new ToolbarItem(id)).ToList(), toolbar)
     {
+    }
+
+    /// <param name="toolbar">Which toolbar this edits (<see cref="UiAction.Toolbar"/>): only its actions are offered.</param>
+    public ToolbarEditor(ActionRegistry registry, IReadOnlyList<ToolbarItem> items, ToolbarOptions options, IReadOnlyList<ToolbarItem> builtIn,
+        string toolbar = ToolbarLayoutStore.Main)
+    {
+        _registry = registry;
         _builtIn = builtIn;
         Toolbar = toolbar;
         _all = registry.Actions
             // The detail is what the action does (its tooltip): a tile shows it on hover, and screen readers read it
             // (issue #477). It was the action's ID while the Customise dialog listed that under each name.
-            .Select(a => new ToolbarEntry(a.Id, a.Label, a.ToolTip) { IconId = a.IconId, Glyph = a.Glyph, Compact = a.Compact })
+            .Select(a => new ToolbarEntry(a.Id, a.Label, a.ToolTip)
+            {
+                IconId                  = a.IconId,
+                Glyph                   = a.Glyph,
+                Compact                 = a.Compact,
+                IsParameterisedTemplate = a.IsParameterised,
+            })
             .ToList();
         _offered = registry.Actions.Where(a => a.OfferedOnToolbar && a.Toolbar == toolbar).Select(a => a.Id)
             .ToHashSet(StringComparer.Ordinal);
@@ -117,14 +191,18 @@ public sealed partial class ToolbarEditor : ObservableObject
         Load(items, options);
     }
 
-    /// <summary>The toolbar's items as <see cref="ToolbarLayoutStore"/> saves them, unknown IDs included.</summary>
+    /// <summary>The toolbar's item IDs (plain view; use <see cref="ToToolbarItems"/> to include parameterised items).</summary>
     public IReadOnlyList<string> ToItems() => Current.Select(e => e.Id).ToList();
+
+    /// <summary>The toolbar's items as <see cref="ToolbarLayoutStore"/> saves them, parameterised items and unknown keys included.</summary>
+    public IReadOnlyList<ToolbarItem> ToToolbarItems() =>
+        Current.Select(e => new ToolbarItem(e.Id, e.Parameter, e.SavedLabel, e.Extra)).ToList();
 
     /// <summary>The look the editor has.</summary>
     public ToolbarOptions Options => new(ShowLabels, IconSize, Spacing);
 
     /// <summary>Whether the toolbar is as it is when nothing is saved: the built-in items and the default look.</summary>
-    public bool IsDefault => Options.IsDefault && ToItems().SequenceEqual(_builtIn);
+    public bool IsDefault => Options.IsDefault && ToToolbarItems().SequenceEqual(_builtIn);
 
     /// <summary>Goes back to the built-in items and the default look, here only: nothing is saved until the edit is accepted.</summary>
     public void ResetToDefault() => Load(_builtIn, ToolbarOptions.Default);
@@ -135,6 +213,7 @@ public sealed partial class ToolbarEditor : ObservableObject
     /// </summary>
     public int Add(ToolbarEntry entry, int after = -1)
     {
+        if (entry.IsParameterisedTemplate) throw new ArgumentException("Choose a parameter value before adding this action.", nameof(entry));
         if (!Available.Remove(entry)) throw new ArgumentException("That action is on the toolbar already.", nameof(entry));
         return Insert(entry, after);
     }
@@ -148,6 +227,7 @@ public sealed partial class ToolbarEditor : ObservableObject
     /// </summary>
     public int AddAt(ToolbarEntry entry, int index)
     {
+        if (entry.IsParameterisedTemplate) throw new ArgumentException("Choose a parameter value before adding this action.", nameof(entry));
         if (!Available.Remove(entry)) throw new ArgumentException("That action is on the toolbar already.", nameof(entry));
         return InsertAt(entry, index);
     }
@@ -186,7 +266,8 @@ public sealed partial class ToolbarEditor : ObservableObject
         if (index < Chosen) Chosen--;
         else if (index == Chosen) Chosen = Math.Min(index, Current.Count - 1);
         if (entry.IsSpacer) OnPropertyChanged(nameof(CanAddSpacer));
-        if (_all.Find(a => a.Id == entry.Id) is { } known && _offered.Contains(known.Id) && !Current.Any(e => e.Id == entry.Id))
+        if (!entry.IsParameterised && _all.Find(a => a.Id == entry.Id && !a.IsParameterisedTemplate) is { } known
+            && _offered.Contains(known.Id) && !Current.Any(e => e.Id == entry.Id && !e.IsParameterised))
             Available.Insert(Available.Count(a => _all.IndexOf(a) < _all.IndexOf(known)), known);
     }
 
@@ -226,24 +307,76 @@ public sealed partial class ToolbarEditor : ObservableObject
         return at;
     }
 
-    private void Load(IReadOnlyList<string> items, ToolbarOptions options)
+    private void Load(IReadOnlyList<ToolbarItem> items, ToolbarOptions options)
     {
         Chosen = -1;
         Current.Clear();
-        foreach (var id in items)
+        foreach (var item in items)
         {
-            Current.Add(id switch
+            if (item.IsSeparator)
             {
-                ToolbarLayout.Separator => SeparatorEntry,
-                ToolbarLayout.Spacer    => _spacer,
-                _ => _all.Find(a => a.Id == id)
-                     ?? new ToolbarEntry(id, id, "Not in this version of PolyTerm. It stays on the toolbar until you remove it."),
-            });
+                Current.Add(SeparatorEntry);
+            }
+            else if (item.IsSpacer)
+            {
+                Current.Add(_spacer);
+            }
+            else if (item.Parameter is not null && _registry.Find(item.Id) is { ParameterSpec: { } spec } template)
+            {
+                if (spec.Resolve(item.Parameter) is { } choice)
+                {
+                    Current.Add(new ToolbarEntry(template.Id, choice.Label, choice.ToolTip)
+                    {
+                        Parameter  = item.Parameter,
+                        SavedLabel = choice.Label,
+                        Extra      = item.Extra,
+                        IconId     = choice.IconId ?? template.IconId,
+                        Glyph      = choice.Glyph ?? template.Glyph,
+                        Compact    = template.Compact,
+                    });
+                }
+                else
+                {
+                    Current.Add(new ToolbarEntry(
+                        template.Id,
+                        !string.IsNullOrWhiteSpace(item.Label) ? item.Label : spec.MissingLabel,
+                        spec.MissingToolTip)
+                    {
+                        Parameter     = item.Parameter,
+                        SavedLabel    = item.Label,
+                        Extra         = item.Extra,
+                        IconId        = template.IconId,
+                        Glyph         = template.Glyph,
+                        Compact       = template.Compact,
+                        IsUnavailable = true,
+                    });
+                }
+            }
+            else if (item.Parameter is null && _all.Find(a => a.Id == item.Id && !a.IsParameterisedTemplate) is { } known)
+            {
+                Current.Add(item.Extra is null ? known : known with { Extra = item.Extra });
+            }
+            else
+            {
+                Current.Add(new ToolbarEntry(
+                    item.Id,
+                    !string.IsNullOrWhiteSpace(item.Label) ? item.Label : item.Id,
+                    "Not in this version of PolyTerm. It stays on the toolbar until you remove it.")
+                {
+                    Parameter  = item.Parameter,
+                    SavedLabel = item.Label,
+                    Extra      = item.Extra,
+                });
+            }
         }
 
         Available.Clear();
         foreach (var entry in _all)
-            if (_offered.Contains(entry.Id) && !items.Contains(entry.Id)) Available.Add(entry);
+        {
+            if (!_offered.Contains(entry.Id)) continue;
+            if (entry.IsParameterisedTemplate || !Current.Any(e => e.Id == entry.Id && !e.IsParameterised))
+                Available.Add(entry);
+        }
 
         ShowLabels = options.ShowLabels;
         IconSize   = options.IconSize;

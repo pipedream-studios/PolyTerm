@@ -6,6 +6,7 @@
   "tabIcons": false,
   "icons": {
     "action.connection.new":        { "glyph": "➕" },
+    "action.connection.connect":    { "glyph": "🔌" },
     "action.connection.quick":      { "glyph": "⚡" },
     "action.shell.new":             { "glyph": "🐚" },
     "action.sftp.toggle":           { "glyph": "📁" },
@@ -15,6 +16,7 @@
     "action.recording.resume":      { "glyph": "⏵" },
     "action.recording.toggle":      { "glyph": "⏺" },
     "action.macros.manage":         { "glyph": "📜" },
+    "action.macros.run":            { "glyph": "▶" },
     "action.folder.new":            { "glyph": "🗂" },
     "action.import.mremoteng":      { "glyph": "📥" },
     "action.import.mobaxterm":      { "glyph": "📥" },

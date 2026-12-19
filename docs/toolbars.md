@@ -50,9 +50,12 @@ Toolbar…** ([#475](https://github.com/pipedream-studios/PolyTerm/issues/475), 
   can't run anything while you edit. A dashed outline goes round each group (what is before the spacer, and what
   is after it), and the spacer is the gap between the two outlines.
 - **In the small "Edit Toolbar" window:** under **Actions**, a tile for each action that isn't on the toolbar
-  (settings that make little sense as a button are left out, as [listed below](#what-isnt-offered)). Under
-  **Layout**, the tiles that arrange the buttons rather than run anything: a separator, and the spacer (faded while
-  the toolbar has one, since a toolbar has one).
+  (settings that make little sense as a button are left out, as [listed below](#what-isnt-offered)), plus
+  parameterised actions such as **Connect…** and **Run Macro…** ([#530](https://github.com/pipedream-studios/PolyTerm/issues/530)),
+  which stay in the window so you can add more than one saved connection or macro. Dropping one onto the toolbar
+  (or pressing **Enter** / **Space** on it) opens a filterable picker to choose which connection or macro the button
+  runs; cancelling adds nothing. Under **Layout**, the tiles that arrange the buttons rather than run anything: a
+  separator, and the spacer (faded while the toolbar has one, since a toolbar has one).
 - **Add** by dragging a tile from the window onto the toolbar: a blue line shows where it will go.
   **Move** by dragging a tile along the toolbar. **Remove** by dragging a tile of the toolbar back onto the window.
 - **Show labels**, **Icon size** (small, normal or large) and **Spacing** (compact, normal or roomy) are in the
@@ -114,6 +117,7 @@ by ID in `settings.json`, and the ones with a `PaletteTitle` stay in the command
 | Item | Meaning |
 |---|---|
 | An action ID, such as `action.connection.new` | A button for that action. IDs are a public contract: once shipped, one isn't renamed. The list is in `ActionRegistry`. |
+| `{"action": "<id>", "param": "<value>", "label": "<fallback>"}` | A button for a parameterised action ([#530](https://github.com/pipedream-studios/PolyTerm/issues/530)), such as `action.connection.connect` (saved connection GUID) or `action.macros.run` (macro GUID). `label` is optional and shown if the target is later deleted. Unknown keys on the object are kept when saved. |
 | `separator` | A vertical line. |
 | `spacer` | Everything after it is right-aligned. |
 
@@ -123,14 +127,23 @@ by ID in `settings.json`, and the ones with a `PaletteTitle` stay in the command
   own: a toolbar with nothing on it.
 - **Unknown IDs** (say, from a newer build) aren't drawn, but they stay in the file: nothing rewrites
   the saved list except a change made to it.
-- **An action named twice** is drawn at its first place only. A second `spacer` is ignored.
+- **A parameterised button whose target no longer exists** (a deleted connection or macro) is shown disabled
+  with its cached label (or a generic fallback) and a tooltip explaining it is unavailable, rather than dropped
+  silently. It can be removed in Customise toolbar.
+- **An action named twice** is drawn at its first place only (for parameterised actions, deduplication is by
+  `(action, param)` pair, so multiple connections or macros can sit on the same bar). A second `spacer` is ignored.
+- **Command palette:** parameterised actions expand their available choices into the command palette
+  (`Connect` for saved connections, `Macros` for saved macros when a terminal session is open).
 - **A separator hides itself** while nothing visible is on one side of it in its group (the groups are
   the two sides of the `spacer`), and when another separator already shows in between. The recording
   buttons come and go with the active tab, so the lines around them follow.
 - **New actions** that an update adds don't appear in a saved layout. The built-in layout gets them. Customise
   toolbar ([#454](https://github.com/pipedream-studios/PolyTerm/issues/454)) offers them as available.
-- **A value that isn't a list of strings** counts as no entry, so a typo costs the layout and not the
-  rest of the settings. Toolbars this build doesn't know are written back as they were.
+- **A value that isn't a valid list of items** (strings or item objects with a string `action`) counts as no
+  entry, so a typo costs the layout and not the rest of the settings. Toolbars this build doesn't know are written
+  back as they were. Note that builds from before [#530](https://github.com/pipedream-studios/PolyTerm/issues/530)
+  only accept lists of strings, so they treat a layout containing an item object as unsaved (showing the built-in
+  toolbar, and overwriting the saved layout if edited in that older build).
 - **Changes apply while the app runs.** `ToolbarLayoutStore.Set` and `Reset` save the settings and raise
   `Changed`, and the main window rebuilds. Editing `settings.json` by hand is read at the next start.
 

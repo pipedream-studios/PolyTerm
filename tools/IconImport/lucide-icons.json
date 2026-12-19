@@ -2,6 +2,7 @@
   "lucideVersion": "1.85.0",
   "icons": {
     "action.connection.new": "plus",
+    "action.connection.connect": "plug",
     "action.connection.quick": "zap",
     "action.shell.new": "square-terminal",
     "action.sftp.toggle": "folder-open",
@@ -11,6 +12,7 @@
     "action.recording.resume": "play",
     "action.recording.toggle": "circle",
     "action.macros.manage": "scroll-text",
+    "action.macros.run": "play",
     "action.folder.new": "folder-plus",
     "action.import.mremoteng": "file-down",
     "action.import.mobaxterm": "file-down",

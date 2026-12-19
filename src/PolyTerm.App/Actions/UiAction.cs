@@ -17,6 +17,60 @@ public enum CompactButton
 }
 
 /// <summary>
+/// One selectable value for a parameterised <see cref="UiAction"/> (issue #530), such as a saved connection or macro.
+/// </summary>
+public sealed record ActionParameterChoice(
+    string Value,
+    string Label,
+    string ToolTip,
+    string? IconId = null,
+    string? Glyph = null,
+    string? Category = null,
+    bool IsEnabled = true,
+    string? DisabledToolTip = null,
+    string? Detail = null);
+
+/// <summary>
+/// Describes how a parameterised <see cref="UiAction"/> (issue #530) lists its choices, resolves a saved parameter
+/// value, and runs with that value.
+/// </summary>
+public sealed class ActionParameterSpec
+{
+    /// <summary>Heading shown in the toolbar edit picker (for example "Choose a connection").</summary>
+    public required string PickerTitle { get; init; }
+
+    /// <summary>Message shown in the picker when there are no choices to pick from.</summary>
+    public required string EmptyMessage { get; init; }
+
+    /// <summary>Fallback label for a toolbar button whose saved value no longer exists and has no cached label.</summary>
+    public required string MissingLabel { get; init; }
+
+    /// <summary>Tooltip shown on a toolbar button whose saved value no longer exists.</summary>
+    public required string MissingToolTip { get; init; }
+
+    /// <summary>Returns the currently available choices, in display order.</summary>
+    public required Func<IReadOnlyList<ActionParameterChoice>> GetChoices { get; init; }
+
+    /// <summary>Resolves a saved parameter value to its current choice, or null when the target no longer exists.</summary>
+    public required Func<string, ActionParameterChoice?> Resolve { get; init; }
+
+    /// <summary>Runs the action with the given parameter value.</summary>
+    public required Action<string> Execute { get; init; }
+
+    /// <summary>Command palette category for expanded choices (falls back to the action's <see cref="UiAction.Category"/>).</summary>
+    public string? PaletteCategory { get; init; }
+
+    /// <summary>Optional prefix for each expanded choice's command palette title (for example "Run Macro: ").</summary>
+    public string? PaletteTitlePrefix { get; init; }
+
+    /// <summary>Optional global enabled check (for example whether an active terminal session exists for macros).</summary>
+    public Func<bool>? IsGloballyEnabled { get; init; }
+
+    /// <summary>Tooltip shown when the target exists but <see cref="IsGloballyEnabled"/> is false.</summary>
+    public string? GloballyDisabledToolTip { get; init; }
+}
+
+/// <summary>
 /// One UI action (issue #449): what the toolbar, the menu bar (issue #529) and the command palette show for it,
 /// what it does, and its current state. The properties that follow the app's state raise change notifications, so
 /// anything bound to them updates by itself. <see cref="ActionRegistry"/> holds every action and keeps that state current.
@@ -125,6 +179,15 @@ public sealed partial class UiAction : ViewModelBase
 
     /// <summary>What the action's button shows on a compact toolbar, where text sits beside the icon (the SFTP browser's).</summary>
     public CompactButton Compact { get; init; } = CompactButton.IconAndText;
+
+    /// <summary>Non-null on a parameterised action template in <see cref="ActionRegistry"/> (issue #530).</summary>
+    public ActionParameterSpec? ParameterSpec { get; init; }
+
+    /// <summary>Whether this action takes a parameter value when placed on a toolbar (issue #530).</summary>
+    public bool IsParameterised => ParameterSpec is not null;
+
+    /// <summary>The bound parameter value on a toolbar button instance created by <see cref="ActionRegistry.Bind"/>, or null for plain actions and templates.</summary>
+    public string? Parameter { get; init; }
 
     public UiAction(string id, string label, string toolTip, string glyph, Action execute)
     {
