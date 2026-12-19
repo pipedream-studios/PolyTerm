@@ -175,10 +175,10 @@ check_safe_install_dir() {
   esac
 }
 
-# Format a path for a Desktop Entry Exec= key (Freedesktop Desktop Entry Specification).
-# Literal '%' is doubled ('%%'). If the path contains reserved characters, it is wrapped in double
-# quotes with '\', '"', '$', and '`' escaped for both desktop string unescaping and Exec quoting.
-format_desktop_exec() {
+# Quote a single argument for a Desktop Entry Exec= key (Freedesktop Desktop Entry Specification).
+# Literal '%' is doubled ('%%'). If the argument contains reserved characters, it is wrapped in
+# double quotes with '\', '"', '$', and '`' escaped for both desktop string unescaping and Exec quoting.
+quote_desktop_arg() {
   local raw="$1"
   local escaped="${raw//%/%%}"
   if [[ "$raw" =~ [[:space:]\"\'\\\>\<\~\|\&\;\$\*\?\#\(\)\`] ]]; then
@@ -189,6 +189,18 @@ format_desktop_exec() {
     printf '"%s"' "$escaped"
   else
     printf '%s' "$escaped"
+  fi
+}
+
+# Format the Exec= value for polyterm-gui. GLib's DesktopAppInfo rejects a literal '%' (escaped as
+# '%%') in argv[0] when checking if the executable exists, so paths containing '%' are launched via
+# /bin/sh while all other paths invoke polyterm-gui directly.
+format_desktop_exec() {
+  local raw="$1"
+  if [[ "$raw" == *%* ]]; then
+    printf '/bin/sh -c %s _ %s' "$(quote_desktop_arg 'exec "$1"')" "$(quote_desktop_arg "$raw")"
+  else
+    quote_desktop_arg "$raw"
   fi
 }
 
@@ -283,6 +295,7 @@ for required in \
   "$SCRIPT_DIR/PolyTerm" \
   "$SCRIPT_DIR/cli/polyterm" \
   "$SCRIPT_DIR/mcp/polyterm-mcp" \
+  "$SCRIPT_DIR/MANIFEST.txt" \
   "$SCRIPT_DIR/share/applications/polyterm.desktop" \
   "$SCRIPT_DIR/share/icons/hicolor/256x256/apps/polyterm.png"
 do
@@ -343,7 +356,29 @@ else
   }
   trap cleanup_tmp EXIT
 
-  cp -a "$SCRIPT_DIR/." "$STAGE_TMP/"
+  # Copy only the files listed in MANIFEST.txt (plus MANIFEST.txt itself) so extracting the
+  # flat tarball into a shared folder like ~/Downloads never pulls unrelated files into the
+  # install directory (or exposes private files under --system).
+  MANIFEST_ENTRIES=()
+  while IFS= read -r rel || [[ -n "$rel" ]]; do
+    [[ -z "$rel" || "$rel" == "MANIFEST.txt" ]] && continue
+    if [[ "$rel" == /* || "$rel" == ".." || "$rel" == "../"* || "$rel" == *"/.." || "$rel" == *"/../"* ]]; then
+      echo "Error: unsafe path in MANIFEST.txt: '$rel'" >&2
+      exit 1
+    fi
+    if [[ ! -e "$SCRIPT_DIR/$rel" && ! -L "$SCRIPT_DIR/$rel" ]]; then
+      echo "Error: packaged file listed in MANIFEST.txt is missing: '$rel'" >&2
+      exit 1
+    fi
+    MANIFEST_ENTRIES+=("$rel")
+  done < "$SCRIPT_DIR/MANIFEST.txt"
+
+  if [[ "${#MANIFEST_ENTRIES[@]}" -eq 0 ]]; then
+    echo "Error: MANIFEST.txt is empty." >&2
+    exit 1
+  fi
+
+  (cd "$SCRIPT_DIR" && cp -a --parents -- "${MANIFEST_ENTRIES[@]}" "MANIFEST.txt" "$STAGE_TMP/")
   # mktemp creates directories with mode 0700; make the installed directory traversable (and
   # root-owned, world-readable for --system installs so non-root users can launch but not modify it).
   chmod 755 "$STAGE_TMP"

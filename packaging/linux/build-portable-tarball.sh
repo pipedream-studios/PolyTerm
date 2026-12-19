@@ -138,6 +138,10 @@ python3 "$SCRIPT_DIR/extract-ico-pngs.py" \
   "$STAGE_DIR/share/icons/hicolor" \
   polyterm
 
+echo "== Writing MANIFEST.txt =="
+rm -f "$STAGE_DIR/MANIFEST.txt"
+(cd "$STAGE_DIR" && find . -mindepth 1 ! -path './MANIFEST.txt' \( -type f -o -type l \) -printf '%P\n' | LC_ALL=C sort) > "$STAGE_DIR/MANIFEST.txt"
+
 if [[ -f "$STAGE_DIR/libturbojpeg.so" ]]; then
   echo "Included libturbojpeg.so ($(du -h "$STAGE_DIR/libturbojpeg.so" | cut -f1))"
 else
@@ -155,6 +159,7 @@ if [[ "$SMOKE_TEST" -eq 1 ]]; then
   fi
   for pkg_asset in \
     "$STAGE_DIR/install.sh" \
+    "$STAGE_DIR/MANIFEST.txt" \
     "$STAGE_DIR/share/applications/polyterm.desktop" \
     "$STAGE_DIR/share/icons/hicolor/256x256/apps/polyterm.png"
   do

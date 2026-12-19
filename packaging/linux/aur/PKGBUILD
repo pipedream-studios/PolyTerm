@@ -67,8 +67,11 @@ package() {
   find "${pkgdir}/usr/share/licenses/${pkgname}" -type d -exec chmod 755 {} +
   find "${pkgdir}/usr/share/licenses/${pkgname}" -type f -exec chmod 644 {} +
 
-  # pacman owns /opt/polyterm; remove the standalone tarball installer and staged share/.
-  rm -rf "${pkgdir}/opt/polyterm/install.sh" "${pkgdir}/opt/polyterm/share"
+  # pacman owns /opt/polyterm; remove the standalone tarball installer, manifest, and staged share/.
+  rm -rf \
+    "${pkgdir}/opt/polyterm/install.sh" \
+    "${pkgdir}/opt/polyterm/MANIFEST.txt" \
+    "${pkgdir}/opt/polyterm/share"
 
   chmod -R u+rwX,go+rX,go-w "${pkgdir}/opt/polyterm"
   chmod 755 \
