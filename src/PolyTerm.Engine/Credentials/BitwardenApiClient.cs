@@ -1009,7 +1009,7 @@ public sealed class BitwardenApiClient : IDisposable
     }
 
     private VaultUnavailableException CreateUnavailableException(string message) =>
-        new(CheckStatus() == BitwardenAuthStatus.Locked ? VaultProblem.BitwardenLocked : VaultProblem.BitwardenLoggedOut, message);
+        new(CheckStatus() == BitwardenAuthStatus.Locked ? VaultProblem.Locked : VaultProblem.LoggedOut, message);
 
     /// <summary>A string property of a JSON object, or null if it's missing, JSON null, or not a string.</summary>
     private static string? GetOptionalString(JsonElement obj, string property) =>

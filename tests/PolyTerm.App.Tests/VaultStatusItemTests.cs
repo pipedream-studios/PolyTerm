@@ -16,8 +16,7 @@ public sealed class VaultStatusItemTests
 {
     private static async Task<VaultStatusMonitor> KeePassMonitor(KeePassConnectionState state)
     {
-        var monitor = new VaultStatusMonitor("KeePass", () => "KeePass", null,
-            _ => Task.FromResult(new KeePassStatus(state, 12546)), 12546, () => DateTimeOffset.Now, action => action());
+        var monitor = TestVaults.KeePass(_ => Task.FromResult(new KeePassStatus(state, 12546)));
         await monitor.StartAsync();
         return monitor;
     }
@@ -54,7 +53,7 @@ public sealed class VaultStatusItemTests
 
         button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
 
-        requested.Should().Equal(VaultAction.KeePassPair);
+        requested.Should().Equal(KeePassActiveVault.Pair);
         window.Close();
     }
 
@@ -90,7 +89,7 @@ public sealed class VaultStatusItemTests
     [AvaloniaFact]
     public void IsHidden_WithNoVault_AndWithNoMonitor()
     {
-        using var none = new VaultStatusMonitor("None", () => "None", null, null, 0, () => DateTimeOffset.Now, action => action());
+        using var none = TestVaults.Monitor(null);
         var (window, item, _, _) = Show(none);
         item.IsVisible.Should().BeFalse();
         window.Close();

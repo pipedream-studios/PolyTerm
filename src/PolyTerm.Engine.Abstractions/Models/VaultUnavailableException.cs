@@ -1,20 +1,21 @@
 namespace PolyTerm.Engine;
 
-/// <summary>Why a vault couldn't supply a connection's credential (issue #490).</summary>
+/// <summary>
+/// Why a vault couldn't supply a connection's credential (issue #490). Each vault throws the ones that fit it, and its
+/// definition in the app says what to do about them (issue #645).
+/// </summary>
 public enum VaultProblem
 {
-    /// <summary>Bitwarden is logged in but locked: the master password unlocks it.</summary>
-    BitwardenLocked,
-    /// <summary>Bitwarden isn't logged in.</summary>
-    BitwardenLoggedOut,
-    /// <summary>PolyTerm hasn't been paired with KeePassRPC.</summary>
-    KeePassNotPaired,
-    /// <summary>KeePassRPC answered but turned down the saved pairing, for example because it was revoked in KeePass.</summary>
-    KeePassPairingRejected,
-    /// <summary>Nothing answered on the KeePassRPC port: KeePass isn't running, or KeePassRPC isn't installed.</summary>
-    KeePassNotRunning,
-    /// <summary>KeePass answered, but has no open database: none is open, or it's locked.</summary>
-    KeePassDatabaseLocked,
+    /// <summary>The vault app, or the database in it, is locked or not open.</summary>
+    Locked,
+    /// <summary>PolyTerm isn't logged in to the vault.</summary>
+    LoggedOut,
+    /// <summary>PolyTerm hasn't been paired with the vault app.</summary>
+    NotPaired,
+    /// <summary>The vault app answered but turned down the saved pairing, for example because it was revoked there.</summary>
+    PairingRejected,
+    /// <summary>Nothing answered: the vault app isn't running, or what PolyTerm talks to in it isn't installed.</summary>
+    NotRunning,
 }
 
 /// <summary>

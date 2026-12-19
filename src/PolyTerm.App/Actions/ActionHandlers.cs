@@ -39,7 +39,7 @@ public sealed record ActionHandlers
     public required Action ToggleCopyOnSelect { get; init; }
     public required Action ToggleKeepEndedTabs { get; init; }
     public required Action VaultSettings { get; init; }
-    public required Action BitwardenLogin { get; init; }
+    public required Action VaultLogIn { get; init; }
     public required Action OpenLogFolder { get; init; }
     public required Action About { get; init; }
     public required Action Exit { get; init; }

@@ -46,7 +46,7 @@ internal sealed class ActionTestHost : IDisposable
         ToggleCopyOnSelect = Note(nameof(ActionHandlers.ToggleCopyOnSelect)),
         ToggleKeepEndedTabs = Note(nameof(ActionHandlers.ToggleKeepEndedTabs)),
         VaultSettings = Note(nameof(ActionHandlers.VaultSettings)),
-        BitwardenLogin = Note(nameof(ActionHandlers.BitwardenLogin)),
+        VaultLogIn = Note(nameof(ActionHandlers.VaultLogIn)),
         OpenLogFolder = Note(nameof(ActionHandlers.OpenLogFolder)),
         About = Note(nameof(ActionHandlers.About)),
         Exit = Note(nameof(ActionHandlers.Exit)),

@@ -51,6 +51,20 @@ public sealed class VaultRegistryTests : IDisposable
         }
     }
 
+    [Fact]
+    public async Task EachVault_Activates_FromTheServicesItRegistered()
+    {
+        foreach (var definition in VaultRegistry.All)
+        {
+            await using var provider = Build(definition.Id);
+
+            using var vault = definition.Activate(provider, new AppSettings { VaultProvider = definition.Id });
+
+            vault.Definition.Should().BeSameAs(definition);
+            vault.Describe(DateTimeOffset.Now).Text.Should().StartWith($"{definition.DisplayName}: ");
+        }
+    }
+
     [Theory]
     [InlineData("None")]
     [InlineData("a-newer-vault")]

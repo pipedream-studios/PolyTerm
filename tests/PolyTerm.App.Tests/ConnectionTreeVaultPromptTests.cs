@@ -101,12 +101,11 @@ public sealed class ConnectionTreeVaultPromptTests
     private static VaultUnavailableException Vault(VaultProblem problem, string message = LockedMessage) => new(problem, message);
 
     [Theory]
-    [InlineData(VaultProblem.BitwardenLocked)]
-    [InlineData(VaultProblem.BitwardenLoggedOut)]
-    [InlineData(VaultProblem.KeePassNotPaired)]
-    [InlineData(VaultProblem.KeePassPairingRejected)]
-    [InlineData(VaultProblem.KeePassNotRunning)]
-    [InlineData(VaultProblem.KeePassDatabaseLocked)]
+    [InlineData(VaultProblem.Locked)]
+    [InlineData(VaultProblem.LoggedOut)]
+    [InlineData(VaultProblem.NotPaired)]
+    [InlineData(VaultProblem.PairingRejected)]
+    [InlineData(VaultProblem.NotRunning)]
     public async Task VaultProblem_IsOffered_AndTheConnectIsTriedAgain(VaultProblem problem)
     {
         var h = new Harness();
@@ -125,7 +124,7 @@ public sealed class ConnectionTreeVaultPromptTests
     public async Task Cancelling_FailsTheConnect_WithTheVaultsError_AsBefore()
     {
         var h = new Harness();
-        h.Attempts.Enqueue(Vault(VaultProblem.BitwardenLocked));
+        h.Attempts.Enqueue(Vault(VaultProblem.Locked));
         h.Answer(fixedIt: false);
 
         await h.ConnectAsync();
@@ -138,8 +137,8 @@ public sealed class ConnectionTreeVaultPromptTests
     public async Task SameProblemAgain_IsNotOfferedTwice_AndFailsTheConnect()
     {
         var h = new Harness();
-        h.Attempts.Enqueue(Vault(VaultProblem.BitwardenLocked));
-        h.Attempts.Enqueue(Vault(VaultProblem.BitwardenLocked));
+        h.Attempts.Enqueue(Vault(VaultProblem.Locked));
+        h.Attempts.Enqueue(Vault(VaultProblem.Locked));
         h.Answer(fixedIt: true);
 
         await h.ConnectAsync();
@@ -154,14 +153,14 @@ public sealed class ConnectionTreeVaultPromptTests
     {
         // KeePass started, but its database is still locked.
         var h = new Harness();
-        h.Attempts.Enqueue(Vault(VaultProblem.KeePassNotRunning, "not running"));
-        h.Attempts.Enqueue(Vault(VaultProblem.KeePassDatabaseLocked, "locked"));
+        h.Attempts.Enqueue(Vault(VaultProblem.NotRunning, "not running"));
+        h.Attempts.Enqueue(Vault(VaultProblem.Locked, "locked"));
         h.Answer(fixedIt: true);
         h.Answer(fixedIt: true);
 
         await h.ConnectAsync();
 
-        h.Prompts.Select(p => p.Problem).Should().Equal(VaultProblem.KeePassNotRunning, VaultProblem.KeePassDatabaseLocked);
+        h.Prompts.Select(p => p.Problem).Should().Equal(VaultProblem.NotRunning, VaultProblem.Locked);
         h.ConnectCalls.Should().Be(3);
         h.Errors.Should().BeEmpty();
     }
@@ -170,7 +169,7 @@ public sealed class ConnectionTreeVaultPromptTests
     public async Task WithoutAPrompt_TheVaultsErrorShows_AsBefore()
     {
         var h = new Harness(withPrompt: false);
-        h.Attempts.Enqueue(Vault(VaultProblem.BitwardenLocked));
+        h.Attempts.Enqueue(Vault(VaultProblem.Locked));
 
         await h.ConnectAsync();
 
@@ -196,8 +195,8 @@ public sealed class ConnectionTreeVaultPromptTests
         // When the first dialog closes, the first connect retries on the test's thread while the second, let in by the
         // queue, offers its dialog on a pool thread. They overlap, so "nothing is connecting" can't hold (issue #521).
         var h = new Harness { NothingConnectingAtPrompt = false };
-        h.Attempts.Enqueue(Vault(VaultProblem.BitwardenLocked));
-        h.Attempts.Enqueue(Vault(VaultProblem.BitwardenLocked));
+        h.Attempts.Enqueue(Vault(VaultProblem.Locked));
+        h.Attempts.Enqueue(Vault(VaultProblem.Locked));
         var firstDialog = new TaskCompletionSource<bool>();
         h.Answers.Enqueue(() => firstDialog.Task);
         h.Answer(fixedIt: true); // The second prompt: the vault was unlocked by the first.
@@ -215,12 +214,12 @@ public sealed class ConnectionTreeVaultPromptTests
     }
 
     [AvaloniaTheory]
-    [InlineData("bitwarden", VaultProblem.BitwardenLocked)]
-    [InlineData("bitwarden", VaultProblem.BitwardenLoggedOut)]
-    [InlineData("keepass", VaultProblem.KeePassDatabaseLocked)]
-    [InlineData("keepass", VaultProblem.KeePassNotRunning)]
-    [InlineData("keepass", VaultProblem.KeePassNotPaired)]
-    [InlineData("keepass", VaultProblem.KeePassPairingRejected)]
+    [InlineData("bitwarden", VaultProblem.Locked)]
+    [InlineData("bitwarden", VaultProblem.LoggedOut)]
+    [InlineData("keepass", VaultProblem.Locked)]
+    [InlineData("keepass", VaultProblem.NotRunning)]
+    [InlineData("keepass", VaultProblem.NotPaired)]
+    [InlineData("keepass", VaultProblem.PairingRejected)]
     public async Task InheritedVaultCredential_TriggersFixVault_AndRetriesWithResolvedValues(string providerId, VaultProblem problem)
     {
         using var app = new InheritedVaultApp(providerId, problem);
@@ -271,7 +270,7 @@ public sealed class ConnectionTreeVaultPromptTests
     [AvaloniaFact]
     public async Task InheritedVaultCredential_WhenFixVaultCancelled_FailsWithVaultError()
     {
-        using var app = new InheritedVaultApp("bitwarden", VaultProblem.BitwardenLocked);
+        using var app = new InheritedVaultApp("bitwarden", VaultProblem.Locked);
         var folder = await app.Store.SaveAsync(new ConnectionProfile
         {
             Name       = "Prod",
@@ -298,7 +297,7 @@ public sealed class ConnectionTreeVaultPromptTests
 
         await app.ConnectNodeAsync(child.Id);
 
-        offered.Should().Equal(VaultProblem.BitwardenLocked);
+        offered.Should().Equal(VaultProblem.Locked);
         errors.Should().Equal(LockedMessage);
         app.Connected.Should().BeEmpty();
     }
@@ -306,7 +305,7 @@ public sealed class ConnectionTreeVaultPromptTests
     [AvaloniaFact]
     public async Task FolderVaultCredential_WithoutCredentialInheritanceFlag_DoesNotTriggerFixVault()
     {
-        using var app = new InheritedVaultApp("bitwarden", VaultProblem.BitwardenLocked);
+        using var app = new InheritedVaultApp("bitwarden", VaultProblem.Locked);
         var folder = await app.Store.SaveAsync(new ConnectionProfile
         {
             Name       = "Prod",

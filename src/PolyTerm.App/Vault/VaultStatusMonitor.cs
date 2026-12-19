@@ -1,31 +1,27 @@
 using CommunityToolkit.Mvvm.ComponentModel;
 using Microsoft.Extensions.Logging;
-using PolyTerm.Engine.Credentials;
 
 namespace PolyTerm.App.Vault;
 
 /// <summary>
-/// Keeps the status bar's vault item up to date (issue #487). Bitwarden's state is in memory, so it's read whenever
-/// it changes. KeePass needs a KeePassRPC connection, so it's checked at start-up, after any vault action, after a
-/// connection fails, and when the window gains focus, at most once every <see cref="FocusCheckInterval"/>. There's
-/// no background timer (decided 2026-12-03).
+/// Keeps the status bar's vault item up to date (issue #487), for whichever vault this run uses. It reads the vault
+/// whenever it says it changed. A vault that has to be asked (<see cref="ActiveVault.CheckAsync"/>) is checked at
+/// start-up, after any vault action, after a connection fails, and when the window gains focus, at most once every
+/// <see cref="FocusCheckInterval"/>. There's no background timer (decided 2026-12-03).
 ///
-/// It also says in the status bar when the vault changes without the user doing it (issue #488): how Bitwarden's
-/// start-up auto-unlock went, and each KeePass change that a focus or failed-connection check finds. The first check,
-/// and checks after the user's own actions (<see cref="RefreshAsync"/>), only set what later checks compare with.
+/// It also says in the status bar when the vault changes without the user doing it (issue #488): how its start-up
+/// went, and each change that a focus or failed-connection check finds. The first check, and checks after the user's
+/// own actions (<see cref="RefreshAsync"/>), only set what later checks compare with.
 ///
 /// Call everything on the UI thread; <see cref="Status"/> changes there too.
 /// </summary>
 public sealed partial class VaultStatusMonitor : ObservableObject, IVaultStatusSource, IDisposable
 {
-    /// <summary>The least time between two KeePass checks started by the window gaining focus.</summary>
+    /// <summary>The least time between two checks started by the window gaining focus.</summary>
     public static readonly TimeSpan FocusCheckInterval = TimeSpan.FromSeconds(30);
 
-    private readonly string _activeProvider;
+    private readonly ActiveVault? _vault;
     private readonly Func<string> _savedProvider;
-    private readonly BitwardenApiClient? _bitwarden;
-    private readonly Func<CancellationToken, Task<KeePassStatus>>? _checkKeePass;
-    private readonly int _keePassPort;
     private readonly Func<DateTimeOffset> _now;
     private readonly Action<Action> _post;
     private readonly ILogger? _logger;
@@ -34,41 +30,29 @@ public sealed partial class VaultStatusMonitor : ObservableObject, IVaultStatusS
     private Action<string>? _showNotice;
     private readonly List<string> _pendingNotices = [];
 
-    private KeePassStatus? _keePass;
-    private DateTimeOffset? _checkedAt;
-    private DateTimeOffset? _lastKeePassCheckStarted;
-    private Task? _keePassCheck;
-    private Task? _bitwardenCheck;
+    private DateTimeOffset? _lastCheckStarted;
+    private Task? _check;
+    private Task? _verification;
 
-    /// <param name="activeProvider">The ID of the vault this run uses, or <see cref="VaultRegistry.NoneId"/>.</param>
+    /// <param name="vault">The vault this run uses, or null for none. The monitor disposes it.</param>
     /// <param name="savedProvider">Reads the provider in settings now, to tell when a restart is pending.</param>
-    /// <param name="bitwarden">Bitwarden's client, when it's the active provider.</param>
-    /// <param name="checkKeePass">Checks KeePass, when it's the active provider.</param>
-    /// <param name="keePassPort">The KeePassRPC port this run uses.</param>
     /// <param name="now">The clock.</param>
-    /// <param name="post">Runs an action on the UI thread; Bitwarden can change on a pool thread.</param>
-    /// <param name="logger">Logs each notice and how auto-unlock went.</param>
-    public VaultStatusMonitor(
-        string activeProvider,
+    /// <param name="post">Runs an action on the UI thread; a vault can change on a pool thread.</param>
+    /// <param name="logger">Logs each notice.</param>
+    internal VaultStatusMonitor(
+        ActiveVault? vault,
         Func<string> savedProvider,
-        BitwardenApiClient? bitwarden,
-        Func<CancellationToken, Task<KeePassStatus>>? checkKeePass,
-        int keePassPort,
         Func<DateTimeOffset> now,
         Action<Action> post,
         ILogger? logger = null)
     {
-        _logger = logger;
-        _activeProvider = activeProvider;
+        _vault = vault;
         _savedProvider = savedProvider;
-        var activeId = VaultRegistry.Find(activeProvider)?.Id;
-        _bitwarden = activeId == BitwardenVault.VaultId ? bitwarden : null;
-        _checkKeePass = activeId == KeePassVault.VaultId ? checkKeePass : null;
-        _keePassPort = keePassPort;
         _now = now;
         _post = post;
+        _logger = logger;
 
-        if (_bitwarden is not null) _bitwarden.StatusChanged += OnBitwardenStatusChanged;
+        if (_vault is not null) _vault.Changed += OnVaultChanged;
         Update();
     }
 
@@ -85,18 +69,15 @@ public sealed partial class VaultStatusMonitor : ObservableObject, IVaultStatusS
     [ObservableProperty]
     private VaultStatus? _providerStatus;
 
-    /// <summary>The <c>ProviderId</c> of the vault this run uses ("bitwarden" or "keepass"), or null for none.</summary>
-    public string? ProviderId => VaultStatusDescriber.ProviderIdFor(_activeProvider);
+    /// <summary>The <c>ProviderId</c> of the vault this run uses, or null for none.</summary>
+    public string? ProviderId => _vault?.Definition.Id;
 
-    /// <summary>The Bitwarden client, when Bitwarden is the active provider; the vault item's actions use it.</summary>
-    public BitwardenApiClient? Bitwarden => _bitwarden;
-
-    /// <summary>The KeePassRPC port this run uses.</summary>
-    public int KeePassPort => _keePassPort;
+    /// <summary>The vault this run uses, for its actions; null for none.</summary>
+    internal ActiveVault? Active => _vault;
 
     /// <summary>
     /// Shows the monitor's notices through <paramref name="show"/> (the status bar's), starting with any raised
-    /// before it was attached: auto-unlock can finish before the window exists. UI thread only.
+    /// before it was attached: the vault's start-up can finish before the window exists. UI thread only.
     /// </summary>
     public void AttachNotices(Action<string> show)
     {
@@ -106,22 +87,22 @@ public sealed partial class VaultStatusMonitor : ObservableObject, IVaultStatusS
     }
 
     /// <summary>
-    /// Says how Bitwarden's start-up auto-unlock went, once <paramref name="attempt"/> finishes (issue #488): a
-    /// notice when it unlocked or failed, none when there was nothing to try. Never throws.
+    /// Runs the vault's start-up, such as Bitwarden's auto-unlock, and says how it went (issue #488). Call once, as
+    /// PolyTerm starts. Never throws.
     /// </summary>
-    public async Task ReportAutoUnlockAsync(Task<BitwardenAutoUnlockResult> attempt)
+    public async Task ReportStartUpAsync()
     {
+        if (_vault is null) return;
+
         string? notice;
         try
         {
-            var result = await attempt.ConfigureAwait(false);
-            _logger?.LogInformation("Bitwarden auto-unlock at start-up: {Result}.", result);
-            notice = VaultStatusDescriber.AutoUnlockNotice(result);
+            notice = await _vault.StartUpAsync().ConfigureAwait(false);
         }
         catch (Exception ex)
         {
-            _logger?.LogWarning(ex, "Bitwarden auto-unlock at start-up failed.");
-            notice = $"Bitwarden couldn't unlock automatically: {ex.Message}";
+            _logger?.LogWarning(ex, "{Vault}'s start-up failed.", _vault.Definition.DisplayName);
+            notice = $"{_vault.Definition.DisplayName}: {ex.Message}";
         }
 
         if (notice is null) return;
@@ -132,40 +113,40 @@ public sealed partial class VaultStatusMonitor : ObservableObject, IVaultStatusS
         });
     }
 
-    /// <summary>Checks KeePass for the first time. Call once the window is up. What it finds gets no notice.</summary>
-    public Task StartAsync() => CheckKeePassAsync(announce: false);
+    /// <summary>Checks the vault for the first time. Call once the window is up. What it finds gets no notice.</summary>
+    public Task StartAsync() => CheckAsync(announce: false);
 
     /// <summary>
-    /// Reads everything again, checking KeePass now and (when <paramref name="verifyBitwarden"/> is true,
-    /// issue #500) verifying an unlocked Bitwarden session against the server: for Refresh Status and after
-    /// a vault action. The user did this, so what it finds gets no notice. A check already running is let
-    /// finish first, so the result is read after the action.
+    /// Reads everything again, checking the vault now and (when <paramref name="verify"/> is true, issue #500)
+    /// asking it whether what's known still holds: for Refresh Status and after a vault action. The user did this, so
+    /// what it finds gets no notice. A check already running is let finish first, so the result is read after the
+    /// action.
     /// </summary>
-    public async Task RefreshAsync(bool verifyBitwarden = true)
+    public async Task RefreshAsync(bool verify = true)
     {
         Update();
-        if (verifyBitwarden && _bitwarden is not null && _bitwarden.CheckStatus() == BitwardenAuthStatus.Unlocked)
+        if (verify)
         {
-            if (_bitwardenCheck is { IsCompleted: false } runningBw) await runningBw.ConfigureAwait(true);
-            await VerifyBitwardenAsync().ConfigureAwait(true);
+            if (_verification is { IsCompleted: false } verifying) await verifying.ConfigureAwait(true);
+            await VerifyAsync().ConfigureAwait(true);
         }
-        if (_keePassCheck is { IsCompleted: false } running) await running.ConfigureAwait(true);
-        await CheckKeePassAsync(announce: false).ConfigureAwait(true);
+        if (_check is { IsCompleted: false } running) await running.ConfigureAwait(true);
+        await CheckAsync(announce: false).ConfigureAwait(true);
     }
 
-    private Task VerifyBitwardenAsync()
+    private Task VerifyAsync()
     {
-        if (_bitwarden is null || _disposed.IsCancellationRequested) return Task.CompletedTask;
-        if (_bitwardenCheck is { IsCompleted: false } running) return running;
+        if (_vault is null || _disposed.IsCancellationRequested) return Task.CompletedTask;
+        if (_verification is { IsCompleted: false } running) return running;
 
-        return _bitwardenCheck = RunBitwardenVerifyAsync(_bitwarden);
+        return _verification = RunVerifyAsync(_vault);
     }
 
-    private async Task RunBitwardenVerifyAsync(BitwardenApiClient bitwarden)
+    private async Task RunVerifyAsync(ActiveVault vault)
     {
         try
         {
-            await bitwarden.VerifySessionAsync(_disposed.Token).ConfigureAwait(true);
+            await vault.VerifyAsync(_disposed.Token).ConfigureAwait(true);
         }
         catch (OperationCanceledException) when (_disposed.IsCancellationRequested)
         {
@@ -173,7 +154,7 @@ public sealed partial class VaultStatusMonitor : ObservableObject, IVaultStatusS
         }
         catch (Exception ex)
         {
-            _logger?.LogDebug(ex, "Bitwarden session verification failed.");
+            _logger?.LogDebug(ex, "{Vault} verification failed.", vault.Definition.DisplayName);
         }
 
         _post(() =>
@@ -183,37 +164,38 @@ public sealed partial class VaultStatusMonitor : ObservableObject, IVaultStatusS
         });
     }
 
-    /// <summary>The window gained focus: checks KeePass, unless a check started less than <see cref="FocusCheckInterval"/> ago.</summary>
+    /// <summary>The window gained focus: checks the vault, unless a check started less than <see cref="FocusCheckInterval"/> ago.</summary>
     public Task OnWindowActivatedAsync()
     {
         Update(); // A restart can have become pending, or stopped being, in a dialog.
-        if (_lastKeePassCheckStarted is { } last && _now() - last < FocusCheckInterval) return Task.CompletedTask;
-        return CheckKeePassAsync(announce: true);
+        if (_lastCheckStarted is { } last && _now() - last < FocusCheckInterval) return Task.CompletedTask;
+        return CheckAsync(announce: true);
     }
 
-    /// <summary>A connection failed. It may have needed KeePass, so KeePass is checked now.</summary>
-    public Task OnConnectionFailedAsync() => CheckKeePassAsync(announce: true);
+    /// <summary>A connection failed. It may have needed the vault, so the vault is checked now.</summary>
+    public Task OnConnectionFailedAsync() => CheckAsync(announce: true);
 
     /// <summary>
-    /// Checks KeePass, unless KeePass isn't the active provider. A check already running is awaited instead of
-    /// starting another. Never throws: a failed check reads as "not running".
+    /// Checks the vault, if it's one that has to be asked. A check already running is awaited instead of starting
+    /// another. Never throws.
     /// </summary>
     /// <param name="announce">Show a notice if the state differs from the last check's (issue #488).</param>
-    private Task CheckKeePassAsync(bool announce)
+    private Task CheckAsync(bool announce)
     {
-        if (_checkKeePass is null || _disposed.IsCancellationRequested) return Task.CompletedTask;
-        if (_keePassCheck is { IsCompleted: false } running) return running;
+        if (_vault is null || _disposed.IsCancellationRequested) return Task.CompletedTask;
+        if (_check is { IsCompleted: false } running) return running;
 
-        _lastKeePassCheckStarted = _now();
-        return _keePassCheck = RunKeePassCheckAsync(_checkKeePass, announce);
+        _lastCheckStarted = _now();
+        return _check = RunCheckAsync(_vault, announce);
     }
 
-    private async Task RunKeePassCheckAsync(Func<CancellationToken, Task<KeePassStatus>> check, bool announce)
+    private async Task RunCheckAsync(ActiveVault vault, bool announce)
     {
-        KeePassStatus result;
+        VaultCheckResult found;
         try
         {
-            result = await check(_disposed.Token).ConfigureAwait(true);
+            if (vault.CheckAsync(_disposed.Token) is not { } check) return;
+            found = await check.ConfigureAwait(true);
         }
         catch (OperationCanceledException) when (_disposed.IsCancellationRequested)
         {
@@ -221,19 +203,16 @@ public sealed partial class VaultStatusMonitor : ObservableObject, IVaultStatusS
         }
         catch (Exception ex)
         {
-            result = new KeePassStatus(KeePassConnectionState.NotRunning, _keePassPort, Error: ex.Message);
+            _logger?.LogWarning(ex, "{Vault} check failed.", vault.Definition.DisplayName);
+            return;
         }
 
         _post(() =>
         {
             if (_disposed.IsCancellationRequested) return;
-            var before = _keePass;
-            _keePass = result;
-            _checkedAt = _now();
+            var notice = found(_now());
             Update();
-            if (announce && before is not null
-                && VaultStatusDescriber.KeePassChangeNotice(before.State, result.State) is { } notice)
-                ShowNotice(notice);
+            if (announce && notice is not null) ShowNotice(notice);
         });
     }
 
@@ -245,7 +224,7 @@ public sealed partial class VaultStatusMonitor : ObservableObject, IVaultStatusS
         else _pendingNotices.Add(notice);
     }
 
-    private void OnBitwardenStatusChanged(object? sender, EventArgs e) => _post(() =>
+    private void OnVaultChanged(object? sender, EventArgs e) => _post(() =>
     {
         if (_disposed.IsCancellationRequested) return;
         Update();
@@ -254,25 +233,23 @@ public sealed partial class VaultStatusMonitor : ObservableObject, IVaultStatusS
     /// <summary>Describes the vault again from what's known now.</summary>
     public void Update()
     {
-        if (_bitwarden is not null) _checkedAt = _now(); // read from memory, so always current
-        var input = new VaultStatusInput(
-            _activeProvider,
-            _savedProvider(),
-            _bitwarden?.CheckStatus(),
-            _bitwarden?.AccountEmail,
-            _bitwarden?.BaseUrl,
-            _keePass,
-            _keePassPort,
-            _checkedAt);
-        Status = VaultStatusDescriber.Describe(input);
-        ProviderStatus = VaultStatusDescriber.Describe(input with { SavedProvider = _activeProvider });
+        var own = _vault?.Describe(_now());
+        var saved = VaultRegistry.Find(_savedProvider());
+        Status = saved?.Id == ProviderId
+            ? own
+            : VaultStatusDescriber.PendingRestart(_vault?.Definition.DisplayName, saved?.DisplayName);
+        ProviderStatus = own;
     }
 
     public void Dispose()
     {
         if (_disposed.IsCancellationRequested) return;
         _disposed.Cancel();
-        if (_bitwarden is not null) _bitwarden.StatusChanged -= OnBitwardenStatusChanged;
+        if (_vault is not null)
+        {
+            _vault.Changed -= OnVaultChanged;
+            _vault.Dispose();
+        }
         _disposed.Dispose();
     }
 }

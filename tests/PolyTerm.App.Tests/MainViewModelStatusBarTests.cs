@@ -79,9 +79,11 @@ public sealed class MainViewModelStatusBarTests
     [AvaloniaFact]
     public async Task VaultNotice_RaisedBeforeTheWindow_ShowsInTheStatusBar()
     {
-        using var vault = new Vault.VaultStatusMonitor("Bitwarden", () => "Bitwarden", null, null, 0,
-            () => DateTimeOffset.Now, action => action());
-        await vault.ReportAutoUnlockAsync(Task.FromResult(PolyTerm.Engine.Credentials.BitwardenAutoUnlockResult.Unlocked));
+        using var vault = TestVaults.Monitor(new FakeActiveVault
+        {
+            StartUp = () => Task.FromResult<string?>("Bitwarden unlocked automatically"),
+        });
+        await vault.ReportStartUpAsync();
 
         var vm = MakeViewModel(vault);
 

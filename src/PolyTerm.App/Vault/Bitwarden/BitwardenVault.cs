@@ -1,5 +1,6 @@
 using System.Runtime.InteropServices;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
 using PolyTerm.Engine;
 using PolyTerm.Engine.Credentials;
 
@@ -55,4 +56,10 @@ internal sealed class BitwardenVault : VaultDefinition
             BaseUrl = settings.Get(BaseUrl),
             DeviceIdentifier = settings.Get(DeviceId),
         });
+
+    public override ActiveVault Activate(IServiceProvider services, AppSettings settings) =>
+        new BitwardenActiveVault(
+            services.GetRequiredService<BitwardenApiClient>(),
+            () => settings.Get(LastEmail),
+            services.GetRequiredService<ILogger<BitwardenActiveVault>>());
 }

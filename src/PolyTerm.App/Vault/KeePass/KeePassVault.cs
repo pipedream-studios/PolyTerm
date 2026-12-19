@@ -1,7 +1,9 @@
 using System.Runtime.InteropServices;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
 using PolyTerm.Engine;
 using PolyTerm.Engine.Credentials;
+using PolyTerm.Engine.Storage;
 
 namespace PolyTerm.App.Vault;
 
@@ -47,4 +49,13 @@ internal sealed class KeePassVault : VaultDefinition
 
     public override void AddProvider(IServiceCollection services, AppSettings settings) =>
         services.AddPolyTermKeePass(new KeePassProviderOptions { KeePassRpcPort = settings.Get(Port) });
+
+    public override ActiveVault Activate(IServiceProvider services, AppSettings settings)
+    {
+        var port = settings.Get(Port);
+        var checker = services.GetRequiredService<KeePassStatusChecker>();
+        return new KeePassActiveVault(port, ct => checker.CheckAsync(port, ct),
+            services.GetRequiredService<KeePassPairingStore>(),
+            services.GetRequiredService<ILogger<KeePassRpcClient>>());
+    }
 }

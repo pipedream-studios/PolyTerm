@@ -128,7 +128,7 @@ public sealed class ActionRegistryTests : IDisposable
     [InlineData("action.terminal.copyOnSelect", "ToggleCopyOnSelect")]
     [InlineData("action.session.keepEndedTabs", "ToggleKeepEndedTabs")]
     [InlineData("action.vault.settings", "VaultSettings")]
-    [InlineData("action.vault.bitwardenLogin", "BitwardenLogin")]
+    [InlineData("action.vault.bitwardenLogin", "VaultLogIn")]
     [InlineData("action.help.logFolder", "OpenLogFolder")]
     [InlineData("action.help.about", "About")]
     [InlineData("action.app.exit", "Exit")]
@@ -446,12 +446,14 @@ public sealed class ActionRegistryTests : IDisposable
         _registry.SetCopyOnSelect(false);
         copy.IsChecked.Should().BeFalse();
 
-        var bitwarden = Action("action.vault.bitwardenLogin");
-        bitwarden.IsVisible.Should().BeFalse();
-        _registry.SetBitwardenLoginAvailable(true);
-        bitwarden.IsVisible.Should().BeTrue();
-        _registry.SetBitwardenLoginAvailable(false);
-        bitwarden.IsVisible.Should().BeFalse();
+        var logIn = Action("action.vault.bitwardenLogin");
+        logIn.IsVisible.Should().BeFalse();
+        _registry.SetVaultLogIn("Bitwarden");
+        logIn.IsVisible.Should().BeTrue();
+        logIn.MenuText.Should().Be("_Bitwarden Login…");
+        logIn.ToolTip.Should().Be("Bitwarden Login…");
+        _registry.SetVaultLogIn(null);
+        logIn.IsVisible.Should().BeFalse();
     }
 
     [Fact]

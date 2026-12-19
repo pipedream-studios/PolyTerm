@@ -57,7 +57,7 @@ public sealed partial class ConnectionTreeViewModel : ViewModelBase
 
     /// <summary>
     /// Offers to fix the vault after a connect the user started from the tree couldn't get its credential from it
-    /// (issue #490): unlock or log in to Bitwarden, pair KeePass, or start and unlock KeePass. True means the vault
+    /// (issue #490), in whatever way the vault does that: unlock, log in, pair, or start the app. True means the vault
     /// should work now, so the connect is tried again; false means the user cancelled. It should answer true without
     /// asking if the vault was fixed meanwhile, for example by another connect's prompt. Set by
     /// <see cref="Views.MainWindow"/>. Only the tree asks, as with <see cref="AskForLogin"/>.

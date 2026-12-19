@@ -38,4 +38,10 @@ internal abstract class VaultDefinition
 
     /// <summary>Registers its <see cref="Engine.ICredentialProvider"/>, made from its settings. Only called for the chosen vault.</summary>
     public abstract void AddProvider(IServiceCollection services, AppSettings settings);
+
+    /// <summary>
+    /// Makes the live part: its status, notices, actions and unlock at connect (issue #645). Only called for the
+    /// chosen vault, with the services its <see cref="AddServices"/> and <see cref="AddProvider"/> registered.
+    /// </summary>
+    public abstract ActiveVault Activate(IServiceProvider services, AppSettings settings);
 }

@@ -347,7 +347,7 @@ public sealed class KeePassProviderResolveTests : IDisposable
     {
         var ex = await ResolveFailsAsync(KeePassStatusCheckerTests.FreeTcpPort());
 
-        ex.Problem.Should().Be(VaultProblem.KeePassNotPaired);
+        ex.Problem.Should().Be(VaultProblem.NotPaired);
         ex.Message.Should().Be("KeePass is not paired — pair with KeePass in Vault Settings first.", "the message is unchanged");
     }
 
@@ -359,7 +359,7 @@ public sealed class KeePassProviderResolveTests : IDisposable
 
         var ex = await ResolveFailsAsync(port);
 
-        ex.Problem.Should().Be(VaultProblem.KeePassNotRunning);
+        ex.Problem.Should().Be(VaultProblem.NotRunning);
         ex.Message.Should().Contain($"port {port}");
         ex.InnerException.Should().NotBeNull("the socket error is kept for the log");
     }
@@ -371,7 +371,7 @@ public sealed class KeePassProviderResolveTests : IDisposable
         await KeePassStatusCheckerTests.PairAsync(_store, server.Port);
         await _store.SaveAsync(new KeePassPairingRecord("PolyTerm", new string('a', 64), DateTimeOffset.UtcNow), TestContext.Current.CancellationToken);
 
-        (await ResolveFailsAsync(server.Port)).Problem.Should().Be(VaultProblem.KeePassPairingRejected);
+        (await ResolveFailsAsync(server.Port)).Problem.Should().Be(VaultProblem.PairingRejected);
     }
 
     [Fact]
@@ -381,7 +381,7 @@ public sealed class KeePassProviderResolveTests : IDisposable
         server.Entries.Add(("entry-1", "Server", "alice", "not-a-real-password"));
         await KeePassStatusCheckerTests.PairAsync(_store, server.Port);
 
-        (await ResolveFailsAsync(server.Port)).Problem.Should().Be(VaultProblem.KeePassDatabaseLocked);
+        (await ResolveFailsAsync(server.Port)).Problem.Should().Be(VaultProblem.Locked);
     }
 
     [Fact]
