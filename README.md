@@ -77,7 +77,7 @@ Every package ships the server in an `mcp/` folder next to the app:
 |---|---|---|
 | Windows | MSI | `C:\Program Files\PolyTerm\mcp\polyterm-mcp.exe` |
 | Windows | Portable zip | `<unzip dir>\mcp\polyterm-mcp.exe` |
-| Linux | Tarball | `<extract dir>/mcp/polyterm-mcp` |
+| Linux | Tarball | `<extract dir>/mcp/polyterm-mcp` (or `~/.local/bin/polyterm-mcp` / `/usr/local/bin/polyterm-mcp` after `install.sh`) |
 | macOS | `.dmg` | `/Applications/PolyTerm.app/Contents/MacOS/mcp/polyterm-mcp` |
 | macOS | Tarball | `<extract dir>/mcp/polyterm-mcp` |
 
@@ -86,8 +86,8 @@ For Claude Code, register that path:
 ```bash
 # Windows
 claude mcp add polyterm -- "C:\Program Files\PolyTerm\mcp\polyterm-mcp.exe"
-# Linux (example: tarball extracted to ~/.local/share/PolyTerm)
-claude mcp add polyterm -- ~/.local/share/PolyTerm/mcp/polyterm-mcp
+# Linux (after running install.sh; or <extract dir>/mcp/polyterm-mcp if run portably)
+claude mcp add polyterm -- ~/.local/bin/polyterm-mcp
 # macOS
 claude mcp add polyterm -- /Applications/PolyTerm.app/Contents/MacOS/mcp/polyterm-mcp
 ```
@@ -126,7 +126,7 @@ everywhere.
 | Platform | Status |
 |---|---|
 | Windows (x64) | Full support. MSI and portable zip. |
-| Linux (x64) | Desktop app, CLI, and MCP server, shipped as a portable tarball. No `.deb`/`.rpm`/AppImage yet. |
+| Linux (x64) | Desktop app, CLI, and MCP server, shipped as a portable tarball with `install.sh` (and an AUR `PKGBUILD` under `packaging/linux/aur/`). No `.deb`/`.rpm`/AppImage yet. |
 | macOS (Intel, Apple Silicon) | In progress. Builds and runs, shipped as `.dmg` and tarball, ad-hoc signed (not notarized). CI tests on Intel only. |
 
 Everything except the Windows-only UI-automation tests targets plain `net10.0` and builds
@@ -139,6 +139,33 @@ RDP uses a small native FreeRDP shim (`native/PolyTerm-rdp-shim`), built with CM
 it links the system FreeRDP 3 (`apt install freerdp3-dev`). On Windows and macOS FreeRDP comes from
 vcpkg; on macOS, `packaging/macos/build-native-shims.sh` builds it together with the PTY shim that
 local-shell resize needs, both as universal binaries.
+
+### Installing on Linux
+
+Extract the Linux release tarball into a private temporary directory and run the bundled `install.sh`:
+
+```bash
+TMP_DIR="$(mktemp -d)"
+tar -xzf PolyTerm-<version>-linux-x64.tar.gz -C "$TMP_DIR"
+"$TMP_DIR/install.sh"                 # per-user: ~/.local/opt/polyterm, ~/.local/bin, ~/.local/share
+# or system-wide (/opt/polyterm, /usr/local/bin, /usr/local/share):
+# sudo "$TMP_DIR/install.sh" --system
+rm -rf "$TMP_DIR"
+```
+
+This symlinks `polyterm` (CLI), `polyterm-gui` (desktop app), and `polyterm-mcp` (MCP server) into
+your `bin` directory and installs a `.desktop` entry and hicolor icons. To uninstall without touching
+your settings in `~/.config/PolyTerm`:
+
+```bash
+~/.local/opt/polyterm/install.sh --uninstall
+# or for a --system install:
+sudo /opt/polyterm/install.sh --system --uninstall
+```
+
+When building from source, `./packaging/linux/build-portable-tarball.sh --install` (with optional
+`--system`) builds and installs in one step, and `--uninstall` removes it. For Arch-based distros,
+see [`packaging/linux/aur/README.md`](packaging/linux/aur/README.md).
 
 ### Saving passwords on Linux
 

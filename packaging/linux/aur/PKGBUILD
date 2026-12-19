@@ -1,0 +1,86 @@
+# Maintainer: PolyTerm Contributors <https://github.com/pipedream-studios/PolyTerm>
+#
+# AUR package definition for polyterm-bin (installs from the official GitHub Release
+# Linux portable tarball). See packaging/linux/aur/README.md for how to update, verify,
+# and submit this to the AUR once the next release after v1.3.0 is tagged.
+#
+# Targets the next release whose Linux tarball includes share/applications/polyterm.desktop
+# and share/icons/hicolor/. pkgver and sha256sums below are placeholders until that release
+# is published.
+
+pkgname=polyterm-bin
+pkgver=1.4.0
+pkgrel=1
+pkgdesc='Cross-protocol remote connections manager (SSH, RDP, VNC, Telnet, Serial, HTTP/S) with MCP server'
+arch=('x86_64')
+url='https://github.com/pipedream-studios/PolyTerm'
+license=('GPL-2.0-or-later' 'ISC' 'MIT' 'BSD-3-Clause' 'IJG' 'OFL-1.1' 'Bitstream-Vera')
+depends=(
+  'fontconfig'
+  'gcc-libs'
+  'glibc'
+  'hicolor-icon-theme'
+  'icu'
+  'libice'
+  'libsm'
+  'libx11'
+  'openssl'
+  'zlib'
+)
+optdepends=(
+  'freerdp: RDP protocol support (libfreerdp-client3 and libwinpr3)'
+  'libsecret: OS keyring password storage and Bitwarden device trust (secret-tool)'
+  'gnome-keyring: Secret Service keyring daemon for saved passwords'
+  'xdg-utils: open URLs and log folders in default applications'
+)
+provides=('polyterm')
+conflicts=('polyterm')
+# Self-contained .NET binaries break if makepkg strips them.
+options=('!strip' '!debug')
+source=("PolyTerm-${pkgver}-linux-x64.tar.gz::${url}/releases/download/v${pkgver}/PolyTerm-${pkgver}-linux-x64.tar.gz")
+# The portable tarball extracts flat (no top-level directory); extract directly into $pkgdir/opt/polyterm.
+noextract=("PolyTerm-${pkgver}-linux-x64.tar.gz")
+sha256sums=('REPLACE_WITH_REAL_SHA256_AFTER_RELEASE')
+
+package() {
+  install -dm755 "${pkgdir}/opt/polyterm"
+  # --no-same-owner ensures files are owned by root rather than the CI runner's uid/gid.
+  bsdtar --no-same-owner -xf "${srcdir}/PolyTerm-${pkgver}-linux-x64.tar.gz" -C "${pkgdir}/opt/polyterm"
+
+  # Desktop entry pointing explicitly at /usr/bin/polyterm-gui.
+  install -dm755 "${pkgdir}/usr/share/applications"
+  sed 's|^Exec=.*|Exec=/usr/bin/polyterm-gui|' \
+    "${pkgdir}/opt/polyterm/share/applications/polyterm.desktop" \
+    > "${pkgdir}/usr/share/applications/polyterm.desktop"
+  chmod 644 "${pkgdir}/usr/share/applications/polyterm.desktop"
+
+  # Hicolor PNG icons extracted from app.ico at tarball build time.
+  local icon size
+  for icon in "${pkgdir}/opt/polyterm/share/icons/hicolor/"*/apps/polyterm.png; do
+    size="$(basename "$(dirname "$(dirname "$icon")")")"
+    install -Dm644 "$icon" "${pkgdir}/usr/share/icons/hicolor/${size}/apps/polyterm.png"
+  done
+
+  # Third-party licence notices shipped with the app (including licenses/fonts/).
+  install -dm755 "${pkgdir}/usr/share/licenses/${pkgname}"
+  cp -r "${pkgdir}/opt/polyterm/licenses/." "${pkgdir}/usr/share/licenses/${pkgname}/"
+  find "${pkgdir}/usr/share/licenses/${pkgname}" -type d -exec chmod 755 {} +
+  find "${pkgdir}/usr/share/licenses/${pkgname}" -type f -exec chmod 644 {} +
+
+  # pacman owns /opt/polyterm; remove the standalone tarball installer, manifest, and staged share/.
+  rm -rf \
+    "${pkgdir}/opt/polyterm/install.sh" \
+    "${pkgdir}/opt/polyterm/MANIFEST.txt" \
+    "${pkgdir}/opt/polyterm/share"
+
+  chmod -R u+rwX,go+rX,go-w "${pkgdir}/opt/polyterm"
+  chmod 755 \
+    "${pkgdir}/opt/polyterm/PolyTerm" \
+    "${pkgdir}/opt/polyterm/cli/polyterm" \
+    "${pkgdir}/opt/polyterm/mcp/polyterm-mcp"
+
+  install -dm755 "${pkgdir}/usr/bin"
+  ln -s /opt/polyterm/cli/polyterm "${pkgdir}/usr/bin/polyterm"
+  ln -s /opt/polyterm/PolyTerm "${pkgdir}/usr/bin/polyterm-gui"
+  ln -s /opt/polyterm/mcp/polyterm-mcp "${pkgdir}/usr/bin/polyterm-mcp"
+}
