@@ -202,9 +202,9 @@ dir_has_only_manifest_files() {
   [[ -f "$dir/MANIFEST.txt" ]] || return 1
   local extra
   extra="$(
-    comm -23 \
-      <(cd "$dir" && find . -mindepth 1 ! -path './MANIFEST.txt' \( -type f -o -type l \) -printf '%P\n' | LC_ALL=C sort) \
-      <(sed '/^$/d; /^MANIFEST\.txt$/d' "$dir/MANIFEST.txt" | LC_ALL=C sort)
+    LC_ALL=C comm -23 \
+      <(cd "$dir" && find . -mindepth 1 ! -path './MANIFEST.txt' \( -type f -o -type l \) -printf '%P\n' | LC_ALL=C sort -u) \
+      <(sed '/^$/d; /^MANIFEST\.txt$/d' "$dir/MANIFEST.txt" | LC_ALL=C sort -u)
   )"
   [[ -z "$extra" ]]
 }
@@ -426,6 +426,11 @@ if [[ "$SCRIPT_DIR" != "$REAL_INSTALL_DIR" && ( -e "$INSTALL_DIR" || -L "$INSTAL
   fi
 fi
 
+if [[ "$SCRIPT_DIR" == "$REAL_INSTALL_DIR" && "$SYSTEM" -eq 1 ]] && ! dir_has_only_manifest_files "$INSTALL_DIR"; then
+  echo "Error: refusing --system in-place install on '$INSTALL_DIR' because it contains files outside MANIFEST.txt; install to a dedicated directory or remove the extra files first." >&2
+  exit 1
+fi
+
 echo "== Installing PolyTerm to $INSTALL_DIR =="
 
 mkdir -p "$(dirname "$INSTALL_DIR")"
@@ -434,20 +439,10 @@ REAL_INSTALL_DIR="$(canonical_path "$INSTALL_DIR")"
 if [[ "$SCRIPT_DIR" == "$REAL_INSTALL_DIR" ]]; then
   echo "Files are already in $INSTALL_DIR; refreshing symlinks and desktop integration."
   if [[ "$SYSTEM" -eq 1 ]]; then
-    read_manifest "$INSTALL_DIR" require_present
-    (
-      cd "$INSTALL_DIR"
-      chmod u+rwX,go+rX,go-w -- "${MANIFEST_ENTRIES[@]}" "MANIFEST.txt"
-      if [[ "$EUID" -eq 0 ]]; then
-        chown -h root:root -- "${MANIFEST_ENTRIES[@]}" "MANIFEST.txt"
-      fi
-    )
-    if dir_has_only_manifest_files "$INSTALL_DIR"; then
-      chmod 755 "$INSTALL_DIR"
-      chmod -R u+rwX,go+rX,go-w "$INSTALL_DIR"
-      if [[ "$EUID" -eq 0 ]]; then
-        chown -R root:root "$INSTALL_DIR"
-      fi
+    chmod 755 "$INSTALL_DIR"
+    chmod -R u+rwX,go+rX,go-w "$INSTALL_DIR"
+    if [[ "$EUID" -eq 0 ]]; then
+      chown -R root:root "$INSTALL_DIR"
     fi
   fi
 else
