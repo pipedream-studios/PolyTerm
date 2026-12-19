@@ -20,34 +20,67 @@
 # release.yml's Windows jobs do for their own platform.
 #
 # Usage:
-#   ./build-portable-tarball.sh [--rid linux-x64|linux-arm64] [--smoke-test]
+#   ./build-portable-tarball.sh [--rid linux-x64|linux-arm64] [--smoke-test] [--install [--system]]
+#   ./build-portable-tarball.sh --uninstall [--system]
 
 set -euo pipefail
 
 RID="linux-x64"
 SMOKE_TEST=0
+INSTALL=0
+SYSTEM=0
+UNINSTALL=0
+
+usage() {
+  cat <<'EOF'
+Usage:
+  ./build-portable-tarball.sh [--rid linux-x64|linux-arm64] [--smoke-test] [--install [--system]]
+  ./build-portable-tarball.sh --uninstall [--system]
+
+Options:
+  --rid RID      Target runtime identifier (default: linux-x64)
+  --smoke-test   Verify packaged CLI, GUI (under xvfb-run), and install.sh round-trip
+  --install      Install the built package after building (via install.sh)
+  --system       With --install or --uninstall, target /opt/polyterm and /usr/local
+  --uninstall    Remove an existing installation without rebuilding
+  -h, --help     Show this help message
+EOF
+}
 
 while [[ $# -gt 0 ]]; do
   case "$1" in
     --rid) RID="$2"; shift 2 ;;
     --smoke-test) SMOKE_TEST=1; shift ;;
-    *) echo "Unknown argument: $1" >&2; exit 1 ;;
+    --install) INSTALL=1; shift ;;
+    --system) SYSTEM=1; shift ;;
+    --uninstall) UNINSTALL=1; shift ;;
+    -h|--help) usage; exit 0 ;;
+    *) echo "Unknown argument: $1" >&2; usage >&2; exit 1 ;;
   esac
 done
 
+if [[ "$INSTALL" -eq 1 && "$UNINSTALL" -eq 1 ]]; then
+  echo "Error: --install and --uninstall cannot be combined." >&2
+  exit 1
+fi
+if [[ "$SYSTEM" -eq 1 && "$INSTALL" -eq 0 && "$UNINSTALL" -eq 0 ]]; then
+  echo "Error: --system requires --install or --uninstall." >&2
+  exit 1
+fi
+
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+
+if [[ "$UNINSTALL" -eq 1 ]]; then
+  UNINSTALL_ARGS=(--uninstall)
+  [[ "$SYSTEM" -eq 1 ]] && UNINSTALL_ARGS+=(--system)
+  exec "$SCRIPT_DIR/install.sh" "${UNINSTALL_ARGS[@]}"
+fi
+
 REPO_ROOT="$(cd "$SCRIPT_DIR/../.." && pwd)"
 OUT_DIR="$SCRIPT_DIR/publish/$RID"
 STAGE_DIR="$OUT_DIR/PolyTerm"
 CLI_DIR="$STAGE_DIR/cli"
 MCP_DIR="$STAGE_DIR/mcp"
-
-echo "== Reading version from Directory.Build.props =="
-VERSION=$(dotnet msbuild "$REPO_ROOT/src/PolyTerm.App/PolyTerm.App.csproj" -getProperty:Version -nologo)
-echo "Version: $VERSION"
-
-rm -rf "$OUT_DIR"
-mkdir -p "$STAGE_DIR" "$CLI_DIR" "$MCP_DIR"
 
 HOST_ARCH="$(uname -m)"
 RID_ARCH=""
@@ -55,6 +88,22 @@ case "$RID" in
   linux-x64) RID_ARCH="x86_64" ;;
   linux-arm64) RID_ARCH="aarch64" ;;
 esac
+
+if [[ "$INSTALL" -eq 1 && "$RID_ARCH" != "$HOST_ARCH" ]]; then
+  echo "Error: cannot --install RID '$RID' ($RID_ARCH) on host architecture '$HOST_ARCH'." >&2
+  exit 1
+fi
+if [[ "$INSTALL" -eq 1 && "$SYSTEM" -eq 1 && "$EUID" -ne 0 ]]; then
+  echo "Error: --install --system requires root privileges (try: sudo $0 --install --system, or build first and run sudo $STAGE_DIR/install.sh --system)." >&2
+  exit 1
+fi
+
+echo "== Reading version from Directory.Build.props =="
+VERSION=$(dotnet msbuild "$REPO_ROOT/src/PolyTerm.App/PolyTerm.App.csproj" -getProperty:Version -nologo)
+echo "Version: $VERSION"
+
+rm -rf "$OUT_DIR"
+mkdir -p "$STAGE_DIR" "$CLI_DIR" "$MCP_DIR"
 
 # Build TurboJPEG (libturbojpeg.so) before dotnet publish when the RID matches this host so
 # PolyTerm.Protocols.Vnc.csproj copies it into the tarball (issue #371).
@@ -81,6 +130,18 @@ dotnet publish "$REPO_ROOT/src/PolyTerm.Mcp/PolyTerm.Mcp.csproj"   -c Release -r
 
 chmod +x "$STAGE_DIR/PolyTerm" "$CLI_DIR/polyterm" "$MCP_DIR/polyterm-mcp"
 
+echo "== Staging Linux install script, desktop entry, and hicolor icons =="
+install -m 755 "$SCRIPT_DIR/install.sh" "$STAGE_DIR/install.sh"
+install -Dm 644 "$SCRIPT_DIR/polyterm.desktop" "$STAGE_DIR/share/applications/polyterm.desktop"
+python3 "$SCRIPT_DIR/extract-ico-pngs.py" \
+  "$REPO_ROOT/src/PolyTerm.App/Assets/app.ico" \
+  "$STAGE_DIR/share/icons/hicolor" \
+  polyterm
+
+echo "== Writing MANIFEST.txt =="
+rm -f "$STAGE_DIR/MANIFEST.txt"
+(cd "$STAGE_DIR" && find . -mindepth 1 ! -path './MANIFEST.txt' \( -type f -o -type l \) -printf '%P\n' | LC_ALL=C sort) > "$STAGE_DIR/MANIFEST.txt"
+
 if [[ -f "$STAGE_DIR/libturbojpeg.so" ]]; then
   echo "Included libturbojpeg.so ($(du -h "$STAGE_DIR/libturbojpeg.so" | cut -f1))"
 else
@@ -96,6 +157,64 @@ if [[ "$SMOKE_TEST" -eq 1 ]]; then
     echo "libjpeg-turbo-LICENSE.txt not found under $STAGE_DIR/licenses/." >&2
     exit 1
   fi
+  for pkg_asset in \
+    "$STAGE_DIR/install.sh" \
+    "$STAGE_DIR/MANIFEST.txt" \
+    "$STAGE_DIR/share/applications/polyterm.desktop" \
+    "$STAGE_DIR/share/icons/hicolor/256x256/apps/polyterm.png"
+  do
+    if [[ ! -f "$pkg_asset" ]]; then
+      echo "Expected packaged desktop asset not found: $pkg_asset" >&2
+      exit 1
+    fi
+  done
+
+  echo "== Smoke-testing install.sh and --uninstall in a temporary prefix =="
+  INSTALL_SMOKE_DIR="$(mktemp -d)"
+  cleanup_install_smoke() { rm -rf "$INSTALL_SMOKE_DIR"; }
+  trap cleanup_install_smoke EXIT
+  "$STAGE_DIR/install.sh" \
+    --install-dir "$INSTALL_SMOKE_DIR/opt/polyterm" \
+    --bin-dir "$INSTALL_SMOKE_DIR/bin" \
+    --data-dir "$INSTALL_SMOKE_DIR/share"
+  for link in polyterm polyterm-gui polyterm-mcp; do
+    if [[ ! -L "$INSTALL_SMOKE_DIR/bin/$link" ]]; then
+      echo "install.sh did not create expected symlink: $INSTALL_SMOKE_DIR/bin/$link" >&2
+      exit 1
+    fi
+  done
+  if [[ ! -f "$INSTALL_SMOKE_DIR/share/applications/polyterm.desktop" ]]; then
+    echo "install.sh did not install polyterm.desktop." >&2
+    exit 1
+  fi
+  if ! grep -Fxq "Exec=$INSTALL_SMOKE_DIR/bin/polyterm-gui" "$INSTALL_SMOKE_DIR/share/applications/polyterm.desktop"; then
+    echo "Installed polyterm.desktop does not point Exec at $INSTALL_SMOKE_DIR/bin/polyterm-gui." >&2
+    exit 1
+  fi
+  if command -v desktop-file-validate >/dev/null 2>&1; then
+    desktop-file-validate "$INSTALL_SMOKE_DIR/share/applications/polyterm.desktop"
+  fi
+  if [[ ! -f "$INSTALL_SMOKE_DIR/share/icons/hicolor/256x256/apps/polyterm.png" ]]; then
+    echo "install.sh did not install 256x256 hicolor icon." >&2
+    exit 1
+  fi
+  if [[ "$RID_ARCH" == "$HOST_ARCH" ]]; then
+    SYMLINK_CLI_VERSION="$("$INSTALL_SMOKE_DIR/bin/polyterm" --version)"
+    if [[ "$SYMLINK_CLI_VERSION" != *"$VERSION"* ]]; then
+      echo "Symlinked polyterm --version ('$SYMLINK_CLI_VERSION') doesn't contain '$VERSION'." >&2
+      exit 1
+    fi
+  fi
+  "$INSTALL_SMOKE_DIR/opt/polyterm/install.sh" --uninstall \
+    --install-dir "$INSTALL_SMOKE_DIR/opt/polyterm" \
+    --bin-dir "$INSTALL_SMOKE_DIR/bin" \
+    --data-dir "$INSTALL_SMOKE_DIR/share"
+  if [[ -e "$INSTALL_SMOKE_DIR/opt/polyterm" || -L "$INSTALL_SMOKE_DIR/bin/polyterm" || -L "$INSTALL_SMOKE_DIR/bin/polyterm-gui" || -L "$INSTALL_SMOKE_DIR/bin/polyterm-mcp" || -e "$INSTALL_SMOKE_DIR/share/applications/polyterm.desktop" || -e "$INSTALL_SMOKE_DIR/share/icons/hicolor/256x256/apps/polyterm.png" ]]; then
+    echo "install.sh --uninstall left files behind in $INSTALL_SMOKE_DIR." >&2
+    exit 1
+  fi
+  cleanup_install_smoke
+  trap - EXIT
 
   echo "== Smoke-testing the packaged cli/polyterm =="
   CLI_VERSION="$("$CLI_DIR/polyterm" --version)"
@@ -171,3 +290,9 @@ tar -czf "$TARBALL_PATH" -C "$STAGE_DIR" .
 
 SIZE_MB=$(du -m "$TARBALL_PATH" | cut -f1)
 echo "== Done: $TARBALL_PATH (${SIZE_MB} MB) =="
+
+if [[ "$INSTALL" -eq 1 ]]; then
+  INSTALL_ARGS=()
+  [[ "$SYSTEM" -eq 1 ]] && INSTALL_ARGS+=(--system)
+  "$STAGE_DIR/install.sh" "${INSTALL_ARGS[@]}"
+fi
