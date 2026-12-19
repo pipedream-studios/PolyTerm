@@ -45,19 +45,10 @@ internal static class AppCompositionRoot
         // Registered before the engine so TofuHostKeyPolicy picks it up: changed SSH host keys get an
         // interactive trust-once / trust-permanently / disconnect dialog instead of a flat rejection.
         services.AddSingleton<IHostKeyChangePrompt, HostKeyChangePromptService>();
-        services.AddPolyTermEngine(new EngineOptions
-        {
-            DatabasePath = Path.Combine(AppPaths.ConfigDirectory, "PolyTerm.db"),
-            // Both providers previously had no config path at all in the shipped app (issue #73) —
-            // App.Settings.VaultProvider is the on-switch; leaving it "None" (the default) keeps
-            // today's behavior exactly (only the OS keychain provider registered).
-            KeePass = App.Settings.VaultProvider == "KeePass"
-                ? new KeePassProviderOptions { KeePassRpcPort = App.Settings.KeePassRpcPort }
-                : null,
-            Bitwarden = App.Settings.VaultProvider == "Bitwarden"
-                ? new BitwardenProviderOptions { BaseUrl = App.Settings.BitwardenBaseUrl, DeviceIdentifier = App.Settings.BitwardenDeviceId }
-                : null,
-        });
+        var databasePath = Path.Combine(AppPaths.ConfigDirectory, "PolyTerm.db");
+        services.AddPolyTermEngine(new EngineOptions { DatabasePath = databasePath });
+        // The external vault, if settings choose one; the OS keychain is registered by the engine either way.
+        VaultRegistry.AddServices(services, App.Settings, databasePath);
         services.AddPolyTermSsh();
         services.AddPolyTermLocalShell();
         services.AddPolyTermRdpFreerdp();
@@ -82,7 +73,7 @@ internal static class AppCompositionRoot
         // The status bar's vault item (issue #487). Which provider and port this run uses is fixed here, at
         // start-up, like the providers registered above; a change in settings shows as a pending restart.
         var activeVault = App.Settings.VaultProvider;
-        var keePassPort = App.Settings.KeePassRpcPort;
+        var keePassPort = App.Settings.Get(KeePassVault.Port);
         services.AddSingleton(sp => new VaultStatusMonitor(
             activeVault,
             () => App.Settings.VaultProvider,

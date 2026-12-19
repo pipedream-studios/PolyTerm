@@ -1028,7 +1028,7 @@ public sealed partial class MainWindow : Window
                     break;
                 case VaultAction.KeePassPair:
                     done = await new KeePassPairingDialog(
-                            monitor?.KeePassPort ?? App.Settings.KeePassRpcPort,
+                            monitor?.KeePassPort ?? App.Settings.Get(KeePassVault.Port),
                             App.Services.GetRequiredService<Engine.Storage.KeePassPairingStore>(),
                             App.Services.GetRequiredService<ILogger<KeePassRpcClient>>())
                         .ShowDialog<bool>(owner).ConfigureAwait(true);
@@ -1082,7 +1082,7 @@ public sealed partial class MainWindow : Window
                 return bitwarden.CheckStatus() == BitwardenAuthStatus.Unlocked;
             }
 
-            var port = monitor?.KeePassPort ?? App.Settings.KeePassRpcPort;
+            var port = monitor?.KeePassPort ?? App.Settings.Get(KeePassVault.Port);
             var keePass = await App.Services.GetRequiredService<KeePassStatusChecker>().CheckAsync(port).ConfigureAwait(true);
             if (keePass.State == KeePassConnectionState.Connected) return true;
             if (keePass.State is KeePassConnectionState.NotPaired or KeePassConnectionState.PairingRejected)

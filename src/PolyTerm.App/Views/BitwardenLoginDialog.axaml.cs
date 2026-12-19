@@ -1,5 +1,6 @@
 using Avalonia.Controls;
 using Avalonia.Interactivity;
+using PolyTerm.App.Vault;
 using PolyTerm.Engine.Credentials;
 
 namespace PolyTerm.App.Views;
@@ -39,12 +40,12 @@ public sealed partial class BitwardenLoginDialog : Window
             _ => "The vault is already unlocked. To log in again, enter your master password.",
         };
 
-        if (_needsEmail && App.Settings.BitwardenLastEmail is { Length: > 0 } lastEmail)
+        if (_needsEmail && App.Settings.Get(BitwardenVault.LastEmail) is { Length: > 0 } lastEmail)
             EmailBox.Text = lastEmail;
 
         // The account the dialog is for: the prefilled one when the email is asked for (after a refused auto-unlock
         // at start-up, say), otherwise the one already logged in.
-        _rememberedEmail = _needsEmail ? App.Settings.BitwardenLastEmail : controller.AccountEmail;
+        _rememberedEmail = _needsEmail ? App.Settings.Get(BitwardenVault.LastEmail) : controller.AccountEmail;
         if (!string.IsNullOrWhiteSpace(_rememberedEmail))
             RememberedAtOpen = TickRememberIfRememberedAsync(_rememberedEmail);
     }
@@ -102,7 +103,7 @@ public sealed partial class BitwardenLoginDialog : Window
             if (result.Success)
             {
                 if (_needsEmail)
-                    App.Settings.BitwardenLastEmail = EmailBox.Text!.Trim();
+                    App.Settings.Set(BitwardenVault.LastEmail, EmailBox.Text!.Trim());
 
                 // Best-effort - a failure here shouldn't block a login that already succeeded. Logged
                 // internally by BitwardenApiClient itself, not surfaced as an error in this dialog.

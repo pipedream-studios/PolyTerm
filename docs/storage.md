@@ -135,11 +135,16 @@ to get fresh, single-use material for that specific attempt — and the protocol
 | Provider | Mechanism |
 |---|---|
 | `OsKeychainProvider` (always registered) | The signed-in user's own OS store: Credential Manager on Windows via P/Invoke (`WindowsCredentialManager`), the login keychain on macOS via P/Invoke (`MacKeychain`), and the default Secret Service keyring on Linux via the `secret-tool` CLI (`LinuxSecretService`; needs `libsecret-tools` on Debian/Ubuntu; KWallet is untested). PolyTerm doesn't create a keyring of its own. Implements both `ICredentialProvider` and `ICredentialWriter` (the only provider that can *write* a new credential, used when saving a password typed into the New Connection dialog, or into the sign-in dialog once it has connected, if the user ticks Save; the sign-in dialog doesn't offer that for a connection using a KeePass or Bitwarden entry). It can't be browsed, so it's also an `ICredentialDescriber`: Edit Connection takes a saved password's label and username from the reference (`target\|username`), without reading the keychain |
-| `KeePassProvider` (opt-in via `EngineOptions.KeePass`) | Talks to a running KeePass2+KeePassRPC instance over its real WebSocket protocol (`KeePassRpcClient`) — SRP-6 pairing (in-app via `KeePassPairingDialog`, persisted in `KeePassPairingStore`) then encrypted JSON-RPC; read-only (`ICredentialProvider`, not `ICredentialWriter`). KeePass must first be set up to accept PolyTerm's origin: [`keepass.md`](keepass.md) |
-| `BitwardenProvider` (opt-in via `EngineOptions.Bitwarden`) | Talks directly to a Bitwarden/Vaultwarden server's identity + vault API via `BitwardenApiClient` (no `bw` CLI dependency); `IsAvailableAsync` checks the vault is unlocked; read-only (`ICredentialProvider`, not `ICredentialWriter`) |
+| `KeePassProvider` (opt-in via `AddPolyTermKeePass`) | Talks to a running KeePass2+KeePassRPC instance over its real WebSocket protocol (`KeePassRpcClient`) — SRP-6 pairing (in-app via `KeePassPairingDialog`, persisted in `KeePassPairingStore`) then encrypted JSON-RPC; read-only (`ICredentialProvider`, not `ICredentialWriter`). KeePass must first be set up to accept PolyTerm's origin: [`keepass.md`](keepass.md) |
+| `BitwardenProvider` (opt-in via `AddPolyTermBitwarden`) | Talks directly to a Bitwarden/Vaultwarden server's identity + vault API via `BitwardenApiClient` (no `bw` CLI dependency); `IsAvailableAsync` checks the vault is unlocked; read-only (`ICredentialProvider`, not `ICredentialWriter`) |
 
-All three are registered as DI singletons in `EngineServiceCollectionExtensions.AddPolyTermEngine`;
-KeePass/Bitwarden are only added when their respective `EngineOptions` field is non-null.
+All three are DI singletons, registered by extensions in `EngineServiceCollectionExtensions`:
+`AddPolyTermEngine` always adds the OS keychain, and the app adds at most one external vault.
+
+Each external vault has a definition in `PolyTerm.App/Vault` (its ID, name, platforms, set-up note, settings and
+how to make its provider), listed in `VaultRegistry`. `settings.json` holds the chosen vault's ID in
+`vaultProvider` and each vault's settings under `vaults.<id>`. The values are also written to the top-level
+properties that held them before (`keePassRpcPort`, `bitwarden…`), so that an older build still finds them.
 
 `BitwardenProvider` lists both Login items (type 1) and SSH Key items (type 5, issue #283). A Login item
 resolves to a username and password; an SSH Key item resolves to its OpenSSH private key as

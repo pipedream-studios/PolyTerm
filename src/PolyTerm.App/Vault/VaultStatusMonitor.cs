@@ -40,7 +40,7 @@ public sealed partial class VaultStatusMonitor : ObservableObject, IVaultStatusS
     private Task? _keePassCheck;
     private Task? _bitwardenCheck;
 
-    /// <param name="activeProvider">The provider this run uses: "None", "KeePass" or "Bitwarden".</param>
+    /// <param name="activeProvider">The ID of the vault this run uses, or <see cref="VaultRegistry.NoneId"/>.</param>
     /// <param name="savedProvider">Reads the provider in settings now, to tell when a restart is pending.</param>
     /// <param name="bitwarden">Bitwarden's client, when it's the active provider.</param>
     /// <param name="checkKeePass">Checks KeePass, when it's the active provider.</param>
@@ -61,8 +61,9 @@ public sealed partial class VaultStatusMonitor : ObservableObject, IVaultStatusS
         _logger = logger;
         _activeProvider = activeProvider;
         _savedProvider = savedProvider;
-        _bitwarden = activeProvider == VaultStatusDescriber.BitwardenName ? bitwarden : null;
-        _checkKeePass = activeProvider == VaultStatusDescriber.KeePassName ? checkKeePass : null;
+        var activeId = VaultRegistry.Find(activeProvider)?.Id;
+        _bitwarden = activeId == BitwardenVault.VaultId ? bitwarden : null;
+        _checkKeePass = activeId == KeePassVault.VaultId ? checkKeePass : null;
         _keePassPort = keePassPort;
         _now = now;
         _post = post;

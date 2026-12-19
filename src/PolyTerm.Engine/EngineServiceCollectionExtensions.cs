@@ -24,14 +24,6 @@ public static class EngineServiceCollectionExtensions
         services.AddSingleton<IHostKeyStore>(sp =>
             new HostKeyStore(dbPath, sp.GetRequiredService<Microsoft.Extensions.Logging.ILogger<HostKeyStore>>()));
 
-        // Registered unconditionally (unlike the KeePass ICredentialProvider below, which is opt-in) so
-        // the in-app pairing dialog works immediately without requiring "save with KeePass selected,
-        // then restart" first - same friction BitwardenApiClient's registration currently has, which
-        // this deliberately avoids repeating for KeePass.
-        services.AddSingleton(sp =>
-            new KeePassPairingStore(dbPath, sp.GetRequiredService<Microsoft.Extensions.Logging.ILogger<KeePassPairingStore>>()));
-        services.AddSingleton<KeePassStatusChecker>();
-
         services.AddSingleton<IHostKeyPolicy, TofuHostKeyPolicy>();
         services.AddSingleton<IProtocolRegistry, ProtocolRegistry>();
         services.AddSingleton<ISessionManager, SessionManager>();
@@ -41,19 +33,35 @@ public static class EngineServiceCollectionExtensions
         services.AddSingleton<ICredentialProvider>(sp => sp.GetRequiredService<OsKeychainProvider>());
         services.AddSingleton<ICredentialWriter>(sp => sp.GetRequiredService<OsKeychainProvider>());
 
-        if (options.KeePass is not null)
-        {
-            services.AddSingleton(options.KeePass);
-            services.AddSingleton<ICredentialProvider, KeePassProvider>();
-        }
+        return services;
+    }
 
-        if (options.Bitwarden is not null)
-        {
-            services.AddSingleton(options.Bitwarden);
-            services.AddSingleton<BitwardenApiClient>();
-            services.AddSingleton<ICredentialProvider, BitwardenProvider>();
-        }
+    /// <summary>
+    /// What pairing with KeePass and checking its state need. Separate from <see cref="AddPolyTermKeePass"/> so
+    /// PolyTerm can pair before KeePass is the chosen vault.
+    /// </summary>
+    public static IServiceCollection AddPolyTermKeePassPairing(this IServiceCollection services, string databasePath)
+    {
+        services.AddSingleton(sp =>
+            new KeePassPairingStore(databasePath, sp.GetRequiredService<Microsoft.Extensions.Logging.ILogger<KeePassPairingStore>>()));
+        services.AddSingleton<KeePassStatusChecker>();
+        return services;
+    }
 
+    /// <summary>Adds the KeePass (KeePassRPC) credential provider. Needs <see cref="AddPolyTermKeePassPairing"/>.</summary>
+    public static IServiceCollection AddPolyTermKeePass(this IServiceCollection services, KeePassProviderOptions options)
+    {
+        services.AddSingleton(options);
+        services.AddSingleton<ICredentialProvider, KeePassProvider>();
+        return services;
+    }
+
+    /// <summary>Adds the Bitwarden/Vaultwarden credential provider. Needs <see cref="AddPolyTermEngine"/>.</summary>
+    public static IServiceCollection AddPolyTermBitwarden(this IServiceCollection services, BitwardenProviderOptions options)
+    {
+        services.AddSingleton(options);
+        services.AddSingleton<BitwardenApiClient>();
+        services.AddSingleton<ICredentialProvider, BitwardenProvider>();
         return services;
     }
 
@@ -85,18 +93,12 @@ public static class EngineServiceCollectionExtensions
 }
 
 /// <summary>
-/// Configuration for <see cref="EngineServiceCollectionExtensions.AddPolyTermEngine"/>.
-/// Leaving <see cref="KeePass"/> or <see cref="Bitwarden"/> null skips registering
-/// that credential provider entirely — the OS keychain provider is always registered.
+/// Configuration for <see cref="EngineServiceCollectionExtensions.AddPolyTermEngine"/>. It registers the OS
+/// keychain provider only; an external vault is added with its own extension, such as
+/// <see cref="EngineServiceCollectionExtensions.AddPolyTermBitwarden"/>.
 /// </summary>
 public sealed class EngineOptions
 {
     /// <summary>Path to the SQLite database file. Defaults to a per-OS app-data location if unset.</summary>
     public string? DatabasePath { get; set; }
-
-    /// <summary>Enables the KeePass (KeePassRPC) credential provider when set.</summary>
-    public KeePassProviderOptions?   KeePass   { get; set; }
-
-    /// <summary>Enables the Bitwarden/Vaultwarden credential provider when set.</summary>
-    public BitwardenProviderOptions? Bitwarden { get; set; }
 }

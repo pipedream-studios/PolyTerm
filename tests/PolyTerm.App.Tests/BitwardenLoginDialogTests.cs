@@ -2,6 +2,7 @@ using Avalonia.Controls;
 using Avalonia.Headless.XUnit;
 using AwesomeAssertions;
 using Microsoft.Extensions.Logging.Abstractions;
+using PolyTerm.App.Vault;
 using PolyTerm.App.Views;
 using PolyTerm.Engine.Credentials;
 using Xunit;
@@ -51,10 +52,10 @@ public sealed class BitwardenLoginDialogTests
         var target = client.BuildKeychainTarget(email);
         await new OsKeychainProvider(NullLogger<OsKeychainProvider>.Instance)
             .WriteAsync(target, email, "{}", TestContext.Current.CancellationToken);
-        var lastEmail = App.Settings.BitwardenLastEmail;
+        var lastEmail = App.Settings.Get(BitwardenVault.LastEmail);
         try
         {
-            App.Settings.BitwardenLastEmail = email;
+            App.Settings.Set(BitwardenVault.LastEmail, email);
             var dialog = new BitwardenLoginDialog(client, BitwardenAuthStatus.Unauthenticated);
             var remember = dialog.FindControl<CheckBox>("RememberDeviceCheckBox")!;
 
@@ -68,7 +69,7 @@ public sealed class BitwardenLoginDialogTests
         }
         finally
         {
-            App.Settings.BitwardenLastEmail = lastEmail;
+            App.Settings.Set(BitwardenVault.LastEmail, lastEmail);
             await OsKeychainProvider.DeleteAsync(target, TestContext.Current.CancellationToken);
         }
     }
@@ -80,10 +81,10 @@ public sealed class BitwardenLoginDialogTests
         Assert.SkipUnless(KeychainCanRun, KeychainSkipReason);
 
         using var client = MakeClient();
-        var lastEmail = App.Settings.BitwardenLastEmail;
+        var lastEmail = App.Settings.Get(BitwardenVault.LastEmail);
         try
         {
-            App.Settings.BitwardenLastEmail = UniqueEmail();
+            App.Settings.Set(BitwardenVault.LastEmail, UniqueEmail());
             var dialog = new BitwardenLoginDialog(client, BitwardenAuthStatus.Unauthenticated);
 
             (await dialog.RememberedAtOpen).Should().BeFalse();
@@ -91,7 +92,7 @@ public sealed class BitwardenLoginDialogTests
         }
         finally
         {
-            App.Settings.BitwardenLastEmail = lastEmail;
+            App.Settings.Set(BitwardenVault.LastEmail, lastEmail);
         }
     }
 
