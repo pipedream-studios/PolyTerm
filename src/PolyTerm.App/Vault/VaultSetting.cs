@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Text.Json;
 
 namespace PolyTerm.App.Vault;
@@ -24,14 +25,44 @@ internal abstract class VaultSetting
     /// </summary>
     public string? LegacyName { get; init; }
 
+    /// <summary>A tooltip for <see cref="Label"/>, or null.</summary>
+    public string? Help { get; init; }
+
     /// <summary>Turns a value found at <see cref="LegacyName"/> into the one to keep, or null to ignore it.</summary>
     public abstract JsonElement? ReadLegacy(JsonElement value);
+
+    /// <summary>The saved value as Vault Provider shows it.</summary>
+    public abstract string Format(AppSettings settings);
+
+    /// <summary>Stores what was typed in Vault Provider, or leaves the setting as it was if that isn't a value.</summary>
+    public abstract void Store(AppSettings settings, string? text);
 }
+
+/// <summary>Reads what a user typed for a setting; false if it isn't a value.</summary>
+internal delegate bool VaultSettingParser<T>(string text, out T value);
 
 /// <inheritdoc />
 internal sealed class VaultSetting<T>(string vaultId, string key, Func<T> defaultValue) : VaultSetting(vaultId, key)
 {
     public Func<T> DefaultValue { get; } = defaultValue;
+
+    /// <summary>How what's typed is read. Needed with a <see cref="VaultSetting.Label"/>.</summary>
+    public VaultSettingParser<T>? Parser { get; init; }
+
+    public bool TryParse(string? text, out T value)
+    {
+        if (text is not null && Parser is not null) return Parser(text, out value);
+        value = default!;
+        return false;
+    }
+
+    public override string Format(AppSettings settings) =>
+        Convert.ToString(settings.Get(this), CultureInfo.InvariantCulture) ?? "";
+
+    public override void Store(AppSettings settings, string? text)
+    {
+        if (TryParse(text, out var value)) settings.Set(this, value);
+    }
 
     /// <summary>True when the first default read is kept, for a value that's generated once.</summary>
     public bool KeepsDefault { get; init; }

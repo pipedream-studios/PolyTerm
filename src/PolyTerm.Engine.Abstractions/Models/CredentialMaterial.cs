@@ -40,6 +40,14 @@ public sealed class CredentialSummary
     /// </summary>
     public bool InTrash { get; init; }
 
+    /// <summary>
+    /// Why this entry can't be picked, and what to do about it; null for one that can. The picker lists it greyed
+    /// out with this under it (issue #646).
+    /// </summary>
+    public string? UnavailableReason { get; init; }
+
+    public bool CanPick => UnavailableReason is null;
+
     /// <summary>Convenience for UI bindings: <see cref="Kind"/> is <see cref="CredentialKind.SshKey"/>.</summary>
     public bool IsSshKey => Kind == CredentialKind.SshKey;
 }

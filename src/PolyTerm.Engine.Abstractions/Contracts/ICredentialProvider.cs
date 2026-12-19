@@ -39,6 +39,26 @@ public interface ICredentialDescriber
     CredentialSummary Describe(CredentialReference reference);
 }
 
+/// <summary>
+/// Implemented by an <see cref="ICredentialProvider"/> whose store can't always be listed (issue #646). While it
+/// can't, the picker asks for the items for one address instead of calling
+/// <see cref="ICredentialProvider.BrowseAsync"/>.
+/// </summary>
+public interface ICredentialLookup
+{
+    /// <summary>Whether the store can be listed now. Asked each time: it can be a setting in the vault.</summary>
+    Task<bool> CanListAsync(CancellationToken ct = default);
+
+    /// <summary>The items the store has for <paramref name="address"/>, such as <c>ssh://host:22</c>. Metadata only.</summary>
+    Task<IReadOnlyList<CredentialSummary>> LookUpAsync(string address, CancellationToken ct = default);
+
+    /// <summary>What to turn on to have items listed, as a sentence: shown when there's no address to look up.</summary>
+    string ListingHint { get; }
+
+    /// <summary>What <paramref name="reference"/> says about its item, for while the store can't be listed.</summary>
+    CredentialSummary DescribeUnlisted(CredentialReference reference);
+}
+
 /// <summary>Implemented by an <see cref="ICredentialProvider"/> whose <see cref="ICredentialProvider.BrowseAsync"/> can succeed while leaving items out.</summary>
 public interface ICredentialBrowseNotice
 {

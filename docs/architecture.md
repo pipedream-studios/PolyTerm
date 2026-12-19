@@ -37,7 +37,10 @@ PolyTerm.Cli   PolyTerm.Mcp   PolyTerm.App (Avalonia UI) + PolyTerm.App.Surfaces
   providers (`OsKeychainProvider`, `KeePassProvider`, `BitwardenProvider`). Registered via
   `EngineServiceCollectionExtensions.AddPolyTermEngine(...)`; an external vault has its own extension, called
   from its definition in the app (see [`storage.md`](storage.md#providers)). The definition also makes the chosen
-  vault's live part (`ActiveVault`): its status bar states, notices, actions and unlock at connect.
+  vault's live part (`ActiveVault`): its status bar states, notices, actions and unlock at connect. Vault Provider
+  builds each vault's panel from the definition too: its set-up note, settings, buttons and status line. The
+  credential picker works from the provider, which can say its store can't be listed (`ICredentialLookup`), so
+  entries are looked up by the connection's address instead.
 - **Protocol modules** — eight `IProtocolDescriptor` implementations across six projects today
   (`PolyTerm.Protocols.Ssh`, `.LocalShell`, `.RdpFreerdp`, `.Vnc`, `.Telnet` — telnet/raw/rlogin, three
   descriptors in one project — `.Serial`, `.Web` — http/https, two descriptors in one project).

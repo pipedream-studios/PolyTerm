@@ -108,6 +108,31 @@ public sealed class NewConnectionViewModelInheritanceTests
             .OfType<T>()
             .Single(c => AutomationProperties.GetAutomationId(c) == automationId);
 
+    /// <summary>Issue #646: the address a vault that can't list its entries looks them up by.</summary>
+    [AvaloniaFact]
+    public async Task CredentialLookupAddress_UsesWhatTheDialogShows_InheritedOrTyped()
+    {
+        var prod = Folder("Production", host: "10.0.0.1", port: 2222);
+        var (vm, _) = MakeViewModel([prod]);
+        await DrainAsync(TestContext.Current.CancellationToken);
+        vm.SelectedProtocol = vm.Protocols.Single(p => p.Id == "ssh");
+
+        vm.CredentialLookupAddress.Should().BeNull("there's no host yet");
+
+        vm.Host = " example.org ";
+        vm.PortText = "";
+        vm.CredentialLookupAddress.Should().Be("ssh://example.org:22");
+
+        vm.Host = "fe80::1";
+        vm.PortText = "2200";
+        vm.CredentialLookupAddress.Should().Be("ssh://[fe80::1]:2200");
+
+        vm.SelectedFolder = vm.Folders.Single(f => f.Id == prod.Id);
+        vm.InheritHost = true;
+        vm.InheritPort = true;
+        vm.CredentialLookupAddress.Should().Be("ssh://10.0.0.1:2222");
+    }
+
     [AvaloniaFact]
     public async Task Toggles_AreUnavailableAtRoot_AndAvailableInsideAFolder()
     {

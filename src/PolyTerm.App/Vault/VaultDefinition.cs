@@ -44,4 +44,14 @@ internal abstract class VaultDefinition
     /// chosen vault, with the services its <see cref="AddServices"/> and <see cref="AddProvider"/> registered.
     /// </summary>
     public abstract ActiveVault Activate(IServiceProvider services, AppSettings settings);
+
+    /// <summary>The buttons Vault Provider shows under its settings, asked for when the window opens (issue #646).</summary>
+    public virtual IReadOnlyList<VaultWindowAction> WindowActions(VaultWindowContext context) => [];
+
+    /// <summary>
+    /// Says in Vault Provider whether it's usable, from what's typed there, which may not be saved yet.
+    /// </summary>
+    /// <param name="context">The window.</param>
+    /// <param name="verify">The user asked, so ask the server; false for the window's regular poll.</param>
+    public abstract Task<VaultReport> CheckWindowAsync(VaultWindowContext context, bool verify);
 }

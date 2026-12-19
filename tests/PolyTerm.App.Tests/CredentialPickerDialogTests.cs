@@ -178,6 +178,86 @@ public sealed class CredentialPickerDialogTests
         notice.IsVisible.Should().BeFalse();
     }
 
+    private static Mock<ICredentialProvider> MakeLookupProvider(bool canList, params CredentialSummary[] found)
+    {
+        var provider = MakeProvider(PasswordItem);
+        var lookup = provider.As<ICredentialLookup>();
+        lookup.Setup(l => l.CanListAsync(It.IsAny<CancellationToken>())).ReturnsAsync(canList);
+        lookup.Setup(l => l.ListingHint).Returns("Turn listing on.");
+        lookup.Setup(l => l.LookUpAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync((IReadOnlyList<CredentialSummary>)found);
+        return provider;
+    }
+
+    private static async Task<CredentialPickerDialog> PickerAsync(Mock<ICredentialProvider> provider, string? address)
+    {
+        var window = new CredentialPickerDialog([provider.Object], address: address);
+        await Dispatcher.UIThread.InvokeAsync(() => { });
+        return window;
+    }
+
+    /// <summary>Issue #646: a store that can't be listed is asked for the connection's address.</summary>
+    [AvaloniaFact]
+    public async Task AStoreThatCannotBeListed_IsAskedForTheConnectionsAddress()
+    {
+        var found = new CredentialSummary { ProviderId = "p", ItemRef = "found", DisplayName = "server" };
+        var provider = MakeLookupProvider(canList: false, found);
+
+        var window = await PickerAsync(provider, "ssh://host:22");
+
+        VisibleItems(window).Should().ContainSingle().Which.ItemRef.Should().Be("found");
+        window.FindControl<TextBlock>("NoticeText")!.Text.Should().Be("Showing the entries for ssh://host:22.");
+        provider.As<ICredentialLookup>().Verify(l => l.LookUpAsync("ssh://host:22", It.IsAny<CancellationToken>()));
+        provider.Verify(p => p.BrowseAsync(It.IsAny<CancellationToken>()), Times.Never);
+    }
+
+    [AvaloniaFact]
+    public async Task ALookupThatFindsNothing_NamesTheAddress()
+    {
+        var window = await PickerAsync(MakeLookupProvider(canList: false), "ssh://host:22");
+
+        window.FindControl<TextBlock>("StatusText")!.Text.Should().Be("No entries found for ssh://host:22.");
+    }
+
+    [AvaloniaFact]
+    public async Task AStoreThatCannotBeListed_WithNoAddress_SaysWhatToTurnOn()
+    {
+        var provider = MakeLookupProvider(canList: false);
+
+        var window = await PickerAsync(provider, address: null);
+
+        window.FindControl<TextBlock>("StatusText")!.Text.Should()
+            .Be("Test Provider can't list its entries, and there's no address to look up. Turn listing on.");
+        provider.As<ICredentialLookup>().Verify(
+            l => l.LookUpAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()), Times.Never);
+    }
+
+    [AvaloniaFact]
+    public async Task AStoreThatCanBeListedNow_IsListed()
+    {
+        var window = await PickerAsync(MakeLookupProvider(canList: true), "ssh://host:22");
+
+        VisibleItems(window).Should().ContainSingle().Which.ItemRef.Should().Be("pw");
+        window.FindControl<TextBlock>("NoticeText")!.IsVisible.Should().BeFalse();
+    }
+
+    /// <summary>Issue #646: an entry the vault says can't be used is listed with the reason, and can't be picked.</summary>
+    [AvaloniaFact]
+    public async Task AnUnavailableEntry_IsListedButCannotBePicked()
+    {
+        var blocked = new CredentialSummary { ProviderId = "p", ItemRef = "no-url", DisplayName = "server", UnavailableReason = "Add a URL first." };
+        var window = new CredentialPickerDialog([MakeProvider(blocked, PasswordItem).Object]);
+        await Dispatcher.UIThread.InvokeAsync(() => { });
+        var list = window.FindControl<ListBox>("ItemsList")!;
+        var select = window.FindControl<Button>("SelectButton")!;
+
+        list.SelectedItem = blocked;
+        select.IsEnabled.Should().BeFalse();
+
+        list.SelectedItem = PasswordItem;
+        select.IsEnabled.Should().BeTrue();
+    }
+
     /// <summary>
     /// Issue #200: LoadItemsAsync runs from an async void SelectionChanged handler, so a BrowseAsync
     /// exception used to reach the UI thread unhandled and terminate the whole app. It should land in

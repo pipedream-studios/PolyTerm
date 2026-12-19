@@ -30,7 +30,8 @@ public sealed partial class NewConnectionWindow : Window
         vm.OpenTunnelsEditorAsync = async defs =>
             await new TunnelsWindow { DataContext = new TunnelsViewModel(defs) }.ShowDialog<List<TunnelDefinition>?>(this);
         vm.OpenCredentialPickerAsync = async () =>
-            await new CredentialPickerDialog(vm.CredentialProviders, includeSshKeys: vm.IsSshSelected, vault: PickerVault)
+            await new CredentialPickerDialog(vm.CredentialProviders, includeSshKeys: vm.IsSshSelected, vault: PickerVault,
+                    address: vm.CredentialLookupAddress)
                 .ShowDialog<CredentialPickResult?>(this);
         vm.PickFolderAsync = async () =>
         {

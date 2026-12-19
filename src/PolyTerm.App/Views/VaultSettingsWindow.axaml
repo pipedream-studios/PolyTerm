@@ -6,51 +6,31 @@
         CanResize="False"
         ShowInTaskbar="False"
         WindowStartupLocation="CenterOwner">
+  <!-- For the parts made in code, one panel per vault (issue #646). -->
+  <Window.Styles>
+    <Style Selector="TextBlock.note">
+      <Setter Property="FontSize" Value="12" />
+      <Setter Property="TextWrapping" Value="Wrap" />
+      <Setter Property="Foreground" Value="{DynamicResource SystemControlForegroundBaseMediumBrush}" />
+    </Style>
+  </Window.Styles>
 
   <StackPanel Margin="20" Spacing="4">
     <TextBlock Text="Credential Vault Provider" FontSize="14" FontWeight="Bold" Margin="0,0,0,4" />
-    <TextBlock TextWrapping="Wrap" FontSize="12" Margin="0,0,0,10"
-               Foreground="{DynamicResource SystemControlForegroundBaseMediumBrush}">
-      The OS keychain is always available. Selecting KeePass or Bitwarden here additionally lets
-      connections use credentials from that vault instead — KeePass requires its own local service
-      already running (KeePassRPC); Bitwarden talks directly to your vault server, no separate
-      service needed.
-    </TextBlock>
+    <TextBlock Classes="note" Margin="0,0,0,10"
+               Text="The OS keychain is always available. Choosing a provider here also lets connections use credentials from that vault." />
 
     <TextBlock Text="Provider" FontSize="12" />
     <ComboBox x:Name="ProviderCombo" HorizontalAlignment="Stretch" Margin="0,2,0,12"
-              SelectionChanged="ProviderCombo_SelectionChanged">
-      <ComboBoxItem Content="None (OS keychain only)" />
-      <ComboBoxItem Content="KeePass" />
-      <ComboBoxItem Content="Bitwarden" />
-    </ComboBox>
+              SelectionChanged="ProviderCombo_SelectionChanged" />
 
-    <StackPanel x:Name="KeePassPanel" IsVisible="False">
-      <TextBlock Text="KeePassRPC Port" FontSize="12" />
-      <TextBox x:Name="KeePassPortBox" Margin="0,2,0,8" />
-      <StackPanel Orientation="Horizontal" Spacing="8">
-        <Button x:Name="KeePassPairButton" Content="Pair with KeePass…" Click="KeePassPair_Click"
-                IsVisible="False" HorizontalAlignment="Left" Margin="0,0,0,4" />
-        <Button x:Name="KeePassForgetPairingButton" Content="Forget Pairing" Click="KeePassForgetPairing_Click"
-                IsVisible="False" HorizontalAlignment="Left" Margin="0,0,0,4" />
-      </StackPanel>
-    </StackPanel>
+    <!-- Each vault's set-up note, settings and buttons; only the selected one shows. -->
+    <Panel x:Name="VaultPanels" />
 
-    <StackPanel x:Name="BitwardenPanel" IsVisible="False">
-      <TextBlock Text="Vault Server URL" FontSize="12"
-                 ToolTip.Tip="The Bitwarden cloud vault (https://vault.bitwarden.com) or your own self-hosted Vaultwarden server." />
-      <TextBox x:Name="BitwardenUrlBox" Margin="0,2,0,8" />
-      <StackPanel Orientation="Horizontal" Spacing="8">
-        <Button x:Name="BitwardenLoginButton" Content="Log In / Unlock…" Click="BitwardenLogin_Click"
-                IsVisible="False" HorizontalAlignment="Left" Margin="0,0,0,4" />
-        <Button x:Name="BitwardenForgetDeviceButton" Content="Forget This Device" Click="BitwardenForgetDevice_Click"
-                IsVisible="False" HorizontalAlignment="Left" Margin="0,0,0,4" />
-      </StackPanel>
-      <!-- Not TestConnectionResult: the status poll overwrites that within seconds. -->
-      <TextBlock x:Name="ForgetDeviceError" IsVisible="False"
-                 Foreground="{DynamicResource PolyTerm.Status.Danger.Text}"
-                 TextWrapping="Wrap" FontSize="12" Margin="0,0,0,4" />
-    </StackPanel>
+    <!-- Not TestConnectionResult: the status poll overwrites that within seconds. -->
+    <TextBlock x:Name="ActionError" IsVisible="False"
+               Foreground="{DynamicResource PolyTerm.Status.Danger.Text}"
+               TextWrapping="Wrap" FontSize="12" Margin="0,0,0,4" />
 
     <StackPanel x:Name="TestConnectionPanel" IsVisible="False" Margin="0,0,0,12" Spacing="6">
       <Button x:Name="TestConnectionButton" Content="Refresh Status" Click="TestConnection_Click" />
@@ -60,7 +40,7 @@
     <Border Background="{DynamicResource PolyTerm.Status.Warning.Background}"
             BorderBrush="{DynamicResource PolyTerm.Status.Warning.Border}" BorderThickness="1"
             CornerRadius="4" Padding="10,6" Margin="0,0,0,4">
-      <TextBlock Text="Restart PolyTerm for a changed provider to take effect. Both Bitwarden and KeePass can be logged in/paired from this window without restarting first — Save is only needed to make the provider active for new connections."
+      <TextBlock Text="Restart PolyTerm for a changed provider to take effect."
                  Foreground="{DynamicResource PolyTerm.Status.Warning.Text}" FontSize="12" TextWrapping="Wrap" />
     </Border>
 
