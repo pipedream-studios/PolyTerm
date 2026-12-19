@@ -1,29 +1,21 @@
-using System.Globalization;
-using System.Net.Http;
-using System.Net.Http.Json;
-using System.Text.Json;
+using System.Runtime.InteropServices;
 using System.Threading;
+using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Interactivity;
+using Avalonia.Layout;
 using Avalonia.Threading;
-using Microsoft.Extensions.DependencyInjection;
-using Microsoft.Extensions.Logging;
-using Microsoft.Extensions.Logging.Abstractions;
 using PolyTerm.App.Vault;
-using PolyTerm.Engine.Credentials;
-using PolyTerm.Engine.Storage;
 
 namespace PolyTerm.App.Views;
 
 /// <summary>
-/// Lets the user turn on the KeePass or Bitwarden credential provider (issue #73) — previously there
-/// was no config path, GUI or otherwise, to enable either. Takes effect on the next launch: the DI
-/// container (and therefore which <c>ICredentialProvider</c>s are registered) is built once at
-/// startup in <see cref="AppCompositionRoot.BuildServiceProvider"/>, before this window can exist.
+/// Chooses the external vault to use, if any, and sets it up (issue #73). Takes effect on the next launch: which
+/// <c>ICredentialProvider</c>s are registered is decided once, in <see cref="AppCompositionRoot.BuildServiceProvider"/>,
+/// before this window can exist.
 ///
-/// Also hosts the Bitwarden in-app login/unlock flow and a persistent, auto-refreshing status
-/// indicator for both providers (issue #78) — previously the only signal was a one-shot "Test
-/// Connection" button, and Bitwarden had no in-app way to get unlocked at all.
+/// The list of vaults, and each one's set-up note, settings, buttons and status line, come from its
+/// <see cref="VaultDefinition"/> (issue #646), so this window names none of them.
 /// </summary>
 public sealed partial class VaultSettingsWindow : Window, IDisposable
 {
@@ -31,27 +23,90 @@ public sealed partial class VaultSettingsWindow : Window, IDisposable
     private const string FailColorKey = "PolyTerm.Status.Danger.Text";
     private static readonly TimeSpan s_statusPollInterval = TimeSpan.FromSeconds(5);
 
+    /// <summary>What's on screen for one vault.</summary>
+    private sealed record VaultPanel(VaultDefinition Vault, StackPanel Panel, VaultWindowContext Context);
+
+    /// <summary>The offered vaults, in the order they follow "None" in the list.</summary>
+    private readonly List<VaultPanel> _vaults = [];
+
+    private readonly Dictionary<VaultSetting, TextBox> _boxes = [];
+
     private Timer? _statusTimer;
     private int _statusCheckInFlight; // 0/1 guard so overlapping ticks are skipped, not queued — same convention as ComPortWatcherService.
     private volatile bool _disposed; // a tick already queued on the thread pool when Dispose runs must not post to the UI thread.
 
-    public VaultSettingsWindow()
+    public VaultSettingsWindow() : this(VaultRegistry.All)
+    {
+    }
+
+    /// <param name="vaults">The vaults to offer, on the platforms each one names.</param>
+    internal VaultSettingsWindow(IReadOnlyList<VaultDefinition> vaults)
     {
         InitializeComponent();
 
-        ProviderCombo.SelectedIndex = App.Settings.VaultProvider switch
-        {
-            KeePassVault.VaultId => 1,
-            BitwardenVault.VaultId => 2,
-            _ => 0,
-        };
-        KeePassPortBox.Text = App.Settings.Get(KeePassVault.Port).ToString(CultureInfo.InvariantCulture);
-        BitwardenUrlBox.Text = App.Settings.Get(BitwardenVault.BaseUrl);
-        UpdatePanelVisibility();
+        foreach (var vault in vaults.Where(v => v.Platforms.Any(RuntimeInformation.IsOSPlatform)))
+            _vaults.Add(Build(vault));
+
+        ProviderCombo.ItemsSource = _vaults.Select(v => v.Vault.DisplayName).Prepend("None (OS keychain only)").ToList();
+        ProviderCombo.SelectedIndex = 1 + _vaults.FindIndex(v =>
+            string.Equals(v.Vault.Id, App.Settings.VaultProvider, StringComparison.OrdinalIgnoreCase));
+        ShowSelected();
     }
 
     /// <summary>True while the status-poll timer is running: from <see cref="OnOpened"/> until close/dispose.</summary>
     internal bool IsStatusPollingActive => _statusTimer is not null;
+
+    private VaultPanel? Selected =>
+        ProviderCombo.SelectedIndex > 0 && ProviderCombo.SelectedIndex <= _vaults.Count
+            ? _vaults[ProviderCombo.SelectedIndex - 1]
+            : null;
+
+    private VaultPanel Build(VaultDefinition vault)
+    {
+        var context = new VaultWindowContext(this, App.Services, App.Settings, vault,
+            setting => _boxes.TryGetValue(setting, out var box) ? box.Text : null);
+        var panel = new StackPanel { IsVisible = false };
+
+        var note = new TextBlock { Text = vault.SetupNote, Margin = new(0, 0, 0, 8) };
+        note.Classes.Add("note");
+        panel.Children.Add(note);
+
+        foreach (var setting in vault.Settings.Where(s => s.Label is not null))
+        {
+            var label = new TextBlock { Text = setting.Label, FontSize = 12 };
+            if (setting.Help is not null) ToolTip.SetTip(label, setting.Help);
+            var box = new TextBox
+            {
+                Name = $"{setting.VaultId}.{setting.Key}",
+                Text = setting.Format(App.Settings),
+                Margin = new(0, 2, 0, 8),
+            };
+            AutomationProperties.SetAutomationId(box, box.Name);
+            AutomationProperties.SetName(box, setting.Label);
+            _boxes[setting] = box;
+            panel.Children.Add(label);
+            panel.Children.Add(box);
+        }
+
+        var buttons = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8 };
+        foreach (var action in vault.WindowActions(context))
+        {
+            var button = new Button
+            {
+                Name = action.Id,
+                Content = action.Label,
+                HorizontalAlignment = HorizontalAlignment.Left,
+                Margin = new(0, 0, 0, 4),
+            };
+            AutomationProperties.SetAutomationId(button, action.Id);
+            button.Click += async (_, _) => await RunAsync(action, button);
+            buttons.Children.Add(button);
+        }
+        panel.Children.Add(buttons);
+
+        VaultPanels.Children.Add(panel);
+        return new VaultPanel(vault, panel, context);
+    }
 
     /// <summary>
     /// Starts status polling only once the window is actually shown, not in the constructor. A window
@@ -79,34 +134,20 @@ public sealed partial class VaultSettingsWindow : Window, IDisposable
         _statusTimer = null;
     }
 
-    private void ProviderCombo_SelectionChanged(object? sender, SelectionChangedEventArgs e) => UpdatePanelVisibility();
+    private void ProviderCombo_SelectionChanged(object? sender, SelectionChangedEventArgs e) => ShowSelected();
 
-    private void UpdatePanelVisibility()
+    private void ShowSelected()
     {
-        KeePassPanel.IsVisible = ProviderCombo.SelectedIndex == 1;
-        BitwardenPanel.IsVisible = ProviderCombo.SelectedIndex == 2;
-        TestConnectionPanel.IsVisible = ProviderCombo.SelectedIndex != 0;
-        // BitwardenApiClient is only registered when the *saved* provider is already "Bitwarden"
-        // (see AppCompositionRoot) — a provider switched to just now in this still-open, unsaved combo
-        // isn't wired into the running instance's DI container yet. Save + restart with Bitwarden
-        // selected, then reopen, to log in.
-        var bitwardenActive = ProviderCombo.SelectedIndex == 2 && App.Settings.VaultProvider == BitwardenVault.VaultId;
-        BitwardenLoginButton.IsVisible = bitwardenActive;
-        BitwardenForgetDeviceButton.IsVisible = bitwardenActive;
-        // Unlike BitwardenApiClient, KeePassPairingStore is registered unconditionally (see
-        // EngineServiceCollectionExtensions) — pairing works immediately without "save with KeePass
-        // selected, then restart" first, so no extra "is this the active saved provider" gate here.
-        KeePassPairButton.IsVisible = ProviderCombo.SelectedIndex == 1;
-        KeePassForgetPairingButton.IsVisible = ProviderCombo.SelectedIndex == 1;
+        foreach (var vault in _vaults) vault.Panel.IsVisible = vault == Selected;
+        TestConnectionPanel.IsVisible = Selected is not null;
         TestConnectionResult.Text = "";
+        ActionError.IsVisible = false;
     }
 
     /// <summary>
-    /// Ticks every <see cref="s_statusPollInterval"/> while this window is open, silently refreshing
-    /// <see cref="TestConnectionResult"/> for whichever provider is currently selected. The timer
-    /// callback itself runs on a thread-pool thread, so it only ever posts work onto the UI thread —
-    /// <see cref="CheckKeePassAsync"/>/<see cref="CheckBitwardenAsync"/> read Avalonia TextBoxes and
-    /// must not be called off-thread.
+    /// Ticks every <see cref="s_statusPollInterval"/> while this window is open, silently refreshing the status line
+    /// for the selected vault. The timer callback runs on a thread-pool thread, so it only posts work to the UI
+    /// thread: the check reads text boxes.
     /// </summary>
     private void PollStatus()
     {
@@ -116,14 +157,7 @@ public sealed partial class VaultSettingsWindow : Window, IDisposable
         {
             try
             {
-                if (ProviderCombo.SelectedIndex == 0) return; // "None" — no provider to check.
-
-                var (ok, message) = ProviderCombo.SelectedIndex == 1
-                    ? await CheckKeePassAsync().ConfigureAwait(true)
-                    : await CheckBitwardenAsync(verifyWithServer: false).ConfigureAwait(true);
-
-                ThemeResource.SetForegroundKey(TestConnectionResult, ok ? OkColorKey : FailColorKey);
-                TestConnectionResult.Text = message;
+                await CheckAsync(verify: false).ConfigureAwait(true);
             }
             finally
             {
@@ -132,150 +166,55 @@ public sealed partial class VaultSettingsWindow : Window, IDisposable
         });
     }
 
-    /// <summary>
-    /// Opens <see cref="BitwardenLoginDialog"/> to log in or unlock the Bitwarden vault in-app
-    /// (issue #78), then immediately refreshes the status line to reflect the result.
-    /// </summary>
-    private async void BitwardenLogin_Click(object? sender, RoutedEventArgs e)
+    /// <summary>Asks the selected vault for its status line. Never throws.</summary>
+    private async Task CheckAsync(bool verify)
     {
-        var controller = App.Services?.GetService<BitwardenApiClient>();
-        if (controller is null)
-        {
-            ThemeResource.SetForegroundKey(TestConnectionResult, FailColorKey);
-            TestConnectionResult.Text = "Bitwarden isn't active in this running instance — save and restart first.";
-            return;
-        }
+        if (Selected is not { } selected) return;
 
-        BitwardenLoginButton.IsEnabled = false;
+        VaultReport report;
         try
         {
-            var status = await controller.CheckStatusAsync().ConfigureAwait(true);
-            // Opens even when already unlocked: logging in again is the way out of a session that's missing
-            // something, e.g. organization keys (issue #384). Cancelling keeps the current session.
-            var dialog = new BitwardenLoginDialog(controller, status);
-            var loggedIn = await dialog.ShowDialog<bool>(this).ConfigureAwait(true);
-            if (loggedIn)
-            {
-                ThemeResource.SetForegroundKey(TestConnectionResult, OkColorKey);
-                TestConnectionResult.Text = "Logged in — the vault is unlocked.";
-            }
-        }
-        finally
-        {
-            BitwardenLoginButton.IsEnabled = true;
-        }
-    }
-
-    /// <summary>Removes a "Remember this device" OS-keychain entry, if one exists, for the current account (login persistence).</summary>
-    private async void BitwardenForgetDevice_Click(object? sender, RoutedEventArgs e)
-    {
-        var controller = App.Services?.GetService<BitwardenApiClient>();
-        if (controller is null || App.Settings.Get(BitwardenVault.LastEmail) is not { Length: > 0 } email)
-        {
-            ThemeResource.SetForegroundKey(TestConnectionResult, FailColorKey);
-            TestConnectionResult.Text = "Nothing to forget — no remembered account for this instance.";
-            return;
-        }
-
-        await ForgetDeviceAndReportAsync(() => controller.ForgetDeviceAsync(email)).ConfigureAwait(true);
-    }
-
-    /// <summary>Runs <paramref name="forget"/> and shows whether it worked.</summary>
-    internal async Task ForgetDeviceAndReportAsync(Func<Task> forget)
-    {
-        BitwardenForgetDeviceButton.IsEnabled = false;
-        ForgetDeviceError.IsVisible = false;
-        try
-        {
-            await forget().ConfigureAwait(true);
-            ThemeResource.SetForegroundKey(TestConnectionResult, OkColorKey);
-            TestConnectionResult.Text = "This device has been forgotten — the master password will be required next launch.";
+            report = await selected.Vault.CheckWindowAsync(selected.Context, verify).ConfigureAwait(true);
         }
         catch (Exception ex)
         {
-            // Called from an async void click handler, where anything escaping terminates the app.
-            ForgetDeviceError.Text = $"Couldn't forget this device: {ex.Message}";
-            ForgetDeviceError.IsVisible = true;
+            report = new VaultReport(false, $"Couldn't check {selected.Vault.DisplayName}: {ex.Message}");
         }
-        finally
-        {
-            BitwardenForgetDeviceButton.IsEnabled = true;
-        }
+
+        // Another vault may have been selected while this one was being asked.
+        if (selected == Selected) Show(report);
     }
 
-    /// <summary>Opens <see cref="KeePassPairingDialog"/> to run a real SRP pairing handshake against KeePassRPC (issue #120), then refreshes the status line to reflect the result.</summary>
-    private async void KeePassPair_Click(object? sender, RoutedEventArgs e)
+    private void Show(VaultReport report)
     {
-        if (!int.TryParse(KeePassPortBox.Text, out var port) || port <= 0)
-        {
-            ThemeResource.SetForegroundKey(TestConnectionResult, FailColorKey);
-            TestConnectionResult.Text = "Enter a valid port number first.";
-            return;
-        }
-
-        var pairingStore = App.Services?.GetService<KeePassPairingStore>();
-        if (pairingStore is null)
-        {
-            ThemeResource.SetForegroundKey(TestConnectionResult, FailColorKey);
-            TestConnectionResult.Text = "KeePass pairing isn't available in this running instance.";
-            return;
-        }
-
-        var clientLogger = App.Services?.GetService<ILogger<KeePassRpcClient>>() ?? NullLogger<KeePassRpcClient>.Instance;
-
-        KeePassPairButton.IsEnabled = false;
-        try
-        {
-            var dialog = new KeePassPairingDialog(port, pairingStore, clientLogger);
-            var paired = await dialog.ShowDialog<bool>(this).ConfigureAwait(true);
-            if (paired)
-            {
-                ThemeResource.SetForegroundKey(TestConnectionResult, OkColorKey);
-                TestConnectionResult.Text = "Paired successfully.";
-            }
-        }
-        finally
-        {
-            KeePassPairButton.IsEnabled = true;
-        }
+        ThemeResource.SetForegroundKey(TestConnectionResult, report.Ok ? OkColorKey : FailColorKey);
+        TestConnectionResult.Text = report.Message;
     }
 
-    /// <summary>Removes the persisted KeePassRPC pairing, if one exists.</summary>
-    private async void KeePassForgetPairing_Click(object? sender, RoutedEventArgs e)
+    /// <summary>Runs one of a vault's buttons and shows how it went. Never throws: it's called from a click.</summary>
+    internal async Task RunAsync(VaultWindowAction action, Button? button = null)
     {
-        var pairingStore = App.Services?.GetService<KeePassPairingStore>();
-        if (pairingStore is null)
-        {
-            ThemeResource.SetForegroundKey(TestConnectionResult, FailColorKey);
-            TestConnectionResult.Text = "Nothing to forget — KeePass pairing isn't available in this running instance.";
-            return;
-        }
-
-        KeePassForgetPairingButton.IsEnabled = false;
+        if (button is not null) button.IsEnabled = false;
+        ActionError.IsVisible = false;
         try
         {
-            await pairingStore.RemoveAsync().ConfigureAwait(true);
-            ThemeResource.SetForegroundKey(TestConnectionResult, OkColorKey);
-            TestConnectionResult.Text = "Pairing forgotten — use Pair with KeePass… again to reconnect.";
+            if (await action.RunAsync().ConfigureAwait(true) is { } report) Show(report);
+        }
+        catch (Exception ex)
+        {
+            ActionError.Text = $"{action.Failure ?? $"{action.Label.TrimEnd('…')} failed"}: {ex.Message}";
+            ActionError.IsVisible = true;
         }
         finally
         {
-            KeePassForgetPairingButton.IsEnabled = true;
+            if (button is not null) button.IsEnabled = true;
         }
     }
 
     private void Save_Click(object? sender, RoutedEventArgs e)
     {
-        App.Settings.VaultProvider = ProviderCombo.SelectedIndex switch
-        {
-            1 => KeePassVault.VaultId,
-            2 => BitwardenVault.VaultId,
-            _ => VaultRegistry.NoneId,
-        };
-        if (int.TryParse(KeePassPortBox.Text, out var port) && port > 0)
-            App.Settings.Set(KeePassVault.Port, port);
-        if (!string.IsNullOrWhiteSpace(BitwardenUrlBox.Text))
-            App.Settings.Set(BitwardenVault.BaseUrl, BitwardenUrlBox.Text.Trim());
+        App.Settings.VaultProvider = Selected?.Vault.Id ?? VaultRegistry.NoneId;
+        foreach (var (setting, box) in _boxes) setting.Store(App.Settings, box.Text);
 
         App.Settings.Save();
         Close();
@@ -283,15 +222,6 @@ public sealed partial class VaultSettingsWindow : Window, IDisposable
 
     private void Cancel_Click(object? sender, RoutedEventArgs e) => Close();
 
-    /// <summary>
-    /// Checks reachability (and, for Bitwarden, unlocked-state) directly against whatever's currently
-    /// typed in the field — not necessarily saved yet — so a user can verify before committing.
-    /// Neither <c>KeePassProvider</c> nor <c>BitwardenProvider</c> (both <c>internal</c> to
-    /// <c>PolyTerm.Engine</c>) is reachable from here, so this deliberately re-implements each
-    /// provider's own <c>IsAvailableAsync</c> check byte-for-byte rather than exposing them — this is
-    /// diagnostic-only, not a substitute for a real in-app unlock flow (which neither provider has at
-    /// all; see the follow-up issue filed alongside this).
-    /// </summary>
     private async void TestConnection_Click(object? sender, RoutedEventArgs e)
     {
         TestConnectionButton.IsEnabled = false;
@@ -300,96 +230,11 @@ public sealed partial class VaultSettingsWindow : Window, IDisposable
 
         try
         {
-            var (ok, message) = ProviderCombo.SelectedIndex == 1
-                ? await CheckKeePassAsync().ConfigureAwait(true)
-                : await CheckBitwardenAsync(verifyWithServer: true).ConfigureAwait(true);
-
-            ThemeResource.SetForegroundKey(TestConnectionResult, ok ? OkColorKey : FailColorKey);
-            TestConnectionResult.Text = message;
+            await CheckAsync(verify: true).ConfigureAwait(true);
         }
         finally
         {
             TestConnectionButton.IsEnabled = true;
         }
-    }
-
-    /// <summary>
-    /// Checks the port typed in the window with <see cref="KeePassStatusChecker"/>, the same check the status
-    /// bar's vault item uses (issue #487).
-    /// </summary>
-    private async Task<(bool Ok, string Message)> CheckKeePassAsync()
-    {
-        if (!int.TryParse(KeePassPortBox.Text, out var port) || port <= 0)
-            return (false, "Enter a valid port number first.");
-
-        var checker = App.Services?.GetService<KeePassStatusChecker>();
-        if (checker is null)
-            return (false, "KeePass pairing isn't available in this running instance.");
-
-        var status = await checker.CheckAsync(port).ConfigureAwait(false);
-        return status.State switch
-        {
-            KeePassConnectionState.Connected => (true, $"Paired and reachable, with the database {status.DatabaseName} open."),
-            KeePassConnectionState.DatabaseLocked => (false, "Paired and reachable, but no database is open in KeePass, or it's locked."),
-            KeePassConnectionState.NotPaired => (false, "Not paired yet — use Pair with KeePass…"),
-            KeePassConnectionState.PairingRejected => (false, "Paired, but KeePass rejected re-authentication — the pairing may have been revoked. Try Pair with KeePass… again."),
-            _ => (false, $"Not reachable — is KeePass running with the RPC plugin on port {port}? ({status.Error})"),
-        };
-    }
-
-    /// <summary>
-    /// If Bitwarden is already the active saved provider, reports the real, live session status from
-    /// <see cref="BitwardenApiClient"/> (issue #78 — logging in/unlocking now happens entirely through
-    /// this class, no external <c>bw serve</c> daemon anymore). When <paramref name="verifyWithServer"/> is
-    /// true (an explicit Refresh Status click, issue #500), an unlocked session is verified against the
-    /// server so an expired or revoked token is refreshed or detected instead of reporting "unlocked".
-    /// Otherwise falls back to a raw reachability check against whatever URL is currently typed — a
-    /// self-hosted Vaultwarden's <c>prelogin</c> endpoint always answers 200 without confirming or denying
-    /// an account exists (avoids email enumeration), so it's a safe, harmless probe for "is this even a
-    /// vault server".
-    /// </summary>
-    private async Task<(bool Ok, string Message)> CheckBitwardenAsync(bool verifyWithServer)
-    {
-        var client = App.Services?.GetService<BitwardenApiClient>();
-        if (client is not null)
-            return await DescribeBitwardenClientAsync(client, verifyWithServer).ConfigureAwait(false);
-
-        var baseUrl = BitwardenUrlBox.Text?.Trim();
-        if (string.IsNullOrEmpty(baseUrl))
-            return (false, "Enter a base URL first.");
-
-        try
-        {
-            using var http = new HttpClient { Timeout = TimeSpan.FromSeconds(3) };
-            var resp = await http.PostAsJsonAsync(
-                $"{baseUrl.TrimEnd('/')}/identity/accounts/prelogin",
-                new { email = "polyterm-reachability-check@example.invalid" }).ConfigureAwait(false);
-            return resp.IsSuccessStatusCode
-                ? (true, "Server is reachable. Save and restart, then use Log In / Unlock to sign in.")
-                : (false, $"Server responded with {(int)resp.StatusCode} — check the URL.");
-        }
-        catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException)
-        {
-            return (false, "Not reachable — check the URL.");
-        }
-    }
-
-    /// <summary>Describes an active <see cref="BitwardenApiClient"/>'s status for the settings line, optionally verifying an unlocked session with the server (issue #500).</summary>
-    internal static async Task<(bool Ok, string Message)> DescribeBitwardenClientAsync(
-        BitwardenApiClient client, bool verifyWithServer, CancellationToken ct = default)
-    {
-        var check = verifyWithServer
-            ? await client.VerifySessionAsync(ct).ConfigureAwait(false)
-            : new BitwardenSessionCheck(client.CheckStatus());
-
-        if (check.Error is not null)
-            return (false, check.Error);
-
-        return check.Status switch
-        {
-            BitwardenAuthStatus.Unlocked => (true, "Logged in — the vault is unlocked."),
-            BitwardenAuthStatus.Locked => (false, "Logged in earlier this session, but locked — use Log In / Unlock to re-enter your master password."),
-            _ => (false, "Not logged in yet — use Log In / Unlock."),
-        };
     }
 }

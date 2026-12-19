@@ -6,6 +6,7 @@ using System.Runtime.InteropServices;
 using System.Text.Json;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
+using PolyTerm.App.Vault;
 using PolyTerm.Engine;
 using PolyTerm.Protocols.Ssh.X11;
 
@@ -700,8 +701,7 @@ public sealed partial class NewConnectionViewModel : ViewModelBase
         var failed = false;
         try
         {
-            match = (await provider.BrowseAsync().ConfigureAwait(false))
-                .FirstOrDefault(i => i.ItemRef == reference.ItemRef);
+            match = await CredentialEntries.FindAsync(provider, reference).ConfigureAwait(false);
         }
         catch
         {
@@ -775,6 +775,24 @@ public sealed partial class NewConnectionViewModel : ViewModelBase
         if (OpenTunnelsEditorAsync is null) return;
         var result = await OpenTunnelsEditorAsync(_tunnels).ConfigureAwait(true);
         if (result is not null) _tunnels = result;
+    }
+
+    /// <summary>
+    /// The connection's address as the dialog has it now, such as <c>ssh://host:22</c>, for a vault that can't list
+    /// its entries to look them up by (issue #646). Null without a host.
+    /// </summary>
+    internal string? CredentialLookupAddress
+    {
+        get
+        {
+            var host = (IsHostInherited ? _inheritedFromAncestors.Host?.Value : Host)?.Trim();
+            if (string.IsNullOrEmpty(host) || SelectedProtocol is not { } protocol) return null;
+
+            var typed = IsPortInherited ? _inheritedFromAncestors.Port?.Value.ToString(CultureInfo.InvariantCulture) : PortText;
+            var port = int.TryParse(typed, out var p) && p is > 0 and <= 65535 ? p : protocol.DefaultPort;
+            if (host.Contains(':') && !host.StartsWith('[')) host = $"[{host}]";
+            return port > 0 ? $"{protocol.Id}://{host}:{port}" : $"{protocol.Id}://{host}";
+        }
     }
 
     /// <summary>
@@ -856,9 +874,7 @@ public sealed partial class NewConnectionViewModel : ViewModelBase
 
         try
         {
-            var match = provider is ICredentialDescriber describer
-                ? describer.Describe(reference)
-                : (await provider.BrowseAsync().ConfigureAwait(true)).FirstOrDefault(i => i.ItemRef == reference.ItemRef);
+            var match = await CredentialEntries.FindAsync(provider, reference).ConfigureAwait(true);
             // Browsing can be slow; don't overwrite a pick or a Clear made while it ran.
             if (_pickedCredential is not null || _credentialCleared) return;
             SelectedCredentialKind = match?.Kind;

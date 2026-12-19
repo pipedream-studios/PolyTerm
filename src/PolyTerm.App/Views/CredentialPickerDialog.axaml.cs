@@ -45,6 +45,12 @@ public sealed partial class CredentialPickerDialog : Window
     /// <summary>The vault this run uses, whose state shows above the list while its provider is selected (issue #491); null for none.</summary>
     private readonly CredentialPickerVault? _vault;
 
+    /// <summary>The connection's address, for a provider that can't list its entries (issue #646); null for none.</summary>
+    private readonly string? _address;
+
+    /// <summary>The address the entries shown were looked up for, or null when they're the provider's whole list.</summary>
+    private string? _lookedUp;
+
     /// <summary>What <see cref="VaultActionButton"/> does now; null while it's hidden.</summary>
     private VaultAction? _vaultAction;
 
@@ -65,9 +71,14 @@ public sealed partial class CredentialPickerDialog : Window
     /// <param name="providers">Providers to browse.</param>
     /// <param name="includeSshKeys">List SSH key entries as well as passwords; pass true only for an SSH connection (issue #283).</param>
     /// <param name="vault">The vault this run uses, to show its state and the action that fits it (issue #491); null for none.</param>
+    /// <param name="address">
+    /// The connection's address, such as <c>ssh://host:22</c>, for a provider that can't list its entries; null for a
+    /// folder, or with no host yet.
+    /// </param>
     public CredentialPickerDialog(IReadOnlyList<ICredentialProvider> providers, bool includeSshKeys = false,
-        CredentialPickerVault? vault = null) : this()
+        CredentialPickerVault? vault = null, string? address = null) : this()
     {
+        _address = address;
         _providers = providers;
         _includeSshKeys = includeSshKeys;
         _vault = vault;
@@ -128,6 +139,7 @@ public sealed partial class CredentialPickerDialog : Window
         // exactly that). Show the failure in the dialog instead.
         string? status = null;
         IReadOnlyList<CredentialSummary> loaded = [];
+        string? lookedUp = null;
         try
         {
             if (!await provider.IsAvailableAsync().ConfigureAwait(true))
@@ -136,7 +148,21 @@ public sealed partial class CredentialPickerDialog : Window
             }
             else
             {
-                var items = await provider.BrowseAsync().ConfigureAwait(true);
+                IReadOnlyList<CredentialSummary> items = [];
+                if (provider is not ICredentialLookup lookup || await lookup.CanListAsync().ConfigureAwait(true))
+                {
+                    items = await provider.BrowseAsync().ConfigureAwait(true);
+                }
+                else if (_address is null)
+                {
+                    status = $"{provider.DisplayName} can't list its entries, and there's no address to look up. {lookup.ListingHint}";
+                }
+                else
+                {
+                    items = await lookup.LookUpAsync(_address).ConfigureAwait(true);
+                    lookedUp = _address;
+                }
+
                 // Trashed items are listed only for the edit dialog's label; never offer one (issue #485).
                 loaded = items.Where(i => !i.InTrash && (_includeSshKeys || i.Kind != CredentialKind.SshKey)).ToList();
             }
@@ -168,7 +194,10 @@ public sealed partial class CredentialPickerDialog : Window
         }
 
         _allItems = loaded;
-        NoticeText.Text = (provider as ICredentialBrowseNotice)?.BrowseNotice;
+        _lookedUp = lookedUp;
+        NoticeText.Text = lookedUp is not null && loaded.Count > 0
+            ? $"Showing the entries for {lookedUp}."
+            : (provider as ICredentialBrowseNotice)?.BrowseNotice;
         NoticeText.IsVisible = !string.IsNullOrEmpty(NoticeText.Text);
         _loadStatus = null;
         ApplySearchFilter();
@@ -266,25 +295,22 @@ public sealed partial class CredentialPickerDialog : Window
 
         ItemsList.ItemsSource = filtered;
         StatusText.Text = _allItems.Count == 0
-            ? "No entries found."
+            ? _lookedUp is null ? "No entries found." : $"No entries found for {_lookedUp}."
             : filtered.Count == 0
                 ? "No entries match your search."
                 : "";
     }
 
     private void ItemsList_SelectionChanged(object? sender, SelectionChangedEventArgs e) =>
-        SelectButton.IsEnabled = ItemsList.SelectedItem is not null;
+        SelectButton.IsEnabled = ItemsList.SelectedItem is CredentialSummary { CanPick: true };
 
-    private void ItemsList_DoubleTapped(object? sender, TappedEventArgs e)
-    {
-        if (ItemsList.SelectedItem is not null) CloseWithSelection();
-    }
+    private void ItemsList_DoubleTapped(object? sender, TappedEventArgs e) => CloseWithSelection();
 
     private void Select_Click(object? sender, RoutedEventArgs e) => CloseWithSelection();
 
     private void CloseWithSelection()
     {
-        if (ItemsList.SelectedItem is not CredentialSummary summary || ProviderCombo.SelectedIndex < 0) return;
+        if (ItemsList.SelectedItem is not CredentialSummary { CanPick: true } summary || ProviderCombo.SelectedIndex < 0) return;
         var provider = _providers[ProviderCombo.SelectedIndex];
         Close(new CredentialPickResult(summary, provider.DisplayName));
     }

@@ -2,6 +2,7 @@ using System.Globalization;
 using System.Text.Json;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
+using PolyTerm.App.Vault;
 using PolyTerm.Engine;
 
 namespace PolyTerm.App.ViewModels;
@@ -292,9 +293,7 @@ public sealed partial class EditFolderViewModel : ViewModelBase
 
         try
         {
-            var match = provider is ICredentialDescriber describer
-                ? describer.Describe(reference)
-                : (await provider.BrowseAsync().ConfigureAwait(false)).FirstOrDefault(i => i.ItemRef == reference.ItemRef);
+            var match = await CredentialEntries.FindAsync(provider, reference).ConfigureAwait(false);
             await Avalonia.Threading.Dispatcher.UIThread.InvokeAsync(() =>
             {
                 if (_pickedCredential is not null || _credentialCleared) return;

@@ -1,11 +1,14 @@
 using System.Net;
+using System.Runtime.InteropServices;
 using System.Security.Cryptography;
 using System.Text;
 using Avalonia.Controls;
 using Avalonia.Headless.XUnit;
 using Avalonia.Interactivity;
+using Avalonia.LogicalTree;
 using Avalonia.VisualTree;
 using AwesomeAssertions;
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
 using PolyTerm.App.Vault;
 using PolyTerm.App.Views;
@@ -15,13 +18,11 @@ using Xunit;
 namespace PolyTerm.App.Tests;
 
 /// <summary>
-/// Covers <see cref="VaultSettingsWindow"/> (issue #73's GUI on-switch for the KeePass/Bitwarden
-/// providers). Deliberately never exercises <c>Save_Click</c> — it calls the real
-/// <see cref="App.Settings"/>.Save(), which writes the real per-user settings.json on disk with no
-/// test-isolation seam (matching this file's own <see cref="AppSettingsTestCollection"/> convention:
-/// every existing test that touches <see cref="App.Settings"/> mutates the in-memory singleton only,
-/// never calls <c>.Save()</c>). Covers the read side (populating from current settings) and the pure
-/// UI toggle (provider selection showing/hiding the matching options panel) instead.
+/// Covers <see cref="VaultSettingsWindow"/> (issue #73's GUI on-switch for the external vaults), which builds its
+/// list and each vault's panel from the vault definitions (issue #646). Deliberately never exercises
+/// <c>Save_Click</c> — it calls the real <see cref="App.Settings"/>.Save(), which writes the real per-user
+/// settings.json on disk with no test-isolation seam (matching this file's own
+/// <see cref="AppSettingsTestCollection"/> convention).
 /// </summary>
 [Collection("AppSettings")]
 public sealed class VaultSettingsWindowTests
@@ -44,6 +45,20 @@ public sealed class VaultSettingsWindowTests
         App.Settings.Set(BitwardenVault.BaseUrl, _originalBitwardenUrl);
     }
 
+    /// <summary>A control the window made in code, by name.</summary>
+    private static T Named<T>(Window window, string name) where T : Control =>
+        window.GetLogicalDescendants().OfType<T>().Single(c => c.Name == name);
+
+    private static bool Has(Window window, string name) =>
+        window.GetLogicalDescendants().OfType<Control>().Any(c => c.Name == name);
+
+    /// <summary>Which vault panels show, in the order of the list after "None".</summary>
+    private static IEnumerable<bool> ShownPanels(Window window) =>
+        window.FindControl<Panel>("VaultPanels")!.Children.Select(c => c.IsVisible);
+
+    private static void Click(Window window, string name) =>
+        Named<Button>(window, name).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+
     [AvaloniaFact]
     public void Constructor_PopulatesFieldsFromCurrentSettings_WhenKeePassIsSelected()
     {
@@ -53,22 +68,12 @@ public sealed class VaultSettingsWindowTests
         {
             var window = new VaultSettingsWindow();
 
-            var combo = window.FindControl<ComboBox>("ProviderCombo");
-            combo!.SelectedIndex.Should().Be(1, "KeePass is index 1 in the ComboBox");
-
-            var portBox = window.FindControl<TextBox>("KeePassPortBox");
-            portBox!.Text.Should().Be("12345");
-
-            var keePassPanel = window.FindControl<StackPanel>("KeePassPanel");
-            keePassPanel!.IsVisible.Should().BeTrue("the KeePass options panel must be visible when KeePass is the current provider");
-            window.FindControl<Button>("KeePassPairButton")!.IsVisible.Should().BeTrue(
-                "pairing works immediately without save+restart, unlike Bitwarden's login button");
-            window.FindControl<Button>("KeePassForgetPairingButton")!.IsVisible.Should().BeTrue();
-
-            var bitwardenPanel = window.FindControl<StackPanel>("BitwardenPanel");
-            bitwardenPanel!.IsVisible.Should().BeFalse();
-
-            window.FindControl<StackPanel>("TestConnectionPanel")!.IsVisible.Should().BeTrue("Test Connection is offered for any real provider, not just None");
+            window.FindControl<ComboBox>("ProviderCombo")!.SelectedIndex.Should().Be(1);
+            Named<TextBox>(window, "keepass.port").Text.Should().Be("12345");
+            ShownPanels(window).Should().Equal(true, false);
+            Has(window, "keepass.pair").Should().BeTrue("pairing works without save and restart, unlike Bitwarden's log-in");
+            Has(window, "keepass.forgetPairing").Should().BeTrue();
+            window.FindControl<StackPanel>("TestConnectionPanel")!.IsVisible.Should().BeTrue();
         }
         finally { RestoreSettings(); }
     }
@@ -82,16 +87,17 @@ public sealed class VaultSettingsWindowTests
         {
             var window = new VaultSettingsWindow();
 
-            window.FindControl<ComboBox>("ProviderCombo")!.SelectedIndex.Should().Be(2, "Bitwarden is index 2 in the ComboBox");
-            window.FindControl<TextBox>("BitwardenUrlBox")!.Text.Should().Be("http://localhost:9999");
-            window.FindControl<StackPanel>("BitwardenPanel")!.IsVisible.Should().BeTrue();
-            window.FindControl<StackPanel>("KeePassPanel")!.IsVisible.Should().BeFalse();
+            window.FindControl<ComboBox>("ProviderCombo")!.SelectedIndex.Should().Be(2);
+            Named<TextBox>(window, "bitwarden.baseUrl").Text.Should().Be("http://localhost:9999");
+            ShownPanels(window).Should().Equal(false, true);
+            Has(window, "bitwarden.logIn").Should().BeTrue();
+            Has(window, "bitwarden.forgetDevice").Should().BeTrue();
         }
         finally { RestoreSettings(); }
     }
 
     [AvaloniaFact]
-    public void Constructor_ShowsNeitherPanel_WhenNoProviderIsSelected()
+    public void Constructor_ShowsNoVaultPanel_WhenNoProviderIsSelected()
     {
         App.Settings.VaultProvider = "None";
         try
@@ -99,41 +105,45 @@ public sealed class VaultSettingsWindowTests
             var window = new VaultSettingsWindow();
 
             window.FindControl<ComboBox>("ProviderCombo")!.SelectedIndex.Should().Be(0);
-            window.FindControl<StackPanel>("KeePassPanel")!.IsVisible.Should().BeFalse();
-            window.FindControl<StackPanel>("BitwardenPanel")!.IsVisible.Should().BeFalse();
+            ShownPanels(window).Should().Equal(false, false);
             window.FindControl<StackPanel>("TestConnectionPanel")!.IsVisible.Should().BeFalse("nothing to test when the OS keychain — which has no reachability concept — is the only thing selected");
         }
         finally { RestoreSettings(); }
     }
 
     [AvaloniaFact]
-    public void ChangingProviderSelection_TogglesTheMatchingOptionsPanel()
+    public void BitwardenButtons_AreOnlyOffered_WhenBitwardenIsTheSavedChoice()
+    {
+        App.Settings.VaultProvider = "keepass";
+        try
+        {
+            var window = new VaultSettingsWindow();
+
+            Has(window, "bitwarden.logIn").Should().BeFalse("its client isn't registered until saved and restarted");
+            Has(window, "bitwarden.forgetDevice").Should().BeFalse();
+        }
+        finally { RestoreSettings(); }
+    }
+
+    [AvaloniaFact]
+    public void ChangingProviderSelection_ShowsTheMatchingPanel()
     {
         try
         {
             var window = new VaultSettingsWindow();
             var combo = window.FindControl<ComboBox>("ProviderCombo")!;
 
-            combo.SelectedIndex = 1; // KeePass
-            window.FindControl<StackPanel>("KeePassPanel")!.IsVisible.Should().BeTrue();
-            window.FindControl<StackPanel>("BitwardenPanel")!.IsVisible.Should().BeFalse();
+            combo.SelectedIndex = 1;
+            ShownPanels(window).Should().Equal(true, false);
             window.FindControl<StackPanel>("TestConnectionPanel")!.IsVisible.Should().BeTrue();
-            window.FindControl<Button>("KeePassPairButton")!.IsVisible.Should().BeTrue();
-            window.FindControl<Button>("KeePassForgetPairingButton")!.IsVisible.Should().BeTrue();
 
-            combo.SelectedIndex = 2; // Bitwarden
-            window.FindControl<StackPanel>("KeePassPanel")!.IsVisible.Should().BeFalse();
-            window.FindControl<StackPanel>("BitwardenPanel")!.IsVisible.Should().BeTrue();
+            combo.SelectedIndex = 2;
+            ShownPanels(window).Should().Equal(false, true);
             window.FindControl<StackPanel>("TestConnectionPanel")!.IsVisible.Should().BeTrue();
-            window.FindControl<Button>("KeePassPairButton")!.IsVisible.Should().BeFalse();
-            window.FindControl<Button>("KeePassForgetPairingButton")!.IsVisible.Should().BeFalse();
 
-            combo.SelectedIndex = 0; // None
-            window.FindControl<StackPanel>("KeePassPanel")!.IsVisible.Should().BeFalse();
-            window.FindControl<StackPanel>("BitwardenPanel")!.IsVisible.Should().BeFalse();
+            combo.SelectedIndex = 0;
+            ShownPanels(window).Should().Equal(false, false);
             window.FindControl<StackPanel>("TestConnectionPanel")!.IsVisible.Should().BeFalse();
-            window.FindControl<Button>("KeePassPairButton")!.IsVisible.Should().BeFalse();
-            window.FindControl<Button>("KeePassForgetPairingButton")!.IsVisible.Should().BeFalse();
         }
         finally { RestoreSettings(); }
     }
@@ -166,29 +176,33 @@ public sealed class VaultSettingsWindowTests
 
     /// <summary>Issue #367: a keychain failure used to escape the async void click handler. It must be shown, not reported as success.</summary>
     [AvaloniaFact]
-    public async Task ForgetDevice_WhenTheKeychainFails_ShowsTheErrorInsteadOfThrowing()
+    public async Task AButtonThatThrows_ShowsTheErrorInsteadOfThrowing()
     {
         var window = new VaultSettingsWindow();
+        var button = new Button();
 
-        await window.ForgetDeviceAndReportAsync(() => throw new InvalidOperationException("keychain broke"));
+        await window.RunAsync(new VaultWindowAction("x", "Forget This Device",
+            () => throw new InvalidOperationException("keychain broke")) { Failure = "Couldn't forget this device" }, button);
 
-        var error = window.FindControl<TextBlock>("ForgetDeviceError")!;
+        var error = window.FindControl<TextBlock>("ActionError")!;
         error.IsVisible.Should().BeTrue();
-        error.Text.Should().Contain("keychain broke");
+        error.Text.Should().Be("Couldn't forget this device: keychain broke");
         window.FindControl<TextBlock>("TestConnectionResult")!.Text.Should().BeNullOrEmpty("a failure must not be reported as success");
-        window.FindControl<Button>("BitwardenForgetDeviceButton")!.IsEnabled.Should().BeTrue();
+        button.IsEnabled.Should().BeTrue();
     }
 
     [AvaloniaFact]
-    public async Task ForgetDevice_WhenItSucceeds_ClearsAnEarlierErrorAndSaysSo()
+    public async Task AButtonThatSucceeds_ClearsAnEarlierErrorAndSaysSo()
     {
         var window = new VaultSettingsWindow();
-        await window.ForgetDeviceAndReportAsync(() => throw new InvalidOperationException("keychain broke"));
+        await window.RunAsync(new VaultWindowAction("x", "Pair…", () => throw new InvalidOperationException("broke")));
+        window.FindControl<TextBlock>("ActionError")!.Text.Should().Be("Pair failed: broke");
 
-        await window.ForgetDeviceAndReportAsync(() => Task.CompletedTask);
+        await window.RunAsync(new VaultWindowAction("x", "Pair…",
+            () => Task.FromResult<VaultReport?>(new VaultReport(true, "Done."))));
 
-        window.FindControl<TextBlock>("ForgetDeviceError")!.IsVisible.Should().BeFalse();
-        window.FindControl<TextBlock>("TestConnectionResult")!.Text.Should().Contain("has been forgotten");
+        window.FindControl<TextBlock>("ActionError")!.IsVisible.Should().BeFalse();
+        window.FindControl<TextBlock>("TestConnectionResult")!.Text.Should().Be("Done.");
     }
 
     /// <summary>
@@ -210,14 +224,110 @@ public sealed class VaultSettingsWindowTests
         window.IsStatusPollingActive.Should().BeFalse("closing disposes the timer");
     }
 
+    /// <summary>Issue #646: a new vault shows up with no edits to the window.</summary>
+    [AvaloniaFact]
+    public async Task AnotherVault_GetsItsNoteSettingsButtonsAndStatusFromItsDefinition()
+    {
+        var window = new VaultSettingsWindow([KeePassVault.Instance, new ExampleVault()]);
+        var combo = window.FindControl<ComboBox>("ProviderCombo")!;
+
+        ((IEnumerable<string>)combo.ItemsSource!).Should().Equal("None (OS keychain only)", "KeePass", "Example");
+        combo.SelectedIndex = 2;
+
+        ShownPanels(window).Should().Equal(false, true);
+        window.GetLogicalDescendants().OfType<TextBlock>().Select(t => t.Text)
+            .Should().Contain("Turn the example on.").And.Contain("Folder");
+        var box = Named<TextBox>(window, "example.folder");
+        box.Text.Should().Be("vault");
+
+        Click(window, "example.hello");
+        window.FindControl<TextBlock>("TestConnectionResult")!.Text.Should().Be("Hello.");
+
+        box.Text = " typed ";
+        window.FindControl<Button>("TestConnectionButton")!.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        var result = await WaitForResultAsync(window);
+        result.Should().Be("typed, asked by the user");
+    }
+
+    [AvaloniaFact]
+    public void AVaultForAnotherPlatform_IsNotOffered()
+    {
+        var window = new VaultSettingsWindow([new ExampleVault(OSPlatform.Create("NOWHERE"))]);
+
+        ((IEnumerable<string>)window.FindControl<ComboBox>("ProviderCombo")!.ItemsSource!)
+            .Should().Equal("None (OS keychain only)");
+    }
+
+    [Fact]
+    public void AVaultSetting_KeepsItsValue_WhenWhatIsTypedIsNotOne()
+    {
+        var settings = new AppSettings();
+
+        KeePassVault.Port.Store(settings, "2345");
+        KeePassVault.Port.Store(settings, "not a port");
+        KeePassVault.Port.Store(settings, "-1");
+        BitwardenVault.BaseUrl.Store(settings, "  http://example.invalid  ");
+        BitwardenVault.BaseUrl.Store(settings, "   ");
+
+        KeePassVault.Port.Format(settings).Should().Be("2345");
+        BitwardenVault.BaseUrl.Format(settings).Should().Be("http://example.invalid");
+    }
+
+    private sealed class ExampleVault(params OSPlatform[] platforms) : VaultDefinition
+    {
+        private static VaultSetting<string> Folder { get; } = new("example", "folder", () => "vault")
+        {
+            Label = "Folder",
+            Parser = (string text, out string folder) =>
+            {
+                folder = text.Trim();
+                return folder.Length > 0;
+            },
+        };
+
+        public override string Id => "example";
+
+        public override string DisplayName => "Example";
+
+        public override IReadOnlyList<OSPlatform> Platforms { get; } =
+            platforms.Length > 0 ? platforms : [OSPlatform.Windows, OSPlatform.OSX, OSPlatform.Linux];
+
+        public override string SetupNote => "Turn the example on.";
+
+        public override IReadOnlyList<VaultSetting> Settings { get; } = [Folder];
+
+        public override void AddProvider(IServiceCollection services, AppSettings settings) =>
+            throw new NotSupportedException();
+
+        public override ActiveVault Activate(IServiceProvider services, AppSettings settings) =>
+            throw new NotSupportedException();
+
+        public override IReadOnlyList<VaultWindowAction> WindowActions(VaultWindowContext context) =>
+            [new("example.hello", "Say Hello", () => Task.FromResult<VaultReport?>(new VaultReport(true, "Hello.")))];
+
+        public override Task<VaultReport> CheckWindowAsync(VaultWindowContext context, bool verify)
+        {
+            context.TryRead(Folder, out var typed);
+            return Task.FromResult(new VaultReport(true, $"{typed}, asked by the {(verify ? "user" : "poll")}"));
+        }
+    }
+
+    private static async Task<string> WaitForResultAsync(Window window, int seconds = 5)
+    {
+        var resultText = window.FindControl<TextBlock>("TestConnectionResult")!;
+        var deadline = DateTime.UtcNow + TimeSpan.FromSeconds(seconds);
+        while (resultText.Text is null or "" or "Checking…" && DateTime.UtcNow < deadline)
+            await Task.Delay(20);
+        return resultText.Text ?? "";
+    }
+
     /// <summary>
     /// Real local HTTP server (no mocking) so Test Connection's diagnostic logic is verified against
     /// actual request/response bytes, matching this repo's general testing convention. Starts the
     /// listener first (so its port is known before the window/fields are configured), triggers Test
     /// Connection, and polls for a result.
     /// </summary>
-    private static async Task<string> TestConnectionAgainstFakeServerAsync(
-        int statusCode, string body, Action<VaultSettingsWindow, int> configure)
+    private static async Task<string> TestConnectionAgainstFakeServerAsync(int statusCode, string body)
     {
         using var listener = new System.Net.HttpListener();
         var port = GetFreeTcpPort();
@@ -236,19 +346,15 @@ public sealed class VaultSettingsWindowTests
         });
 
         var window = new VaultSettingsWindow();
-        configure(window, port);
+        window.FindControl<ComboBox>("ProviderCombo")!.SelectedIndex = 2;
+        Named<TextBox>(window, "bitwarden.baseUrl").Text = $"http://localhost:{port}";
 
-        var testButton = window.FindControl<Button>("TestConnectionButton")!;
-        testButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-
-        var resultText = window.FindControl<TextBlock>("TestConnectionResult")!;
-        var deadline = DateTime.UtcNow + TimeSpan.FromSeconds(5);
-        while (resultText.Text is null or "" or "Checking…" && DateTime.UtcNow < deadline)
-            await Task.Delay(20);
+        window.FindControl<Button>("TestConnectionButton")!.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        var result = await WaitForResultAsync(window);
 
         await serveTask;
         listener.Stop();
-        return resultText.Text ?? "";
+        return result;
     }
 
     private static int GetFreeTcpPort()
@@ -263,8 +369,7 @@ public sealed class VaultSettingsWindowTests
     /// <summary>
     /// No <see cref="BitwardenApiClient"/> is registered in this headless-test context (no DI
     /// container built, matching every other test in this file) — the same path a real user hits
-    /// before ever saving+restarting with Bitwarden enabled. CheckBitwardenAsync (issue #78's rewrite:
-    /// no more <c>bw serve</c> HTTP status check) falls back to a raw reachability probe against
+    /// before ever saving+restarting with Bitwarden enabled: a raw reachability probe against
     /// whatever URL is typed, via the vault server's own <c>prelogin</c> endpoint - which always
     /// answers 200 regardless of whether the account exists (avoids email enumeration), making it a
     /// safe, harmless "is this even a vault server" check.
@@ -273,12 +378,7 @@ public sealed class VaultSettingsWindowTests
     public async Task TestConnection_Bitwarden_ReportsReachable_WhenPreloginSucceeds()
     {
         var result = await TestConnectionAgainstFakeServerAsync(
-            200, """{"kdf":0,"kdfIterations":600000,"kdfMemory":null,"kdfParallelism":null}""",
-            (window, port) =>
-            {
-                window.FindControl<ComboBox>("ProviderCombo")!.SelectedIndex = 2;
-                window.FindControl<TextBox>("BitwardenUrlBox")!.Text = $"http://localhost:{port}";
-            });
+            200, """{"kdf":0,"kdfIterations":600000,"kdfMemory":null,"kdfParallelism":null}""");
 
         result.Should().Contain("reachable");
     }
@@ -286,13 +386,7 @@ public sealed class VaultSettingsWindowTests
     [AvaloniaFact]
     public async Task TestConnection_Bitwarden_ReportsServerError_WhenPreloginFails()
     {
-        var result = await TestConnectionAgainstFakeServerAsync(
-            500, "",
-            (window, port) =>
-            {
-                window.FindControl<ComboBox>("ProviderCombo")!.SelectedIndex = 2;
-                window.FindControl<TextBox>("BitwardenUrlBox")!.Text = $"http://localhost:{port}";
-            });
+        var result = await TestConnectionAgainstFakeServerAsync(500, "");
 
         result.Should().Contain("500");
     }
@@ -306,27 +400,21 @@ public sealed class VaultSettingsWindowTests
         var unusedPort = GetFreeTcpPort(); // freed immediately — guaranteed nothing is listening there
         var window = new VaultSettingsWindow();
         window.FindControl<ComboBox>("ProviderCombo")!.SelectedIndex = 2;
-        window.FindControl<TextBox>("BitwardenUrlBox")!.Text = $"http://127.0.0.1:{unusedPort}";
+        Named<TextBox>(window, "bitwarden.baseUrl").Text = $"http://127.0.0.1:{unusedPort}";
 
         window.FindControl<Button>("TestConnectionButton")!.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
 
-        // CheckBitwardenAsync's HttpClient gives up after 3s, but that timeout doesn't cover everything
-        // before the request starts (first-use HttpClient/proxy setup on a cold Windows runner), so the
-        // deadline is well past 3s: it only bounds how long a real hang takes to fail (#312).
-        var resultText = window.FindControl<TextBlock>("TestConnectionResult")!;
-        var deadline = DateTime.UtcNow + TimeSpan.FromSeconds(15);
-        while (resultText.Text is null or "" or "Checking…" && DateTime.UtcNow < deadline)
-            await Task.Delay(20);
+        // The check's HttpClient gives up after 3s, but that timeout doesn't cover everything before the request
+        // starts (first-use HttpClient/proxy setup on a cold Windows runner), so the deadline is well past 3s: it
+        // only bounds how long a real hang takes to fail (#312).
+        var result = await WaitForResultAsync(window, seconds: 15);
 
-        resultText.Text.Should().Contain("Not reachable");
+        result.Should().Contain("Not reachable");
     }
 
     /// <summary>
-    /// No DI container is built in this headless-test context (see this file's own doc comment) —
-    /// <c>App.Services</c> is null, so <c>KeePassPairingStore</c> (unlike the old bare-HTTP-ping stub
-    /// this replaced) isn't reachable. This is the same real path a genuinely broken/misconfigured
-    /// running instance would hit, and it's the only KeePass path this harness can exercise without a
-    /// live app startup — the SRP handshake itself is covered independently by
+    /// No DI container is built in this headless-test context — <c>App.Services</c> is null, so
+    /// <c>KeePassPairingStore</c> isn't reachable. The SRP handshake itself is covered independently by
     /// <c>KeePassRpcClientTests</c> against a real fake WebSocket server.
     /// </summary>
     [AvaloniaFact]
@@ -334,46 +422,44 @@ public sealed class VaultSettingsWindowTests
     {
         var window = new VaultSettingsWindow();
         window.FindControl<ComboBox>("ProviderCombo")!.SelectedIndex = 1;
-        window.FindControl<TextBox>("KeePassPortBox")!.Text = "12546";
+        Named<TextBox>(window, "keepass.port").Text = "12546";
 
         window.FindControl<Button>("TestConnectionButton")!.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        var result = await WaitForResultAsync(window);
 
-        var resultText = window.FindControl<TextBlock>("TestConnectionResult")!;
-        var deadline = DateTime.UtcNow + TimeSpan.FromSeconds(5);
-        while (resultText.Text is null or "" or "Checking…" && DateTime.UtcNow < deadline)
-            await Task.Delay(20);
-
-        resultText.Text.Should().Contain("isn't available in this running instance");
+        result.Should().Contain("isn't available in this running instance");
     }
 
-    [AvaloniaFact]
-    public async Task KeePassPair_ReportsUnavailable_WhenNoDiContainerIsBuilt()
+    [AvaloniaTheory]
+    [InlineData("keepass.pair")]
+    [InlineData("keepass.forgetPairing")]
+    public async Task KeePassButtons_ReportUnavailable_WhenNoDiContainerIsBuilt(string button)
     {
         var window = new VaultSettingsWindow();
         window.FindControl<ComboBox>("ProviderCombo")!.SelectedIndex = 1;
-        window.FindControl<TextBox>("KeePassPortBox")!.Text = "12546";
+        Named<TextBox>(window, "keepass.port").Text = "12546";
 
-        window.FindControl<Button>("KeePassPairButton")!.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-        await Task.Delay(20); // async void handler - give it a tick to run
+        Click(window, button);
+        var result = await WaitForResultAsync(window);
 
-        window.FindControl<TextBlock>("TestConnectionResult")!.Text.Should().Contain("isn't available in this running instance");
+        result.Should().Contain("isn't available in this running instance");
     }
 
     [AvaloniaFact]
-    public async Task KeePassForgetPairing_ReportsUnavailable_WhenNoDiContainerIsBuilt()
+    public void KeePassPair_AsksForAPort_WhenWhatIsTypedIsNotOne()
     {
         var window = new VaultSettingsWindow();
         window.FindControl<ComboBox>("ProviderCombo")!.SelectedIndex = 1;
+        Named<TextBox>(window, "keepass.port").Text = "abc";
 
-        window.FindControl<Button>("KeePassForgetPairingButton")!.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-        await Task.Delay(20); // async void handler - give it a tick to run
+        Click(window, "keepass.pair");
 
-        window.FindControl<TextBlock>("TestConnectionResult")!.Text.Should().Contain("isn't available in this running instance");
+        window.FindControl<TextBlock>("TestConnectionResult")!.Text.Should().Be("Enter a valid port number first.");
     }
 
     /// <summary>Issue #500: Refresh Status in Vault Provider used to only read in-memory status, wrongly showing "unlocked" after the server expired the session.</summary>
     [Fact]
-    public async Task DescribeBitwardenClientAsync_WhenVerifyingWithServer_DetectsExpiredSessionAndServerErrors()
+    public async Task DescribeClientAsync_WhenVerifyingWithServer_DetectsExpiredSessionAndServerErrors()
     {
         const string email = "me@example.com";
         const string password = "test-master-password";
@@ -433,14 +519,14 @@ public sealed class VaultSettingsWindowTests
 
             // Server 503 on verify: reports failure without locking the vault.
             revisionStatus = 503;
-            var (okOn503, msgOn503) = await VaultSettingsWindow.DescribeBitwardenClientAsync(client, verifyWithServer: true, TestContext.Current.CancellationToken);
+            var (okOn503, msgOn503) = await BitwardenVault.DescribeClientAsync(client, verify: true, TestContext.Current.CancellationToken);
             okOn503.Should().BeFalse();
             msgOn503.Should().Contain("Could not reach");
             client.CheckStatus().Should().Be(BitwardenAuthStatus.Unlocked);
 
             // Server 401 + refused refresh: locks the vault and reports locked, never "unlocked".
             revisionStatus = 401;
-            var (okOn401, msgOn401) = await VaultSettingsWindow.DescribeBitwardenClientAsync(client, verifyWithServer: true, TestContext.Current.CancellationToken);
+            var (okOn401, msgOn401) = await BitwardenVault.DescribeClientAsync(client, verify: true, TestContext.Current.CancellationToken);
             okOn401.Should().BeFalse();
             msgOn401.Should().Contain("locked");
             client.CheckStatus().Should().Be(BitwardenAuthStatus.Locked);
