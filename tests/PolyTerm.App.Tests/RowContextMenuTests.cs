@@ -3,7 +3,6 @@ using Avalonia.Controls;
 using Avalonia.Headless;
 using Avalonia.Headless.XUnit;
 using Avalonia.Input;
-using Avalonia.Media;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
 using AwesomeAssertions;
@@ -17,18 +16,20 @@ namespace PolyTerm.App.Tests;
 
 /// <summary>
 /// Regression tests for row context menus inside <see cref="ListBox"/> item templates (issue #642).
-/// Opening a menu via <c>Grid.ContextMenu</c> leaves <see cref="ContextMenu.PlacementTarget"/> null
+/// Opening a menu via a row template's <c>ContextMenu</c> leaves <see cref="ContextMenu.PlacementTarget"/> null
 /// in Avalonia (it sets the internal popup's target instead), while the menu and its
-/// <see cref="MenuItem"/>s inherit the row's <see cref="Control.DataContext"/>.
+/// <see cref="MenuItem"/>s inherit the row's <see cref="Control.DataContext"/>. Each list also moves
+/// <see cref="ListBoxItem"/> padding onto a transparent <see cref="Border"/> carrying the menu so
+/// right-clicking anywhere on a row (including its padding area) opens the menu.
 /// </summary>
 public sealed class RowContextMenuTests
 {
-    private static void OpenAndClickMenuItem(Window window, Grid rowGrid, string header)
+    private static void OpenAndClickMenuItem(Window window, Control rowOwner, string header)
     {
-        var menu = rowGrid.ContextMenu;
-        menu.Should().NotBeNull("the row grid should define a ContextMenu");
+        var menu = rowOwner.ContextMenu;
+        menu.Should().NotBeNull("the row should define a ContextMenu");
 
-        rowGrid.RaiseEvent(new ContextRequestedEventArgs());
+        rowOwner.RaiseEvent(new ContextRequestedEventArgs());
         Dispatcher.UIThread.RunJobs();
         window.UpdateLayout();
         Dispatcher.UIThread.RunJobs();
@@ -45,9 +46,48 @@ public sealed class RowContextMenuTests
         Dispatcher.UIThread.RunJobs();
     }
 
-    private static Grid FindRowGrid(Visual root, object dataContext) =>
-        root.GetVisualDescendants().OfType<Grid>()
-            .Single(g => ReferenceEquals(g.DataContext, dataContext));
+    private static Control FindRowMenuOwner(Visual root, object dataContext) =>
+        root.GetVisualDescendants().OfType<Control>()
+            .Single(c => ReferenceEquals(c.DataContext, dataContext) && c.ContextMenu is not null);
+
+    private static void AssertWholeListBoxItemHitsContextMenu(Window window, Control menuOwner)
+    {
+        var listBoxItem = menuOwner.FindAncestorOfType<ListBoxItem>();
+        listBoxItem.Should().NotBeNull("the row should live inside a ListBoxItem");
+
+        // Avalonia's InputHitTest walks the committed compositor tree; tick the headless render
+        // timer so synchronous tests don't race against it.
+        AvaloniaHeadlessPlatform.ForceRenderTimerTick();
+        Dispatcher.UIThread.RunJobs();
+
+        var bounds = listBoxItem!.Bounds;
+        bounds.Width.Should().BeGreaterThan(20);
+        bounds.Height.Should().BeGreaterThan(10);
+        menuOwner.Bounds.Should().Be(new Rect(0, 0, bounds.Width, bounds.Height),
+            "the ContextMenu owner should cover the entire ListBoxItem, including its padding");
+
+        // Check points near all four corners of the ListBoxItem (inside what used to be ListBoxItem.Padding)
+        // plus the centre of the row, verifying every hit lands inside menuOwner.
+        Point[] probePoints =
+        [
+            new(1, 1),
+            new(bounds.Width - 1, 1),
+            new(1, bounds.Height - 1),
+            new(bounds.Width - 1, bounds.Height - 1),
+            new(bounds.Width / 2, bounds.Height / 2),
+        ];
+
+        foreach (var localPoint in probePoints)
+        {
+            var windowPoint = listBoxItem.TranslatePoint(localPoint, window);
+            windowPoint.Should().NotBeNull();
+            var hit = window.InputHitTest(windowPoint!.Value) as Visual;
+            hit.Should().NotBeNull($"point {localPoint} in ListBoxItem should hit a visual");
+            var reachesOwner = hit == menuOwner || hit!.GetVisualAncestors().Contains(menuOwner);
+            reachesOwner.Should().BeTrue(
+                $"right-clicking point {localPoint} in ListBoxItem (Bounds={bounds}, Padding={listBoxItem.Padding}, hit={hit!.GetType().Name}) should reach the ContextMenu owner");
+        }
+    }
 
     // ----- MacrosWindow -----
 
@@ -68,11 +108,10 @@ public sealed class RowContextMenuTests
             window.UpdateLayout();
             Dispatcher.UIThread.RunJobs();
 
-            var rowGrid = FindRowGrid(window, first);
-            rowGrid.Background.Should().Be(Brushes.Transparent,
-                "a transparent background ensures right-clicking empty space on the row opens the context menu");
+            var rowOwner = FindRowMenuOwner(window, first);
+            AssertWholeListBoxItemHitsContextMenu(window, rowOwner);
 
-            OpenAndClickMenuItem(window, rowGrid, "Delete");
+            OpenAndClickMenuItem(window, rowOwner, "Delete");
 
             vm.Macros.Should().ContainSingle().Which.Should().BeSameAs(second);
             saved.Should().ContainSingle().Which.Should().ContainSingle().Which.Should().BeSameAs(second);
@@ -109,7 +148,7 @@ public sealed class RowContextMenuTests
             window.UpdateLayout();
             Dispatcher.UIThread.RunJobs();
 
-            OpenAndClickMenuItem(window, FindRowGrid(window, first), "Edit…");
+            OpenAndClickMenuItem(window, FindRowMenuOwner(window, first), "Edit…");
 
             editedInput.Should().BeSameAs(first);
             vm.Macros.Should().Equal(replacement, second);
@@ -119,7 +158,7 @@ public sealed class RowContextMenuTests
             Dispatcher.UIThread.RunJobs();
 
             // Right-clicking the edited macro should now resolve the replacement instance.
-            OpenAndClickMenuItem(window, FindRowGrid(window, replacement), "Delete");
+            OpenAndClickMenuItem(window, FindRowMenuOwner(window, replacement), "Delete");
 
             vm.Macros.Should().ContainSingle().Which.Should().BeSameAs(second);
             saved.Should().HaveCount(2);
@@ -157,10 +196,10 @@ public sealed class RowContextMenuTests
             window.UpdateLayout();
             Dispatcher.UIThread.RunJobs();
 
-            var rowGrid = FindRowGrid(window, first);
-            rowGrid.Background.Should().Be(Brushes.Transparent);
+            var rowOwner = FindRowMenuOwner(window, first);
+            AssertWholeListBoxItemHitsContextMenu(window, rowOwner);
 
-            OpenAndClickMenuItem(window, rowGrid, "Edit…");
+            OpenAndClickMenuItem(window, rowOwner, "Edit…");
 
             editedInput.Should().BeSameAs(first);
             vm.Tunnels.Should().Equal(replacement, second);
@@ -168,7 +207,7 @@ public sealed class RowContextMenuTests
             window.UpdateLayout();
             Dispatcher.UIThread.RunJobs();
 
-            OpenAndClickMenuItem(window, FindRowGrid(window, replacement), "Delete");
+            OpenAndClickMenuItem(window, FindRowMenuOwner(window, replacement), "Delete");
 
             vm.Tunnels.Should().ContainSingle().Which.Should().BeSameAs(second);
         }
@@ -246,11 +285,11 @@ public sealed class RowContextMenuTests
             window.UpdateLayout();
             Dispatcher.UIThread.RunJobs();
 
-            var entry   = vm.Entries.Single(e => e.Name == "notes.txt");
-            var rowGrid = FindRowGrid(window, entry);
-            rowGrid.Background.Should().Be(Brushes.Transparent);
+            var entry    = vm.Entries.Single(e => e.Name == "notes.txt");
+            var rowOwner = FindRowMenuOwner(window, entry);
+            AssertWholeListBoxItemHitsContextMenu(window, rowOwner);
 
-            OpenAndClickMenuItem(window, rowGrid, "Edit…");
+            OpenAndClickMenuItem(window, rowOwner, "Edit…");
             var editedPath = await launched.Task.WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
             Path.GetFileName(editedPath).Should().Be("notes.txt");
 
@@ -261,7 +300,7 @@ public sealed class RowContextMenuTests
             entry = vm.Entries.Single(e => e.Name == "notes.txt");
 
             promptReply = "renamed.txt";
-            OpenAndClickMenuItem(window, FindRowGrid(window, entry), "Rename…");
+            OpenAndClickMenuItem(window, FindRowMenuOwner(window, entry), "Rename…");
             channel.RenameCalls.Should().Equal(("/home/user/notes.txt", "/home/user/renamed.txt"));
 
             // NavigateAsync after RenameAsync rebuilds Entries, so re-fetch the row for the next click.
@@ -270,14 +309,14 @@ public sealed class RowContextMenuTests
             entry = vm.Entries.Single(e => e.Name == "notes.txt");
 
             promptReply = "600";
-            OpenAndClickMenuItem(window, FindRowGrid(window, entry), "Permissions…");
+            OpenAndClickMenuItem(window, FindRowMenuOwner(window, entry), "Permissions…");
             channel.ChmodCalls.Should().Equal(("/home/user/notes.txt", "600"));
 
             window.UpdateLayout();
             Dispatcher.UIThread.RunJobs();
             entry = vm.Entries.Single(e => e.Name == "notes.txt");
 
-            OpenAndClickMenuItem(window, FindRowGrid(window, entry), "Delete");
+            OpenAndClickMenuItem(window, FindRowMenuOwner(window, entry), "Delete");
             channel.DeleteCalls.Should().Equal("/home/user/notes.txt");
         }
         finally

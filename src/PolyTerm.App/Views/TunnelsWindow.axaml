@@ -23,25 +23,35 @@
             Command="{Binding AddCommand}" />
 
     <ListBox ItemsSource="{Binding Tunnels}">
+      <ListBox.Styles>
+        <!-- Move the row padding inside the template's Border so its ContextMenu covers the whole row. -->
+        <Style Selector="ListBoxItem">
+          <Setter Property="Padding" Value="0" />
+          <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+          <Setter Property="VerticalContentAlignment" Value="Stretch" />
+        </Style>
+      </ListBox.Styles>
       <ListBox.ItemTemplate>
         <DataTemplate x:DataType="eng:TunnelDefinition">
-          <Grid ColumnDefinitions="*,Auto" Background="Transparent">
-            <Grid.ContextMenu>
+          <Border Background="Transparent" Padding="12,9,12,12">
+            <Border.ContextMenu>
               <ContextMenu>
                 <MenuItem Header="Edit…"  Click="TunnelEdit_Click" />
                 <Separator />
                 <MenuItem Header="Delete" Click="TunnelDelete_Click" />
               </ContextMenu>
-            </Grid.ContextMenu>
-            <StackPanel Grid.Column="0">
-              <TextBlock Text="{Binding Name}" FontWeight="Bold"
-                         IsVisible="{Binding Name, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
-              <TextBlock Text="{Binding Summary}" FontFamily="Consolas,Courier New,monospace" FontSize="12" />
-            </StackPanel>
-            <TextBlock Grid.Column="1" Text="(disabled)" VerticalAlignment="Center"
-                       Foreground="{DynamicResource SystemControlForegroundBaseMediumBrush}"
-                       IsVisible="{Binding !AutoStart}" />
-          </Grid>
+            </Border.ContextMenu>
+            <Grid ColumnDefinitions="*,Auto">
+              <StackPanel Grid.Column="0">
+                <TextBlock Text="{Binding Name}" FontWeight="Bold"
+                           IsVisible="{Binding Name, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
+                <TextBlock Text="{Binding Summary}" FontFamily="Consolas,Courier New,monospace" FontSize="12" />
+              </StackPanel>
+              <TextBlock Grid.Column="1" Text="(disabled)" VerticalAlignment="Center"
+                         Foreground="{DynamicResource SystemControlForegroundBaseMediumBrush}"
+                         IsVisible="{Binding !AutoStart}" />
+            </Grid>
+          </Border>
         </DataTemplate>
       </ListBox.ItemTemplate>
     </ListBox>

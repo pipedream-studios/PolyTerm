@@ -29,25 +29,35 @@
     </Border>
 
     <ListBox ItemsSource="{Binding Macros}">
+      <ListBox.Styles>
+        <!-- Move the row padding inside the template's Border so its ContextMenu covers the whole row. -->
+        <Style Selector="ListBoxItem">
+          <Setter Property="Padding" Value="0" />
+          <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+          <Setter Property="VerticalContentAlignment" Value="Stretch" />
+        </Style>
+      </ListBox.Styles>
       <ListBox.ItemTemplate>
         <DataTemplate x:DataType="macros:MacroDefinition">
-          <Grid ColumnDefinitions="*,Auto,Auto" Margin="0,2" Background="Transparent">
-            <Grid.ContextMenu>
+          <Border Background="Transparent" Padding="12,9,12,12">
+            <Border.ContextMenu>
               <ContextMenu>
                 <MenuItem Header="Edit…"  Click="MacroEdit_Click" />
                 <Separator />
                 <MenuItem Header="Delete" Click="MacroDelete_Click" />
               </ContextMenu>
-            </Grid.ContextMenu>
-            <StackPanel Grid.Column="0" VerticalAlignment="Center">
-              <TextBlock Text="{Binding Name}" FontWeight="Bold" />
-              <TextBlock Text="{Binding Body}" FontFamily="Consolas,Courier New,monospace"
-                         FontSize="11" TextTrimming="CharacterEllipsis"
-                         Foreground="{DynamicResource SystemControlForegroundBaseMediumBrush}" />
-            </StackPanel>
-            <Button Grid.Column="1" Content="Send" Padding="6,3" Margin="4,0" Click="MacroRun_Click" />
-            <Button Grid.Column="2" Content="Broadcast" Padding="6,3" Click="MacroBroadcast_Click" />
-          </Grid>
+            </Border.ContextMenu>
+            <Grid ColumnDefinitions="*,Auto,Auto" Margin="0,2">
+              <StackPanel Grid.Column="0" VerticalAlignment="Center">
+                <TextBlock Text="{Binding Name}" FontWeight="Bold" />
+                <TextBlock Text="{Binding Body}" FontFamily="Consolas,Courier New,monospace"
+                           FontSize="11" TextTrimming="CharacterEllipsis"
+                           Foreground="{DynamicResource SystemControlForegroundBaseMediumBrush}" />
+              </StackPanel>
+              <Button Grid.Column="1" Content="Send" Padding="6,3" Margin="4,0" Click="MacroRun_Click" />
+              <Button Grid.Column="2" Content="Broadcast" Padding="6,3" Click="MacroBroadcast_Click" />
+            </Grid>
+          </Border>
         </DataTemplate>
       </ListBox.ItemTemplate>
     </ListBox>

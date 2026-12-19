@@ -103,10 +103,18 @@
              FontFamily="Consolas,Courier New,monospace"
              FontSize="12"
              DoubleTapped="OnEntryDoubleTapped">
+      <ListBox.Styles>
+        <!-- Move the row padding inside the template's Border so its ContextMenu covers the whole row. -->
+        <Style Selector="ListBoxItem">
+          <Setter Property="Padding" Value="0" />
+          <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+          <Setter Property="VerticalContentAlignment" Value="Stretch" />
+        </Style>
+      </ListBox.Styles>
       <ListBox.ItemTemplate>
         <DataTemplate x:DataType="vm:RemoteEntryViewModel">
-          <Grid ColumnDefinitions="22,*,90,130" Background="Transparent">
-            <Grid.ContextMenu>
+          <Border Background="Transparent" Padding="12,9,12,12">
+            <Border.ContextMenu>
               <ContextMenu>
                 <MenuItem Header="Edit…"        Click="EntryEdit_Click" />
                 <MenuItem Header="Rename…"      Click="EntryRename_Click" />
@@ -114,19 +122,21 @@
                 <Separator />
                 <MenuItem Header="Delete"       Click="EntryDelete_Click" />
               </ContextMenu>
-            </Grid.ContextMenu>
-            <!-- Size 13 draws a glyph at the list's own 12pt; left-aligned like the text it replaced. -->
-            <icons:IconPresenter Grid.Column="0" Size="13" HorizontalAlignment="Left"
-                                 IconId="{Binding IconId}" FallbackText="{Binding Icon}" />
-            <TextBlock Grid.Column="1" Text="{Binding Name}"
-                       TextTrimming="CharacterEllipsis" />
-            <TextBlock Grid.Column="2" Text="{Binding SizeText}"
-                       HorizontalAlignment="Right" Margin="4,0"
-                       Foreground="{DynamicResource SystemControlForegroundBaseMediumBrush}" />
-            <TextBlock Grid.Column="3" Text="{Binding LastModifiedText}"
-                       HorizontalAlignment="Right"
-                       Foreground="{DynamicResource SystemControlForegroundBaseMediumBrush}" />
-          </Grid>
+            </Border.ContextMenu>
+            <Grid ColumnDefinitions="22,*,90,130">
+              <!-- Size 13 draws a glyph at the list's own 12pt; left-aligned like the text it replaced. -->
+              <icons:IconPresenter Grid.Column="0" Size="13" HorizontalAlignment="Left"
+                                   IconId="{Binding IconId}" FallbackText="{Binding Icon}" />
+              <TextBlock Grid.Column="1" Text="{Binding Name}"
+                         TextTrimming="CharacterEllipsis" />
+              <TextBlock Grid.Column="2" Text="{Binding SizeText}"
+                         HorizontalAlignment="Right" Margin="4,0"
+                         Foreground="{DynamicResource SystemControlForegroundBaseMediumBrush}" />
+              <TextBlock Grid.Column="3" Text="{Binding LastModifiedText}"
+                         HorizontalAlignment="Right"
+                         Foreground="{DynamicResource SystemControlForegroundBaseMediumBrush}" />
+            </Grid>
+          </Border>
         </DataTemplate>
       </ListBox.ItemTemplate>
     </ListBox>
