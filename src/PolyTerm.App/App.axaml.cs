@@ -55,7 +55,7 @@ public sealed partial class App : Application
             // registered when Bitwarden is the active saved provider (see AppCompositionRoot), so
             // GetService (not GetRequiredService) is deliberate here. The vault item says how it went in the
             // status bar (issue #488), keeping the notice until the window is up.
-            if (Services.GetService<BitwardenApiClient>() is { } bitwarden && Settings.BitwardenLastEmail is { Length: > 0 } lastEmail)
+            if (Services.GetService<BitwardenApiClient>() is { } bitwarden && Settings.Get(Vault.BitwardenVault.LastEmail) is { Length: > 0 } lastEmail)
                 _ = Services.GetRequiredService<Vault.VaultStatusMonitor>().ReportAutoUnlockAsync(bitwarden.TryAutoUnlockAsync(lastEmail));
 
             // Start the MCP named-pipe server so polyterm-mcp.exe can connect

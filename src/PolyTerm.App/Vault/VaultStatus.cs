@@ -64,7 +64,7 @@ public interface IVaultStatusSource : System.ComponentModel.INotifyPropertyChang
 }
 
 /// <summary>What the vault item needs to know to describe the vault.</summary>
-/// <param name="ActiveProvider">The provider this run uses, set at start-up: "None", "KeePass" or "Bitwarden".</param>
+/// <param name="ActiveProvider">The ID of the vault this run uses, set at start-up, or <see cref="VaultRegistry.NoneId"/>.</param>
 /// <param name="SavedProvider">The provider in settings now. When it differs from <paramref name="ActiveProvider"/>, a restart is pending.</param>
 /// <param name="Bitwarden">Bitwarden's state, when it's the active provider.</param>
 /// <param name="BitwardenAccount">The account logged in this run, locked or not.</param>
@@ -124,17 +124,10 @@ public static class VaultStatusDescriber
     }
 
     /// <summary>
-    /// The <c>ProviderId</c> of the credential provider that <paramref name="activeProvider"/> ("KeePass" or
-    /// "Bitwarden") registers, or null for none: how the credential picker knows which of its providers the vault
-    /// state is about (issue #491). The IDs are the engine's internal <c>BitwardenProvider.Id</c> and
-    /// <c>KeePassProvider.Id</c>, which saved connections store, so they never change.
+    /// The <c>ProviderId</c> of the credential provider that <paramref name="activeProvider"/> registers, or null
+    /// for none: how the credential picker knows which of its providers the vault state is about (issue #491).
     /// </summary>
-    public static string? ProviderIdFor(string? activeProvider) => Normalise(activeProvider) switch
-    {
-        BitwardenName => "bitwarden",
-        KeePassName => "keepass",
-        _ => null,
-    };
+    public static string? ProviderIdFor(string? activeProvider) => VaultRegistry.Find(activeProvider)?.Id;
 
     /// <summary>
     /// The button the credential picker shows next to the vault's state (issue #491), or null for none: the item's
@@ -150,12 +143,8 @@ public static class VaultStatusDescriber
     /// <summary>The credential picker's text for <paramref name="action"/>: the menu's, but "Check Again" for Refresh.</summary>
     public static string PickerLabel(VaultAction action) => action == VaultAction.Refresh ? "Check Again" : Label(action);
 
-    private static string Normalise(string? provider) => provider switch
-    {
-        BitwardenName => BitwardenName,
-        KeePassName => KeePassName,
-        _ => "None",
-    };
+    /// <summary>The vault's name from its ID (or name), or "None".</summary>
+    private static string Normalise(string? provider) => VaultRegistry.Find(provider)?.DisplayName ?? "None";
 
     private static VaultStatus PendingRestart(string active, string saved)
     {

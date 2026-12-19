@@ -9,6 +9,7 @@ using Avalonia.Threading;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
+using PolyTerm.App.Vault;
 using PolyTerm.Engine.Credentials;
 using PolyTerm.Engine.Storage;
 
@@ -40,12 +41,12 @@ public sealed partial class VaultSettingsWindow : Window, IDisposable
 
         ProviderCombo.SelectedIndex = App.Settings.VaultProvider switch
         {
-            "KeePass" => 1,
-            "Bitwarden" => 2,
+            KeePassVault.VaultId => 1,
+            BitwardenVault.VaultId => 2,
             _ => 0,
         };
-        KeePassPortBox.Text = App.Settings.KeePassRpcPort.ToString(CultureInfo.InvariantCulture);
-        BitwardenUrlBox.Text = App.Settings.BitwardenBaseUrl;
+        KeePassPortBox.Text = App.Settings.Get(KeePassVault.Port).ToString(CultureInfo.InvariantCulture);
+        BitwardenUrlBox.Text = App.Settings.Get(BitwardenVault.BaseUrl);
         UpdatePanelVisibility();
     }
 
@@ -89,7 +90,7 @@ public sealed partial class VaultSettingsWindow : Window, IDisposable
         // (see AppCompositionRoot) — a provider switched to just now in this still-open, unsaved combo
         // isn't wired into the running instance's DI container yet. Save + restart with Bitwarden
         // selected, then reopen, to log in.
-        var bitwardenActive = ProviderCombo.SelectedIndex == 2 && App.Settings.VaultProvider == "Bitwarden";
+        var bitwardenActive = ProviderCombo.SelectedIndex == 2 && App.Settings.VaultProvider == BitwardenVault.VaultId;
         BitwardenLoginButton.IsVisible = bitwardenActive;
         BitwardenForgetDeviceButton.IsVisible = bitwardenActive;
         // Unlike BitwardenApiClient, KeePassPairingStore is registered unconditionally (see
@@ -169,7 +170,7 @@ public sealed partial class VaultSettingsWindow : Window, IDisposable
     private async void BitwardenForgetDevice_Click(object? sender, RoutedEventArgs e)
     {
         var controller = App.Services?.GetService<BitwardenApiClient>();
-        if (controller is null || App.Settings.BitwardenLastEmail is not { Length: > 0 } email)
+        if (controller is null || App.Settings.Get(BitwardenVault.LastEmail) is not { Length: > 0 } email)
         {
             ThemeResource.SetForegroundKey(TestConnectionResult, FailColorKey);
             TestConnectionResult.Text = "Nothing to forget — no remembered account for this instance.";
@@ -267,14 +268,14 @@ public sealed partial class VaultSettingsWindow : Window, IDisposable
     {
         App.Settings.VaultProvider = ProviderCombo.SelectedIndex switch
         {
-            1 => "KeePass",
-            2 => "Bitwarden",
-            _ => "None",
+            1 => KeePassVault.VaultId,
+            2 => BitwardenVault.VaultId,
+            _ => VaultRegistry.NoneId,
         };
         if (int.TryParse(KeePassPortBox.Text, out var port) && port > 0)
-            App.Settings.KeePassRpcPort = port;
+            App.Settings.Set(KeePassVault.Port, port);
         if (!string.IsNullOrWhiteSpace(BitwardenUrlBox.Text))
-            App.Settings.BitwardenBaseUrl = BitwardenUrlBox.Text.Trim();
+            App.Settings.Set(BitwardenVault.BaseUrl, BitwardenUrlBox.Text.Trim());
 
         App.Settings.Save();
         Close();

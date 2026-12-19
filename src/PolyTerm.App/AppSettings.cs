@@ -1,10 +1,11 @@
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using PolyTerm.App.Vault;
 
 namespace PolyTerm.App;
 
 /// <summary>User-level app settings, persisted as JSON in a per-OS app-data directory.</summary>
-internal sealed class AppSettings : IJsonOnDeserialized
+internal sealed class AppSettings : IJsonOnDeserialized, IJsonOnSerializing
 {
     /// <summary>The ID of the theme in use (View → Theme). An ID no theme has falls back to the default one.</summary>
     [JsonPropertyName("theme")]
@@ -96,58 +97,78 @@ internal sealed class AppSettings : IJsonOnDeserialized
     public int McpMaxCallsPerMinute { get; set; } = 120;
 
     /// <summary>
-    /// Which external credential vault provider to enable, if any: "None" (default — only the OS
-    /// keychain is available), "KeePass", or "Bitwarden". Both providers exist and work in
-    /// <c>PolyTerm.Engine</c> (see <c>KeePassProvider</c>/<c>BitwardenProvider</c>) but were
-    /// previously unreachable from the shipped app at all — <see cref="AppCompositionRoot"/> never
-    /// set <c>EngineOptions.KeePass</c>/<c>.Bitwarden</c>, so there was no config path, GUI or
-    /// otherwise, to turn either on (issue #73).
+    /// The <see cref="VaultDefinition.Id"/> of the external vault to use, or <see cref="VaultRegistry.NoneId"/>
+    /// (default: only the OS keychain). An ID this build doesn't have is kept, and no external vault is used.
     /// </summary>
     [JsonPropertyName("vaultProvider")]
-    public string VaultProvider { get; set; } = "None";
-
-    /// <summary>Local TCP port KeePassRPC's WebSocket endpoint listens on: its default, 12546, unless KeePassRPC was set up otherwise. Only used when <see cref="VaultProvider"/> is "KeePass".</summary>
-    [JsonPropertyName("keePassRpcPort")]
-    public int KeePassRpcPort { get; set; } = DefaultKeePassRpcPort;
-
-    /// <summary>KeePassRPC's default port.</summary>
-    internal const int DefaultKeePassRpcPort = 12546;
+    public string VaultProvider { get; set; } = VaultRegistry.NoneId;
 
     /// <summary>
-    /// What this setting defaulted to until issue #495: KeePassHttp's port, an older plugin PolyTerm doesn't speak.
-    /// Settings are saved whole, so most saved files hold it without anyone having chosen it.
+    /// Each vault's settings under its ID (issue #644). Kept as raw JSON so a vault or value this build doesn't
+    /// know is written back as it was. Read and change it through <see cref="Get{T}"/> and <see cref="Set{T}"/>.
     /// </summary>
-    internal const int OldDefaultKeePassRpcPort = 19455;
+    [JsonPropertyName("vaults")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public Dictionary<string, Dictionary<string, JsonElement>?>? Vaults { get; set; }
 
-    /// <summary>Reads a saved <see cref="OldDefaultKeePassRpcPort"/> as KeePassRPC's own (issue #495). Only on load: a port typed in Vault Provider is kept.</summary>
-    void IJsonOnDeserialized.OnDeserialized()
+    /// <summary>
+    /// Top-level properties this build has no member for, written back as they were. Holds the vault values where
+    /// they lived before issue #644 (<see cref="VaultSetting.LegacyName"/>).
+    /// </summary>
+    [JsonExtensionData]
+    public Dictionary<string, JsonElement>? Other { get; set; }
+
+    /// <summary>A vault's setting, or its default when there's none or it can't be read.</summary>
+    public T Get<T>(VaultSetting<T> setting)
     {
-        if (KeePassRpcPort == OldDefaultKeePassRpcPort) KeePassRpcPort = DefaultKeePassRpcPort;
+        if (Vaults?.GetValueOrDefault(setting.VaultId)?.TryGetValue(setting.Key, out var saved) == true
+            && VaultSetting<T>.TryRead(saved, out var value))
+            return value;
+
+        var fallback = setting.DefaultValue();
+        if (setting.KeepsDefault) Set(setting, fallback);
+        return fallback;
     }
 
-    /// <summary>
-    /// Base URL of the Bitwarden/Vaultwarden vault server itself — talked to directly via its own
-    /// API, no CLI or local daemon involved (issue #78). Only used when <see cref="VaultProvider"/>
-    /// is "Bitwarden".
-    /// </summary>
-    [JsonPropertyName("bitwardenBaseUrl")]
-    public string BitwardenBaseUrl { get; set; } = "https://vault.bitwarden.com";
+    public void Set<T>(VaultSetting<T> setting, T value) =>
+        Store(setting, JsonSerializer.SerializeToElement(value));
+
+    private void Store(VaultSetting setting, JsonElement value)
+    {
+        Vaults ??= [];
+        if (Vaults.GetValueOrDefault(setting.VaultId) is not { } values)
+            Vaults[setting.VaultId] = values = [];
+        values[setting.Key] = value;
+    }
+
+    private static IEnumerable<VaultSetting> LegacyVaultSettings =>
+        VaultRegistry.All.SelectMany(v => v.Settings).Where(s => s.LegacyName is not null);
 
     /// <summary>
-    /// A stable per-installation device identifier sent on every Bitwarden login, generated once and
-    /// reused thereafter, so the server doesn't treat every PolyTerm launch as a brand-new device.
+    /// Brings settings saved before issue #644 into the current shape. A value already under <see cref="Vaults"/>
+    /// wins; an older build drops that property when it saves, so what it changed is read from the old places.
     /// </summary>
-    [JsonPropertyName("bitwardenDeviceId")]
-    public string BitwardenDeviceId { get; set; } = Guid.NewGuid().ToString();
+    void IJsonOnDeserialized.OnDeserialized()
+    {
+        VaultProvider = VaultRegistry.Find(VaultProvider)?.Id ?? VaultProvider;
 
-    /// <summary>
-    /// Account email from the most recent successful Bitwarden login, remembered unconditionally
-    /// (not a secret) so <see cref="Views.BitwardenLoginDialog"/> can pre-fill it on the next launch
-    /// instead of asking for both email and master password every time. Also used to look up a
-    /// "Remember this device" OS-keychain entry, if one exists, for a fully silent auto-unlock.
-    /// </summary>
-    [JsonPropertyName("bitwardenLastEmail")]
-    public string? BitwardenLastEmail { get; set; }
+        foreach (var setting in LegacyVaultSettings)
+        {
+            if (Vaults?.GetValueOrDefault(setting.VaultId)?.ContainsKey(setting.Key) == true) continue;
+            if (Other?.TryGetValue(setting.LegacyName!, out var legacy) == true && setting.ReadLegacy(legacy) is { } value)
+                Store(setting, value);
+        }
+    }
+
+    /// <summary>Copies the vault values back to their old places, which is where an older build looks.</summary>
+    void IJsonOnSerializing.OnSerializing()
+    {
+        foreach (var setting in LegacyVaultSettings)
+        {
+            if (Vaults?.GetValueOrDefault(setting.VaultId)?.TryGetValue(setting.Key, out var value) == true)
+                (Other ??= [])[setting.LegacyName!] = value;
+        }
+    }
 
     private static string SettingsPath => Path.Combine(AppPaths.ConfigDirectory, "settings.json");
 

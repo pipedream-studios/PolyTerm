@@ -7,6 +7,7 @@ using Avalonia.Interactivity;
 using Avalonia.VisualTree;
 using AwesomeAssertions;
 using Microsoft.Extensions.Logging.Abstractions;
+using PolyTerm.App.Vault;
 using PolyTerm.App.Views;
 using PolyTerm.Engine.Credentials;
 using Xunit;
@@ -32,22 +33,22 @@ public sealed class VaultSettingsWindowTests
     public VaultSettingsWindowTests()
     {
         _originalProvider = App.Settings.VaultProvider;
-        _originalKeePassPort = App.Settings.KeePassRpcPort;
-        _originalBitwardenUrl = App.Settings.BitwardenBaseUrl;
+        _originalKeePassPort = App.Settings.Get(KeePassVault.Port);
+        _originalBitwardenUrl = App.Settings.Get(BitwardenVault.BaseUrl);
     }
 
     private void RestoreSettings()
     {
         App.Settings.VaultProvider = _originalProvider;
-        App.Settings.KeePassRpcPort = _originalKeePassPort;
-        App.Settings.BitwardenBaseUrl = _originalBitwardenUrl;
+        App.Settings.Set(KeePassVault.Port, _originalKeePassPort);
+        App.Settings.Set(BitwardenVault.BaseUrl, _originalBitwardenUrl);
     }
 
     [AvaloniaFact]
     public void Constructor_PopulatesFieldsFromCurrentSettings_WhenKeePassIsSelected()
     {
-        App.Settings.VaultProvider = "KeePass";
-        App.Settings.KeePassRpcPort = 12345;
+        App.Settings.VaultProvider = "keepass";
+        App.Settings.Set(KeePassVault.Port, 12345);
         try
         {
             var window = new VaultSettingsWindow();
@@ -75,8 +76,8 @@ public sealed class VaultSettingsWindowTests
     [AvaloniaFact]
     public void Constructor_PopulatesFieldsFromCurrentSettings_WhenBitwardenIsSelected()
     {
-        App.Settings.VaultProvider = "Bitwarden";
-        App.Settings.BitwardenBaseUrl = "http://localhost:9999";
+        App.Settings.VaultProvider = "bitwarden";
+        App.Settings.Set(BitwardenVault.BaseUrl, "http://localhost:9999");
         try
         {
             var window = new VaultSettingsWindow();
@@ -140,7 +141,7 @@ public sealed class VaultSettingsWindowTests
     [AvaloniaFact]
     public void ClickingCancel_ClosesWithoutTouchingSettings()
     {
-        App.Settings.VaultProvider = "KeePass";
+        App.Settings.VaultProvider = "keepass";
         try
         {
             var owner = new Window();
@@ -158,7 +159,7 @@ public sealed class VaultSettingsWindowTests
             cancelButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
 
             closeTcs.Task.IsCompleted.Should().BeTrue();
-            App.Settings.VaultProvider.Should().Be("KeePass", "Cancel must not persist the changed selection");
+            App.Settings.VaultProvider.Should().Be("keepass", "Cancel must not persist the changed selection");
         }
         finally { RestoreSettings(); }
     }
