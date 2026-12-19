@@ -142,12 +142,15 @@ local-shell resize needs, both as universal binaries.
 
 ### Installing on Linux
 
-Extract the Linux release tarball into a temporary directory and run the bundled `install.sh`:
+Extract the Linux release tarball into a private temporary directory and run the bundled `install.sh`:
 
 ```bash
-tar -xzf PolyTerm-<version>-linux-x64.tar.gz -C /tmp/polyterm-pkg
-/tmp/polyterm-pkg/install.sh               # per-user: ~/.local/opt/polyterm, ~/.local/bin, ~/.local/share
-sudo /tmp/polyterm-pkg/install.sh --system # system-wide: /opt/polyterm, /usr/local/bin, /usr/local/share
+TMP_DIR="$(mktemp -d)"
+tar -xzf PolyTerm-<version>-linux-x64.tar.gz -C "$TMP_DIR"
+"$TMP_DIR/install.sh"                 # per-user: ~/.local/opt/polyterm, ~/.local/bin, ~/.local/share
+# or system-wide (/opt/polyterm, /usr/local/bin, /usr/local/share):
+# sudo "$TMP_DIR/install.sh" --system
+rm -rf "$TMP_DIR"
 ```
 
 This symlinks `polyterm` (CLI), `polyterm-gui` (desktop app), and `polyterm-mcp` (MCP server) into

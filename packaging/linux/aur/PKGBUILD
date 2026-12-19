@@ -14,7 +14,7 @@ pkgrel=1
 pkgdesc='Cross-protocol remote connections manager (SSH, RDP, VNC, Telnet, Serial, HTTP/S) with MCP server'
 arch=('x86_64')
 url='https://github.com/pipedream-studios/PolyTerm'
-license=('GPL-2.0-or-later' 'ISC' 'MIT' 'BSD-3-Clause' 'IJG')
+license=('GPL-2.0-or-later' 'ISC' 'MIT' 'BSD-3-Clause' 'IJG' 'OFL-1.1' 'Bitstream-Vera')
 depends=(
   'fontconfig'
   'gcc-libs'
@@ -44,7 +44,8 @@ sha256sums=('REPLACE_WITH_REAL_SHA256_AFTER_RELEASE')
 
 package() {
   install -dm755 "${pkgdir}/opt/polyterm"
-  bsdtar -xf "${srcdir}/PolyTerm-${pkgver}-linux-x64.tar.gz" -C "${pkgdir}/opt/polyterm"
+  # --no-same-owner ensures files are owned by root rather than the CI runner's uid/gid.
+  bsdtar --no-same-owner -xf "${srcdir}/PolyTerm-${pkgver}-linux-x64.tar.gz" -C "${pkgdir}/opt/polyterm"
 
   # Desktop entry pointing explicitly at /usr/bin/polyterm-gui.
   install -dm755 "${pkgdir}/usr/share/applications"
@@ -60,11 +61,11 @@ package() {
     install -Dm644 "$icon" "${pkgdir}/usr/share/icons/hicolor/${size}/apps/polyterm.png"
   done
 
-  # Third-party licence notices shipped with the app.
-  local lic
-  for lic in "${pkgdir}/opt/polyterm/licenses/"*; do
-    install -Dm644 "$lic" "${pkgdir}/usr/share/licenses/${pkgname}/$(basename "$lic")"
-  done
+  # Third-party licence notices shipped with the app (including licenses/fonts/).
+  install -dm755 "${pkgdir}/usr/share/licenses/${pkgname}"
+  cp -r "${pkgdir}/opt/polyterm/licenses/." "${pkgdir}/usr/share/licenses/${pkgname}/"
+  find "${pkgdir}/usr/share/licenses/${pkgname}" -type d -exec chmod 755 {} +
+  find "${pkgdir}/usr/share/licenses/${pkgname}" -type f -exec chmod 644 {} +
 
   # pacman owns /opt/polyterm; remove the standalone tarball installer and staged share/.
   rm -rf "${pkgdir}/opt/polyterm/install.sh" "${pkgdir}/opt/polyterm/share"

@@ -93,6 +93,10 @@ if [[ "$INSTALL" -eq 1 && "$RID_ARCH" != "$HOST_ARCH" ]]; then
   echo "Error: cannot --install RID '$RID' ($RID_ARCH) on host architecture '$HOST_ARCH'." >&2
   exit 1
 fi
+if [[ "$INSTALL" -eq 1 && "$SYSTEM" -eq 1 && "$EUID" -ne 0 ]]; then
+  echo "Error: --install --system requires root privileges (try: sudo $0 --install --system, or build first and run sudo $STAGE_DIR/install.sh --system)." >&2
+  exit 1
+fi
 
 echo "== Reading version from Directory.Build.props =="
 VERSION=$(dotnet msbuild "$REPO_ROOT/src/PolyTerm.App/PolyTerm.App.csproj" -getProperty:Version -nologo)

@@ -107,47 +107,89 @@ strip_trailing_slash() {
   printf '%s' "$p"
 }
 
-INSTALL_DIR="$(strip_trailing_slash "$INSTALL_DIR")"
-BIN_DIR="$(strip_trailing_slash "$BIN_DIR")"
-DATA_DIR="$(strip_trailing_slash "$DATA_DIR")"
+# Convert a path (relative or absolute, existing or not) to an absolute path without resolving
+# symlinks unless requested via canonical_path.
+to_abs_path() {
+  local p="$1"
+  if [[ "$p" != /* ]]; then
+    p="$PWD/$p"
+  fi
+  if command -v realpath >/dev/null 2>&1; then
+    strip_trailing_slash "$(realpath -m -s "$p")"
+  else
+    strip_trailing_slash "$p"
+  fi
+}
+
+# Resolve a path's canonical form (resolving symlinks on existing ancestors even when trailing
+# components do not exist yet).
+canonical_path() {
+  local target="$1"
+  if [[ "$target" != /* ]]; then
+    target="$PWD/$target"
+  fi
+  if command -v realpath >/dev/null 2>&1; then
+    strip_trailing_slash "$(realpath -m "$target")"
+    return
+  fi
+
+  local suffix=""
+  local cur="$target"
+  while [[ ! -d "$cur" && "$cur" != "/" ]]; do
+    suffix="/$(basename "$cur")$suffix"
+    cur="$(dirname "$cur")"
+  done
+  local real_base
+  real_base="$(cd "$cur" && pwd -P)"
+  if [[ "$real_base" == "/" ]]; then
+    strip_trailing_slash "/${suffix#/}"
+  else
+    strip_trailing_slash "${real_base}${suffix}"
+  fi
+}
+
+INSTALL_DIR="$(to_abs_path "$INSTALL_DIR")"
+BIN_DIR="$(to_abs_path "$BIN_DIR")"
+DATA_DIR="$(to_abs_path "$DATA_DIR")"
 
 APPS_DIR="$DATA_DIR/applications"
 ICONS_DIR="$DATA_DIR/icons/hicolor"
 DESKTOP_FILE="$APPS_DIR/polyterm.desktop"
 ICON_SIZES=(16x16 32x32 48x48 64x64 128x128 256x256)
 
-# Resolve a path's canonical form even when the final component does not exist yet.
-canonical_path() {
-  local target="$1"
-  if [[ -d "$target" ]]; then
-    (cd "$target" && pwd -P)
-  else
-    local parent base
-    parent="$(dirname "$target")"
-    base="$(basename "$target")"
-    if [[ -d "$parent" ]]; then
-      local real_parent
-      real_parent="$(cd "$parent" && pwd -P)"
-      if [[ "$real_parent" == "/" ]]; then
-        printf '/%s' "$base"
-      else
-        printf '%s/%s' "$real_parent" "$base"
-      fi
-    else
-      printf '%s' "$target"
-    fi
-  fi
+# A directory is considered a PolyTerm installation only when all three bundled binaries exist.
+is_polyterm_install_dir() {
+  local dir="$1"
+  [[ -f "$dir/PolyTerm" && -f "$dir/cli/polyterm" && -f "$dir/mcp/polyterm-mcp" ]]
 }
 
 check_safe_install_dir() {
-  local resolved
+  local resolved real_home
   resolved="$(canonical_path "$1")"
+  real_home="$(canonical_path "$HOME")"
   case "$resolved" in
-    ""|"/"|"$HOME"|"/opt"|"/usr"|"/usr/local"|"/home"|"/root"|"/tmp"|"/var")
+    ""|"/"|"$HOME"|"$real_home"|"$HOME/.local"|"$real_home/.local"|"$HOME/.local/opt"|"$real_home/.local/opt"|"/opt"|"/usr"|"/usr/local"|"/home"|"/root"|"/tmp"|"/var")
       echo "Error: refusing to operate on unsafe install directory '$1' (resolved: '$resolved')." >&2
       exit 1
       ;;
   esac
+}
+
+# Format a path for a Desktop Entry Exec= key (Freedesktop Desktop Entry Specification).
+# Literal '%' is doubled ('%%'). If the path contains reserved characters, it is wrapped in double
+# quotes with '\', '"', '$', and '`' escaped for both desktop string unescaping and Exec quoting.
+format_desktop_exec() {
+  local raw="$1"
+  local escaped="${raw//%/%%}"
+  if [[ "$raw" =~ [[:space:]\"\'\\\>\<\~\|\&\;\$\*\?\#\(\)\`] ]]; then
+    escaped="${escaped//\\/\\\\\\\\}"
+    escaped="${escaped//\"/\\\\\"}"
+    escaped="${escaped//\$/\\\\\$}"
+    escaped="${escaped//\`/\\\\\`}"
+    printf '"%s"' "$escaped"
+  else
+    printf '%s' "$escaped"
+  fi
 }
 
 refresh_desktop_caches() {
@@ -171,6 +213,16 @@ fi
 check_safe_install_dir "$INSTALL_DIR"
 
 if [[ "$UNINSTALL" -eq 1 ]]; then
+  # Validate INSTALL_DIR up front before removing any symlinks or desktop files.
+  if [[ -e "$INSTALL_DIR" && ! -d "$INSTALL_DIR" ]]; then
+    echo "Error: '$INSTALL_DIR' is not a directory; refusing to uninstall." >&2
+    exit 1
+  fi
+  if [[ -d "$INSTALL_DIR" ]] && ! is_polyterm_install_dir "$INSTALL_DIR"; then
+    echo "Error: '$INSTALL_DIR' does not look like a PolyTerm installation (expected PolyTerm, cli/polyterm, and mcp/polyterm-mcp); refusing to remove it." >&2
+    exit 1
+  fi
+
   echo "== Uninstalling PolyTerm =="
   REAL_INSTALL_DIR="$(canonical_path "$INSTALL_DIR")"
   REMOVED_ANY=0
@@ -207,14 +259,9 @@ if [[ "$UNINSTALL" -eq 1 ]]; then
   done
 
   if [[ -d "$INSTALL_DIR" ]]; then
-    if [[ -f "$INSTALL_DIR/PolyTerm" || -f "$INSTALL_DIR/cli/polyterm" || -f "$INSTALL_DIR/install.sh" ]]; then
-      rm -rf "$INSTALL_DIR"
-      echo "Removed app directory: $INSTALL_DIR"
-      REMOVED_ANY=1
-    else
-      echo "Error: '$INSTALL_DIR' does not look like a PolyTerm installation; refusing to remove it." >&2
-      exit 1
-    fi
+    rm -rf "$INSTALL_DIR"
+    echo "Removed app directory: $INSTALL_DIR"
+    REMOVED_ANY=1
   fi
 
   refresh_desktop_caches
@@ -255,6 +302,24 @@ for name in polyterm polyterm-gui polyterm-mcp; do
   fi
 done
 
+REAL_INSTALL_DIR="$(canonical_path "$INSTALL_DIR")"
+
+# Refuse to wipe an existing non-empty directory that is not already a PolyTerm installation.
+if [[ "$SCRIPT_DIR" != "$REAL_INSTALL_DIR" && ( -e "$INSTALL_DIR" || -L "$INSTALL_DIR" ) ]]; then
+  if [[ -L "$INSTALL_DIR" ]]; then
+    echo "Error: '$INSTALL_DIR' is a symlink; refusing to overwrite it." >&2
+    exit 1
+  fi
+  if [[ ! -d "$INSTALL_DIR" ]]; then
+    echo "Error: '$INSTALL_DIR' already exists and is not a directory; refusing to overwrite." >&2
+    exit 1
+  fi
+  if [[ -n "$(ls -A "$INSTALL_DIR")" ]] && ! is_polyterm_install_dir "$INSTALL_DIR"; then
+    echo "Error: '$INSTALL_DIR' is not empty and does not look like an existing PolyTerm installation; refusing to overwrite it." >&2
+    exit 1
+  fi
+fi
+
 echo "== Installing PolyTerm to $INSTALL_DIR =="
 
 mkdir -p "$(dirname "$INSTALL_DIR")"
@@ -262,6 +327,13 @@ REAL_INSTALL_DIR="$(canonical_path "$INSTALL_DIR")"
 
 if [[ "$SCRIPT_DIR" == "$REAL_INSTALL_DIR" ]]; then
   echo "Files are already in $INSTALL_DIR; refreshing symlinks and desktop integration."
+  if [[ "$SYSTEM" -eq 1 ]]; then
+    chmod 755 "$INSTALL_DIR"
+    chmod -R u+rwX,go+rX,go-w "$INSTALL_DIR"
+    if [[ "$EUID" -eq 0 ]]; then
+      chown -R root:root "$INSTALL_DIR"
+    fi
+  fi
 else
   STAGE_TMP="$(mktemp -d "$(dirname "$INSTALL_DIR")/.polyterm-install.XXXXXX")"
   cleanup_tmp() {
@@ -273,10 +345,13 @@ else
 
   cp -a "$SCRIPT_DIR/." "$STAGE_TMP/"
   # mktemp creates directories with mode 0700; make the installed directory traversable (and
-  # world-readable for --system installs so non-root users can launch the app).
+  # root-owned, world-readable for --system installs so non-root users can launch but not modify it).
   chmod 755 "$STAGE_TMP"
   if [[ "$SYSTEM" -eq 1 ]]; then
     chmod -R u+rwX,go+rX,go-w "$STAGE_TMP"
+    if [[ "$EUID" -eq 0 ]]; then
+      chown -R root:root "$STAGE_TMP"
+    fi
   fi
   rm -rf "$INSTALL_DIR"
   mv "$STAGE_TMP" "$INSTALL_DIR"
@@ -303,12 +378,7 @@ echo "  polyterm-mcp -> $INSTALL_DIR/mcp/polyterm-mcp"
 # Write desktop entry with the resolved polyterm-gui path so desktop launchers work even when
 # ~/.local/bin is not in the display manager's PATH.
 mkdir -p "$APPS_DIR"
-EXEC_CMD="$BIN_DIR/polyterm-gui"
-if [[ "$EXEC_CMD" =~ [[:space:]\"\'\\\>\<\~\|\&\;\$\*\?\#\(\)\`] ]]; then
-  ESCAPED="${EXEC_CMD//\\/\\\\}"
-  ESCAPED="${ESCAPED//\"/\\\"}"
-  EXEC_CMD="\"$ESCAPED\""
-fi
+EXEC_CMD="$(format_desktop_exec "$BIN_DIR/polyterm-gui")"
 
 DESKTOP_TMP="$(mktemp "$APPS_DIR/.polyterm.desktop.XXXXXX")"
 while IFS= read -r line || [[ -n "$line" ]]; do
