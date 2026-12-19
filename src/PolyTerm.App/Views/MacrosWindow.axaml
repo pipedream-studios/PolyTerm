@@ -31,7 +31,7 @@
     <ListBox ItemsSource="{Binding Macros}">
       <ListBox.ItemTemplate>
         <DataTemplate x:DataType="macros:MacroDefinition">
-          <Grid ColumnDefinitions="*,Auto,Auto" Margin="0,2">
+          <Grid ColumnDefinitions="*,Auto,Auto" Margin="0,2" Background="Transparent">
             <Grid.ContextMenu>
               <ContextMenu>
                 <MenuItem Header="Edit…"  Click="MacroEdit_Click" />

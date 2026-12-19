@@ -52,7 +52,5 @@ public sealed partial class TunnelsWindow : Window
     private void Cancel_Click(object? sender, RoutedEventArgs e) => Close(null);
 
     private static TunnelDefinition? TryGetContextTunnel(object? sender) =>
-        sender is MenuItem { Parent: ContextMenu cm } &&
-        cm.PlacementTarget?.DataContext is TunnelDefinition tunnel
-            ? tunnel : null;
+        sender is MenuItem { DataContext: TunnelDefinition tunnel } ? tunnel : null;
 }

@@ -105,7 +105,7 @@
              DoubleTapped="OnEntryDoubleTapped">
       <ListBox.ItemTemplate>
         <DataTemplate x:DataType="vm:RemoteEntryViewModel">
-          <Grid ColumnDefinitions="22,*,90,130">
+          <Grid ColumnDefinitions="22,*,90,130" Background="Transparent">
             <Grid.ContextMenu>
               <ContextMenu>
                 <MenuItem Header="Edit…"        Click="EntryEdit_Click" />

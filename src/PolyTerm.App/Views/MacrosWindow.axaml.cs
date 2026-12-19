@@ -55,7 +55,5 @@ public sealed partial class MacrosWindow : Window
     private void Close_Click(object? sender, RoutedEventArgs e) => Close();
 
     private static MacroDefinition? TryGetContextMacro(object? sender) =>
-        sender is MenuItem { Parent: ContextMenu cm } &&
-        cm.PlacementTarget?.DataContext is MacroDefinition macro
-            ? macro : null;
+        sender is MenuItem { DataContext: MacroDefinition macro } ? macro : null;
 }
