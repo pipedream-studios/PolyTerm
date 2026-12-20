@@ -49,6 +49,8 @@ internal sealed partial class FakeKeePassXcServer : IDisposable
     private readonly ConcurrentDictionary<Connection, bool> _connections = new();
     private readonly ConcurrentDictionary<(string Uuid, string Host), bool> _remembered = new();
     private readonly string? _directory;
+    private readonly Lock _pipeGate = new();
+    private NamedPipeServerStream? _waitingPipe;
     private Socket? _listener;
     private int _prompting;
     private int _associations;
@@ -68,6 +70,9 @@ internal sealed partial class FakeKeePassXcServer : IDisposable
     /// <summary>Answers the access dialog shown for entries that haven't been allowed or refused for good.</summary>
     public Func<Task<Access>> AnswerAccess { get; set; } = () => Task.FromResult(new Access(Allow: true));
 
+    /// <summary>Take connections and close them at once, as a KeePassXC that is quitting can.</summary>
+    public bool DropConnections { get; set; }
+
     public int UnlockRequests { get; private set; }
 
     /// <summary>The <c>url</c> of each lookup, in order.</summary>
@@ -80,8 +85,8 @@ internal sealed partial class FakeKeePassXcServer : IDisposable
         if (OperatingSystem.IsWindows())
         {
             Endpoint = new($"polyterm-test-{Guid.NewGuid():N}", []);
-            var first = NewPipe();
-            _ = Task.Run(() => AcceptPipesAsync(first));
+            _waitingPipe = NewPipe();
+            _ = Task.Run(AcceptPipesAsync);
         }
         else
         {
@@ -130,6 +135,8 @@ internal sealed partial class FakeKeePassXcServer : IDisposable
         _cts.Cancel();
         _listener?.Dispose();
         _listener = null;
+        // Now, not when the accept loop notices: until then a client can still connect.
+        lock (_pipeGate) _waitingPipe?.Dispose();
         foreach (var connection in _connections.Keys) connection.Stream.Dispose();
         if (_directory is not null) Directory.Delete(_directory, recursive: true);
     }
@@ -140,21 +147,25 @@ internal sealed partial class FakeKeePassXcServer : IDisposable
         NamedPipeServerStream.MaxAllowedServerInstances, PipeTransmissionMode.Byte,
         PipeOptions.Asynchronous | PipeOptions.CurrentUserOnly);
 
-    private async Task AcceptPipesAsync(NamedPipeServerStream pipe)
+    private async Task AcceptPipesAsync()
     {
         try
         {
             while (true)
             {
+                var pipe = _waitingPipe!;
                 await pipe.WaitForConnectionAsync(_cts.Token).ConfigureAwait(false);
-                var connected = pipe;
-                pipe = NewPipe();
-                _ = Task.Run(() => ServeAsync(connected));
+                lock (_pipeGate)
+                {
+                    if (_cts.IsCancellationRequested) return;
+                    _waitingPipe = NewPipe();
+                }
+
+                _ = Task.Run(() => ServeAsync(pipe));
             }
         }
         catch (Exception ex) when (ex is OperationCanceledException or IOException or ObjectDisposedException)
         {
-            await pipe.DisposeAsync().ConfigureAwait(false);
         }
     }
 
@@ -176,6 +187,12 @@ internal sealed partial class FakeKeePassXcServer : IDisposable
 
     private async Task ServeAsync(Stream stream)
     {
+        if (DropConnections)
+        {
+            await stream.DisposeAsync().ConfigureAwait(false);
+            return;
+        }
+
         var connection = new Connection(stream, new SemaphoreSlim(1, 1));
         _connections[connection] = true;
         var pending = new List<byte>();

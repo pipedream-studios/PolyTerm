@@ -31,6 +31,10 @@ public class KeePassXcException(string message, int errorCode = KeePassXcError.N
 public sealed class KeePassXcNotRunningException(Exception? inner = null)
     : KeePassXcException("KeePassXC isn't answering: start it, and turn on browser integration.", inner: inner);
 
+/// <summary>The connection closed while PolyTerm was using it.</summary>
+internal sealed class KeePassXcConnectionLostException(Exception? inner = null)
+    : KeePassXcException("The connection to KeePassXC was lost.", inner: inner);
+
 /// <summary>A pairing with one database: what KeePassXC calls the connection, and the key that proves it's PolyTerm.</summary>
 /// <param name="Id">The name the user gave the connection in KeePassXC.</param>
 /// <param name="IdKey">The key saved in the database with it, in Base64.</param>
@@ -110,6 +114,12 @@ public sealed class KeePassXcClient : IAsyncDisposable
             client._reading = Task.Run(client.ReadAsync, CancellationToken.None);
             await client.ExchangeKeysAsync(ct).ConfigureAwait(false);
             return client;
+        }
+        catch (KeePassXcConnectionLostException ex)
+        {
+            // A KeePassXC that is quitting can still take a connection, and then drop it.
+            await client.DisposeAsync().ConfigureAwait(false);
+            throw new KeePassXcNotRunningException(ex);
         }
         catch
         {
@@ -248,7 +258,7 @@ public sealed class KeePassXcClient : IAsyncDisposable
         if (Interlocked.Exchange(ref _closed, 1) != 0) return;
         _closing.Cancel();
         _stream.Dispose();
-        _pending?.TrySetException(new KeePassXcException("The connection to KeePassXC is closed."));
+        _pending?.TrySetException(new KeePassXcConnectionLostException());
     }
 
     private async Task ExchangeKeysAsync(CancellationToken ct)
@@ -321,7 +331,7 @@ public sealed class KeePassXcClient : IAsyncDisposable
         {
             var pending = new TaskCompletionSource<JsonElement>(TaskCreationOptions.RunContinuationsAsynchronously);
             _pending = pending;
-            if (Volatile.Read(ref _closed) != 0) throw new KeePassXcException("The connection to KeePassXC is closed.");
+            if (Volatile.Read(ref _closed) != 0) throw new KeePassXcConnectionLostException();
 
             JsonElement reply;
             try
@@ -343,7 +353,7 @@ public sealed class KeePassXcClient : IAsyncDisposable
             catch (Exception ex) when (ex is IOException or ObjectDisposedException)
             {
                 Close();
-                throw new KeePassXcException("The connection to KeePassXC was lost.", inner: ex);
+                throw new KeePassXcConnectionLostException(ex);
             }
 
             if (reply.TryGetProperty("errorCode", out _))

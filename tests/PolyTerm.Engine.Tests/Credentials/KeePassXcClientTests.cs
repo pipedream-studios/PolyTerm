@@ -230,6 +230,16 @@ public sealed class KeePassXcClientTests
     }
 
     [Fact]
+    public async Task Connect_ToAKeePassXcThatDropsTheConnection_SaysItIsNotRunning()
+    {
+        using var server = new FakeKeePassXcServer { DropConnections = true };
+
+        var act = () => ConnectAsync(server);
+
+        await act.Should().ThrowAsync<KeePassXcNotRunningException>();
+    }
+
+    [Fact]
     public async Task Connect_SkipsASocketFileThatKeePassXcLeftBehind()
     {
         if (OperatingSystem.IsWindows()) return;
