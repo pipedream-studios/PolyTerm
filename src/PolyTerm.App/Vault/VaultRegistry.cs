@@ -11,6 +11,7 @@ internal static class VaultRegistry
     public static IReadOnlyList<VaultDefinition> All { get; } =
     [
         KeePassVault.Instance,
+        KeePassXcVault.Instance,
         BitwardenVault.Instance,
     ];
 

@@ -36,7 +36,7 @@ public sealed class VaultRegistryTests : IDisposable
     [Fact]
     public void TheIds_AreTheOnesSavedConnectionsHold()
     {
-        VaultRegistry.All.Select(v => v.Id).Should().Equal("keepass", "bitwarden");
+        VaultRegistry.All.Select(v => v.Id).Should().Equal("keepass", "keepassxc", "bitwarden");
     }
 
     [Fact]
@@ -75,6 +75,8 @@ public sealed class VaultRegistryTests : IDisposable
         ProviderIds(provider).Should().Equal("os-keychain");
         provider.GetService<KeePassPairingStore>().Should().NotBeNull();
         provider.GetService<KeePassStatusChecker>().Should().NotBeNull();
+        provider.GetService<KeePassXcPairingStore>().Should().NotBeNull();
+        provider.GetService<KeePassXcStatusChecker>().Should().NotBeNull();
     }
 
     [Fact]

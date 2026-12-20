@@ -52,6 +52,7 @@ public static IReadOnlyList<VaultDefinition> All { get; } =
 | `ICredentialLookup` | The store can't always be listed. While `CanListAsync` says no, the picker asks for the items for the connection's address, such as `ssh://host:22`. A folder has no address, so the picker shows `ListingHint` there |
 | `CredentialSummary.UnavailableReason` | An item can be listed but not used. The picker greys it out and shows the reason |
 | `ICredentialDescriber` | The store can never be listed: the edit dialogs name a saved item from its reference |
+| `ICredentialMatcher` | A saved reference holds more than the item's ID, so it can differ from the listed item's: KeePassXC saves the URL too, and it depends on how the item was picked |
 | `ICredentialBrowseNotice` | A list can leave items out, and the user should be told |
 
 ## The definition

@@ -59,6 +59,16 @@ public interface ICredentialLookup
     CredentialSummary DescribeUnlisted(CredentialReference reference);
 }
 
+/// <summary>
+/// Implemented by an <see cref="ICredentialProvider"/> whose saved references can differ from the listed item's
+/// (issue #655). Without it, a listed item is the saved one when their <c>ItemRef</c>s are equal.
+/// </summary>
+public interface ICredentialMatcher
+{
+    /// <summary>Whether <paramref name="listed"/> is the item <paramref name="saved"/> points at.</summary>
+    bool IsSameItem(CredentialReference saved, CredentialSummary listed);
+}
+
 /// <summary>Implemented by an <see cref="ICredentialProvider"/> whose <see cref="ICredentialProvider.BrowseAsync"/> can succeed while leaving items out.</summary>
 public interface ICredentialBrowseNotice
 {
