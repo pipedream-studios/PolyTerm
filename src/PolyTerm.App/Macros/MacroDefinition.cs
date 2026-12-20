@@ -11,4 +11,6 @@ public sealed class MacroDefinition
 
     /// <summary>Whether to send a trailing Enter ("\r") after variable expansion, so the macro executes as a command line.</summary>
     public bool AppendEnter { get; set; } = true;
+
+    public override string ToString() => Name;
 }

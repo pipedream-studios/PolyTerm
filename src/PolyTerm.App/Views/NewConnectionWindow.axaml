@@ -75,6 +75,11 @@
                     HorizontalAlignment="Stretch"
                     Margin="0,2,0,12"
                     AutomationProperties.AutomationId="ProtocolComboBox">
+            <ComboBox.Styles>
+              <Style Selector="ComboBoxItem" x:DataType="vm:ProtocolItem">
+                <Setter Property="AutomationProperties.Name" Value="{Binding AccessibleName}" />
+              </Style>
+            </ComboBox.Styles>
             <ComboBox.ItemTemplate>
               <DataTemplate x:DataType="vm:ProtocolItem">
                 <StackPanel Orientation="Horizontal" Spacing="6"
@@ -225,6 +230,11 @@
                       HorizontalAlignment="Stretch"
                       Margin="0,2,0,12"
                       AutomationProperties.AutomationId="SerialFlowControlCombo">
+              <ComboBox.Styles>
+                <Style Selector="ComboBoxItem" x:DataType="vm:FlowControlItem">
+                  <Setter Property="AutomationProperties.Name" Value="{Binding DisplayName}" />
+                </Style>
+              </ComboBox.Styles>
               <ComboBox.ItemTemplate>
                 <DataTemplate x:DataType="vm:FlowControlItem">
                   <TextBlock Text="{Binding DisplayName}" />
@@ -258,6 +268,11 @@
                       Margin="0,2,0,12"
                       AutomationProperties.AutomationId="RdpKeyboardModeCombo"
                       ToolTip.Tip="How typed keys are sent to the remote desktop. Unicode sends characters and works across layouts on Windows. Scancode sends physical key presses so the remote desktop's own layout interprets them — use this for non-ASCII characters or non-US layouts on xrdp. Takes effect the next time you connect.">
+              <ComboBox.Styles>
+                <Style Selector="ComboBoxItem" x:DataType="vm:KeyboardModeItem">
+                  <Setter Property="AutomationProperties.Name" Value="{Binding DisplayName}" />
+                </Style>
+              </ComboBox.Styles>
               <ComboBox.ItemTemplate>
                 <DataTemplate x:DataType="vm:KeyboardModeItem">
                   <TextBlock Text="{Binding DisplayName}" />
@@ -330,6 +345,11 @@
                     HorizontalAlignment="Stretch"
                     Margin="0,2,0,12"
                     AutomationProperties.AutomationId="ConnectionFolderComboBox">
+            <ComboBox.Styles>
+              <Style Selector="ComboBoxItem" x:DataType="vm:FolderItem">
+                <Setter Property="AutomationProperties.Name" Value="{Binding DisplayName}" />
+              </Style>
+            </ComboBox.Styles>
             <ComboBox.ItemTemplate>
               <DataTemplate x:DataType="vm:FolderItem">
                 <TextBlock Text="{Binding DisplayName}" />
@@ -373,6 +393,11 @@
                       HorizontalAlignment="Stretch"
                       Margin="0,2,0,0"
                       AutomationProperties.AutomationId="JumpHostComboBox">
+              <ComboBox.Styles>
+                <Style Selector="ComboBoxItem" x:DataType="vm:JumpHostItem">
+                  <Setter Property="AutomationProperties.Name" Value="{Binding DisplayName}" />
+                </Style>
+              </ComboBox.Styles>
               <ComboBox.ItemTemplate>
                 <DataTemplate x:DataType="vm:JumpHostItem">
                   <TextBlock Text="{Binding DisplayName}" />

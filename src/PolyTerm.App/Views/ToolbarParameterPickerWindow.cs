@@ -53,6 +53,11 @@ internal sealed class ToolbarParameterPickerWindow : Window
             ItemTemplate = new FuncDataTemplate<ActionParameterChoice>((choice, _) => BuildRow(choice)),
         };
         AutomationProperties.SetName(_list, title);
+        _list.ContainerPrepared += (_, e) =>
+        {
+            if (e.Container is ListBoxItem item && item.DataContext is ActionParameterChoice choice)
+                AutomationProperties.SetName(item, choice.AccessibleName);
+        };
         _list.SelectionChanged += (_, _) => UpdateAddEnabled();
         _list.DoubleTapped += (_, _) => ConfirmSelected();
 

@@ -1,6 +1,8 @@
+using Avalonia.Automation.Peers;
 using Avalonia.Controls;
 using Avalonia.Headless.XUnit;
 using Avalonia.Threading;
+using Avalonia.VisualTree;
 using AwesomeAssertions;
 using Moq;
 using PolyTerm.App.Views;
@@ -278,5 +280,77 @@ public sealed class CredentialPickerDialogTests
         window.FindControl<TextBlock>("StatusText")!.Text.Should()
             .Be("Couldn't load entries from Test Provider: MAC verification failed.");
         window.FindControl<ListBox>("ItemsList")!.ItemsSource.Should().BeNull();
+    }
+
+    /// <summary>
+    /// Issue #660: every Browse Vault row's automation peer must carry the entry's name, whatever distinguishes
+    /// similar entries (username, SSH key + fingerprint, location), and why a greyed-out entry can't be picked —
+    /// never the CLR type name (<c>PolyTerm.Engine.CredentialSummary</c>) or an opaque provider reference.
+    /// </summary>
+    [AvaloniaFact]
+    public async Task RowAccessibleNames_DescribeEntriesAndUnavailability_NeverTypeNameOrSecrets()
+    {
+        ThemeTestHost.FluentApp();
+        var normal = new CredentialSummary
+        {
+            ProviderId = "bitwarden",
+            ItemRef = "secret-opaque-ref-1",
+            DisplayName = "prod-server",
+            Username = "root",
+            Location = "My vault › Servers",
+        };
+        var minimal = new CredentialSummary
+        {
+            ProviderId = "bitwarden",
+            ItemRef = "secret-opaque-ref-2",
+            DisplayName = "bare-server",
+        };
+        var sshKey = new CredentialSummary
+        {
+            ProviderId = "bitwarden",
+            ItemRef = "secret-opaque-ref-3",
+            DisplayName = "deploy key",
+            Kind = CredentialKind.SshKey,
+            KeyFingerprint = "SHA256:abc123",
+            Location = "My vault › Keys",
+        };
+        var unavailable = new CredentialSummary
+        {
+            ProviderId = "keepassxc",
+            ItemRef = "secret-opaque-ref-4",
+            DisplayName = "db-host",
+            Username = "admin",
+            UnavailableReason = "Add a URL to this entry in KeePassXC to use it.",
+        };
+
+        var window = new CredentialPickerDialog([MakeProvider(normal, minimal, sshKey, unavailable).Object], includeSshKeys: true);
+        window.Show();
+        try
+        {
+            await Dispatcher.UIThread.InvokeAsync(() => { });
+            Dispatcher.UIThread.RunJobs();
+            window.UpdateLayout();
+
+            var list = window.FindControl<ListBox>("ItemsList")!;
+            var rows = list.GetVisualDescendants().OfType<ListBoxItem>().ToList();
+            rows.Should().HaveCount(4);
+
+            var names = rows.Select(r => ControlAutomationPeer.CreatePeerForElement(r).GetName()).ToList();
+            names.Should().Equal(
+                "prod-server, root, My vault › Servers",
+                "bare-server",
+                "deploy key, SSH key, SHA256:abc123, My vault › Keys",
+                "db-host, admin, Unavailable: Add a URL to this entry in KeePassXC to use it.");
+
+            names.Should().OnlyContain(n =>
+                !string.IsNullOrWhiteSpace(n)
+                && !n!.Contains("CredentialSummary", StringComparison.Ordinal)
+                && !n.Contains("PolyTerm.", StringComparison.Ordinal)
+                && !n.Contains("secret-opaque-ref", StringComparison.Ordinal));
+        }
+        finally
+        {
+            window.Close();
+        }
     }
 }

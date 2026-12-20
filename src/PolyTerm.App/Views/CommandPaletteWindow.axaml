@@ -33,8 +33,9 @@
       <ListBox.Styles>
         <!-- Fluent pads list rows 9 px above and 12 px below, which puts each row's text about
              1.5 px above the middle of its highlight (issue #481). Pad them evenly instead. -->
-        <Style Selector="ListBoxItem">
+        <Style Selector="ListBoxItem" x:DataType="cp:PaletteCommand">
           <Setter Property="Padding" Value="12,10" />
+          <Setter Property="AutomationProperties.Name" Value="{Binding AccessibleName}" />
         </Style>
       </ListBox.Styles>
       <ListBox.ItemTemplate>

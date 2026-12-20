@@ -36,6 +36,21 @@ public sealed class TunnelDefinition
         TunnelKind.Dynamic => $"Dynamic (SOCKS)  {BindAddress}:{BindPort}",
         _ => Kind.ToString(),
     };
+
+    /// <summary>Screen-reader name for a row in the tunnels list (issue #660).</summary>
+    public string AccessibleName
+    {
+        get
+        {
+            var parts = new List<string>(3);
+            if (!string.IsNullOrWhiteSpace(Name)) parts.Add(Name);
+            parts.Add(Summary);
+            if (!AutoStart) parts.Add("disabled");
+            return string.Join(", ", parts);
+        }
+    }
+
+    public override string ToString() => AccessibleName;
 }
 
 /// <summary>Reads/writes the list of <see cref="TunnelDefinition"/>s stored under a profile's <c>Settings["tunnels"]</c> key.</summary>

@@ -13,22 +13,44 @@ using PolyTerm.Protocols.Ssh.X11;
 namespace PolyTerm.App.ViewModels;
 
 /// <summary>A folder choice in the "Save to folder" picker; <paramref name="Id"/> is null for the root/no-folder option.</summary>
-public sealed record FolderItem(Guid? Id, string DisplayName);
+public sealed record FolderItem(Guid? Id, string DisplayName)
+{
+    public override string ToString() => DisplayName;
+}
 
 /// <summary>A jump-host choice in the "Connect via" picker; <paramref name="Id"/> is null for the no-jump-host option.</summary>
-public sealed record JumpHostItem(Guid? Id, string DisplayName);
+public sealed record JumpHostItem(Guid? Id, string DisplayName)
+{
+    public override string ToString() => DisplayName;
+}
 
 /// <summary>A protocol choice in the "Protocol" picker at the top of the dialog.</summary>
-public sealed record ProtocolItem(string Id, string DisplayName, int DefaultPort, bool IsAvailable, string? UnavailableReason);
+public sealed record ProtocolItem(string Id, string DisplayName, int DefaultPort, bool IsAvailable, string? UnavailableReason)
+{
+    /// <summary>Screen-reader name for a protocol choice, including why an unavailable protocol can't be used (issue #660).</summary>
+    public string AccessibleName => IsAvailable
+        ? DisplayName
+        : !string.IsNullOrWhiteSpace(UnavailableReason)
+            ? $"{DisplayName}, Unavailable: {UnavailableReason}"
+            : $"{DisplayName} (unavailable)";
+
+    public override string ToString() => AccessibleName;
+}
 
 /// <summary>Selected entry from the credential vault picker: the raw provider metadata plus the provider's display name, so the caller doesn't need to re-look-up the provider just to label its choice.</summary>
 public sealed record CredentialPickResult(CredentialSummary Summary, string ProviderDisplayName);
 
 /// <summary>A serial "Flow Control" choice: the <see cref="System.IO.Ports.Handshake"/> name stored on the profile, and the label shown for it.</summary>
-public sealed record FlowControlItem(string Value, string DisplayName);
+public sealed record FlowControlItem(string Value, string DisplayName)
+{
+    public override string ToString() => DisplayName;
+}
 
 /// <summary>An RDP "Keyboard Mode" choice (issue #402): the setting value stored on the profile, and the label shown for it.</summary>
-public sealed record KeyboardModeItem(string Value, string DisplayName);
+public sealed record KeyboardModeItem(string Value, string DisplayName)
+{
+    public override string ToString() => DisplayName;
+}
 
 /// <summary>
 /// One row in the RDP "Shared Folders" list: a local folder the remote session sees as a drive named

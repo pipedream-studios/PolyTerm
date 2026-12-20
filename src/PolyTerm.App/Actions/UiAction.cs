@@ -28,7 +28,23 @@ public sealed record ActionParameterChoice(
     string? Category = null,
     bool IsEnabled = true,
     string? DisabledToolTip = null,
-    string? Detail = null);
+    string? Detail = null)
+{
+    /// <summary>Screen-reader name for a row in the parameter picker (issue #660).</summary>
+    public string AccessibleName
+    {
+        get
+        {
+            var parts = new List<string>(3) { Label };
+            if (!string.IsNullOrWhiteSpace(Detail)) parts.Add(Detail);
+            if (!IsEnabled)
+                parts.Add(!string.IsNullOrWhiteSpace(DisabledToolTip) ? $"Unavailable: {DisabledToolTip}" : "Unavailable");
+            return string.Join(", ", parts);
+        }
+    }
+
+    public override string ToString() => AccessibleName;
+}
 
 /// <summary>
 /// Describes how a parameterised <see cref="UiAction"/> (issue #530) lists its choices, resolves a saved parameter
