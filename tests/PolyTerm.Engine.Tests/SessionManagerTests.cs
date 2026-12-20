@@ -85,6 +85,26 @@ public sealed class SessionManagerTests
             .WithMessage("stop-before-connect");
     }
 
+    /// <summary>A vault that isn't offered on this platform says so, rather than naming a provider ID (issue #503).</summary>
+    [Theory]
+    [InlineData("vault", "Vault is only available elsewhere.")]
+    [InlineData("other", "No credential provider 'vault'.")]
+    public async Task OpenAsync_WithNoProviderForTheCredential_GivesTheRegisteredReason(string unavailableId, string expected)
+    {
+        var profile = ProfileWithSavedLogin();
+        var store = new Mock<IProfileStore>();
+        store.Setup(s => s.ResolveAsync(profile.Id, It.IsAny<CancellationToken>())).ReturnsAsync(profile);
+        var registry = new Mock<IProtocolRegistry>();
+        registry.Setup(r => r.Find("rdp")).Returns(Mock.Of<IProtocolDescriptor>());
+        var manager = new SessionManager(registry.Object, store.Object, Array.Empty<ICredentialProvider>(),
+            Mock.Of<IHostKeyPolicy>(), NullLogger<SessionManager>.Instance,
+            [new UnavailableCredentialProvider(unavailableId, "Vault is only available elsewhere.")]);
+
+        var act = () => manager.OpenAsync(profile.Id);
+
+        await act.Should().ThrowAsync<InvalidOperationException>().WithMessage(expected);
+    }
+
     /// <summary>
     /// Both sessions have a terminal, so only the declared capability tells them apart (a serial
     /// console must not receive a command meant for SSH hosts, #352). Both ids are passed in, as a

@@ -16,7 +16,7 @@ The name: *poly* (many) + *term* (terminal/protocol endpoint) — one client, ev
 ## Why PolyTerm
 
 - **No owned credential vault.** PolyTerm never implements its own encrypted secret store. Your
-  passwords and keys live in KeePass, Bitwarden, or your OS's own keychain — PolyTerm holds only a
+  passwords and keys live in KeePassXC, KeePass (Windows), Bitwarden, or your OS's own keychain — PolyTerm holds only a
   pointer to them. There's no bespoke crypto to audit and no second place your secrets live.
 - **Protocols are modules, not special cases.** The UI never asks "is this SSH?" — it asks "does
   this session support a terminal / file transfer / graphical surface / port forwarding?" via
@@ -278,7 +278,8 @@ notarized, so the first launch needs System Settings → Privacy & Security → 
 | [`docs/architecture.md`](docs/architecture.md) | How the layers fit together, project-by-project |
 | [`docs/protocols.md`](docs/protocols.md) | How to add a new protocol module |
 | [`docs/storage.md`](docs/storage.md) | Profile/settings/credential storage model |
-| [`docs/keepass.md`](docs/keepass.md) | Setting up KeePass and KeePassRPC so PolyTerm can pair with them |
+| [`docs/keepass.md`](docs/keepass.md) | Setting up KeePass and KeePassRPC so PolyTerm can pair with them (Windows) |
+| [`docs/keepassxc.md`](docs/keepassxc.md) | Setting up KeePassXC so PolyTerm can pair with it, and giving entries URLs |
 | [`docs/vault-clients.md`](docs/vault-clients.md) | How to add a new vault app |
 | [`docs/icon-sets.md`](docs/icon-sets.md) | The icon set format, its limits, and updating the Lucide set |
 | [`docs/toolbars.md`](docs/toolbars.md) | The saved toolbar layout format and its rules |

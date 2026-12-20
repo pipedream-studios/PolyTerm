@@ -17,6 +17,7 @@ internal sealed class SessionManager : ISessionManager
     private readonly IEnumerable<ICredentialProvider> _credentialProviders;
     private readonly IHostKeyPolicy _hostKeyPolicy;
     private readonly ILogger<SessionManager> _logger;
+    private readonly IEnumerable<UnavailableCredentialProvider> _unavailableProviders;
 
     private readonly Dictionary<Guid, IProtocolSession> _sessions = [];
     private readonly object _lock = new();
@@ -29,8 +30,10 @@ internal sealed class SessionManager : ISessionManager
         IProfileStore profiles,
         IEnumerable<ICredentialProvider> credentialProviders,
         IHostKeyPolicy hostKeyPolicy,
-        ILogger<SessionManager> logger)
+        ILogger<SessionManager> logger,
+        IEnumerable<UnavailableCredentialProvider>? unavailableProviders = null)
     {
+        _unavailableProviders = unavailableProviders ?? [];
         _registry = registry;
         _profiles = profiles;
         _credentialProviders = credentialProviders;
@@ -211,7 +214,9 @@ internal sealed class SessionManager : ISessionManager
         if (profile.Credential is not { } credRef) return null;
 
         var provider = _credentialProviders.FirstOrDefault(p => p.ProviderId == credRef.ProviderId)
-            ?? throw new InvalidOperationException($"No credential provider '{credRef.ProviderId}'.");
+            ?? throw new InvalidOperationException(
+                _unavailableProviders.FirstOrDefault(p => p.ProviderId == credRef.ProviderId)?.Reason
+                ?? $"No credential provider '{credRef.ProviderId}'.");
         return await provider.ResolveAsync(credRef, ct).ConfigureAwait(false);
     }
 

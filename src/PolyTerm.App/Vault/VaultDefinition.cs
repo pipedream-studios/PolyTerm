@@ -21,6 +21,19 @@ internal abstract class VaultDefinition
     /// <summary>The platforms it's offered on.</summary>
     public abstract IReadOnlyList<OSPlatform> Platforms { get; }
 
+    /// <param name="isPlatform">Says which platform this is; null for the one PolyTerm is running on.</param>
+    public bool IsOffered(Func<OSPlatform, bool>? isPlatform = null) =>
+        Platforms.Any(isPlatform ?? RuntimeInformation.IsOSPlatform);
+
+    /// <summary><see cref="Platforms"/> in words, such as "Windows".</summary>
+    public string PlatformNames =>
+        string.Join(" and ", Platforms.Select(p => p == OSPlatform.OSX ? "macOS" : p == OSPlatform.Windows ? "Windows" : "Linux"));
+
+    /// <summary>
+    /// The vault Vault Provider selects when this one is the saved choice on a platform it isn't offered on, or null.
+    /// </summary>
+    public virtual string? ReplacementId => null;
+
     /// <summary>What has to be set up outside PolyTerm.</summary>
     public abstract string SetupNote { get; }
 

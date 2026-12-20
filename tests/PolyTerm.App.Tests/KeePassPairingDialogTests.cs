@@ -175,21 +175,8 @@ public sealed class KeePassPairingDialogTests
     {
         var info = KeePassPairingDialog.TextEditorStartInfo("/tmp/KeePass.config.xml");
 
-        if (OperatingSystem.IsWindows())
-        {
-            // The file type's "edit" command if it has one, otherwise Notepad: .xml often opens in a browser.
-            (info.Verb == "edit" || info.FileName == "notepad.exe").Should().BeTrue();
-        }
-        else if (OperatingSystem.IsMacOS())
-        {
-            info.FileName.Should().Be("open");
-            info.ArgumentList.Should().Equal("-t", "/tmp/KeePass.config.xml");
-        }
-        else
-        {
-            info.FileName.Should().Be("xdg-open");
-            info.ArgumentList.Should().Equal("/tmp/KeePass.config.xml");
-        }
+        // The file type's "edit" command if it has one, otherwise Notepad: .xml often opens in a browser.
+        (info.Verb == "edit" || info.FileName == "notepad.exe").Should().BeTrue();
     }
 
     private static async Task WaitUntilAsync(Func<bool> condition)

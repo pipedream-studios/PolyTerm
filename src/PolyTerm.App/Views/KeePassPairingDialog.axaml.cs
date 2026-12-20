@@ -89,48 +89,30 @@ public sealed partial class KeePassPairingDialog : Window, IAsyncDisposable
     }
 
     /// <summary>Step 2's text. <see cref="ConfigFilePath"/> is shown below it, selectable, with a button to open it.</summary>
-    internal static string ConfigFileStep => OperatingSystem.IsWindows()
-        ? "2. Open KeePass's settings file in a text editor. For an installed KeePass it's the file below; for a portable one, it's KeePass.config.xml next to KeePass.exe. If it isn't there yet, start and close KeePass once."
-        : "2. Open KeePass's settings file, below, in a text editor. If it isn't there yet, start and close KeePass once.";
+    internal const string ConfigFileStep =
+        "2. Open KeePass's settings file in a text editor. For an installed KeePass it's the file below; for a portable one, it's KeePass.config.xml next to KeePass.exe. If it isn't there yet, start and close KeePass once.";
 
     /// <summary>
-    /// The config file of an installed KeePass, in full (keepass.info's configuration help): <c>%APPDATA%\KeePass</c> on
-    /// Windows, the XDG config folder elsewhere.
+    /// The config file of an installed KeePass, in full (keepass.info's configuration help):
+    /// <c>%APPDATA%\KeePass</c>. KeePass is only offered on Windows (issue #503).
     /// </summary>
-    internal static string ConfigFilePath
-    {
-        get
-        {
-            if (OperatingSystem.IsWindows())
-                return Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "KeePass", "KeePass.config.xml");
-            var xdg = Environment.GetEnvironmentVariable("XDG_CONFIG_HOME");
-            var configHome = string.IsNullOrEmpty(xdg)
-                ? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".config")
-                : xdg;
-            return Path.Combine(configHome, "KeePass", "KeePass.config.xml");
-        }
-    }
+    internal static string ConfigFilePath => Path.Combine(
+        Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "KeePass", "KeePass.config.xml");
 
     /// <summary>
-    /// How to open <paramref name="path"/> in a text editor. Windows: the file type's "edit" command if it has one,
-    /// otherwise Notepad, since <c>.xml</c> often opens in a browser (it does on the Windows test VM: Edge, with no "edit"
-    /// command). macOS: <c>open -t</c>, the default text editor. Linux: <c>xdg-open</c>.
+    /// How to open <paramref name="path"/> in a text editor: the file type's "edit" command if it has one, otherwise
+    /// Notepad, since <c>.xml</c> often opens in a browser (it does on the Windows test VM: Edge, with no "edit"
+    /// command).
     /// </summary>
     internal static System.Diagnostics.ProcessStartInfo TextEditorStartInfo(string path)
     {
-        if (OperatingSystem.IsWindows())
+        var shell = new System.Diagnostics.ProcessStartInfo(path) { UseShellExecute = true };
+        if (shell.Verbs.Contains("edit", StringComparer.OrdinalIgnoreCase))
         {
-            var shell = new System.Diagnostics.ProcessStartInfo(path) { UseShellExecute = true };
-            if (shell.Verbs.Contains("edit", StringComparer.OrdinalIgnoreCase))
-            {
-                shell.Verb = "edit";
-                return shell;
-            }
-            return new System.Diagnostics.ProcessStartInfo("notepad.exe") { ArgumentList = { path } };
+            shell.Verb = "edit";
+            return shell;
         }
-        return OperatingSystem.IsMacOS()
-            ? new System.Diagnostics.ProcessStartInfo("open") { ArgumentList = { "-t", path } }
-            : new System.Diagnostics.ProcessStartInfo("xdg-open") { ArgumentList = { path } };
+        return new System.Diagnostics.ProcessStartInfo("notepad.exe") { ArgumentList = { path } };
     }
 
     private void OpenConfigFile_Click(object? sender, RoutedEventArgs e)

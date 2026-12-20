@@ -1,9 +1,11 @@
+using System.Runtime.InteropServices;
 using AwesomeAssertions;
 using Microsoft.Extensions.DependencyInjection;
 using PolyTerm.App.Vault;
 using PolyTerm.Engine;
 using PolyTerm.Engine.Credentials;
 using PolyTerm.Engine.Storage;
+using PolyTerm.Protocols.Telnet;
 using Xunit;
 
 namespace PolyTerm.App.Tests;
@@ -19,14 +21,85 @@ public sealed class VaultRegistryTests : IDisposable
         catch (IOException) { } // SQLite can hold the file a moment longer on Windows.
     }
 
-    private ServiceProvider Build(string vaultProvider)
+    private static bool OnWindows(OSPlatform platform) => platform == OSPlatform.Windows;
+
+    private static bool OnLinux(OSPlatform platform) => platform == OSPlatform.Linux;
+
+    /// <param name="vaultProvider">The saved choice.</param>
+    /// <param name="isPlatform">The platform to build for. Windows, which offers every vault, when null.</param>
+    private ServiceProvider Build(string vaultProvider, Func<OSPlatform, bool>? isPlatform = null)
     {
         var databasePath = Path.Combine(_directory, "PolyTerm.db");
         var services = new ServiceCollection();
         services.AddLogging();
         services.AddPolyTermEngine(new EngineOptions { DatabasePath = databasePath });
-        VaultRegistry.AddServices(services, new AppSettings { VaultProvider = vaultProvider }, databasePath);
+        VaultRegistry.AddServices(services, new AppSettings { VaultProvider = vaultProvider }, databasePath,
+            isPlatform ?? OnWindows);
         return services.BuildServiceProvider();
+    }
+
+    /// <summary>Issue #503: KeePass or KeePassXC on Windows, KeePassXC elsewhere.</summary>
+    [Theory]
+    [InlineData("WINDOWS", new[] { "keepass", "keepassxc", "bitwarden" })]
+    [InlineData("OSX", new[] { "keepassxc", "bitwarden" })]
+    [InlineData("LINUX", new[] { "keepassxc", "bitwarden" })]
+    public void EachPlatform_OffersItsOwnVaults(string platform, string[] expected)
+    {
+        VaultRegistry.All.Where(v => v.IsOffered(p => p == OSPlatform.Create(platform))).Select(v => v.Id)
+            .Should().Equal(expected);
+    }
+
+    [Fact]
+    public async Task AKeePassChoiceSavedWhereItIsNotOffered_CountsAsNoVault()
+    {
+        VaultRegistry.FindOffered("keepass", OnLinux).Should().BeNull();
+        VaultRegistry.FindOffered("keepass", OnWindows).Should().BeSameAs(KeePassVault.Instance);
+
+        await using var provider = Build("keepass", OnLinux);
+
+        ProviderIds(provider).Should().Equal("os-keychain");
+        provider.GetServices<UnavailableCredentialProvider>().Should().Equal(new UnavailableCredentialProvider(
+            "keepass", "KeePass is only available on Windows. Choose this connection's credential again."));
+    }
+
+    /// <summary>Through the app's own registrations, so the reason reaches a real connect.</summary>
+    [Fact]
+    public async Task ConnectingWithAKeePassEntry_WhereKeePassIsNotOffered_SaysSo()
+    {
+        var databasePath = Path.Combine(_directory, "PolyTerm.db");
+        var services = new ServiceCollection().AddLogging();
+        services.AddPolyTermEngine(new EngineOptions { DatabasePath = databasePath });
+        services.AddPolyTermTelnet();
+        VaultRegistry.AddServices(services, new AppSettings { VaultProvider = "keepass" }, databasePath, OnLinux);
+        await using var provider = services.BuildServiceProvider();
+        var profile = new ConnectionProfile
+        {
+            Name = "old",
+            ProtocolId = "telnet",
+            Host = "host.invalid",
+            Credential = new CredentialReference("keepass", "uuid-1"),
+        };
+
+        var act = () => provider.GetRequiredService<ISessionManager>().OpenDirectAsync(profile);
+
+        await act.Should().ThrowAsync<InvalidOperationException>()
+            .WithMessage("KeePass is only available on Windows. Choose this connection's credential again.");
+    }
+
+    [Fact]
+    public async Task WhereEveryVaultIsOffered_NoneIsSaidToBeUnavailable()
+    {
+        await using var provider = Build("None", OnWindows);
+
+        provider.GetServices<UnavailableCredentialProvider>().Should().BeEmpty();
+    }
+
+    [Fact]
+    public void ACredentialWithNoProvider_SaysWhyWhereItsVaultIsNotOffered()
+    {
+        VaultRegistry.MissingProviderLabel("keepass", OnLinux).Should().Be("KeePass: (only available on Windows)");
+        VaultRegistry.MissingProviderLabel("keepass", OnWindows).Should().Be("(unknown provider 'keepass')");
+        VaultRegistry.MissingProviderLabel("a-newer-vault", OnLinux).Should().Be("(unknown provider 'a-newer-vault')");
     }
 
     private static IEnumerable<string> ProviderIds(ServiceProvider provider) =>

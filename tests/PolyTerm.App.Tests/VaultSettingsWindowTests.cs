@@ -45,6 +45,39 @@ public sealed class VaultSettingsWindowTests
         App.Settings.Set(BitwardenVault.BaseUrl, _originalBitwardenUrl);
     }
 
+    /// <summary>The window as on Windows, which offers every vault, wherever the tests run.</summary>
+    private static VaultSettingsWindow NewWindow() => new(VaultRegistry.All, p => p == OSPlatform.Windows);
+
+    /// <summary>Issue #503: KeePass isn't offered here, so a saved KeePass choice shows KeePassXC's note.</summary>
+    [AvaloniaTheory]
+    [InlineData("OSX")]
+    [InlineData("LINUX")]
+    public void ASavedKeePassChoice_SelectsKeePassXc_WhereKeePassIsNotOffered(string platform)
+    {
+        App.Settings.VaultProvider = "keepass";
+        try
+        {
+            var window = new VaultSettingsWindow(VaultRegistry.All, p => p == OSPlatform.Create(platform));
+            var combo = window.FindControl<ComboBox>("ProviderCombo")!;
+
+            ((IEnumerable<string>)combo.ItemsSource!).Should().Equal("None (OS keychain only)", "KeePassXC", "Bitwarden");
+            combo.SelectedIndex.Should().Be(1);
+            ShownPanels(window).Should().Equal(true, false);
+            App.Settings.VaultProvider.Should().Be("keepass", "nothing changes until Save");
+        }
+        finally { RestoreSettings(); }
+    }
+
+    [AvaloniaTheory]
+    [InlineData("keepass.docs", "https://github.com/pipedream-studios/PolyTerm/blob/main/docs/keepass.md")]
+    [InlineData("keepassxc.docs", "https://github.com/pipedream-studios/PolyTerm/blob/main/docs/keepassxc.md")]
+    public void EachKeePassNote_LinksToItsSetUpGuide(string name, string url)
+    {
+        var window = NewWindow();
+
+        Named<HyperlinkButton>(window, name).NavigateUri.Should().Be(new Uri(url));
+    }
+
     /// <summary>A control the window made in code, by name.</summary>
     private static T Named<T>(Window window, string name) where T : Control =>
         window.GetLogicalDescendants().OfType<T>().Single(c => c.Name == name);
@@ -66,7 +99,7 @@ public sealed class VaultSettingsWindowTests
         App.Settings.Set(KeePassVault.Port, 12345);
         try
         {
-            var window = new VaultSettingsWindow();
+            var window = NewWindow();
 
             window.FindControl<ComboBox>("ProviderCombo")!.SelectedIndex.Should().Be(1);
             Named<TextBox>(window, "keepass.port").Text.Should().Be("12345");
@@ -85,7 +118,7 @@ public sealed class VaultSettingsWindowTests
         App.Settings.Set(BitwardenVault.BaseUrl, "http://localhost:9999");
         try
         {
-            var window = new VaultSettingsWindow();
+            var window = NewWindow();
 
             window.FindControl<ComboBox>("ProviderCombo")!.SelectedIndex.Should().Be(3);
             Named<TextBox>(window, "bitwarden.baseUrl").Text.Should().Be("http://localhost:9999");
@@ -102,7 +135,7 @@ public sealed class VaultSettingsWindowTests
         App.Settings.VaultProvider = "None";
         try
         {
-            var window = new VaultSettingsWindow();
+            var window = NewWindow();
 
             window.FindControl<ComboBox>("ProviderCombo")!.SelectedIndex.Should().Be(0);
             ShownPanels(window).Should().Equal(false, false, false);
@@ -117,7 +150,7 @@ public sealed class VaultSettingsWindowTests
         App.Settings.VaultProvider = "keepass";
         try
         {
-            var window = new VaultSettingsWindow();
+            var window = NewWindow();
 
             Has(window, "bitwarden.logIn").Should().BeFalse("its client isn't registered until saved and restarted");
             Has(window, "bitwarden.forgetDevice").Should().BeFalse();
@@ -130,7 +163,7 @@ public sealed class VaultSettingsWindowTests
     {
         try
         {
-            var window = new VaultSettingsWindow();
+            var window = NewWindow();
             var combo = window.FindControl<ComboBox>("ProviderCombo")!;
 
             combo.SelectedIndex = 1;
@@ -157,7 +190,7 @@ public sealed class VaultSettingsWindowTests
             var owner = new Window();
             owner.Show();
 
-            var window = new VaultSettingsWindow();
+            var window = NewWindow();
             var closeTcs = new TaskCompletionSource();
             window.Closed += (_, _) => closeTcs.TrySetResult();
             window.Show(owner);
@@ -178,7 +211,7 @@ public sealed class VaultSettingsWindowTests
     [AvaloniaFact]
     public async Task AButtonThatThrows_ShowsTheErrorInsteadOfThrowing()
     {
-        var window = new VaultSettingsWindow();
+        var window = NewWindow();
         var button = new Button();
 
         await window.RunAsync(new VaultWindowAction("x", "Forget This Device",
@@ -194,7 +227,7 @@ public sealed class VaultSettingsWindowTests
     [AvaloniaFact]
     public async Task AButtonThatSucceeds_ClearsAnEarlierErrorAndSaysSo()
     {
-        var window = new VaultSettingsWindow();
+        var window = NewWindow();
         await window.RunAsync(new VaultWindowAction("x", "Pair…", () => throw new InvalidOperationException("broke")));
         window.FindControl<TextBlock>("ActionError")!.Text.Should().Be("Pair failed: broke");
 
@@ -214,7 +247,7 @@ public sealed class VaultSettingsWindowTests
     [AvaloniaFact]
     public void StatusPolling_RunsOnlyWhileTheWindowIsOpen()
     {
-        var window = new VaultSettingsWindow();
+        var window = NewWindow();
         window.IsStatusPollingActive.Should().BeFalse("a constructed-but-never-shown window must not poll");
 
         window.Show();
@@ -228,7 +261,7 @@ public sealed class VaultSettingsWindowTests
     [AvaloniaFact]
     public async Task AnotherVault_GetsItsNoteSettingsButtonsAndStatusFromItsDefinition()
     {
-        var window = new VaultSettingsWindow([KeePassVault.Instance, new ExampleVault()]);
+        var window = new VaultSettingsWindow([KeePassVault.Instance, new ExampleVault()], p => p == OSPlatform.Windows);
         var combo = window.FindControl<ComboBox>("ProviderCombo")!;
 
         ((IEnumerable<string>)combo.ItemsSource!).Should().Equal("None (OS keychain only)", "KeePass", "Example");
@@ -345,7 +378,7 @@ public sealed class VaultSettingsWindowTests
             ctx.Response.Close();
         });
 
-        var window = new VaultSettingsWindow();
+        var window = NewWindow();
         window.FindControl<ComboBox>("ProviderCombo")!.SelectedIndex = 3;
         Named<TextBox>(window, "bitwarden.baseUrl").Text = $"http://localhost:{port}";
 
@@ -398,7 +431,7 @@ public sealed class VaultSettingsWindowTests
         // "localhost" makes HttpClient try ::1 first and then 127.0.0.1. On Windows a refused loopback
         // connect isn't instant (the stack retries the SYN), so two attempts ate most of the budget (#312).
         var unusedPort = GetFreeTcpPort(); // freed immediately — guaranteed nothing is listening there
-        var window = new VaultSettingsWindow();
+        var window = NewWindow();
         window.FindControl<ComboBox>("ProviderCombo")!.SelectedIndex = 3;
         Named<TextBox>(window, "bitwarden.baseUrl").Text = $"http://127.0.0.1:{unusedPort}";
 
@@ -420,7 +453,7 @@ public sealed class VaultSettingsWindowTests
     [AvaloniaFact]
     public async Task TestConnection_KeePass_ReportsUnavailable_WhenNoDiContainerIsBuilt()
     {
-        var window = new VaultSettingsWindow();
+        var window = NewWindow();
         window.FindControl<ComboBox>("ProviderCombo")!.SelectedIndex = 1;
         Named<TextBox>(window, "keepass.port").Text = "12546";
 
@@ -435,7 +468,7 @@ public sealed class VaultSettingsWindowTests
     [InlineData("keepass.forgetPairing")]
     public async Task KeePassButtons_ReportUnavailable_WhenNoDiContainerIsBuilt(string button)
     {
-        var window = new VaultSettingsWindow();
+        var window = NewWindow();
         window.FindControl<ComboBox>("ProviderCombo")!.SelectedIndex = 1;
         Named<TextBox>(window, "keepass.port").Text = "12546";
 
@@ -448,7 +481,7 @@ public sealed class VaultSettingsWindowTests
     [AvaloniaFact]
     public void KeePassPair_AsksForAPort_WhenWhatIsTypedIsNotOne()
     {
-        var window = new VaultSettingsWindow();
+        var window = NewWindow();
         window.FindControl<ComboBox>("ProviderCombo")!.SelectedIndex = 1;
         Named<TextBox>(window, "keepass.port").Text = "abc";
 

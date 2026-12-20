@@ -21,6 +21,9 @@ public sealed partial class VaultSettingsWindow : Window, IDisposable
 {
     private const string OkColorKey = "PolyTerm.Status.Success.Text";
     private const string FailColorKey = "PolyTerm.Status.Danger.Text";
+
+    /// <summary>Where a definition's <see cref="VaultDefinition.DocsPage"/> is read.</summary>
+    private const string DocsBaseUrl = "https://github.com/pipedream-studios/PolyTerm/blob/main/";
     private static readonly TimeSpan s_statusPollInterval = TimeSpan.FromSeconds(5);
 
     /// <summary>What's on screen for one vault.</summary>
@@ -40,16 +43,24 @@ public sealed partial class VaultSettingsWindow : Window, IDisposable
     }
 
     /// <param name="vaults">The vaults to offer, on the platforms each one names.</param>
-    internal VaultSettingsWindow(IReadOnlyList<VaultDefinition> vaults)
+    /// <param name="isPlatform">Says which platform this is; null for the one PolyTerm is running on.</param>
+    internal VaultSettingsWindow(IReadOnlyList<VaultDefinition> vaults, Func<OSPlatform, bool>? isPlatform = null)
     {
         InitializeComponent();
 
-        foreach (var vault in vaults.Where(v => v.Platforms.Any(RuntimeInformation.IsOSPlatform)))
+        foreach (var vault in vaults.Where(v => v.IsOffered(isPlatform)))
             _vaults.Add(Build(vault));
+
+        // A saved vault that isn't offered here selects its replacement, to show that one's set-up note (issue #503).
+        // Nothing changes until Save.
+        var chosen = App.Settings.VaultProvider;
+        if (vaults.FirstOrDefault(v => string.Equals(v.Id, chosen, StringComparison.OrdinalIgnoreCase)) is { } saved
+            && !saved.IsOffered(isPlatform))
+            chosen = saved.ReplacementId;
 
         ProviderCombo.ItemsSource = _vaults.Select(v => v.Vault.DisplayName).Prepend("None (OS keychain only)").ToList();
         ProviderCombo.SelectedIndex = 1 + _vaults.FindIndex(v =>
-            string.Equals(v.Vault.Id, App.Settings.VaultProvider, StringComparison.OrdinalIgnoreCase));
+            string.Equals(v.Vault.Id, chosen, StringComparison.OrdinalIgnoreCase));
         ShowSelected();
     }
 
@@ -70,6 +81,21 @@ public sealed partial class VaultSettingsWindow : Window, IDisposable
         var note = new TextBlock { Text = vault.SetupNote, Margin = new(0, 0, 0, 8) };
         note.Classes.Add("note");
         panel.Children.Add(note);
+
+        if (vault.DocsPage is { } page)
+        {
+            var guide = new HyperlinkButton
+            {
+                Name = $"{vault.Id}.docs",
+                Content = "Set-up guide",
+                NavigateUri = new Uri(DocsBaseUrl + page),
+                FontSize = 12,
+                Padding = default,
+                Margin = new(0, 0, 0, 8),
+            };
+            AutomationProperties.SetAutomationId(guide, guide.Name);
+            panel.Children.Add(guide);
+        }
 
         foreach (var setting in vault.Settings.Where(s => s.Label is not null))
         {

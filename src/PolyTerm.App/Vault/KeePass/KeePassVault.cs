@@ -38,10 +38,14 @@ internal sealed class KeePassVault : VaultDefinition
 
     public override string DisplayName => "KeePass";
 
-    public override IReadOnlyList<OSPlatform> Platforms { get; } = [OSPlatform.Windows, OSPlatform.OSX, OSPlatform.Linux];
+    /// <summary>Elsewhere KeePass runs under Mono, so KeePassXC is offered instead (issue #503).</summary>
+    public override IReadOnlyList<OSPlatform> Platforms { get; } = [OSPlatform.Windows];
+
+    public override string? ReplacementId => KeePassXcVault.VaultId;
 
     public override string SetupNote =>
-        "KeePass needs the KeePassRPC plugin, and a one-off change to KeePass.config.xml before PolyTerm can pair.";
+        "KeePass needs the KeePassRPC plugin, and a one-off change to KeePass.config.xml before PolyTerm can pair. " +
+        "If KeePass refuses PolyTerm, the pairing dialog shows the steps.";
 
     public override string? DocsPage => "docs/keepass.md";
 

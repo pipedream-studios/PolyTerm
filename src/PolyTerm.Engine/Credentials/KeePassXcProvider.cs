@@ -36,7 +36,7 @@ internal sealed class KeePassXcProvider : ICredentialProvider, ICredentialLookup
 
     public string ListingHint =>
         "To see every entry, turn on \"Allow limited access to all entries\" in KeePassXC " +
-        "(Tools → Settings → Browser Integration → Advanced).";
+        $"({KeePassXcEndpoint.SettingsMenu} → Browser Integration → Advanced).";
 
     public async Task<bool> IsAvailableAsync(CancellationToken ct = default)
     {

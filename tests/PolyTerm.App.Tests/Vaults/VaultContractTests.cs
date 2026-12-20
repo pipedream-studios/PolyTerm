@@ -205,7 +205,8 @@ public abstract class VaultContractTests : IDisposable
 
         var services = new ServiceCollection().AddLogging();
         services.AddPolyTermEngine(new EngineOptions { DatabasePath = _databasePath });
-        VaultRegistry.AddServices(services, _settings, _databasePath);
+        // As on a platform that offers the vault, so each one is tested wherever the tests run (issue #503).
+        VaultRegistry.AddServices(services, _settings, _databasePath, Vault.Platforms.Contains);
         _services = services.BuildServiceProvider();
 
         _active = Vault.Activate(_services, _settings);

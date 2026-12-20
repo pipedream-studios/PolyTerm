@@ -28,9 +28,11 @@ internal sealed class KeePassXcVault : VaultDefinition
 
     public override IReadOnlyList<OSPlatform> Platforms { get; } = [OSPlatform.Windows, OSPlatform.OSX, OSPlatform.Linux];
 
+    public override string? DocsPage => "docs/keepassxc.md";
+
     public override string SetupNote =>
-        "In KeePassXC, turn on Tools → Settings → Browser Integration → Enable browser integration. " +
-        "Then pair PolyTerm with your database, while it's unlocked.";
+        $"In KeePassXC, turn on {KeePassXcEndpoint.SettingsMenu} → Browser Integration → Enable browser integration. " +
+        "Then pair PolyTerm with your database, while it's unlocked: KeePassXC asks you to name the connection.";
 
     public override IReadOnlyList<VaultSetting> Settings { get; } = [Address];
 

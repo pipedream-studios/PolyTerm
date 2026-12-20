@@ -142,6 +142,15 @@ to get fresh, single-use material for that specific attempt — and the protocol
 All four are DI singletons, registered by extensions in `EngineServiceCollectionExtensions`:
 `AddPolyTermEngine` always adds the OS keychain, and the app adds at most one external vault.
 
+| Vault | Windows | macOS | Linux | Set-up |
+|---|---|---|---|---|
+| KeePass | Yes | No | No | [`keepass.md`](keepass.md) |
+| KeePassXC | Yes | Yes | Yes | [`keepassxc.md`](keepassxc.md) |
+| Bitwarden | Yes | Yes | Yes | |
+
+A saved choice of a vault this platform doesn't offer counts as none. It stays in `settings.json` until Vault
+Provider is saved.
+
 Each external vault has a definition in `PolyTerm.App/Vault` (its ID, name, platforms, set-up note, settings and
 how to make its provider), listed in `VaultRegistry` ([adding one](vault-clients.md)). `settings.json` holds the chosen vault's ID in
 `vaultProvider` and each vault's settings under `vaults.<id>`. The values are also written to the top-level

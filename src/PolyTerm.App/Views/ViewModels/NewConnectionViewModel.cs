@@ -669,7 +669,7 @@ public sealed partial class NewConnectionViewModel : ViewModelBase
         var provider = CredentialProviders.FirstOrDefault(p => p.ProviderId == reference.ProviderId);
         if (provider is null)
         {
-            _inheritedCredentialLabel = $"(unknown provider '{reference.ProviderId}')";
+            _inheritedCredentialLabel = VaultRegistry.MissingProviderLabel(reference.ProviderId);
             return;
         }
 
@@ -868,7 +868,7 @@ public sealed partial class NewConnectionViewModel : ViewModelBase
         var provider = CredentialProviders.FirstOrDefault(p => p.ProviderId == reference.ProviderId);
         if (provider is null)
         {
-            SelectedCredentialLabel = $"(unknown provider '{reference.ProviderId}')";
+            SelectedCredentialLabel = VaultRegistry.MissingProviderLabel(reference.ProviderId);
             return;
         }
 

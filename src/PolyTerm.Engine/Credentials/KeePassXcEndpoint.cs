@@ -17,6 +17,9 @@ public sealed record KeePassXcEndpoint(string? PipeName, IReadOnlyList<string> S
 {
     private const string ServerName = "org.keepassxc.KeePassXC.BrowserServer";
 
+    /// <summary>Where KeePassXC's settings are, for telling the user. macOS keeps them in the app's own menu.</summary>
+    public static string SettingsMenu => OperatingSystem.IsMacOS() ? "KeePassXC → Settings" : "Tools → Settings";
+
     /// <summary>Where the user's own KeePassXC listens.</summary>
     public static KeePassXcEndpoint Default()
     {
