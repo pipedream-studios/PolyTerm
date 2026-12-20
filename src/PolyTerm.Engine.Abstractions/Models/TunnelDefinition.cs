@@ -29,6 +29,7 @@ public sealed class TunnelDefinition
     public bool AutoStart { get; set; } = true;
 
     /// <summary>Human-readable one-line description for the tunnel list editor.</summary>
+    [JsonIgnore]
     public string Summary => Kind switch
     {
         TunnelKind.Local   => $"Local  {BindAddress}:{BindPort} → {DestinationHost}:{DestinationPort}",
@@ -38,6 +39,7 @@ public sealed class TunnelDefinition
     };
 
     /// <summary>Screen-reader name for a row in the tunnels list (issue #660).</summary>
+    [JsonIgnore]
     public string AccessibleName
     {
         get

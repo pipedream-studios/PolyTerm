@@ -1,11 +1,10 @@
+using System.Text.Json;
 using Avalonia;
+using Avalonia.Automation;
 using Avalonia.Automation.Peers;
 using Avalonia.Automation.Provider;
 using Avalonia.Controls;
-using Avalonia.Controls.Templates;
-using Avalonia.Data;
 using Avalonia.Headless.XUnit;
-using Avalonia.Styling;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
 using AwesomeAssertions;
@@ -32,7 +31,12 @@ public sealed class ListAccessibleNameTests
     private static List<string> ListBoxItemNames(Visual root) =>
         root.GetVisualDescendants()
             .OfType<ListBoxItem>()
-            .Select(item => ControlAutomationPeer.CreatePeerForElement(item).GetName())
+            .Select(item =>
+            {
+                var peerName = ControlAutomationPeer.CreatePeerForElement(item).GetName();
+                AutomationProperties.GetName(item).Should().Be(peerName, "the list container should bind AutomationProperties.Name explicitly");
+                return peerName;
+            })
             .ToList();
 
     private static void AssertNoTypeNameLeaks(IEnumerable<string?> names)
@@ -114,6 +118,33 @@ public sealed class ListAccessibleNameTests
         {
             window.Close();
         }
+    }
+
+    [Fact]
+    public void TunnelDefinition_SetTunnels_DoesNotSerializeComputedProperties()
+    {
+        var tunnel = new TunnelDefinition
+        {
+            Kind = TunnelKind.Dynamic,
+            Name = "socks",
+            BindAddress = "127.0.0.1",
+            BindPort = 1080,
+            AutoStart = false,
+        };
+        var settings = new Dictionary<string, JsonElement>();
+
+        settings.SetTunnels([tunnel]);
+
+        var json = settings["tunnels"].GetRawText();
+        json.Should().NotContain(nameof(TunnelDefinition.AccessibleName));
+        json.Should().NotContain(nameof(TunnelDefinition.Summary));
+
+        var loaded = settings.GetTunnels();
+        loaded.Should().ContainSingle();
+        loaded[0].Name.Should().Be("socks");
+        loaded[0].Kind.Should().Be(TunnelKind.Dynamic);
+        loaded[0].BindPort.Should().Be(1080);
+        loaded[0].AutoStart.Should().BeFalse();
     }
 
     [AvaloniaFact]
@@ -437,7 +468,7 @@ public sealed class ListAccessibleNameTests
     {
         ThemeTestHost.FluentApp();
 
-        // Build a ConnectionNodeViewModel pair: a folder, an available SSH node, and an unavailable RDP node.
+        // Build a ConnectionNodeViewModel trio: a folder, an available SSH node, and an unavailable RDP node.
         var ssh = new Mock<IProtocolDescriptor>();
         ssh.Setup(d => d.Id).Returns("ssh");
         ssh.Setup(d => d.DisplayName).Returns("SSH");
@@ -471,60 +502,48 @@ public sealed class ListAccessibleNameTests
         session.Setup(s => s.Profile).Returns(new ConnectionProfile { Name = "web-01", ProtocolId = "ssh" });
         using var tabVm = new SessionTabViewModel(session.Object);
 
-        // Wire TreeView and TabControl the same way MainWindow.axaml does.
-        var treeView = new TreeView
-        {
-            ItemsSource = new[] { folderNode, sshNode, rdpNode },
-            ItemTemplate = new FuncTreeDataTemplate<ConnectionNodeViewModel>(
-                (n, _) => new TextBlock { Text = n?.Name ?? "" },
-                n => n.Children),
-        };
-        var treeStyle = new Style(x => x.OfType<TreeViewItem>());
-        treeStyle.Setters.Add(new Setter(Avalonia.Automation.AutomationProperties.NameProperty, new Binding(nameof(ConnectionNodeViewModel.AccessibleName))));
-        treeView.Styles.Add(treeStyle);
-
-        var tabControl = new TabControl
-        {
-            ItemsSource = new[] { tabVm },
-            ItemTemplate = new FuncDataTemplate<SessionTabViewModel>((t, _) => new TextBlock { Text = t?.Title ?? "" }),
-            ContentTemplate = new FuncDataTemplate<SessionTabViewModel>((_, _) => new Panel()),
-        };
-        var tabStyle = new Style(x => x.OfType<TabItem>());
-        tabStyle.Setters.Add(new Setter(Avalonia.Automation.AutomationProperties.NameProperty, new Binding(nameof(SessionTabViewModel.AccessibleName))));
-        tabControl.Styles.Add(tabStyle);
-
-        var window = new Window
-        {
-            Width = 600,
-            Height = 400,
-            Content = new StackPanel { Children = { treeView, tabControl } },
-        };
+        // Load the real MainWindow so this exercises MainWindow.axaml's own TreeView and TabControl styles.
+        var window = new MainWindow();
         window.Show();
         try
         {
+            var treeView = window.GetVisualDescendants().OfType<TreeView>().Single();
+            var tabControl = window.GetVisualDescendants().OfType<TabControl>()
+                .Single(c => AutomationProperties.GetAutomationId(c) == "SessionTabControl");
+
+            treeView.ItemsSource = new[] { folderNode, sshNode, rdpNode };
+            tabControl.ItemsSource = new[] { tabVm };
+            tabControl.SelectedItem = tabVm;
+
             Dispatcher.UIThread.RunJobs();
             window.UpdateLayout();
 
             var treeItems = treeView.GetVisualDescendants().OfType<TreeViewItem>().ToList();
             treeItems.Should().HaveCount(3);
+            treeItems.Select(AutomationProperties.GetName)
+                .Should().Equal("Production", "web-01", "win-01, Unavailable: FreeRDP shim missing.");
             var treeNames = treeItems.Select(t => ControlAutomationPeer.CreatePeerForElement(t).GetName()).ToList();
             treeNames.Should().Equal("Production", "web-01", "win-01, Unavailable: FreeRDP shim missing.");
             AssertNoTypeNameLeaks(treeNames);
 
             var tabItem = tabControl.GetVisualDescendants().OfType<TabItem>().Single();
+            AutomationProperties.GetName(tabItem).Should().Be(tabVm.Title);
             ControlAutomationPeer.CreatePeerForElement(tabItem).GetName().Should().Be(tabVm.Title);
 
             tabVm.CustomTitle = "Deploy box";
             tabVm.IsRecording = true;
             Dispatcher.UIThread.RunJobs();
+            AutomationProperties.GetName(tabItem).Should().Be("Deploy box, recording");
             ControlAutomationPeer.CreatePeerForElement(tabItem).GetName().Should().Be("Deploy box, recording");
 
             tabVm.IsRecordingPaused = true;
             Dispatcher.UIThread.RunJobs();
+            AutomationProperties.GetName(tabItem).Should().Be("Deploy box, recording paused");
             ControlAutomationPeer.CreatePeerForElement(tabItem).GetName().Should().Be("Deploy box, recording paused");
 
             tabVm.LastErrorMessage = "Connection reset";
             Dispatcher.UIThread.RunJobs();
+            AutomationProperties.GetName(tabItem).Should().Be("Deploy box, recording paused, Connection reset");
             ControlAutomationPeer.CreatePeerForElement(tabItem).GetName().Should().Be("Deploy box, recording paused, Connection reset");
         }
         finally
