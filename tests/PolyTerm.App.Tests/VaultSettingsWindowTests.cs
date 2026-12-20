@@ -70,7 +70,7 @@ public sealed class VaultSettingsWindowTests
 
             window.FindControl<ComboBox>("ProviderCombo")!.SelectedIndex.Should().Be(1);
             Named<TextBox>(window, "keepass.port").Text.Should().Be("12345");
-            ShownPanels(window).Should().Equal(true, false);
+            ShownPanels(window).Should().Equal(true, false, false);
             Has(window, "keepass.pair").Should().BeTrue("pairing works without save and restart, unlike Bitwarden's log-in");
             Has(window, "keepass.forgetPairing").Should().BeTrue();
             window.FindControl<StackPanel>("TestConnectionPanel")!.IsVisible.Should().BeTrue();
@@ -87,9 +87,9 @@ public sealed class VaultSettingsWindowTests
         {
             var window = new VaultSettingsWindow();
 
-            window.FindControl<ComboBox>("ProviderCombo")!.SelectedIndex.Should().Be(2);
+            window.FindControl<ComboBox>("ProviderCombo")!.SelectedIndex.Should().Be(3);
             Named<TextBox>(window, "bitwarden.baseUrl").Text.Should().Be("http://localhost:9999");
-            ShownPanels(window).Should().Equal(false, true);
+            ShownPanels(window).Should().Equal(false, false, true);
             Has(window, "bitwarden.logIn").Should().BeTrue();
             Has(window, "bitwarden.forgetDevice").Should().BeTrue();
         }
@@ -105,7 +105,7 @@ public sealed class VaultSettingsWindowTests
             var window = new VaultSettingsWindow();
 
             window.FindControl<ComboBox>("ProviderCombo")!.SelectedIndex.Should().Be(0);
-            ShownPanels(window).Should().Equal(false, false);
+            ShownPanels(window).Should().Equal(false, false, false);
             window.FindControl<StackPanel>("TestConnectionPanel")!.IsVisible.Should().BeFalse("nothing to test when the OS keychain — which has no reachability concept — is the only thing selected");
         }
         finally { RestoreSettings(); }
@@ -134,15 +134,15 @@ public sealed class VaultSettingsWindowTests
             var combo = window.FindControl<ComboBox>("ProviderCombo")!;
 
             combo.SelectedIndex = 1;
-            ShownPanels(window).Should().Equal(true, false);
+            ShownPanels(window).Should().Equal(true, false, false);
             window.FindControl<StackPanel>("TestConnectionPanel")!.IsVisible.Should().BeTrue();
 
-            combo.SelectedIndex = 2;
-            ShownPanels(window).Should().Equal(false, true);
+            combo.SelectedIndex = 3;
+            ShownPanels(window).Should().Equal(false, false, true);
             window.FindControl<StackPanel>("TestConnectionPanel")!.IsVisible.Should().BeTrue();
 
             combo.SelectedIndex = 0;
-            ShownPanels(window).Should().Equal(false, false);
+            ShownPanels(window).Should().Equal(false, false, false);
             window.FindControl<StackPanel>("TestConnectionPanel")!.IsVisible.Should().BeFalse();
         }
         finally { RestoreSettings(); }
@@ -163,7 +163,7 @@ public sealed class VaultSettingsWindowTests
             window.Show(owner);
 
             // Change the selection without saving — Cancel must discard it.
-            window.FindControl<ComboBox>("ProviderCombo")!.SelectedIndex = 2;
+            window.FindControl<ComboBox>("ProviderCombo")!.SelectedIndex = 3;
 
             var cancelButton = window.GetVisualDescendants().OfType<Button>().First(b => b.Content?.ToString() == "Cancel");
             cancelButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
@@ -346,7 +346,7 @@ public sealed class VaultSettingsWindowTests
         });
 
         var window = new VaultSettingsWindow();
-        window.FindControl<ComboBox>("ProviderCombo")!.SelectedIndex = 2;
+        window.FindControl<ComboBox>("ProviderCombo")!.SelectedIndex = 3;
         Named<TextBox>(window, "bitwarden.baseUrl").Text = $"http://localhost:{port}";
 
         window.FindControl<Button>("TestConnectionButton")!.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
@@ -399,7 +399,7 @@ public sealed class VaultSettingsWindowTests
         // connect isn't instant (the stack retries the SYN), so two attempts ate most of the budget (#312).
         var unusedPort = GetFreeTcpPort(); // freed immediately — guaranteed nothing is listening there
         var window = new VaultSettingsWindow();
-        window.FindControl<ComboBox>("ProviderCombo")!.SelectedIndex = 2;
+        window.FindControl<ComboBox>("ProviderCombo")!.SelectedIndex = 3;
         Named<TextBox>(window, "bitwarden.baseUrl").Text = $"http://127.0.0.1:{unusedPort}";
 
         window.FindControl<Button>("TestConnectionButton")!.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));

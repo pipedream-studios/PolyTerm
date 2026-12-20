@@ -16,6 +16,8 @@ internal static class CredentialEntries
             return lookup.DescribeUnlisted(reference);
 
         var items = await provider.BrowseAsync().ConfigureAwait(false);
-        return items.FirstOrDefault(i => i.ItemRef == reference.ItemRef);
+        return items.FirstOrDefault(i => provider is ICredentialMatcher matcher
+            ? matcher.IsSameItem(reference, i)
+            : i.ItemRef == reference.ItemRef);
     }
 }

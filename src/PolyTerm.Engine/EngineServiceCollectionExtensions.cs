@@ -56,6 +56,30 @@ public static class EngineServiceCollectionExtensions
         return services;
     }
 
+    /// <summary>
+    /// What pairing with KeePassXC and checking its state need. Separate from <see cref="AddPolyTermKeePassXc"/> so
+    /// PolyTerm can pair before KeePassXC is the chosen vault.
+    /// </summary>
+    public static IServiceCollection AddPolyTermKeePassXcPairing(this IServiceCollection services, string databasePath)
+    {
+        services.AddSingleton(sp =>
+            new KeePassXcPairingStore(databasePath, sp.GetRequiredService<Microsoft.Extensions.Logging.ILogger<KeePassXcPairingStore>>()));
+        services.AddSingleton<KeePassXcStatusChecker>();
+        return services;
+    }
+
+    /// <summary>Adds the KeePassXC credential provider. Needs <see cref="AddPolyTermKeePassXcPairing"/>.</summary>
+    /// <param name="services">The services.</param>
+    /// <param name="endpoint">Where KeePassXC listens.</param>
+    public static IServiceCollection AddPolyTermKeePassXc(this IServiceCollection services, KeePassXcEndpoint endpoint)
+    {
+        services.AddSingleton<ICredentialProvider>(sp => new KeePassXcProvider(endpoint,
+            sp.GetRequiredService<KeePassXcPairingStore>(),
+            sp.GetRequiredService<Microsoft.Extensions.Logging.ILogger<KeePassXcProvider>>(),
+            sp.GetRequiredService<Microsoft.Extensions.Logging.ILogger<KeePassXcClient>>()));
+        return services;
+    }
+
     /// <summary>Adds the Bitwarden/Vaultwarden credential provider. Needs <see cref="AddPolyTermEngine"/>.</summary>
     public static IServiceCollection AddPolyTermBitwarden(this IServiceCollection services, BitwardenProviderOptions options)
     {
