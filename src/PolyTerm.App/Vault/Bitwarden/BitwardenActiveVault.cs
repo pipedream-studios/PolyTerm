@@ -19,7 +19,6 @@ internal sealed class BitwardenActiveVault : ActiveVault
     private readonly BitwardenApiClient _client;
     private readonly Func<string> _lastEmail;
     private readonly ILogger? _logger;
-    private string? _serverError;
 
     /// <param name="client">This run's client.</param>
     /// <param name="lastEmail">Reads the account of the last successful login, empty before the first.</param>
@@ -35,7 +34,7 @@ internal sealed class BitwardenActiveVault : ActiveVault
     public override VaultDefinition Definition => BitwardenVault.Instance;
 
     public override VaultStatus Describe(DateTimeOffset now) =>
-        Describe(_client.CheckStatus(), _client.AccountEmail, _client.BaseUrl, now, Volatile.Read(ref _serverError));
+        Describe(_client.CheckStatus(), _client.AccountEmail, _client.BaseUrl, now, _client.ServerError);
 
     /// <summary>What the status bar item shows for <paramref name="state"/>.</summary>
     /// <param name="state">The client's state.</param>
@@ -117,32 +116,15 @@ internal sealed class BitwardenActiveVault : ActiveVault
         _ => null,
     };
 
-    public override async Task VerifyAsync(CancellationToken ct)
-    {
-        if (_client.CheckStatus() != BitwardenAuthStatus.Unlocked)
-        {
-            Volatile.Write(ref _serverError, null);
-            return;
-        }
-
-        var check = await _client.VerifySessionAsync(ct).ConfigureAwait(false);
-        Volatile.Write(ref _serverError, check.Status == BitwardenAuthStatus.Unlocked ? check.Error : null);
-    }
+    public override Task VerifyAsync(CancellationToken ct) =>
+        _client.CheckStatus() == BitwardenAuthStatus.Unlocked ? _client.VerifySessionAsync(ct) : Task.CompletedTask;
 
     public override VaultAction LogInAction => LogIn;
 
     public override async Task<bool> RunAsync(VaultAction action, Window owner, Action<string> notice)
     {
         if (action == Unlock || action == LogIn)
-        {
-            var succeeded = await new BitwardenLoginDialog(_client, _client.CheckStatus()).ShowDialog<bool>(owner).ConfigureAwait(true);
-            if (succeeded)
-            {
-                Volatile.Write(ref _serverError, null);
-                RaiseChanged();
-            }
-            return succeeded;
-        }
+            return await new BitwardenLoginDialog(_client, _client.CheckStatus()).ShowDialog<bool>(owner).ConfigureAwait(true);
         if (action != Lock) return false;
 
         _client.Lock();
@@ -151,8 +133,9 @@ internal sealed class BitwardenActiveVault : ActiveVault
 
     /// <summary>
     /// Offers Unlock or Log In when the vault isn't unlocked, or Retry when the server couldn't be reached (issue #653).
-    /// When the problem is an unreachable server, verifies with the server first so one that came back meanwhile
-    /// retries without asking.
+    /// Reads the client's recorded reachability without making another network call, so a hanging server doesn't wait
+    /// twice, an endpoint-only failure still prompts, and a queued connect whose server already recovered retries
+    /// without asking.
     /// </summary>
     public override async Task<bool> FixAsync(
         VaultUnavailableException problem, Func<VaultAction, Task<bool>> run, Func<string, Task<bool>> askRetry)
@@ -164,22 +147,9 @@ internal sealed class BitwardenActiveVault : ActiveVault
             return _client.CheckStatus() == BitwardenAuthStatus.Unlocked;
         }
 
-        if (problem.Problem != VaultProblem.NotRunning) return true;
+        if (problem.Problem != VaultProblem.NotRunning || _client.ServerError is null) return true;
 
-        var check = await _client.VerifySessionAsync(CancellationToken.None).ConfigureAwait(true);
-        if (check.Error is not null)
-        {
-            Volatile.Write(ref _serverError, check.Error);
-            RaiseChanged();
-            return await askRetry(RetryPrompt(_client.BaseUrl)).ConfigureAwait(true);
-        }
-
-        Volatile.Write(ref _serverError, null);
-        RaiseChanged();
-        if (check.Status == BitwardenAuthStatus.Unlocked) return true;
-
-        await run(check.Status == BitwardenAuthStatus.Locked ? Unlock : LogIn).ConfigureAwait(true);
-        return _client.CheckStatus() == BitwardenAuthStatus.Unlocked;
+        return await askRetry(RetryPrompt(_client.BaseUrl)).ConfigureAwait(true);
     }
 
     /// <summary>What a connect asks when the Bitwarden server couldn't be reached or answered with an error (issue #653).</summary>
@@ -192,9 +162,5 @@ internal sealed class BitwardenActiveVault : ActiveVault
         base.Dispose();
     }
 
-    private void OnStatusChanged(object? sender, EventArgs e)
-    {
-        Volatile.Write(ref _serverError, null);
-        RaiseChanged();
-    }
+    private void OnStatusChanged(object? sender, EventArgs e) => RaiseChanged();
 }

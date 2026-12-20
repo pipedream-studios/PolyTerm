@@ -42,6 +42,9 @@ internal sealed class FakeVaultwardenServer : IDisposable
     /// <summary>When set, a refresh request isn't answered until this completes; other requests are still served meanwhile.</summary>
     public Task? HoldRefreshUntil { get; set; }
 
+    /// <summary>When set, <c>/api/accounts/revision-date</c> isn't answered until this completes; other requests are still served meanwhile.</summary>
+    public Task? HoldRevisionDateUntil { get; set; }
+
     private int _refreshCallCount;
     private int _syncCallCount;
     private int _revisionDateCallCount;
@@ -153,6 +156,12 @@ internal sealed class FakeVaultwardenServer : IDisposable
                     _ = RespondAfterAsync(release, ctx, status, response);
                     continue;
                 }
+            }
+
+            if (ctx.Request.Url.AbsolutePath == "/api/accounts/revision-date" && HoldRevisionDateUntil is { } holdRevision)
+            {
+                _ = RespondAfterAsync(holdRevision, ctx, status, response);
+                continue;
             }
 
             await RespondAsync(ctx, status, response).ConfigureAwait(false);

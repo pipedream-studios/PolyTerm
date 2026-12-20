@@ -384,7 +384,8 @@ public sealed class ConnectionTreeVaultPromptTests
                 Credential = new CredentialReference(BitwardenVault.VaultId, "item-1"),
             }, TestContext.Current.CancellationToken);
 
-            using var vault = new BitwardenActiveVault(client, () => "me@example.com");
+            using var monitor = TestVaults.Monitor(new BitwardenActiveVault(client, () => "me@example.com"));
+            var vault = monitor.Active!;
             var tree = provider.GetRequiredService<ConnectionTreeViewModel>();
             var prompts = new List<string>();
             tree.FixVault = problem => vault.FixAsync(problem,
@@ -393,14 +394,13 @@ public sealed class ConnectionTreeVaultPromptTests
                 {
                     prompts.Add(message);
                     server.SyncStatusCode = 200;
-                    server.RevisionDateStatusCode = 200;
                     return Task.FromResult(true);
                 });
             var errors = new List<string>();
             tree.ErrorOccurred += (_, msg) => errors.Add(msg);
 
+            // Fail /api/sync only (revision-date stays 200) to confirm the prompt still appears without hitting revision-date.
             server.SyncStatusCode = 503;
-            server.RevisionDateStatusCode = 503;
 
             await tree.LoadAsync();
             Dispatcher.UIThread.RunJobs();
@@ -408,10 +408,95 @@ public sealed class ConnectionTreeVaultPromptTests
             Dispatcher.UIThread.RunJobs();
 
             prompts.Should().ContainSingle().Which.Should().Contain(server.BaseUrl).And.Contain("Retry");
+            server.RevisionDateCallCount.Should().Be(0);
             errors.Should().BeEmpty();
+            monitor.Status!.Text.Should().Be("Bitwarden: Unlocked");
             var session = connected.Should().ContainSingle().Subject;
             session.Username.Should().Be("admin");
             session.Secret.Should().Be("top-secret");
+        }
+        finally
+        {
+            Directory.Delete(directory, recursive: true);
+        }
+    }
+
+    [AvaloniaFact]
+    public async Task BitwardenServerDown_CancelThenServerBack_NextConnectClearsUnreachableStatus()
+    {
+        using var server = new FakeVaultwardenServer();
+        var key = server.AddAccount("me@example.com", "test-master-password");
+        server.SyncResponseBody = $$"""
+            {
+              "profile": { "organizations": [] },
+              "ciphers": [
+                { "id": "item-1", "type": 1, "name": "{{FakeVaultwardenServer.Encrypt("prod", key)}}",
+                  "login": { "username": "{{FakeVaultwardenServer.Encrypt("admin", key)}}", "password": "{{FakeVaultwardenServer.Encrypt("top-secret", key)}}" } }
+              ]
+            }
+            """;
+
+        var directory = Directory.CreateTempSubdirectory("polyterm-bitwarden-recover").FullName;
+        var connected = new List<ConnectedSnapshot>();
+        try
+        {
+            var services = new ServiceCollection();
+            services.AddLogging();
+            services.AddPolyTermEngine(new EngineOptions { DatabasePath = Path.Combine(directory, "PolyTerm.db") });
+            services.AddPolyTermBitwarden(new BitwardenProviderOptions { BaseUrl = server.BaseUrl });
+            services.AddSingleton(BuildFakeDescriptor(connected));
+            services.AddSingleton<IComPortWatcher>(new FakeComPortWatcher());
+            services.AddTransient<ConnectionTreeViewModel>();
+            await using var provider = services.BuildServiceProvider();
+
+            var client = provider.GetRequiredService<BitwardenApiClient>();
+            (await client.LoginAsync("me@example.com", "test-master-password", null, TestContext.Current.CancellationToken))
+                .Success.Should().BeTrue();
+
+            var store = provider.GetRequiredService<IProfileStore>();
+            var profile = await store.SaveAsync(new ConnectionProfile
+            {
+                Name       = "web-1",
+                ProtocolId = "fake",
+                Host       = "web.example",
+                Credential = new CredentialReference(BitwardenVault.VaultId, "item-1"),
+            }, TestContext.Current.CancellationToken);
+
+            using var monitor = TestVaults.Monitor(new BitwardenActiveVault(client, () => "me@example.com"));
+            var vault = monitor.Active!;
+            var tree = provider.GetRequiredService<ConnectionTreeViewModel>();
+            var prompts = new List<string>();
+            tree.FixVault = problem => vault.FixAsync(problem,
+                _ => throw new InvalidOperationException("No vault action was expected."),
+                message => { prompts.Add(message); return Task.FromResult(false); });
+            var errors = new List<string>();
+            tree.ErrorOccurred += (_, msg) => errors.Add(msg);
+
+            await tree.LoadAsync();
+            Dispatcher.UIThread.RunJobs();
+            var node = tree.RootNodes.Single(n => n.Profile.Id == profile.Id);
+
+            // Connect while the server is down, then Cancel: status becomes Unreachable.
+            server.SyncStatusCode = 503;
+            await node.ConnectCommand.ExecuteAsync(null);
+            Dispatcher.UIThread.RunJobs();
+
+            prompts.Should().ContainSingle();
+            errors.Should().ContainSingle();
+            monitor.Status!.Text.Should().Be("Bitwarden: Unreachable");
+            monitor.Status.IsDanger.Should().BeTrue();
+            monitor.ProviderStatus!.Text.Should().Be("Bitwarden: Unreachable");
+
+            // Bring the server back and connect again without calling Refresh Status: connects with no prompt and clears Unreachable.
+            server.SyncStatusCode = 200;
+            await node.ConnectCommand.ExecuteAsync(null);
+            Dispatcher.UIThread.RunJobs();
+
+            prompts.Should().ContainSingle("no prompt once the server is back");
+            connected.Should().ContainSingle();
+            monitor.Status!.Text.Should().Be("Bitwarden: Unlocked");
+            monitor.Status.IsSuccess.Should().BeTrue();
+            monitor.ProviderStatus!.Text.Should().Be("Bitwarden: Unlocked");
         }
         finally
         {

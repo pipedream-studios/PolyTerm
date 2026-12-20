@@ -1320,8 +1320,9 @@ public sealed class BitwardenApiClientTests
             .Should().ThrowAsync<VaultUnavailableException>();
 
         ex.Which.Problem.Should().Be(VaultProblem.NotRunning, "a server outage offers Retry rather than prompting for the master password");
-        ex.Which.Message.Should().Contain("Bitwarden");
+        ex.Which.Message.Should().Contain("Bitwarden").And.Contain("503");
         client.CheckStatus().Should().Be(BitwardenAuthStatus.Unlocked, "a transient 5xx must not discard the user's session");
+        client.ServerError.Should().Contain("503");
     }
 
     [Fact]
@@ -1342,13 +1343,14 @@ public sealed class BitwardenApiClientTests
             .Should().ThrowAsync<VaultUnavailableException>();
 
         ex.Which.Problem.Should().Be(VaultProblem.NotRunning);
-        ex.Which.Message.Should().Contain(server.BaseUrl);
         ex.Which.InnerException.Should().BeOfType<HttpRequestException>();
+        ex.Which.Message.Should().Contain(server.BaseUrl).And.Contain(ex.Which.InnerException!.Message);
         client.CheckStatus().Should().Be(BitwardenAuthStatus.Unlocked);
+        client.ServerError.Should().Contain(ex.Which.InnerException!.Message);
     }
 
     [Fact]
-    public async Task ResolveAsync_WhenSyncReturnsServerError_ThrowsNotRunning_AndRecoversOnceServerAnswers()
+    public async Task ResolveAsync_WhenSyncReturnsServerError_ThrowsNotRunning_UpdatesStatusChanged_AndRecoversOnceServerAnswers()
     {
         var (userKey, keyEncString) = BuildUserKeyEncString();
         using var server = new FakeVaultwardenServer();
@@ -1365,6 +1367,8 @@ public sealed class BitwardenApiClientTests
 
         using var client = MakeClient(server.BaseUrl);
         (await client.LoginAsync(Email, MasterPassword, null, TestContext.Current.CancellationToken)).Success.Should().BeTrue();
+        var errorsSeen = new List<string?>();
+        client.StatusChanged += (_, _) => errorsSeen.Add(client.ServerError);
 
         server.SyncStatusCode = (int)HttpStatusCode.ServiceUnavailable;
         var provider = MakeProvider(client);
@@ -1376,11 +1380,16 @@ public sealed class BitwardenApiClientTests
         ex.Which.Problem.Should().Be(VaultProblem.NotRunning);
         ex.Which.Message.Should().Contain(server.BaseUrl).And.Contain("503");
         client.CheckStatus().Should().Be(BitwardenAuthStatus.Unlocked);
+        client.ServerError.Should().Contain("503");
 
         server.SyncStatusCode = 200;
         using var material = await provider.ResolveAsync(reference, TestContext.Current.CancellationToken);
         material.Username.Should().Be("admin");
         Encoding.UTF8.GetString(material.Secret!).Should().Be("secret");
+        client.ServerError.Should().BeNull();
+        errorsSeen.Should().HaveCount(2);
+        errorsSeen[0].Should().Contain("503");
+        errorsSeen[1].Should().BeNull();
     }
 
     [Fact]
@@ -1399,8 +1408,34 @@ public sealed class BitwardenApiClientTests
         var check = await client.VerifySessionAsync(TestContext.Current.CancellationToken);
 
         check.Status.Should().Be(BitwardenAuthStatus.Unlocked);
-        check.Error.Should().Contain("Could not reach");
+        check.Error.Should().Contain("Could not reach").And.Contain("503");
         client.CheckStatus().Should().Be(BitwardenAuthStatus.Unlocked);
+        client.ServerError.Should().Be(check.Error);
+    }
+
+    [Fact]
+    public async Task VerifySessionAsync_WhenServerHangs_TimesOutPromptlyWithoutLocking()
+    {
+        var (_, keyEncString) = BuildUserKeyEncString();
+        using var server = new FakeVaultwardenServer();
+        server.TokenResponseBody = $$"""{"access_token":"token-1","refresh_token":"refresh-1","Key":"{{keyEncString}}"}""";
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        server.HoldRevisionDateUntil = release.Task;
+
+        using var client = MakeClient(server.BaseUrl);
+        client.VerifyTimeout = TimeSpan.FromMilliseconds(150);
+        (await client.LoginAsync(Email, MasterPassword, null, TestContext.Current.CancellationToken)).Success.Should().BeTrue();
+
+        var started = DateTimeOffset.UtcNow;
+        var check = await client.VerifySessionAsync(TestContext.Current.CancellationToken);
+        var elapsed = DateTimeOffset.UtcNow - started;
+        release.SetResult();
+
+        elapsed.Should().BeLessThan(TimeSpan.FromSeconds(5));
+        check.Status.Should().Be(BitwardenAuthStatus.Unlocked);
+        check.Error.Should().Contain("Could not reach").And.Contain("timed out");
+        client.CheckStatus().Should().Be(BitwardenAuthStatus.Unlocked);
+        client.ServerError.Should().Be(check.Error);
     }
 
     [Fact]

@@ -489,7 +489,7 @@ public sealed class VaultStatusTests
     [Theory]
     [InlineData(true)]
     [InlineData(false)]
-    public async Task Bitwarden_Fix_WhenServerIsUnreachable_AsksRetryNamingTheServer(bool retry)
+    public async Task Bitwarden_Fix_WhenServerIsUnreachable_AsksRetryNamingTheServer_WithoutCallingServerAgain(bool retry)
     {
         using var server = new FakeVaultwardenServer();
         server.AddAccount("me@example.com", "test-master-password");
@@ -497,7 +497,11 @@ public sealed class VaultStatusTests
         using var vault = new BitwardenActiveVault(client, () => "");
         (await client.LoginAsync("me@example.com", "test-master-password", null, TestContext.Current.CancellationToken))
             .Success.Should().BeTrue();
-        server.RevisionDateStatusCode = 503;
+
+        // Fail /api/sync only while /api/accounts/revision-date stays 200: FixAsync must still prompt and not hit revision-date.
+        server.SyncStatusCode = 503;
+        await FluentActions.Awaiting(() => client.SyncAsync(TestContext.Current.CancellationToken))
+            .Should().ThrowAsync<VaultUnavailableException>();
 
         var prompts = new List<string>();
         var result = await vault.FixAsync(
@@ -507,11 +511,12 @@ public sealed class VaultStatusTests
 
         result.Should().Be(retry);
         prompts.Should().ContainSingle().Which.Should().Contain(server.BaseUrl).And.Contain("Retry");
+        server.RevisionDateCallCount.Should().Be(0, "FixAsync uses the recorded error without waiting on another request");
         vault.Describe(s_now).Text.Should().Be("Bitwarden: Unreachable");
     }
 
     [Fact]
-    public async Task Bitwarden_Fix_WhenServerCameBackMeanwhile_RetriesWithoutAsking()
+    public async Task Bitwarden_Fix_WhenServerErrorWasAlreadyCleared_RetriesWithoutAsking()
     {
         using var server = new FakeVaultwardenServer();
         server.AddAccount("me@example.com", "test-master-password");
@@ -530,7 +535,7 @@ public sealed class VaultStatusTests
     }
 
     [Fact]
-    public async Task Bitwarden_Fix_WhenServerCameBackAndSessionExpired_OffersUnlockInsteadOfRetry()
+    public async Task Bitwarden_Fix_WhenVaultLockedMeanwhile_OffersUnlockInsteadOfRetry()
     {
         using var server = new FakeVaultwardenServer();
         server.AddAccount("me@example.com", "test-master-password");
@@ -538,7 +543,7 @@ public sealed class VaultStatusTests
         using var vault = new BitwardenActiveVault(client, () => "");
         (await client.LoginAsync("me@example.com", "test-master-password", null, TestContext.Current.CancellationToken))
             .Success.Should().BeTrue();
-        server.Deauthorise();
+        client.Lock();
 
         var actions = new List<VaultAction>();
         var result = await vault.FixAsync(
