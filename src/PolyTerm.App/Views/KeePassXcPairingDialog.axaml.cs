@@ -66,7 +66,7 @@ public sealed partial class KeePassXcPairingDialog : Window
         catch (KeePassXcNotRunningException)
         {
             Fail("Could not reach KeePassXC.",
-                "Start KeePassXC and turn on Tools → Settings → Browser Integration → Enable browser integration, " +
+                $"Start KeePassXC and turn on {KeePassXcEndpoint.SettingsMenu} → Browser Integration → Enable browser integration, " +
                 "then click Try Again.");
         }
         catch (KeePassXcException ex) when (ex.ErrorCode == KeePassXcError.DatabaseNotOpened)

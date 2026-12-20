@@ -286,7 +286,7 @@ public sealed partial class EditFolderViewModel : ViewModelBase
             await Avalonia.Threading.Dispatcher.UIThread.InvokeAsync(() =>
             {
                 if (_pickedCredential is not null || _credentialCleared) return;
-                SelectedCredentialLabel = $"(unknown provider '{reference.ProviderId}')";
+                SelectedCredentialLabel = VaultRegistry.MissingProviderLabel(reference.ProviderId);
             });
             return;
         }

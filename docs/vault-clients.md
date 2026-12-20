@@ -60,7 +60,8 @@ public static IReadOnlyList<VaultDefinition> All { get; } =
 | Member | What it says |
 |---|---|
 | `Id`, `DisplayName` | Who it is |
-| `Platforms` | Where it's offered |
+| `Platforms` | Where it's offered. Elsewhere it isn't listed, a saved choice of it counts as no vault, and a connection using it says where it's offered |
+| `ReplacementId` | The vault Vault Provider selects where a saved choice of this one isn't offered |
 | `SetupNote`, `DocsPage` | What has to be set up outside PolyTerm |
 | `Settings` | Everything it keeps, as `VaultSetting<T>`. One with a `Label` and a `Parser` gets a box in Vault Provider; one without is PolyTerm's own, such as a device ID |
 | `AddServices` | What it needs even when it isn't the chosen vault, such as a pairing store: Vault Provider can pair before the restart |

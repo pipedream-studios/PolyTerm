@@ -72,10 +72,10 @@ internal static class AppCompositionRoot
 
         // The status bar's vault item (issue #487). Which vault this run uses is fixed here, at start-up, like the
         // providers registered above; a change in settings shows as a pending restart.
-        var activeVault = VaultRegistry.Find(App.Settings.VaultProvider);
+        var activeVault = VaultRegistry.FindOffered(App.Settings.VaultProvider);
         services.AddSingleton(sp => new VaultStatusMonitor(
             activeVault?.Activate(sp, App.Settings),
-            () => App.Settings.VaultProvider,
+            () => VaultRegistry.FindOffered(App.Settings.VaultProvider)?.Id ?? VaultRegistry.NoneId,
             () => DateTimeOffset.Now,
             action => Avalonia.Threading.Dispatcher.UIThread.Post(action),
             sp.GetRequiredService<ILogger<VaultStatusMonitor>>()));

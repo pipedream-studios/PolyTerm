@@ -4,6 +4,12 @@ PolyTerm reads connection passwords from a running KeePass 2 through the **KeePa
 plugin the Kee browser extension uses. It only reads: it lists entries and reads the username and
 password of the entry a connection uses. It never writes to the database.
 
+**KeePass is offered on Windows only.** On macOS and Linux, use [KeePassXC](keepassxc.md), which can open
+the same database file. It's offered on Windows too.
+
+A KeePass choice saved on macOS or Linux by an earlier version counts as no vault. Vault Provider then
+selects KeePassXC, and a connection that uses a KeePass entry asks you to choose its credential again.
+
 ## What you need
 
 - **KeePass 2** with the **KeePassRPC** plugin (`KeePassRPC.plgx` from
@@ -28,9 +34,8 @@ their browser extension, in the Kee forum post
 
    | KeePass | Where the file is |
    | --- | --- |
-   | Installed on Windows | `%APPDATA%\KeePass\KeePass.config.xml` |
-   | Portable on Windows | Next to `KeePass.exe` |
-   | Linux (Mono) | `~/.config/KeePass/KeePass.config.xml` |
+   | Installed | `%APPDATA%\KeePass\KeePass.config.xml` |
+   | Portable | Next to `KeePass.exe` |
 
    If it isn't there yet, start and close KeePass once.
 3. **Add this inside the `<Custom>` element.** If there's no `<Custom>`, add `<Custom></Custom>` just

@@ -7,7 +7,7 @@ Only the vault and keyring items can be clicked.
 | --- | --- | --- |
 | Left | A green dot and "No active connections" / "1 active connection" / "N active connections" | Always. The dot only shows while something is connected |
 | Left, after that | An indeterminate progress bar and text such as "Connecting to …" | While a connection is being made (every connect path reports through `BeginConnecting`) |
-| Right edge | The [vault item](#the-vault-item): the credential vault's state | While KeePass or Bitwarden is the vault provider, or a change of provider is waiting for a restart |
+| Right edge | The [vault item](#the-vault-item): the credential vault's state | While KeePass, KeePassXC or Bitwarden is the vault provider, or a change of provider is waiting for a restart |
 | Left of the vault item | The [keyring item](#the-keyring-item): what's wrong with the Linux keyring | On Linux, while the keyring has a problem |
 | Left of those | The active tab's title, greyed | While a tab is open |
 | Left of the title | A short-lived notice in the accent colour, such as "Copied 12 characters to clipboard" | A few seconds after the event (`ShowStatusNotice`) |
@@ -66,7 +66,7 @@ Unticking it and logging in forgets the device.
 
 ### KeePass
 
-KeePass is only known by asking KeePassRPC: a connection, a re-authentication with the saved
+KeePass is offered on Windows only. It's only known by asking KeePassRPC: a connection, a re-authentication with the saved
 pairing (no prompt in KeePass), and a call for the database's name. That happens:
 
 - once at start-up,
@@ -90,6 +90,25 @@ keeps focus. **Refresh Status** checks at once.
 "Locked" comes from KeePassRPC's `GetDatabaseName`, which returns nothing unless the active
 database is open; KeePass closes a database to lock it. That's from KeePassRPC's source, and hasn't
 yet been checked against a running KeePass.
+
+### KeePassXC
+
+KeePassXC is asked over its browser integration. It's checked at the same times as KeePass, and also
+when KeePassXC says it has locked, unlocked or quit
+([#656](https://github.com/pipedream-studios/PolyTerm/issues/656)). That it has started is only found
+by the other checks.
+
+| State | Text | Colour | Click | Menu |
+| --- | --- | --- | --- | --- |
+| Not checked yet | KeePassXC: Checking… | Neutral | Vault Provider… | Refresh Status, Vault Provider… |
+| Not paired | KeePassXC: Not paired | Warning | Pair with KeePassXC… | Pair with KeePassXC…, Refresh Status, Vault Provider… |
+| Nothing answered | KeePassXC: Not running | Danger | Vault Provider… | Forget Pairing, Refresh Status, Vault Provider… |
+| The saved pairing was rejected | KeePassXC: Pairing rejected | Danger | Pair with KeePassXC… | Pair with KeePassXC…, Forget Pairing, Refresh Status, Vault Provider… |
+| The database is locked | KeePassXC: Locked | Warning | Unlock KeePassXC… | Unlock KeePassXC…, Forget Pairing, Refresh Status, Vault Provider… |
+| The database is unlocked and paired | KeePassXC: Connected | Success | Vault Provider… | Forget Pairing, Refresh Status, Vault Provider… |
+
+**Unlock KeePassXC…** has KeePassXC show its own unlock window, and waits for it. PolyTerm never sees
+what unlocks the database.
 
 ### Notices
 
@@ -124,6 +143,9 @@ pairs or forgets.
 | Anything to Pairing rejected | KeePass rejected PolyTerm's pairing. Pair again to use KeePass. |
 | Pairing rejected to Connected | KeePass connected |
 
+**KeePassXC** gives the same notices, with its own name, and also when it says it has locked,
+unlocked or quit.
+
 ### Waiting for a restart
 
 The provider chosen in Vault Provider takes effect at the next start-up. Until then the item says
@@ -131,8 +153,11 @@ so, in the neutral colour, and a click opens Vault Provider:
 
 | Change | Text |
 | --- | --- |
-| To KeePass or Bitwarden | KeePass: restart to use / Bitwarden: restart to use |
-| From KeePass or Bitwarden to none | KeePass: restart to turn off / Bitwarden: restart to turn off |
+| To a vault, such as Bitwarden | Bitwarden: restart to use |
+| From a vault to none | Bitwarden: restart to turn off |
+
+A KeePass choice saved on macOS or Linux, where KeePass isn't offered, counts as none
+([#503](https://github.com/pipedream-studios/PolyTerm/issues/503)).
 
 ### When a connection needs the vault
 
@@ -148,6 +173,9 @@ is the item's own dialog, with no question first.
 | KeePass not paired, or the pairing rejected | Pair with KeePass |
 | KeePass not running | "KeePass isn't answering on port *N*. Start KeePass, with the KeePassRPC plugin installed, and unlock its database. Then choose Retry." (Retry / Cancel) |
 | KeePass running, no database open | "KeePass has no open database. Open or unlock it in KeePass, then choose Retry." (Retry / Cancel) |
+| KeePassXC not paired, or the pairing rejected | Pair with KeePassXC |
+| KeePassXC locked | KeePassXC's unlock window, with PolyTerm waiting for it |
+| KeePassXC not running | "KeePassXC isn't answering. Start it, turn on browser integration and unlock your database. Then choose Retry." (Retry / Cancel) |
 
 - **Cancel** fails the connection with the vault's error in the error banner, as before.
 - **Each problem is offered once per connection.** If it's still there after the dialog, the
@@ -175,6 +203,9 @@ colour and tooltip, and a button for the action that fits:
 | Bitwarden logged out | Log In… |
 | KeePass not paired, or the pairing rejected | Pair with KeePass… |
 | KeePass not running, or no database open | Check Again |
+| KeePassXC not paired, or the pairing rejected | Pair with KeePassXC… |
+| KeePassXC locked | Unlock KeePassXC… |
+| KeePassXC not running | Check Again |
 | Unlocked or connected | None |
 
 - **Dialogs open over the picker.** Whenever the state changes, the picker lists the entries again,
@@ -233,12 +264,12 @@ the user to answer.
 | What each state shows and offers, and each notice's text | `Vault/VaultStatus.cs` (`VaultStatusDescriber`, pure, tested state by state) |
 | Following changes, when KeePass is checked, and which changes give a notice | `Vault/VaultStatusMonitor.cs` |
 | How the automatic unlock went | `PolyTerm.Engine/Credentials/BitwardenApiClient.cs` (`TryAutoUnlockAsync`, `BitwardenAutoUnlockResult`) |
-| The KeePass check | `PolyTerm.Engine/Credentials/KeePassStatusChecker.cs`, shared with Vault Provider's status line |
+| The KeePass and KeePassXC checks | `PolyTerm.Engine/Credentials/KeePassStatusChecker.cs` and `KeePassXcStatusChecker.cs`, shared with Vault Provider's status line |
 | What each keyring problem shows, and the What to Do… text | `Vault/KeyringStatus.cs` (`KeyringStatusDescriber`) |
 | The keyring check and unlock, over D-Bus (Tmds.DBus.Protocol) | `Vault/LinuxKeyring.cs` |
 | When the keyring is checked | `Vault/KeyringStatusMonitor.cs` |
 | Both items | `Views/VaultStatusItem.axaml`, bound to an `IVaultStatusSource` |
 | Running an action | `MainWindow.RunVaultActionAsync`, `MainWindow.RunKeyringActionAsync` |
-| Which vault problem stopped a connection | `VaultUnavailableException` (`PolyTerm.Engine.Abstractions`), thrown by the Bitwarden and KeePass providers |
+| Which vault problem stopped a connection | `VaultUnavailableException` (`PolyTerm.Engine.Abstractions`), thrown by the Bitwarden, KeePass and KeePassXC providers |
 | Offering the fix at connect time, and trying again | `ConnectionTreeViewModel.ConnectNodeAsync` (`FixVault`), `MainWindow.FixVaultAsync` |
 | The vault's state in the credential picker | `Views/CredentialPickerDialog.axaml(.cs)` (`CredentialPickerVault`), `VaultStatusMonitor.ProviderStatus`, `VaultStatusDescriber.PickerAction` |

@@ -34,7 +34,7 @@ PolyTerm.Cli   PolyTerm.Mcp   PolyTerm.App (Avalonia UI) + PolyTerm.App.Surfaces
   every other layer speaks.
 - **`PolyTerm.Engine`** — the concrete, headless engine: `SessionManager`, `ProfileStore` (SQLite),
   `HostKeyStore` (SQLite), `TofuHostKeyPolicy`, `ProtocolRegistry`, and the built-in credential
-  providers (`OsKeychainProvider`, `KeePassProvider`, `BitwardenProvider`). Registered via
+  providers (`OsKeychainProvider`, `KeePassProvider`, `KeePassXcProvider`, `BitwardenProvider`). Registered via
   `EngineServiceCollectionExtensions.AddPolyTermEngine(...)`; an external vault has its own extension, called
   from its definition in the app (see [`storage.md`](storage.md#providers)). The definition also makes the chosen
   vault's live part (`ActiveVault`): its status bar states, notices, actions and unlock at connect. Vault Provider
