@@ -1,6 +1,7 @@
 using Avalonia.Controls;
 using Avalonia.Interactivity;
 using Microsoft.Extensions.Logging;
+using PolyTerm.App.Vault.KeePassXc;
 using PolyTerm.Engine.Credentials;
 
 namespace PolyTerm.App.Views;
@@ -53,6 +54,7 @@ public sealed partial class KeePassXcUnlockDialog : Window
 
             try
             {
+                KeePassXcForeground.Allow();
                 await client.GetDatabaseHashAsync(triggerUnlock: true, ct).ConfigureAwait(true);
             }
             catch (KeePassXcException ex) when (ex.ErrorCode == KeePassXcError.DatabaseNotOpened)
