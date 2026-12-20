@@ -5,6 +5,7 @@ using PolyTerm.App.Vault;
 using PolyTerm.Engine;
 using PolyTerm.Engine.Credentials;
 using PolyTerm.Engine.Storage;
+using PolyTerm.Protocols.Telnet;
 using Xunit;
 
 namespace PolyTerm.App.Tests;
@@ -59,6 +60,30 @@ public sealed class VaultRegistryTests : IDisposable
         ProviderIds(provider).Should().Equal("os-keychain");
         provider.GetServices<UnavailableCredentialProvider>().Should().Equal(new UnavailableCredentialProvider(
             "keepass", "KeePass is only available on Windows. Choose this connection's credential again."));
+    }
+
+    /// <summary>Through the app's own registrations, so the reason reaches a real connect.</summary>
+    [Fact]
+    public async Task ConnectingWithAKeePassEntry_WhereKeePassIsNotOffered_SaysSo()
+    {
+        var databasePath = Path.Combine(_directory, "PolyTerm.db");
+        var services = new ServiceCollection().AddLogging();
+        services.AddPolyTermEngine(new EngineOptions { DatabasePath = databasePath });
+        services.AddPolyTermTelnet();
+        VaultRegistry.AddServices(services, new AppSettings { VaultProvider = "keepass" }, databasePath, OnLinux);
+        await using var provider = services.BuildServiceProvider();
+        var profile = new ConnectionProfile
+        {
+            Name = "old",
+            ProtocolId = "telnet",
+            Host = "host.invalid",
+            Credential = new CredentialReference("keepass", "uuid-1"),
+        };
+
+        var act = () => provider.GetRequiredService<ISessionManager>().OpenDirectAsync(profile);
+
+        await act.Should().ThrowAsync<InvalidOperationException>()
+            .WithMessage("KeePass is only available on Windows. Choose this connection's credential again.");
     }
 
     [Fact]
