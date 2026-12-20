@@ -117,7 +117,7 @@ internal sealed class BitwardenProvider : ICredentialProvider, ICredentialBrowse
     /// for an SSH Key item (issue #283) its decrypted private key as <see cref="CredentialMaterial.PrivateKey"/> with no
     /// <see cref="CredentialMaterial.Secret"/> (Bitwarden stores these keys without a passphrase).
     /// </summary>
-    /// <exception cref="VaultUnavailableException">The vault is locked, or not logged in (issue #490).</exception>
+    /// <exception cref="VaultUnavailableException">The vault is locked, not logged in, or the server couldn't be reached or answered with an error (issues #490, #653).</exception>
     /// <exception cref="InvalidOperationException">The item doesn't exist or is in the trash (issue #485), it has no password (or private key) to supply, it belongs to an organization whose key isn't available, or it couldn't be decrypted.</exception>
     public async Task<CredentialMaterial> ResolveAsync(CredentialReference reference, CancellationToken ct = default)
     {

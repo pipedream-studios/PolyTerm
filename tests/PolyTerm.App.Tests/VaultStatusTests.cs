@@ -60,6 +60,23 @@ public sealed class VaultStatusTests
             .And.Contain($"Last checked {s_now.ToLocalTime():T}");
     }
 
+    [Fact]
+    public void Bitwarden_WhenUnlockedButServerUnreachable_ShowsDangerStatus_AndOffersCheckAgainInPicker()
+    {
+        var status = BitwardenActiveVault.Describe(
+            BitwardenAuthStatus.Unlocked, "me@example.com", "https://vault.example.com", s_now,
+            "Could not reach the Bitwarden server to verify the session.");
+
+        status.Text.Should().Be("Bitwarden: Unreachable");
+        status.Severity.Should().Be(VaultSeverity.Danger);
+        status.IconId.Should().Be(VaultStatusDescriber.ProblemIcon);
+        status.PrimaryAction.Should().Be(VaultAction.OpenVaultProvider);
+        status.MenuActions.Should().Equal(BitwardenActiveVault.Lock, VaultAction.Refresh, VaultAction.OpenVaultProvider);
+        status.Tooltip.Should().Contain("https://vault.example.com").And.Contain("me@example.com")
+            .And.Contain("Could not reach");
+        VaultStatusDescriber.PickerAction(status).Should().Be(VaultAction.Refresh);
+    }
+
     // ----- KeePass -----
 
     [Theory]
@@ -463,10 +480,75 @@ public sealed class VaultStatusTests
 
         var result = await vault.FixAsync(s_problem,
             action => { actions.Add(action); return Task.FromResult(false); },
-            _ => throw new InvalidOperationException("Bitwarden never asks to retry"));
+            _ => throw new InvalidOperationException("Bitwarden shouldn't ask to retry when logged out"));
 
         result.Should().BeFalse();
         actions.Should().Equal(BitwardenActiveVault.LogIn);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Bitwarden_Fix_WhenServerIsUnreachable_AsksRetryNamingTheServer(bool retry)
+    {
+        using var server = new FakeVaultwardenServer();
+        server.AddAccount("me@example.com", "test-master-password");
+        using var client = TestVaults.BitwardenClient(server.BaseUrl);
+        using var vault = new BitwardenActiveVault(client, () => "");
+        (await client.LoginAsync("me@example.com", "test-master-password", null, TestContext.Current.CancellationToken))
+            .Success.Should().BeTrue();
+        server.RevisionDateStatusCode = 503;
+
+        var prompts = new List<string>();
+        var result = await vault.FixAsync(
+            new VaultUnavailableException(VaultProblem.NotRunning, "server down"),
+            _ => throw new InvalidOperationException("No action was needed"),
+            message => { prompts.Add(message); return Task.FromResult(retry); });
+
+        result.Should().Be(retry);
+        prompts.Should().ContainSingle().Which.Should().Contain(server.BaseUrl).And.Contain("Retry");
+        vault.Describe(s_now).Text.Should().Be("Bitwarden: Unreachable");
+    }
+
+    [Fact]
+    public async Task Bitwarden_Fix_WhenServerCameBackMeanwhile_RetriesWithoutAsking()
+    {
+        using var server = new FakeVaultwardenServer();
+        server.AddAccount("me@example.com", "test-master-password");
+        using var client = TestVaults.BitwardenClient(server.BaseUrl);
+        using var vault = new BitwardenActiveVault(client, () => "");
+        (await client.LoginAsync("me@example.com", "test-master-password", null, TestContext.Current.CancellationToken))
+            .Success.Should().BeTrue();
+
+        var result = await vault.FixAsync(
+            new VaultUnavailableException(VaultProblem.NotRunning, "server down"),
+            _ => throw new InvalidOperationException("No action was needed"),
+            _ => throw new InvalidOperationException("No question was needed"));
+
+        result.Should().BeTrue();
+        vault.Describe(s_now).Text.Should().Be("Bitwarden: Unlocked");
+    }
+
+    [Fact]
+    public async Task Bitwarden_Fix_WhenServerCameBackAndSessionExpired_OffersUnlockInsteadOfRetry()
+    {
+        using var server = new FakeVaultwardenServer();
+        server.AddAccount("me@example.com", "test-master-password");
+        using var client = TestVaults.BitwardenClient(server.BaseUrl);
+        using var vault = new BitwardenActiveVault(client, () => "");
+        (await client.LoginAsync("me@example.com", "test-master-password", null, TestContext.Current.CancellationToken))
+            .Success.Should().BeTrue();
+        server.Deauthorise();
+
+        var actions = new List<VaultAction>();
+        var result = await vault.FixAsync(
+            new VaultUnavailableException(VaultProblem.NotRunning, "server down"),
+            action => { actions.Add(action); return Task.FromResult(false); },
+            _ => throw new InvalidOperationException("No retry prompt was needed"));
+
+        result.Should().BeFalse();
+        actions.Should().Equal(BitwardenActiveVault.Unlock);
+        client.CheckStatus().Should().Be(BitwardenAuthStatus.Locked);
     }
 
     [Fact]
@@ -573,5 +655,29 @@ public sealed class VaultStatusTests
         server.Deauthorise();
         await monitor.RefreshAsync();
         monitor.Status!.Text.Should().Be("Bitwarden: Locked");
+    }
+
+    [Fact]
+    public async Task Monitor_Refresh_MarksBitwardenUnreachableOnServerError_AndRecoversOnceServerAnswers()
+    {
+        using var server = new FakeVaultwardenServer();
+        server.AddAccount("me@example.com", "test-master-password");
+        using var client = TestVaults.BitwardenClient(server.BaseUrl);
+        using var monitor = TestVaults.Monitor(new BitwardenActiveVault(client, () => ""), now: () => _clock);
+
+        (await client.LoginAsync("me@example.com", "test-master-password", null, TestContext.Current.CancellationToken))
+            .Success.Should().BeTrue();
+        monitor.Status!.Text.Should().Be("Bitwarden: Unlocked");
+
+        server.RevisionDateStatusCode = 503;
+        await monitor.RefreshAsync();
+        monitor.Status!.Text.Should().Be("Bitwarden: Unreachable");
+        monitor.Status.IsDanger.Should().BeTrue();
+        client.CheckStatus().Should().Be(BitwardenAuthStatus.Unlocked);
+
+        server.RevisionDateStatusCode = 200;
+        await monitor.RefreshAsync();
+        monitor.Status!.Text.Should().Be("Bitwarden: Unlocked");
+        monitor.Status.IsSuccess.Should().BeTrue();
     }
 }

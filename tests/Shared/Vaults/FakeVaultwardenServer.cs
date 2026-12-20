@@ -25,6 +25,7 @@ internal sealed class FakeVaultwardenServer : IDisposable
     public int TokenStatusCode { get; set; } = 200;
     public string TokenResponseBody { get; set; } = """{"access_token":"unused","refresh_token":"unused"}""";
     public string SyncResponseBody { get; set; } = """{"profile":{"organizations":[]},"ciphers":[]}""";
+    public int SyncStatusCode { get; set; } = 200;
     public int RevisionDateStatusCode { get; set; } = 200;
     public bool RequireTwoFactor { get; set; }
 
@@ -206,6 +207,8 @@ internal sealed class FakeVaultwardenServer : IDisposable
         Interlocked.Increment(ref _syncCallCount);
         if (!IsAuthorized(request))
             return (401, "");
+        if (SyncStatusCode != 200)
+            return (SyncStatusCode, "");
         return (200, FilterSshKeysForOldClients(SyncResponseBody, request.Headers["Bitwarden-Client-Version"]));
     }
 

@@ -55,12 +55,6 @@ public abstract class VaultContractTests : IDisposable
     /// <summary>Stops the fake.</summary>
     private protected abstract void DisposeFake();
 
-    /// <summary>
-    /// What resolving reports while the app isn't running. Null for a vault where that's an ordinary connection
-    /// error, with nothing to offer a retry for.
-    /// </summary>
-    private protected virtual VaultProblem? NotRunningProblem => VaultProblem.NotRunning;
-
     private protected IServiceProvider Services => _services!;
 
     private protected ActiveVault Active => _active!;
@@ -141,16 +135,8 @@ public abstract class VaultContractTests : IDisposable
 
         Stop();
 
-        if (NotRunningProblem is { } problem)
-        {
-            (await UnavailableAsync()).Problem.Should().Be(problem);
-            (await StatusAsync()).IsSuccess.Should().BeFalse();
-        }
-        else
-        {
-            await FluentActions.Awaiting(ResolveAsync).Should().ThrowAsync<Exception>();
-        }
-
+        (await UnavailableAsync()).Problem.Should().Be(VaultProblem.NotRunning);
+        (await StatusAsync()).IsSuccess.Should().BeFalse();
         (await CheckWindowAsync()).Ok.Should().BeFalse();
     }
 

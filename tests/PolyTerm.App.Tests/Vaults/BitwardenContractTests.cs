@@ -35,9 +35,6 @@ public sealed class BitwardenContractTests : VaultContractTests
 
     private protected override CredentialReference Entry => new(BitwardenVault.VaultId, ItemId);
 
-    /// <summary>A server that's down is an ordinary connection error: there's nothing to start and retry.</summary>
-    private protected override VaultProblem? NotRunningProblem => null;
-
     private BitwardenApiClient Client => Services.GetRequiredService<BitwardenApiClient>();
 
     private protected override void Configure(AppSettings settings) => settings.Set(BitwardenVault.BaseUrl, _server.BaseUrl);

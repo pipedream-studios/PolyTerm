@@ -7,9 +7,12 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Moq;
 using PolyTerm.App.Serial;
+using PolyTerm.App.Vault;
 using PolyTerm.App.ViewModels;
 using PolyTerm.Engine;
+using PolyTerm.Engine.Credentials;
 using PolyTerm.Protocols.Serial;
+using PolyTerm.TestSupport;
 using Xunit;
 
 namespace PolyTerm.App.Tests;
@@ -216,6 +219,7 @@ public sealed class ConnectionTreeVaultPromptTests
     [AvaloniaTheory]
     [InlineData("bitwarden", VaultProblem.Locked)]
     [InlineData("bitwarden", VaultProblem.LoggedOut)]
+    [InlineData("bitwarden", VaultProblem.NotRunning)]
     [InlineData("keepass", VaultProblem.Locked)]
     [InlineData("keepass", VaultProblem.NotRunning)]
     [InlineData("keepass", VaultProblem.NotPaired)]
@@ -337,6 +341,104 @@ public sealed class ConnectionTreeVaultPromptTests
         var connected = app.Connected.Should().ContainSingle().Subject;
         connected.Host.Should().Be("prod.example");
         connected.Secret.Should().BeNull();
+    }
+
+    [AvaloniaFact]
+    public async Task BitwardenServerDown_OffersRetry_AndConnectsOnceServerIsBack()
+    {
+        using var server = new FakeVaultwardenServer();
+        var key = server.AddAccount("me@example.com", "test-master-password");
+        server.SyncResponseBody = $$"""
+            {
+              "profile": { "organizations": [] },
+              "ciphers": [
+                { "id": "item-1", "type": 1, "name": "{{FakeVaultwardenServer.Encrypt("prod", key)}}",
+                  "login": { "username": "{{FakeVaultwardenServer.Encrypt("admin", key)}}", "password": "{{FakeVaultwardenServer.Encrypt("top-secret", key)}}" } }
+              ]
+            }
+            """;
+
+        var directory = Directory.CreateTempSubdirectory("polyterm-bitwarden-retry").FullName;
+        var connected = new List<ConnectedSnapshot>();
+        try
+        {
+            var services = new ServiceCollection();
+            services.AddLogging();
+            services.AddPolyTermEngine(new EngineOptions { DatabasePath = Path.Combine(directory, "PolyTerm.db") });
+            services.AddPolyTermBitwarden(new BitwardenProviderOptions { BaseUrl = server.BaseUrl });
+            services.AddSingleton(BuildFakeDescriptor(connected));
+            services.AddSingleton<IComPortWatcher>(new FakeComPortWatcher());
+            services.AddTransient<ConnectionTreeViewModel>();
+            await using var provider = services.BuildServiceProvider();
+
+            var client = provider.GetRequiredService<BitwardenApiClient>();
+            (await client.LoginAsync("me@example.com", "test-master-password", null, TestContext.Current.CancellationToken))
+                .Success.Should().BeTrue();
+
+            var store = provider.GetRequiredService<IProfileStore>();
+            var profile = await store.SaveAsync(new ConnectionProfile
+            {
+                Name       = "web-1",
+                ProtocolId = "fake",
+                Host       = "web.example",
+                Credential = new CredentialReference(BitwardenVault.VaultId, "item-1"),
+            }, TestContext.Current.CancellationToken);
+
+            using var vault = new BitwardenActiveVault(client, () => "me@example.com");
+            var tree = provider.GetRequiredService<ConnectionTreeViewModel>();
+            var prompts = new List<string>();
+            tree.FixVault = problem => vault.FixAsync(problem,
+                _ => throw new InvalidOperationException("No vault action was expected."),
+                message =>
+                {
+                    prompts.Add(message);
+                    server.SyncStatusCode = 200;
+                    server.RevisionDateStatusCode = 200;
+                    return Task.FromResult(true);
+                });
+            var errors = new List<string>();
+            tree.ErrorOccurred += (_, msg) => errors.Add(msg);
+
+            server.SyncStatusCode = 503;
+            server.RevisionDateStatusCode = 503;
+
+            await tree.LoadAsync();
+            Dispatcher.UIThread.RunJobs();
+            await tree.RootNodes.Single(n => n.Profile.Id == profile.Id).ConnectCommand.ExecuteAsync(null);
+            Dispatcher.UIThread.RunJobs();
+
+            prompts.Should().ContainSingle().Which.Should().Contain(server.BaseUrl).And.Contain("Retry");
+            errors.Should().BeEmpty();
+            var session = connected.Should().ContainSingle().Subject;
+            session.Username.Should().Be("admin");
+            session.Secret.Should().Be("top-secret");
+        }
+        finally
+        {
+            Directory.Delete(directory, recursive: true);
+        }
+    }
+
+    private static IProtocolDescriptor BuildFakeDescriptor(List<ConnectedSnapshot> connected)
+    {
+        var descriptor = new Mock<IProtocolDescriptor>();
+        descriptor.Setup(d => d.Id).Returns("fake");
+        descriptor.Setup(d => d.DisplayName).Returns("Fake");
+        descriptor.Setup(d => d.Icon).Returns("F");
+        descriptor.Setup(d => d.CreateSession(It.IsAny<SessionContext>())).Returns<SessionContext>(context =>
+        {
+            var session = new Mock<IProtocolSession>();
+            session.Setup(s => s.SessionId).Returns(Guid.NewGuid());
+            session.Setup(s => s.ConnectAsync(It.IsAny<CancellationToken>())).Returns(() =>
+            {
+                var username = UsernameResolver.Resolve(context.Profile.Settings, context.Credential);
+                var secret = context.Credential?.Secret is { Length: > 0 } bytes ? Encoding.UTF8.GetString(bytes) : null;
+                connected.Add(new ConnectedSnapshot(context.Profile.Host, context.Profile.Port, username, secret));
+                return Task.CompletedTask;
+            });
+            return session.Object;
+        });
+        return descriptor.Object;
     }
 
     private sealed record ConnectedSnapshot(string? Host, int? Port, string? Username, string? Secret);

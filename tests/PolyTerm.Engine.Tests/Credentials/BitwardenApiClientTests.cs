@@ -1317,11 +1317,90 @@ public sealed class BitwardenApiClientTests
         var ex = await provider.Invoking(p => p.ResolveAsync(
                 new CredentialReference { ProviderId = BitwardenProvider.Id, ItemRef = "any" },
                 TestContext.Current.CancellationToken))
-            .Should().ThrowAsync<InvalidOperationException>();
+            .Should().ThrowAsync<VaultUnavailableException>();
 
-        ex.Which.Should().NotBeOfType<VaultUnavailableException>("a server outage shouldn't prompt for the master password");
+        ex.Which.Problem.Should().Be(VaultProblem.NotRunning, "a server outage offers Retry rather than prompting for the master password");
         ex.Which.Message.Should().Contain("Bitwarden");
         client.CheckStatus().Should().Be(BitwardenAuthStatus.Unlocked, "a transient 5xx must not discard the user's session");
+    }
+
+    [Fact]
+    public async Task ResolveAsync_WhenServerIsUnreachable_LeavesVaultUnlocked_AndThrowsNotRunning()
+    {
+        var (_, keyEncString) = BuildUserKeyEncString();
+        using var server = new FakeVaultwardenServer();
+        server.TokenResponseBody = $$"""{"access_token":"token-1","refresh_token":"refresh-1","Key":"{{keyEncString}}"}""";
+
+        using var client = MakeClient(server.BaseUrl);
+        (await client.LoginAsync(Email, MasterPassword, null, TestContext.Current.CancellationToken)).Success.Should().BeTrue();
+        server.Dispose();
+
+        var provider = MakeProvider(client);
+        var ex = await provider.Invoking(p => p.ResolveAsync(
+                new CredentialReference { ProviderId = BitwardenProvider.Id, ItemRef = "any" },
+                TestContext.Current.CancellationToken))
+            .Should().ThrowAsync<VaultUnavailableException>();
+
+        ex.Which.Problem.Should().Be(VaultProblem.NotRunning);
+        ex.Which.Message.Should().Contain(server.BaseUrl);
+        ex.Which.InnerException.Should().BeOfType<HttpRequestException>();
+        client.CheckStatus().Should().Be(BitwardenAuthStatus.Unlocked);
+    }
+
+    [Fact]
+    public async Task ResolveAsync_WhenSyncReturnsServerError_ThrowsNotRunning_AndRecoversOnceServerAnswers()
+    {
+        var (userKey, keyEncString) = BuildUserKeyEncString();
+        using var server = new FakeVaultwardenServer();
+        server.TokenResponseBody = $$"""{"access_token":"token-1","refresh_token":"refresh-1","Key":"{{keyEncString}}"}""";
+        server.SyncResponseBody = $$"""
+            {
+              "profile": { "organizations": [] },
+              "ciphers": [
+                { "id": "item-1", "type": 1, "name": "{{EncryptForTest("prod", userKey)}}",
+                  "login": { "username": "{{EncryptForTest("admin", userKey)}}", "password": "{{EncryptForTest("secret", userKey)}}" } }
+              ]
+            }
+            """;
+
+        using var client = MakeClient(server.BaseUrl);
+        (await client.LoginAsync(Email, MasterPassword, null, TestContext.Current.CancellationToken)).Success.Should().BeTrue();
+
+        server.SyncStatusCode = (int)HttpStatusCode.ServiceUnavailable;
+        var provider = MakeProvider(client);
+        var reference = new CredentialReference { ProviderId = BitwardenProvider.Id, ItemRef = "item-1" };
+
+        var ex = await provider.Invoking(p => p.ResolveAsync(reference, TestContext.Current.CancellationToken))
+            .Should().ThrowAsync<VaultUnavailableException>();
+
+        ex.Which.Problem.Should().Be(VaultProblem.NotRunning);
+        ex.Which.Message.Should().Contain(server.BaseUrl).And.Contain("503");
+        client.CheckStatus().Should().Be(BitwardenAuthStatus.Unlocked);
+
+        server.SyncStatusCode = 200;
+        using var material = await provider.ResolveAsync(reference, TestContext.Current.CancellationToken);
+        material.Username.Should().Be("admin");
+        Encoding.UTF8.GetString(material.Secret!).Should().Be("secret");
+    }
+
+    [Fact]
+    public async Task VerifySessionAsync_WhenRefreshHitsServerError_ReportsUnreachableWithoutLocking()
+    {
+        var (_, keyEncString) = BuildUserKeyEncString();
+        using var server = new FakeVaultwardenServer();
+        server.TokenResponseBody = $$"""{"access_token":"expired-token","refresh_token":"refresh-1","Key":"{{keyEncString}}"}""";
+        server.RequiredAccessToken = "fresh-token";
+        server.RefreshStatusCode = (int)HttpStatusCode.ServiceUnavailable;
+        server.RefreshResponseBody = "";
+
+        using var client = MakeClient(server.BaseUrl);
+        (await client.LoginAsync(Email, MasterPassword, null, TestContext.Current.CancellationToken)).Success.Should().BeTrue();
+
+        var check = await client.VerifySessionAsync(TestContext.Current.CancellationToken);
+
+        check.Status.Should().Be(BitwardenAuthStatus.Unlocked);
+        check.Error.Should().Contain("Could not reach");
+        client.CheckStatus().Should().Be(BitwardenAuthStatus.Unlocked);
     }
 
     [Fact]
