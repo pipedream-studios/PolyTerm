@@ -1,6 +1,7 @@
 using Avalonia.Controls;
 using Avalonia.Headless.XUnit;
 using Avalonia.Interactivity;
+using Avalonia.Threading;
 using AwesomeAssertions;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -110,6 +111,107 @@ public sealed class KeePassXcVaultTests : IDisposable
 
         (await FailureAsync(dialog)).Should().Be("Could not reach KeePassXC.");
         dialog.Close(false);
+    }
+
+    private async Task<(KeePassXcUnlockDialog Dialog, Task<bool> Closed)> OpenUnlockDialogAsync()
+    {
+        var owner = new Window();
+        owner.Show();
+        var dialog = new KeePassXcUnlockDialog(_keePassXc.Endpoint, NullLogger<KeePassXcClient>.Instance);
+        var closed = dialog.ShowDialog<bool>(owner);
+        await Task.Yield();
+        return (dialog, closed);
+    }
+
+    private static async Task UntilAsync(Func<bool> condition)
+    {
+        var deadline = DateTime.UtcNow + TimeSpan.FromSeconds(10);
+        while (!condition() && DateTime.UtcNow < deadline) await Task.Delay(20, Cancel);
+        condition().Should().BeTrue();
+    }
+
+    [AvaloniaFact]
+    public async Task Unlocking_AsksKeePassXcToShowItsWindow_AndClosesOnceUnlocked()
+    {
+        await _keePassXc.LockAsync();
+        var (_, closed) = await OpenUnlockDialogAsync();
+        await UntilAsync(() => _keePassXc.UnlockRequests == 1);
+        closed.IsCompleted.Should().BeFalse("the database is still locked");
+
+        await _keePassXc.UnlockAsync();
+
+        (await closed.WaitAsync(TimeSpan.FromSeconds(10), Cancel)).Should().BeTrue();
+    }
+
+    [AvaloniaFact]
+    public async Task Unlocking_ADatabaseThatIsAlreadyOpen_ClosesAtOnce()
+    {
+        var (_, closed) = await OpenUnlockDialogAsync();
+
+        (await closed.WaitAsync(TimeSpan.FromSeconds(10), Cancel)).Should().BeTrue();
+        _keePassXc.UnlockRequests.Should().Be(0);
+    }
+
+    [AvaloniaFact]
+    public async Task TheWaitToUnlock_CanBeCancelled()
+    {
+        await _keePassXc.LockAsync();
+        var (dialog, closed) = await OpenUnlockDialogAsync();
+        await UntilAsync(() => _keePassXc.UnlockRequests == 1);
+
+        dialog.FindControl<Button>("CancelButton")!.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+
+        (await closed.WaitAsync(TimeSpan.FromSeconds(10), Cancel)).Should().BeFalse();
+    }
+
+    [AvaloniaFact]
+    public async Task KeePassXcQuitting_DuringTheWaitToUnlock_IsSaid()
+    {
+        await _keePassXc.LockAsync();
+        var (dialog, _) = await OpenUnlockDialogAsync();
+        await UntilAsync(() => _keePassXc.UnlockRequests == 1);
+
+        _keePassXc.Dispose();
+
+        var retry = dialog.FindControl<Button>("RetryButton")!;
+        await UntilAsync(() => retry.IsVisible);
+        dialog.FindControl<TextBlock>("StatusText")!.Text.Should().Be("Could not reach KeePassXC.");
+        dialog.Close(false);
+    }
+
+    /// <summary>With no focus or failed connection to prompt a check: KeePassXC's own messages do.</summary>
+    [AvaloniaFact]
+    public async Task TheStatusFollowsKeePassXcLockingUnlockingAndQuitting()
+    {
+        await using (var client = await KeePassXcClient.ConnectAsync(
+                         _keePassXc.Endpoint, NullLogger<KeePassXcClient>.Instance, Cancel))
+        {
+            await _pairings.SaveAsync(_keePassXc.Current.Hash, await client.AssociateAsync(Cancel), Cancel);
+        }
+
+        var settings = new AppSettings { VaultProvider = KeePassXcVault.VaultId };
+        settings.Set(KeePassXcVault.Address, _keePassXc.Endpoint.PipeName ?? _keePassXc.Endpoint.SocketPaths[0]);
+        var services = new ServiceCollection().AddLogging();
+        VaultRegistry.AddServices(services, settings, _databasePath);
+        await using var built = services.BuildServiceProvider();
+        using var monitor = new VaultStatusMonitor(KeePassXcVault.Instance.Activate(built, settings),
+            () => KeePassXcVault.VaultId, () => DateTimeOffset.Now, action => Dispatcher.UIThread.Post(action));
+        var notices = new List<string>();
+        monitor.AttachNotices(notices.Add);
+        await monitor.StartAsync();
+        await UntilAsync(() => monitor.Status!.Text == "KeePassXC: Connected");
+
+        await _keePassXc.LockAsync();
+        await UntilAsync(() => monitor.Status!.Text == "KeePassXC: Locked");
+        monitor.Status!.PrimaryAction.Should().Be(KeePassXcActiveVault.Unlock);
+
+        await _keePassXc.UnlockAsync();
+        await UntilAsync(() => monitor.Status!.Text == "KeePassXC: Connected");
+
+        _keePassXc.Dispose();
+        await UntilAsync(() => monitor.Status!.Text == "KeePassXC: Not running");
+
+        notices.Should().Equal("KeePassXC database locked", "KeePassXC database unlocked", "KeePassXC stopped responding");
     }
 
     [AvaloniaFact]

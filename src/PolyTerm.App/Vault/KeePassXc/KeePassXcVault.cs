@@ -51,9 +51,9 @@ internal sealed class KeePassXcVault : VaultDefinition
     {
         var endpoint = Endpoint(settings);
         var checker = services.GetRequiredService<KeePassXcStatusChecker>();
+        var logger = services.GetRequiredService<ILogger<KeePassXcClient>>();
         return new KeePassXcActiveVault(endpoint, ct => checker.CheckAsync(endpoint, ct),
-            services.GetRequiredService<KeePassXcPairingStore>(),
-            services.GetRequiredService<ILogger<KeePassXcClient>>());
+            services.GetRequiredService<KeePassXcPairingStore>(), logger, new KeePassXcWatcher(endpoint, logger));
     }
 
     private const string Unavailable = "KeePassXC pairing isn't available in this running instance.";

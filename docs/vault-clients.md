@@ -77,7 +77,8 @@ public static IReadOnlyList<VaultDefinition> All { get; } =
 |---|---|
 | `Describe` | Always. The status bar item's text, colour, icon, tooltip and actions, from what's already known, without asking the app |
 | `CheckAsync` | The app has to be asked for its state. There's no background timer: it's called at start-up, after a vault action, after a failed connection and when the window gains focus |
-| `RaiseChanged` (call it) | The app announces changes, such as lock and unlock, itself |
+| `RaiseChanged` (call it) | The app announces changes, such as lock and unlock, itself, and `Describe` already has the new state |
+| `RequestCheck` (call it) | The app announces that something changed, but it has to be asked what: the status bar calls `CheckAsync` again and shows its notice |
 | `VerifyAsync` | Refresh Status should check with the server that what's known still holds |
 | `StartUpAsync` | It does something as PolyTerm starts, such as unlocking |
 | `RunAsync` | It has actions of its own, such as Pair, Unlock or Lock |

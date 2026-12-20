@@ -122,6 +122,12 @@ internal sealed partial class FakeKeePassXcServer : IDisposable
         await BroadcastAsync("database-unlocked").ConfigureAwait(false);
     }
 
+    /// <summary>Closes every connection, and goes on listening.</summary>
+    public void Disconnect()
+    {
+        foreach (var connection in _connections.Keys) connection.Stream.Dispose();
+    }
+
     /// <summary>KeePassXC quits: locking the database first if it was unlocked, as seen on real installs.</summary>
     public async Task QuitAsync()
     {

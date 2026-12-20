@@ -30,6 +30,14 @@ internal abstract class ActiveVault : IDisposable
     protected void RaiseChanged() => Changed?.Invoke(this, EventArgs.Empty);
 
     /// <summary>
+    /// Something changed that only <see cref="CheckAsync"/> can show. The monitor checks again, and says what
+    /// changed in the status bar (issue #656). Raised on any thread.
+    /// </summary>
+    public event EventHandler? CheckRequested;
+
+    protected void RequestCheck() => CheckRequested?.Invoke(this, EventArgs.Empty);
+
+    /// <summary>
     /// Anything it does by itself as PolyTerm starts, such as unlocking. Returns a status bar notice saying how it
     /// went, or null for nothing to say.
     /// </summary>
