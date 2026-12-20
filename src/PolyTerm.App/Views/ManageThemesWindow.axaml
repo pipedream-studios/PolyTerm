@@ -82,6 +82,11 @@
 
       <TabItem Header="Installed">
         <ListBox x:Name="ThemeList">
+          <ListBox.Styles>
+            <Style Selector="ListBoxItem" x:DataType="views:ThemeRow">
+              <Setter Property="AutomationProperties.Name" Value="{Binding AccessibleName}" />
+            </Style>
+          </ListBox.Styles>
           <ListBox.ItemTemplate>
             <DataTemplate x:DataType="views:ThemeRow">
               <Grid ColumnDefinitions="*,Auto,Auto,Auto" Margin="0,2">
@@ -133,6 +138,11 @@
               <Button x:Name="TryAgainButton" Content="Try Again" HorizontalAlignment="Center" Click="TryAgain_Click" />
             </StackPanel>
             <ListBox x:Name="BrowseList" IsVisible="False">
+              <ListBox.Styles>
+                <Style Selector="ListBoxItem" x:DataType="views:BrowseRow">
+                  <Setter Property="AutomationProperties.Name" Value="{Binding AccessibleName}" />
+                </Style>
+              </ListBox.Styles>
               <ListBox.ItemTemplate>
                 <DataTemplate x:DataType="views:BrowseRow">
                   <Grid ColumnDefinitions="*,Auto,Auto,Auto" Margin="0,2">

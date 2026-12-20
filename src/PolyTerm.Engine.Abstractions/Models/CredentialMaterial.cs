@@ -50,6 +50,31 @@ public sealed class CredentialSummary
 
     /// <summary>Convenience for UI bindings: <see cref="Kind"/> is <see cref="CredentialKind.SshKey"/>.</summary>
     public bool IsSshKey => Kind == CredentialKind.SshKey;
+
+    /// <summary>
+    /// Screen-reader name for a row in Browse Vault (issue #660): the entry's name plus what distinguishes
+    /// similar entries (username, SSH key and fingerprint, location) and why a greyed-out entry can't be picked.
+    /// Never contains a secret or opaque provider reference.
+    /// </summary>
+    public string AccessibleName
+    {
+        get
+        {
+            var parts = new List<string>(5);
+            if (!string.IsNullOrWhiteSpace(DisplayName)) parts.Add(DisplayName);
+            if (!string.IsNullOrWhiteSpace(Username)) parts.Add(Username);
+            if (IsSshKey)
+            {
+                parts.Add("SSH key");
+                if (!string.IsNullOrWhiteSpace(KeyFingerprint)) parts.Add(KeyFingerprint);
+            }
+            if (!string.IsNullOrWhiteSpace(Location)) parts.Add(Location);
+            if (!string.IsNullOrWhiteSpace(UnavailableReason)) parts.Add($"Unavailable: {UnavailableReason}");
+            return string.Join(", ", parts);
+        }
+    }
+
+    public override string ToString() => AccessibleName;
 }
 
 /// <summary>

@@ -19,12 +19,14 @@ public sealed partial class SessionTabViewModel : ViewModelBase, IDisposable
     // Profile-name + connection-state label (e.g. "server (connecting…)")
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(Title))]
+    [NotifyPropertyChangedFor(nameof(AccessibleName))]
     private string _connectionTitle;
 
     // OSC 0/1/2 title received from the remote process via TerminalSurface.EmulatorTitle binding.
     // Overrides ConnectionTitle while non-empty; cleared when the session disconnects.
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(Title))]
+    [NotifyPropertyChangedFor(nameof(AccessibleName))]
     private string _oscTitle = "";
 
     [ObservableProperty] private bool _isActive;
@@ -67,7 +69,11 @@ public sealed partial class SessionTabViewModel : ViewModelBase, IDisposable
         _session.State == SessionState.Faulted ? "The connection was lost." :
         "The session ended.";
 
-    partial void OnLastErrorMessageChanged(string? value) => OnPropertyChanged(nameof(EndedReason));
+    partial void OnLastErrorMessageChanged(string? value)
+    {
+        OnPropertyChanged(nameof(EndedReason));
+        OnPropertyChanged(nameof(AccessibleName));
+    }
 
     /// <summary>
     /// Whether reconnecting opens the profile by id (saved) or from the profile as it stands (opened
@@ -121,10 +127,12 @@ public sealed partial class SessionTabViewModel : ViewModelBase, IDisposable
 
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(IsRecordingActive))]
+    [NotifyPropertyChangedFor(nameof(AccessibleName))]
     private bool _isRecording;
 
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(IsRecordingActive))]
+    [NotifyPropertyChangedFor(nameof(AccessibleName))]
     private bool _isRecordingPaused;
 
     /// <summary>True while recording and not paused — i.e. when the "Pause Recording" action (as opposed to "Resume Recording") should be shown.</summary>
@@ -140,9 +148,25 @@ public sealed partial class SessionTabViewModel : ViewModelBase, IDisposable
         !string.IsNullOrWhiteSpace(CustomTitle) ? CustomTitle :
         string.IsNullOrEmpty(OscTitle) ? ConnectionTitle : OscTitle;
 
+    /// <summary>Screen-reader name for this session's tab (issue #660).</summary>
+    public string AccessibleName
+    {
+        get
+        {
+            var parts = new List<string>(3) { Title };
+            if (IsRecordingActive) parts.Add("recording");
+            else if (IsRecordingPaused) parts.Add("recording paused");
+            if (!string.IsNullOrWhiteSpace(LastErrorMessage)) parts.Add(LastErrorMessage);
+            return string.Join(", ", parts);
+        }
+    }
+
+    public override string ToString() => AccessibleName;
+
     /// <summary>Name the user gave this tab (right-click → Rename, or double-click the header); null/empty means automatic.</summary>
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(Title))]
+    [NotifyPropertyChangedFor(nameof(AccessibleName))]
     private string? _customTitle;
 
     /// <summary>

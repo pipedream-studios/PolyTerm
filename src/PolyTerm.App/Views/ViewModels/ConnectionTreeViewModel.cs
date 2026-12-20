@@ -460,6 +460,14 @@ public sealed partial class ConnectionNodeViewModel : ViewModelBase
         }
     }
 
+    /// <summary>Screen-reader name for a node in the connection tree (issue #660).</summary>
+    public string AccessibleName =>
+        !IsFolder && !string.IsNullOrWhiteSpace(UnavailableReason)
+            ? $"{Name}, Unavailable: {UnavailableReason}"
+            : Name;
+
+    public override string ToString() => AccessibleName;
+
     public ObservableCollection<ConnectionNodeViewModel> Children { get; } = [];
 
     /// <summary>Whether this folder is expanded in the tree; two-way bound to the TreeViewItem so it survives <see cref="ConnectionTreeViewModel.LoadAsync"/> rebuilds.</summary>

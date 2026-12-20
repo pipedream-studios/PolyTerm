@@ -479,7 +479,22 @@ internal sealed partial class ThemeRow(
 
     public string RemoveLabel => $"Remove {Name}";
 
+    /// <summary>Screen-reader name for this row in the Installed themes list (issue #660).</summary>
+    public string AccessibleName
+    {
+        get
+        {
+            var parts = new List<string>(3) { Name };
+            if (!string.IsNullOrWhiteSpace(Details)) parts.Add(Details);
+            if (InUse) parts.Add("In use");
+            return string.Join(", ", parts);
+        }
+    }
+
+    public override string ToString() => AccessibleName;
+
     [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(AccessibleName))]
     private bool _inUse;
 }
 
@@ -544,13 +559,30 @@ internal sealed partial class BrowseRow : ObservableObject
 
     /// <summary>It is installed, but its files differ from the repository's.</summary>
     [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(AccessibleName))]
     private bool _canUpdate;
 
     [ObservableProperty]
     private bool _canUse;
 
     [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(AccessibleName))]
     private bool _inUse;
+
+    /// <summary>Screen-reader name for this row in the Browse themes list (issue #660).</summary>
+    public string AccessibleName
+    {
+        get
+        {
+            var parts = new List<string>(3) { Name };
+            if (!string.IsNullOrWhiteSpace(Details)) parts.Add(Details);
+            if (InUse) parts.Add("In use");
+            else if (CanUpdate) parts.Add("Update available");
+            return string.Join(", ", parts);
+        }
+    }
+
+    public override string ToString() => AccessibleName;
 
     /// <summary>Takes in the downloaded files: the theme now has its own icons, which the preview draws.</summary>
     public void SetPackage(ThemePackage package)
@@ -558,6 +590,7 @@ internal sealed partial class BrowseRow : ObservableObject
         Package = package;
         Theme = package.Theme!;
         Previews = VariantPreview.Of(Theme, _baseColors, _isInstalled);
+        OnPropertyChanged(nameof(AccessibleName));
     }
 }
 

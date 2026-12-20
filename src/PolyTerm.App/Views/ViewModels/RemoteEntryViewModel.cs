@@ -22,6 +22,21 @@ public sealed class RemoteEntryViewModel
     public string LastModifiedText => _info.LastModified.LocalDateTime.ToString("yyyy-MM-dd HH:mm", System.Globalization.CultureInfo.InvariantCulture);
     public string? Permissions => _info.Permissions;
 
+    /// <summary>Screen-reader name for a row in the SFTP browser (issue #660).</summary>
+    public string AccessibleName
+    {
+        get
+        {
+            var parts = new List<string>(3) { Name };
+            var detail = IsDirectory ? "folder" : SizeText;
+            if (!string.IsNullOrEmpty(detail)) parts.Add(detail);
+            if (!string.IsNullOrEmpty(LastModifiedText)) parts.Add(LastModifiedText);
+            return string.Join(", ", parts);
+        }
+    }
+
+    public override string ToString() => AccessibleName;
+
     private static string FormatBytes(long bytes) => bytes switch
     {
         < 1024                 => $"{bytes} B",

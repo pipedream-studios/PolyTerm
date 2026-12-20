@@ -10,7 +10,10 @@ namespace PolyTerm.App.ViewModels;
 public enum CloseSessionChoice { Close, Detach, Cancel }
 
 /// <summary>A detached-but-still-live session, shown in the reattach picker (issue #77 Phase 1).</summary>
-public sealed record DetachedSessionItem(Guid SessionId, string DisplayName);
+public sealed record DetachedSessionItem(Guid SessionId, string DisplayName)
+{
+    public override string ToString() => DisplayName;
+}
 
 /// <summary>
 /// The main window's view model: owns the open session tabs, the connection tree, input broadcast

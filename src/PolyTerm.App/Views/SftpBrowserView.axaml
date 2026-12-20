@@ -105,10 +105,11 @@
              DoubleTapped="OnEntryDoubleTapped">
       <ListBox.Styles>
         <!-- Move the row padding inside the template's Border so its ContextMenu covers the whole row. -->
-        <Style Selector="ListBoxItem">
+        <Style Selector="ListBoxItem" x:DataType="vm:RemoteEntryViewModel">
           <Setter Property="Padding" Value="0" />
           <Setter Property="HorizontalContentAlignment" Value="Stretch" />
           <Setter Property="VerticalContentAlignment" Value="Stretch" />
+          <Setter Property="AutomationProperties.Name" Value="{Binding AccessibleName}" />
         </Style>
       </ListBox.Styles>
       <ListBox.ItemTemplate>

@@ -138,8 +138,9 @@
               </ContextMenu>
             </TreeView.ContextMenu>
             <TreeView.Styles>
-              <Style Selector="TreeViewItem">
-                <Setter Property="IsExpanded" Value="{ReflectionBinding IsExpanded, Mode=TwoWay}" />
+              <Style Selector="TreeViewItem" x:DataType="vm:ConnectionNodeViewModel">
+                <Setter Property="IsExpanded" Value="{Binding IsExpanded, Mode=TwoWay}" />
+                <Setter Property="AutomationProperties.Name" Value="{Binding AccessibleName}" />
               </Style>
             </TreeView.Styles>
             <TreeView.ItemTemplate>
@@ -185,6 +186,12 @@
                   ItemsSource="{Binding Tabs}"
                   SelectedItem="{Binding ActiveTab, Mode=TwoWay}"
                   AutomationProperties.AutomationId="SessionTabControl">
+
+        <TabControl.Styles>
+          <Style Selector="TabItem" x:DataType="vm:SessionTabViewModel">
+            <Setter Property="AutomationProperties.Name" Value="{Binding AccessibleName}" />
+          </Style>
+        </TabControl.Styles>
 
         <TabControl.ItemTemplate>
           <DataTemplate x:DataType="vm:SessionTabViewModel">

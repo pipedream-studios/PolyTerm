@@ -39,12 +39,19 @@ public sealed partial class MainWindow : Window
     public MainWindow()
     {
         InitializeComponent();
-        App.Themes.Changed += (_, _) => ShowThemeState();
-        App.Toolbars.Changed += (_, toolbar) =>
+        if (App.Themes is { } themes)
+        {
+            EventHandler onThemeChanged = (_, _) => ShowThemeState();
+            themes.Changed += onThemeChanged;
+            Closed += (_, _) => themes.Changed -= onThemeChanged;
+        }
+        EventHandler<string> onToolbarChanged = (_, toolbar) =>
         {
             if (toolbar == ToolbarLayoutStore.Main) ShowToolbar();
             else if (toolbar == ToolbarLayoutStore.Sftp) ShowSftpToolbar();
         };
+        App.Toolbars.Changed += onToolbarChanged;
+        Closed += (_, _) => App.Toolbars.Changed -= onToolbarChanged;
 
         // Default width/min come from the XAML column definition, so they're declared in one place.
         var sidebar = MainContentGrid.ColumnDefinitions[0];
