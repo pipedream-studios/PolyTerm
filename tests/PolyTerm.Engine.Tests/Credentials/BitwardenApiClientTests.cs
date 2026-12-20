@@ -1439,6 +1439,51 @@ public sealed class BitwardenApiClientTests
     }
 
     [Fact]
+    public async Task ResolveAsync_WhenAnOlderRequestFailsAfterANewerRequestSucceeded_DoesNotMarkServerUnreachable()
+    {
+        var (userKey, keyEncString) = BuildUserKeyEncString();
+        using var server = new FakeVaultwardenServer();
+        server.TokenResponseBody = $$"""{"access_token":"token-1","refresh_token":"refresh-1","Key":"{{keyEncString}}"}""";
+        server.SyncResponseBody = $$"""
+            {
+              "profile": { "organizations": [] },
+              "ciphers": [
+                { "id": "item-1", "type": 1, "name": "{{EncryptForTest("prod", userKey)}}",
+                  "login": { "username": "{{EncryptForTest("admin", userKey)}}", "password": "{{EncryptForTest("secret", userKey)}}" } }
+              ]
+            }
+            """;
+
+        using var client = MakeClient(server.BaseUrl);
+        (await client.LoginAsync(Email, MasterPassword, null, TestContext.Current.CancellationToken)).Success.Should().BeTrue();
+        var provider = MakeProvider(client);
+        var reference = new CredentialReference { ProviderId = BitwardenProvider.Id, ItemRef = "item-1" };
+
+        var statusChanges = 0;
+        client.StatusChanged += (_, _) => statusChanges++;
+
+        // Start a request that will hang and later fail with 503.
+        var releaseStale = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        server.SyncStatusCode = (int)HttpStatusCode.ServiceUnavailable;
+        server.HoldSyncUntil = releaseStale.Task;
+        var staleResolve = provider.ResolveAsync(reference, TestContext.Current.CancellationToken);
+        await server.SyncRequested.WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
+
+        // Server recovers and a newer request succeeds.
+        server.HoldSyncUntil = null;
+        server.SyncStatusCode = 200;
+        using (var material = await provider.ResolveAsync(reference, TestContext.Current.CancellationToken))
+            material.Username.Should().Be("admin");
+
+        // Now the stale request finishes with 503: it still throws for its caller, but must not flip reachability.
+        releaseStale.SetResult();
+        var ex = await FluentActions.Awaiting(() => staleResolve).Should().ThrowAsync<VaultUnavailableException>();
+        ex.Which.Problem.Should().Be(VaultProblem.NotRunning);
+        client.ServerError.Should().BeNull();
+        statusChanges.Should().Be(0);
+    }
+
+    [Fact]
     public async Task VerifySessionAsync_RefreshesAnExpiredToken_LocksWhenRefused_AndReportsServerErrorsWithoutLocking()
     {
         var (_, keyEncString) = BuildUserKeyEncString();

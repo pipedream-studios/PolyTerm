@@ -42,6 +42,9 @@ internal sealed class FakeVaultwardenServer : IDisposable
     /// <summary>When set, a refresh request isn't answered until this completes; other requests are still served meanwhile.</summary>
     public Task? HoldRefreshUntil { get; set; }
 
+    /// <summary>When set, <c>/api/sync</c> isn't answered until this completes; other requests are still served meanwhile.</summary>
+    public Task? HoldSyncUntil { get; set; }
+
     /// <summary>When set, <c>/api/accounts/revision-date</c> isn't answered until this completes; other requests are still served meanwhile.</summary>
     public Task? HoldRevisionDateUntil { get; set; }
 
@@ -57,9 +60,13 @@ internal sealed class FakeVaultwardenServer : IDisposable
     public string? LastRefreshTokenReceived { get; private set; }
 
     private readonly TaskCompletionSource _refreshRequested = new(TaskCreationOptions.RunContinuationsAsynchronously);
+    private readonly TaskCompletionSource _syncRequested = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
     /// <summary>Completes once a refresh request has arrived.</summary>
     public Task RefreshRequested => _refreshRequested.Task;
+
+    /// <summary>Completes once a sync request has arrived.</summary>
+    public Task SyncRequested => _syncRequested.Task;
 
     public FakeVaultwardenServer()
     {
@@ -154,6 +161,16 @@ internal sealed class FakeVaultwardenServer : IDisposable
                 if (HoldRefreshUntil is { } release)
                 {
                     _ = RespondAfterAsync(release, ctx, status, response);
+                    continue;
+                }
+            }
+
+            if (ctx.Request.Url.AbsolutePath == "/api/sync")
+            {
+                _syncRequested.TrySetResult();
+                if (HoldSyncUntil is { } holdSync)
+                {
+                    _ = RespondAfterAsync(holdSync, ctx, status, response);
                     continue;
                 }
             }

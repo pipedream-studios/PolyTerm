@@ -504,6 +504,100 @@ public sealed class ConnectionTreeVaultPromptTests
         }
     }
 
+    [AvaloniaFact]
+    public async Task BitwardenStaleOutageFailure_AfterNewerConnectSucceeded_RetriesSilentlyAndKeepsUnlockedStatus()
+    {
+        using var server = new FakeVaultwardenServer();
+        var key = server.AddAccount("me@example.com", "test-master-password");
+        server.SyncResponseBody = $$"""
+            {
+              "profile": { "organizations": [] },
+              "ciphers": [
+                { "id": "item-1", "type": 1, "name": "{{FakeVaultwardenServer.Encrypt("prod", key)}}",
+                  "login": { "username": "{{FakeVaultwardenServer.Encrypt("admin", key)}}", "password": "{{FakeVaultwardenServer.Encrypt("top-secret", key)}}" } }
+              ]
+            }
+            """;
+
+        var directory = Directory.CreateTempSubdirectory("polyterm-bitwarden-stale").FullName;
+        var connected = new List<ConnectedSnapshot>();
+        try
+        {
+            var services = new ServiceCollection();
+            services.AddLogging();
+            services.AddPolyTermEngine(new EngineOptions { DatabasePath = Path.Combine(directory, "PolyTerm.db") });
+            services.AddPolyTermBitwarden(new BitwardenProviderOptions { BaseUrl = server.BaseUrl });
+            services.AddSingleton(BuildFakeDescriptor(connected));
+            services.AddSingleton<IComPortWatcher>(new FakeComPortWatcher());
+            services.AddTransient<ConnectionTreeViewModel>();
+            await using var provider = services.BuildServiceProvider();
+
+            var client = provider.GetRequiredService<BitwardenApiClient>();
+            (await client.LoginAsync("me@example.com", "test-master-password", null, TestContext.Current.CancellationToken))
+                .Success.Should().BeTrue();
+
+            var store = provider.GetRequiredService<IProfileStore>();
+            var firstProfile = await store.SaveAsync(new ConnectionProfile
+            {
+                Name       = "web-1",
+                ProtocolId = "fake",
+                Host       = "web1.example",
+                Credential = new CredentialReference(BitwardenVault.VaultId, "item-1"),
+            }, TestContext.Current.CancellationToken);
+            var secondProfile = await store.SaveAsync(new ConnectionProfile
+            {
+                Name       = "web-2",
+                ProtocolId = "fake",
+                Host       = "web2.example",
+                Credential = new CredentialReference(BitwardenVault.VaultId, "item-1"),
+            }, TestContext.Current.CancellationToken);
+
+            using var monitor = TestVaults.Monitor(new BitwardenActiveVault(client, () => "me@example.com"));
+            var vault = monitor.Active!;
+            var tree = provider.GetRequiredService<ConnectionTreeViewModel>();
+            var prompts = new List<string>();
+            tree.FixVault = problem => vault.FixAsync(problem,
+                _ => throw new InvalidOperationException("No vault action was expected."),
+                message => { prompts.Add(message); return Task.FromResult(false); });
+            var errors = new List<string>();
+            tree.ErrorOccurred += (_, msg) => errors.Add(msg);
+
+            await tree.LoadAsync();
+            Dispatcher.UIThread.RunJobs();
+            var firstNode = tree.RootNodes.Single(n => n.Profile.Id == firstProfile.Id);
+            var secondNode = tree.RootNodes.Single(n => n.Profile.Id == secondProfile.Id);
+
+            // Start the first connect while the server hangs and will eventually fail with 503.
+            var releaseStale = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            server.SyncStatusCode = 503;
+            server.HoldSyncUntil = releaseStale.Task;
+            var firstConnect = firstNode.ConnectCommand.ExecuteAsync(null);
+            await server.SyncRequested.WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
+
+            // Bring the server back and succeed on a second connect.
+            server.HoldSyncUntil = null;
+            server.SyncStatusCode = 200;
+            await secondNode.ConnectCommand.ExecuteAsync(null);
+            Dispatcher.UIThread.RunJobs();
+            connected.Should().ContainSingle().Which.Host.Should().Be("web2.example");
+
+            // Now the stale first connect's request fails: status stays Unlocked, no Retry prompt appears, and it retries silently.
+            releaseStale.SetResult();
+            await firstConnect;
+            Dispatcher.UIThread.RunJobs();
+
+            prompts.Should().BeEmpty();
+            errors.Should().BeEmpty();
+            connected.Select(c => c.Host).Should().BeEquivalentTo(["web1.example", "web2.example"]);
+            monitor.Status!.Text.Should().Be("Bitwarden: Unlocked");
+            monitor.Status.IsSuccess.Should().BeTrue();
+        }
+        finally
+        {
+            Directory.Delete(directory, recursive: true);
+        }
+    }
+
     private static IProtocolDescriptor BuildFakeDescriptor(List<ConnectedSnapshot> connected)
     {
         var descriptor = new Mock<IProtocolDescriptor>();
