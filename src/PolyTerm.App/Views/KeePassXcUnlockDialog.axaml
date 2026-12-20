@@ -1,0 +1,20 @@
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        x:Class="PolyTerm.App.Views.KeePassXcUnlockDialog"
+        Title="Unlock KeePassXC"
+        Width="420" SizeToContent="Height"
+        CanResize="False"
+        ShowInTaskbar="False"
+        WindowStartupLocation="CenterOwner">
+  <StackPanel Margin="16" Spacing="10">
+    <TextBlock x:Name="StatusText" FontSize="13" TextWrapping="Wrap" />
+
+    <TextBlock x:Name="ErrorText" TextWrapping="Wrap" FontSize="12"
+               Foreground="{DynamicResource PolyTerm.Status.Danger.Text}" IsVisible="False" />
+
+    <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Spacing="8" Margin="0,6,0,0">
+      <Button x:Name="CancelButton" Content="Cancel" Click="Cancel_Click" IsCancel="True" />
+      <Button x:Name="RetryButton" Content="Try Again" Click="Retry_Click" IsVisible="False" IsDefault="True" />
+    </StackPanel>
+  </StackPanel>
+</Window>

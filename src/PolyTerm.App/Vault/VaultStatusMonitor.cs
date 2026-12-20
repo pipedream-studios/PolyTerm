@@ -6,8 +6,9 @@ namespace PolyTerm.App.Vault;
 /// <summary>
 /// Keeps the status bar's vault item up to date (issue #487), for whichever vault this run uses. It reads the vault
 /// whenever it says it changed. A vault that has to be asked (<see cref="ActiveVault.CheckAsync"/>) is checked at
-/// start-up, after any vault action, after a connection fails, and when the window gains focus, at most once every
-/// <see cref="FocusCheckInterval"/>. There's no background timer (decided 2026-12-03).
+/// start-up, after any vault action, after a connection fails, when the window gains focus, at most once every
+/// <see cref="FocusCheckInterval"/>, and when the vault asks (issue #656). There's no background timer (decided
+/// 2026-12-03).
 ///
 /// It also says in the status bar when the vault changes without the user doing it (issue #488): how its start-up
 /// went, and each change that a focus or failed-connection check finds. The first check, and checks after the user's
@@ -52,7 +53,11 @@ public sealed partial class VaultStatusMonitor : ObservableObject, IVaultStatusS
         _post = post;
         _logger = logger;
 
-        if (_vault is not null) _vault.Changed += OnVaultChanged;
+        if (_vault is not null)
+        {
+            _vault.Changed += OnVaultChanged;
+            _vault.CheckRequested += OnCheckRequested;
+        }
         Update();
     }
 
@@ -230,6 +235,18 @@ public sealed partial class VaultStatusMonitor : ObservableObject, IVaultStatusS
         Update();
     });
 
+    private void OnCheckRequested(object? sender, EventArgs e) => _post(() => _ = RecheckAsync());
+
+    /// <summary>
+    /// The vault asked to be checked (issue #656). A check already running may have read it before the change, so
+    /// another follows it.
+    /// </summary>
+    private async Task RecheckAsync()
+    {
+        if (_check is { IsCompleted: false } running) await running.ConfigureAwait(true);
+        await CheckAsync(announce: true).ConfigureAwait(true);
+    }
+
     /// <summary>Describes the vault again from what's known now.</summary>
     public void Update()
     {
@@ -248,6 +265,7 @@ public sealed partial class VaultStatusMonitor : ObservableObject, IVaultStatusS
         if (_vault is not null)
         {
             _vault.Changed -= OnVaultChanged;
+            _vault.CheckRequested -= OnCheckRequested;
             _vault.Dispose();
         }
         _disposed.Dispose();

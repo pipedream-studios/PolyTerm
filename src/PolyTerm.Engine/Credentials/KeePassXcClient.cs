@@ -87,6 +87,12 @@ public sealed class KeePassXcClient : IAsyncDisposable
     /// <summary>How long to wait while the user answers a KeePassXC dialog.</summary>
     public TimeSpan UserTimeout { get; init; } = TimeSpan.FromMinutes(5);
 
+    /// <summary>
+    /// False once the connection has closed. <see cref="Disconnected"/> isn't raised again for one that closed
+    /// before it was subscribed to.
+    /// </summary>
+    public bool IsConnected => Volatile.Read(ref _closed) == 0;
+
     /// <summary>A database was locked (true) or unlocked (false). Raised on a background thread.</summary>
     public event Action<bool>? LockChanged;
 
