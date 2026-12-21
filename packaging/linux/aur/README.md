@@ -5,16 +5,20 @@ for Arch Linux and derivatives (including CachyOS), installing the app into `/op
 `polyterm`, `polyterm-gui`, and `polyterm-mcp` into `/usr/bin`, and installing the `.desktop` entry,
 hicolor PNG icons, and third-party licence notices under `/usr/share`.
 
-**Not submittable until the next release after `v1.3.0`.** The `v1.3.0` tarball predates issue #197 and
-does not contain `share/applications/polyterm.desktop` or `share/icons/hicolor/`. `pkgver` and
-`sha256sums` in `PKGBUILD` are intentional placeholders so nobody submits it by accident before a
-tarball with those assets is published.
+**Do this after every release** (see [`docs/releasing.md`](../../../docs/releasing.md)). The package
+installs the published tarball, so it can only be updated once that release exists. `v1.3.0` and earlier
+can't be packaged: those tarballs predate issue #197 and lack `share/applications/polyterm.desktop` and
+`share/icons/hicolor/`, so `v1.4.0` is the first version to submit.
+
+`sha256sums` in `PKGBUILD` is an intentional placeholder, so nobody submits the repo copy by accident.
+The real hash goes into the copy you push to the AUR, not back into this repo.
 
 ## Updating and submitting to the AUR
 
-1. Tag and publish the next release (`v1.4.0` or whatever version is next) so
-   `.github/workflows/release.yml` attaches `PolyTerm-<version>-linux-x64.tar.gz` to the GitHub Release.
-2. On an Arch-based machine, set `pkgver` in `PKGBUILD` to the released version (and reset `pkgrel=1`).
+1. Tag and publish the release so `.github/workflows/release.yml` attaches
+   `PolyTerm-<version>-linux-x64.tar.gz` to the GitHub Release.
+2. On an Arch-based machine, check `pkgver` in `PKGBUILD` is the released version (the release's
+   version-bump pull request sets it) and `pkgrel=1`.
 3. Update `sha256sums` against the published GitHub Release tarball (not a local build):
    ```bash
    updpkgsums

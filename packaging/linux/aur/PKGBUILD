@@ -2,11 +2,11 @@
 #
 # AUR package definition for polyterm-bin (installs from the official GitHub Release
 # Linux portable tarball). See packaging/linux/aur/README.md for how to update, verify,
-# and submit this to the AUR once the next release after v1.3.0 is tagged.
+# and submit this to the AUR after each release (docs/releasing.md).
 #
-# Targets the next release whose Linux tarball includes share/applications/polyterm.desktop
-# and share/icons/hicolor/. pkgver and sha256sums below are placeholders until that release
-# is published.
+# Needs a release whose Linux tarball includes share/applications/polyterm.desktop and
+# share/icons/hicolor/ (v1.4.0 is the first). pkgver is bumped with each release; sha256sums is
+# always a placeholder here, because the real hash is only known once the release is published.
 
 pkgname=polyterm-bin
 pkgver=1.4.0
