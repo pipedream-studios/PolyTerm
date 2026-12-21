@@ -25,6 +25,7 @@
     <!-- The theme checker's rules, for ThemeCheckerTests: that tool isn't in the solution either. -->
     <Compile Include="..\..\tools\ThemeCheck\ThemeChecker.cs" Link="ThemeCheck\ThemeChecker.cs" />
     <Compile Include="..\..\tools\ThemeCheck\PngCheck.cs" Link="ThemeCheck\PngCheck.cs" />
+    <Compile Include="..\..\tools\ThemeCheck\SchemeChecker.cs" Link="ThemeCheck\SchemeChecker.cs" />
     <Compile Include="..\..\tools\ThemeCheck\ThemePublisher.cs" Link="ThemeCheck\ThemePublisher.cs" />
   </ItemGroup>
 

@@ -24,9 +24,10 @@ internal static class ThemePublisher
     /// for each to <paramref name="output"/>, which has to be empty or not exist. Nothing is written otherwise.
     /// </summary>
     /// <param name="tag">The tag of the release the files will be published in. The index says where its zips are by it.</param>
+    /// <param name="schemes">The folder of terminal scheme folders (issue #675), published with the themes, or null if there is none.</param>
     /// <returns>Each folder checked, as <see cref="ThemeChecker.Check"/> gives them, with the index's own problems last. The index is null if there was a problem.</returns>
     public static (ThemeIndex? Index, IReadOnlyList<(string Name, IReadOnlyList<string> Problems)> Results) Publish(
-        string themes, string output, string tag, ThemeBase baseColors)
+        string themes, string output, string tag, ThemeBase baseColors, string? schemes = null)
     {
         themes = Path.TrimEndingDirectorySeparator(Path.GetFullPath(themes));
         var own = new List<string>();
@@ -36,7 +37,7 @@ internal static class ThemePublisher
             own.Add($"The output folder {output} has to be empty or not exist.");
         if (own.Count > 0) return (null, [("The publication", own)]);
 
-        var results = ThemeChecker.Check(themes, baseColors).ToList();
+        var results = ThemeChecker.Check(themes, baseColors, schemes).ToList();
         if (results.Count == 0 || results.Any(result => result.Problems.Count > 0)) return (null, results);
 
         var zips = new Dictionary<string, byte[]>();
@@ -52,9 +53,24 @@ internal static class ThemePublisher
             entries.Add(theme!);
             zips[theme!.Zip.Name] = zip!;
         }
+
+        var schemeEntries = new List<IndexScheme>();
+        if (schemes is not null)
+            foreach (var folder in Directory.GetDirectories(schemes).Select(Path.GetFileName).OfType<string>().Order(StringComparer.Ordinal))
+            {
+                var (scheme, zip, problems) = BuildScheme(Path.Combine(schemes, folder), folder);
+                if (problems.Count > 0)
+                {
+                    results = [.. results.Where(result => result.Name != SchemeChecker.ResultPrefix + folder), (SchemeChecker.ResultPrefix + folder, problems)];
+                    continue;
+                }
+                schemeEntries.Add(scheme!);
+                // The checker has refused a scheme with a theme's ID, so no zip is written over another.
+                zips.Add(scheme!.Zip.Name, zip!);
+            }
         if (results.Any(result => result.Problems.Count > 0)) return (null, results);
 
-        var index = new ThemeIndex(ThemeIndex.CurrentFormat, tag, entries);
+        var index = new ThemeIndex(ThemeIndex.CurrentFormat, tag, entries) { Schemes = schemeEntries };
         var json = index.ToJson();
         if (json.Length > ThemeIndex.MaxBytes / 2)
             return (null, [.. results, ("The index", [$"It is {json.Length} bytes, and the app takes at most {ThemeIndex.MaxBytes} bytes, so it is not published beyond half of that."])]);
@@ -89,6 +105,38 @@ internal static class ThemePublisher
         var themeJson = files[0].Bytes;
         var text = Encoding.UTF8.GetString(themeJson);
 
+        var (zip, zipProblem) = Zip(files);
+        if (zipProblem is not null) return (null, null, [zipProblem]);
+
+        var theme = new IndexTheme(
+            id, text, OwnIcons: UsesOwnIcons(themeJson),
+            new IndexZip(id + ".zip", zip!.Length, ThemeIndex.Hash(zip)),
+            [.. files.Select(file => new IndexFile(file.Name, file.Bytes.Length, ThemeIndex.Hash(file.Bytes)))]);
+        return (theme, zip, problems);
+    }
+
+    /// <summary>One scheme's index entry and its zip (<c>scheme.json</c> and <c>LICENSE.txt</c>), or why it can't be in the index. The scheme has passed the check.</summary>
+    private static (IndexScheme? Scheme, byte[]? Zip, List<string> Problems) BuildScheme(string path, string id)
+    {
+        List<(string Name, byte[] Bytes)> files =
+        [
+            (InstalledSchemes.SchemeFile, File.ReadAllBytes(Path.Combine(path, InstalledSchemes.SchemeFile))),
+            (ThemeLicense.FileName, File.ReadAllBytes(Path.Combine(path, ThemeLicense.FileName))),
+        ];
+
+        var (zip, zipProblem) = Zip(files);
+        if (zipProblem is not null) return (null, null, [zipProblem]);
+
+        var scheme = new IndexScheme(
+            id, Encoding.UTF8.GetString(files[0].Bytes),
+            new IndexZip(id + ".zip", zip!.Length, ThemeIndex.Hash(zip)),
+            [.. files.Select(file => new IndexFile(file.Name, file.Bytes.Length, ThemeIndex.Hash(file.Bytes)))]);
+        return (scheme, zip, []);
+    }
+
+    /// <summary>The files in a zip, or why they can't be one the app takes. They are written in the order given.</summary>
+    private static (byte[]? Zip, string? Problem) Zip(IReadOnlyList<(string Name, byte[] Bytes)> files)
+    {
         byte[] zip;
         using (var stream = new MemoryStream())
         {
@@ -104,14 +152,9 @@ internal static class ThemePublisher
             }
             zip = stream.ToArray();
         }
-        if (zip.Length > ThemeIndex.MaxZipBytes)
-            return (null, null, [$"Its zip is {zip.Length} bytes, and the app takes at most {ThemeIndex.MaxZipBytes}."]);
-
-        var theme = new IndexTheme(
-            id, text, OwnIcons: UsesOwnIcons(themeJson),
-            new IndexZip(id + ".zip", zip.Length, ThemeIndex.Hash(zip)),
-            [.. files.Select(file => new IndexFile(file.Name, file.Bytes.Length, ThemeIndex.Hash(file.Bytes)))]);
-        return (theme, zip, problems);
+        return zip.Length > ThemeIndex.MaxZipBytes
+            ? (null, $"Its zip is {zip.Length} bytes, and the app takes at most {ThemeIndex.MaxZipBytes}.")
+            : (zip, null);
     }
 
     /// <summary>Whether <c>theme.json</c> asks for the icon set in the theme's own folder. It has been read by the loader already.</summary>

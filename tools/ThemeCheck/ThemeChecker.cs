@@ -1,7 +1,9 @@
 using System.Globalization;
 using System.Text;
+using System.Text.Json;
 using Microsoft.Extensions.Logging.Abstractions;
 using PolyTerm.App.Icons;
+using PolyTerm.App.Surfaces.Terminal;
 using PolyTerm.App.Themes;
 
 namespace PolyTerm.ThemeCheck;
@@ -35,16 +37,29 @@ internal static class ThemeChecker
     /// <summary>
     /// Checks one theme's folder, if <paramref name="path"/> has a <c>theme.json</c>, or else every folder in it.
     /// </summary>
-    /// <returns>Each folder checked, by name, with its problems. A theme with none is good.</returns>
-    public static IReadOnlyList<(string Name, IReadOnlyList<string> Problems)> Check(string path, ThemeBase baseColors)
+    /// <param name="schemes">
+    /// The repository's folder of terminal scheme folders (issue #675), checked with the themes, or null if there is
+    /// none. A theme may suggest a scheme in it, besides the built-in ones.
+    /// </param>
+    /// <returns>Each folder checked, by name (a scheme's with <c>schemes/</c> before it), with its problems. A theme with none is good.</returns>
+    public static IReadOnlyList<(string Name, IReadOnlyList<string> Problems)> Check(string path, ThemeBase baseColors, string? schemes = null)
     {
         path = Path.TrimEndingDirectorySeparator(Path.GetFullPath(path));
-        if (File.Exists(Path.Combine(path, InstalledThemes.ThemeFile)))
-            return [(Path.GetFileName(path), CheckTheme(path, baseColors).Problems)];
+        var schemeResults = schemes is null ? SchemeChecker.NoSchemes : SchemeChecker.Check(schemes);
+        var schemeNames = TerminalColorScheme.BuiltIn.Select(scheme => scheme.Name)
+            .Concat(schemeResults.Schemes.Select(scheme => scheme.Name)).ToHashSet(StringComparer.Ordinal);
 
         var results = new List<(string, IReadOnlyList<string>)>();
+        if (File.Exists(Path.Combine(path, InstalledThemes.ThemeFile)))
+        {
+            results.Add((Path.GetFileName(path), CheckTheme(path, baseColors, schemeNames).Problems));
+            results.AddRange(schemeResults.Results);
+            return results;
+        }
+
         var names = BuiltInThemes.Load(baseColors, NullLogger.Instance)
             .ToDictionary(theme => theme.Name, _ => "a built-in theme", StringComparer.OrdinalIgnoreCase);
+        var themeIds = new HashSet<string>(StringComparer.Ordinal);
         foreach (var entry in Directory.GetFileSystemEntries(path).Order(StringComparer.Ordinal))
         {
             var name = Path.GetFileName(entry);
@@ -53,28 +68,37 @@ internal static class ThemeChecker
                 results.Add((name, ["Only theme folders belong here."]));
                 continue;
             }
-            var (theme, problems) = CheckTheme(entry, baseColors);
+            themeIds.Add(name);
+            var (theme, problems) = CheckTheme(entry, baseColors, schemeNames);
             // The menu shows only the name, so two themes can't share one.
             if (theme is not null && !names.TryAdd(theme.Name, $"the theme in {name}"))
                 problems.Add($"Its name, \"{theme.Name}\", is also the name of {names[theme.Name]}.");
             results.Add((name, problems));
         }
+        results.AddRange(schemeResults.Results.Select(result =>
+            themeIds.Contains(result.Name[SchemeChecker.ResultPrefix.Length..])
+                // A theme's zip is <id>.zip, and so is a scheme's, in the one release.
+                ? (result.Name, (IReadOnlyList<string>)[.. result.Problems, "Its ID is also a theme's, and both would be published as that ID's .zip in the one release."])
+                : result));
 
-        var total = results.Where(result => Directory.Exists(Path.Combine(path, result.Item1)))
-            .Sum(result => SizeOf(Path.Combine(path, result.Item1)));
+        var folders = results.Select(result => result.Item1).Where(name => !name.StartsWith(SchemeChecker.ResultPrefix, StringComparison.Ordinal))
+            .Select(name => Path.Combine(path, name)).Where(Directory.Exists)
+            .Concat(schemeResults.Folders);
+        var total = folders.Sum(SizeOf);
         if (total > MaxTotalBytes)
-            results.Add(("All the themes together", [$"They take {Mebibytes(total)} MiB, and the most the repository holds is {Mebibytes(MaxTotalBytes)} MiB: PolyTerm 1.3.x won't download more than {LegacyMaxZip / (1024 * 1024)} MiB, and its Browse would stop working for everyone."]));
+            results.Add((schemes is null ? "All the themes together" : "All the themes and schemes together",
+                [$"They take {Mebibytes(total)} MiB, and the most the repository holds is {Mebibytes(MaxTotalBytes)} MiB: PolyTerm 1.3.x won't download more than {LegacyMaxZip / (1024 * 1024)} MiB, and its Browse would stop working for everyone."]));
         return results;
     }
 
     /// <summary>The bytes in every file under <paramref name="folder"/>. Links aren't followed, as nothing reads through them.</summary>
-    private static long SizeOf(string folder) =>
+    internal static long SizeOf(string folder) =>
         new DirectoryInfo(folder).EnumerateFiles("*", new EnumerationOptions { RecurseSubdirectories = true, AttributesToSkip = FileAttributes.ReparsePoint })
             .Sum(file => file.Length);
 
     private static string Mebibytes(long bytes) => (bytes / 1024.0 / 1024.0).ToString("0.#", System.Globalization.CultureInfo.InvariantCulture);
 
-    private static (ThemeDefinition? Theme, List<string> Problems) CheckTheme(string path, ThemeBase baseColors)
+    private static (ThemeDefinition? Theme, List<string> Problems) CheckTheme(string path, ThemeBase baseColors, IReadOnlySet<string> schemeNames)
     {
         if (IsLink(path)) return (null, ["It is a link, not a folder."]);
         var problems = new List<string>();
@@ -98,15 +122,18 @@ internal static class ThemeChecker
 
         var logger = new ProblemLogger(NullLogger.Instance);
         var theme = new InstalledThemes(Path.GetDirectoryName(path)!, baseColors, logger).Load(Path.GetFileName(path));
-        problems.AddRange(logger.Problems);
+        // A scheme the loader drops is reported below, with the schemes the theme could have named. A loader that
+        // keeps names it doesn't know (issue #674) has nothing to say about it, and this is then the only report.
+        problems.AddRange(logger.Problems.Where(problem => !problem.Contains("isn't a terminal colour scheme", StringComparison.Ordinal)));
         if (theme is null) return (null, problems);
+        problems.AddRange(CheckSuggestedSchemes(Path.Combine(path, InstalledThemes.ThemeFile), schemeNames));
 
         // The loader uses the ID when there is no name, which would pass for one.
         if (theme.Name == theme.Id) problems.Add("It needs a \"name\" that isn't just its ID.");
         if (theme.Author is null) problems.Add("It needs an \"author\".");
         if (WhyNotAcceptedLicense(theme.License) is { } why) problems.Add(why);
         problems.AddRange(CheckLicenseFile(Path.Combine(path, LicenseFile)));
-        problems.AddRange(CheckThemeFile(Path.Combine(path, InstalledThemes.ThemeFile)));
+        problems.AddRange(CheckJsonFile(Path.Combine(path, InstalledThemes.ThemeFile), InstalledThemes.ThemeFile, ThemeIndex.MaxThemeJsonBytes));
 
         var iconsFile = Path.Combine(path, InstalledThemes.IconsFile);
         var usesOwnIcons = theme.Icons is not null && !IconLibrary.BuiltIn.Values.Contains(theme.Icons);
@@ -134,7 +161,7 @@ internal static class ThemeChecker
     /// Why <paramref name="license"/> isn't one of the accepted licences, or null. It is an SPDX expression of
     /// identifiers joined by <c>AND</c> or <c>OR</c> (<c>MIT</c>, or <c>MIT AND CC-BY-4.0</c>), which is as much of SPDX as the repository needs.
     /// </summary>
-    private static string? WhyNotAcceptedLicense(string? license)
+    internal static string? WhyNotAcceptedLicense(string? license)
     {
         var tokens = license?.Split(' ') ?? [];
         var valid = tokens.Length % 2 == 1
@@ -143,7 +170,7 @@ internal static class ThemeChecker
     }
 
     /// <summary>What is wrong with the theme's licence file, or nothing. It is read as the text people will read, so it has to be plain.</summary>
-    private static IEnumerable<string> CheckLicenseFile(string file)
+    internal static IEnumerable<string> CheckLicenseFile(string file)
     {
         if (!File.Exists(file)) return [$"It needs a {LicenseFile} with the licence its \"license\" names."];
         var length = new FileInfo(file).Length;
@@ -153,18 +180,44 @@ internal static class ThemeChecker
     }
 
     /// <summary>
-    /// What Browse needs of <c>theme.json</c> (issue #628): the index holds it as text, so it is held to a size well
-    /// under the app's own limit, and it has to be UTF-8 without a byte order mark, so that the text and the file are the same.
+    /// What Browse needs of <c>theme.json</c> (issue #628), and of <c>scheme.json</c> (issue #675): the index holds it
+    /// as text, so it is held to a size well under the app's own limit, and it has to be UTF-8 without a byte order
+    /// mark, so that the text and the file are the same.
     /// </summary>
-    private static IEnumerable<string> CheckThemeFile(string file)
+    internal static IEnumerable<string> CheckJsonFile(string file, string name, int maxBytes)
     {
         var bytes = File.ReadAllBytes(file);
-        if (bytes.Length > ThemeIndex.MaxThemeJsonBytes)
-            return [$"{InstalledThemes.ThemeFile} is {bytes.Length} bytes, and the most that Browse lists is {ThemeIndex.MaxThemeJsonBytes}."];
+        if (bytes.Length > maxBytes)
+            return [$"{name} is {bytes.Length} bytes, and the most that Browse lists is {maxBytes}."];
         var text = new UTF8Encoding(false, throwOnInvalidBytes: false).GetString(bytes);
         return !bytes.AsSpan().StartsWith(Encoding.UTF8.Preamble) && Encoding.UTF8.GetBytes(text).AsSpan().SequenceEqual(bytes)
             ? []
-            : [$"{InstalledThemes.ThemeFile} has to be UTF-8 text without a byte order mark."];
+            : [$"{name} has to be UTF-8 text without a byte order mark."];
+    }
+
+    /// <summary>
+    /// The terminal schemes the theme's variants suggest (issue #675) that are neither built in nor in the
+    /// repository's <c>schemes/</c>, read from the theme's own file. The app only takes a built-in name or an
+    /// installed one, so any other would be ignored on a computer without that scheme. Names are matched as
+    /// written: the app ignores case, but a name in the repository is the one that settings store.
+    /// </summary>
+    private static IEnumerable<string> CheckSuggestedSchemes(string file, IReadOnlySet<string> schemeNames)
+    {
+        // The loader takes a byte order mark off, and the check for it is made elsewhere.
+        var bytes = File.ReadAllBytes(file).AsMemory();
+        if (bytes.Span.StartsWith(Encoding.UTF8.Preamble)) bytes = bytes[Encoding.UTF8.Preamble.Length..];
+        using var document = JsonDocument.Parse(bytes);
+        if (!document.RootElement.TryGetProperty("variants", out var variants) || variants.ValueKind != JsonValueKind.Object) yield break;
+        foreach (var variant in variants.EnumerateObject())
+        {
+            if (variant.Value.ValueKind != JsonValueKind.Object
+                || !variant.Value.TryGetProperty("suggestedTerminalScheme", out var scheme)
+                // Anything else than text is the loader's to report.
+                || scheme.ValueKind != JsonValueKind.String || scheme.GetString() is not { } name || schemeNames.Contains(name))
+                continue;
+            var shown = name.Length > 64 ? name[..64] + "…" : name;
+            yield return $"The {variant.Name} variant's suggestedTerminalScheme \"{shown}\" is neither a built-in terminal scheme nor one in the schemes folder.";
+        }
     }
 
     /// <summary>The image files <c>icons.json</c> names, or none if it can't be read.</summary>
@@ -216,5 +269,5 @@ internal static class ThemeChecker
         }
     }
 
-    private static bool IsLink(string path) => File.GetAttributes(path).HasFlag(FileAttributes.ReparsePoint);
+    internal static bool IsLink(string path) => File.GetAttributes(path).HasFlag(FileAttributes.ReparsePoint);
 }
