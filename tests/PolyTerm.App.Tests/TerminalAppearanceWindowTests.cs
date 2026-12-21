@@ -2,6 +2,7 @@ using Avalonia.Controls;
 using Avalonia.Headless.XUnit;
 using AwesomeAssertions;
 using PolyTerm.App.Surfaces.Terminal;
+using PolyTerm.App.Themes;
 using PolyTerm.App.Views;
 using Xunit;
 
@@ -86,11 +87,36 @@ public sealed class TerminalAppearanceWindowTests : IDisposable
     }
 
     [AvaloniaFact]
-    public void AnUnknownSavedScheme_CountsAsNoChoice()
+    public void ASavedSchemeThatIsntInstalled_StaysChosen_AndIsSavedAgainAsItWas()
     {
         App.Settings.TerminalColorScheme = "Not A Scheme";
 
-        new TerminalAppearanceWindow().SelectedScheme.Should().Be(TerminalAppearanceWindow.MatchTheme);
+        var window = new TerminalAppearanceWindow();
+
+        window.FindControl<ComboBox>("SchemeCombo")!.SelectedItem.Should().Be("Not A Scheme (not installed)");
+        window.SelectedScheme.Should().Be("Not A Scheme");
+        window.SchemeToSave.Should().Be("Not A Scheme");
+    }
+
+    [AvaloniaFact]
+    public void InstalledSchemes_AreListedAfterTheBuiltInOnes()
+    {
+        var original = App.TerminalSchemes;
+        try
+        {
+            App.TerminalSchemes = new TerminalSchemes([TerminalSchemeTests.Scheme("Prism Dark")]);
+            App.Settings.TerminalColorScheme = "prism dark";
+
+            var window = new TerminalAppearanceWindow();
+
+            window.FindControl<ComboBox>("SchemeCombo")!.Items.Cast<string>().Should().Equal(
+                [TerminalAppearanceWindow.MatchTheme, .. TerminalColorScheme.BuiltIn.Select(s => s.Name), "Prism Dark"]);
+            window.SelectedScheme.Should().Be("Prism Dark");
+        }
+        finally
+        {
+            App.TerminalSchemes = original;
+        }
     }
 
     [AvaloniaFact]

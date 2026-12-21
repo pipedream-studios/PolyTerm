@@ -308,7 +308,7 @@ internal sealed class InstalledThemes(string folder, ThemeBase baseColors, ILogg
 
     private static bool IsLink(string path) => new DirectoryInfo(path) is { Exists: true, LinkTarget: not null };
 
-    private static bool IsLinkOrReparsePoint(FileSystemInfo info) =>
+    internal static bool IsLinkOrReparsePoint(FileSystemInfo info) =>
         info.LinkTarget is not null || info.Attributes.HasFlag(FileAttributes.ReparsePoint);
 
     /// <summary>Whether the image file at <paramref name="file"/> is there and is a plain one, in a folder that is too.</summary>
@@ -382,12 +382,18 @@ internal sealed class InstalledThemes(string folder, ThemeBase baseColors, ILogg
     }
 
     /// <summary>Why <paramref name="id"/> can't be an installed theme's ID, or null if it can.</summary>
-    public static string? WhyNotAnId(string id)
+    public static string? WhyNotAnId(string id) =>
+        WhyNotAFolderId(id) ?? (BuiltInThemes.Ids.Contains(id) ? "a built-in theme has this ID" : null);
+
+    /// <summary>
+    /// Why <paramref name="id"/> can't name an installed item's folder, or null if it can: the rule for an installed
+    /// theme's ID without the built-in themes' IDs, which installed terminal schemes (issue #673) follow too.
+    /// </summary>
+    public static string? WhyNotAFolderId(string id)
     {
         if (id.Length is 0 or > MaxIdLength) return $"an ID must have 1 to {MaxIdLength} characters";
         if (!id.All(c => c is >= 'a' and <= 'z' or >= '0' and <= '9' or '-'))
             return "an ID may only have the characters a-z, 0-9 and -";
-        if (BuiltInThemes.Ids.Contains(id)) return "a built-in theme has this ID";
         // Windows keeps these names for devices, so no folder can have one there.
         if (id is "con" or "prn" or "aux" or "nul"
             || (id.Length == 4 && (id.StartsWith("com", StringComparison.Ordinal) || id.StartsWith("lpt", StringComparison.Ordinal))

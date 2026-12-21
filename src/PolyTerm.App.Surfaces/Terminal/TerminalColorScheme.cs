@@ -13,6 +13,24 @@ public enum TerminalCursorStyle { Underline, Bar, Block }
 public sealed record TerminalColorScheme(
     string Name, Color Foreground, Color Background, Color Cursor, Color Selection, IReadOnlyList<Color> Ansi)
 {
+    /// <summary>
+    /// The installed scheme's ID, which names its folder (issue #673), or null for a built-in scheme. Settings
+    /// store <see cref="Name"/>, not this.
+    /// </summary>
+    public string? Id { get; init; }
+
+    /// <summary>Who made an installed scheme, if it says. Null for a built-in scheme.</summary>
+    public string? Author { get; init; }
+
+    /// <summary>An installed scheme's licence, such as MIT, if it says. Null for a built-in scheme.</summary>
+    public string? License { get; init; }
+
+    /// <summary>A line about an installed scheme, if it has one. Null for a built-in scheme.</summary>
+    public string? Description { get; init; }
+
+    /// <summary>Whether the scheme is built in, rather than installed.</summary>
+    public bool IsBuiltIn => Id is null;
+
     /// <summary>The default for new installs: VS Code's Dark+ terminal palette on PolyTerm's existing background.</summary>
     public const string DefaultName = "PolyTerm Dark";
 
@@ -63,7 +81,10 @@ public sealed record TerminalColorScheme(
     /// <summary>The previous hardcoded palette - see <see cref="BuiltIn"/>.</summary>
     public static TerminalColorScheme Classic { get; } = BuiltIn[1];
 
-    /// <summary>The built-in scheme called <paramref name="name"/> (case-insensitive), or <see cref="Default"/> for null/unknown.</summary>
+    /// <summary>
+    /// The built-in scheme called <paramref name="name"/> (case-insensitive), or <see cref="Default"/> for
+    /// null/unknown. The app looks names up in its scheme list, which has the installed schemes too (issue #673).
+    /// </summary>
     public static TerminalColorScheme Find(string? name) =>
         BuiltIn.FirstOrDefault(s => s.Name.Equals(name, StringComparison.OrdinalIgnoreCase)) ?? Default;
 
