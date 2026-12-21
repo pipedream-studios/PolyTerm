@@ -122,9 +122,10 @@ internal static class ThemeChecker
 
         var logger = new ProblemLogger(NullLogger.Instance);
         var theme = new InstalledThemes(Path.GetDirectoryName(path)!, baseColors, logger).Load(Path.GetFileName(path));
-        // A scheme the loader drops is reported below, with the schemes the theme could have named. A loader that
-        // keeps names it doesn't know (issue #674) has nothing to say about it, and this is then the only report.
-        problems.AddRange(logger.Problems.Where(problem => !problem.Contains("isn't a terminal colour scheme", StringComparison.Ordinal)));
+        // The loader keeps a scheme name that isn't built in (issue #674) and says so, which is no problem here: the
+        // name is checked below against the built-in schemes and those in the repository. Its line names the scheme
+        // in quotes; the one for a value that isn't a short string doesn't, and is still a problem.
+        problems.AddRange(logger.Problems.Where(problem => !problem.Contains("suggestedTerminalScheme \"", StringComparison.Ordinal)));
         if (theme is null) return (null, problems);
         problems.AddRange(CheckSuggestedSchemes(Path.Combine(path, InstalledThemes.ThemeFile), schemeNames));
 
