@@ -285,8 +285,18 @@ public sealed partial class NewConnectionViewModel : ViewModelBase
     /// Appearance). Universal, same treatment as <see cref="SelectedMcpPolicy"/>; e.g. a red-tinted scheme for production.
     /// </summary>
     [ObservableProperty] private string _selectedColorScheme = "Inherit";
-    public IReadOnlyList<string> ColorSchemeOptions { get; } =
-        ["Inherit", .. PolyTerm.App.Surfaces.Terminal.TerminalColorScheme.BuiltIn.Select(s => s.Name)];
+
+    /// <summary>"Inherit", the built-in schemes, then the installed ones (issue #673), and a saved scheme that isn't installed.</summary>
+    public IReadOnlyList<string> ColorSchemeOptions { get; private set; } =
+        ["Inherit", .. App.TerminalSchemes.All.Select(s => s.Name)];
+
+    /// <summary>
+    /// The connection's saved scheme, if it isn't installed (issue #673): it is listed and saved again as it was,
+    /// so it comes back once it is installed.
+    /// </summary>
+    private string? _missingColorScheme;
+
+    private string MissingColorSchemeLabel => Views.TerminalAppearanceWindow.MissingLabel(_missingColorScheme!);
 
     /// <summary>Default tab header colour for this connection's tabs ("None" = theme default). Each tab can still change its own.</summary>
     [ObservableProperty] private string _selectedTabColor = "None";
@@ -571,10 +581,21 @@ public sealed partial class NewConnectionViewModel : ViewModelBase
                                    ?? FlowControlChoices[0];
             _selectedMcpPolicy = GetSetting(existing.Settings, "mcpPolicy") ?? "Inherit";
             _selectedOnClose = GetSetting(existing.Settings, "onClose") ?? "Ask";
-            _selectedColorScheme = GetSetting(existing.Settings, "colorScheme") is { } scheme
-                                   && PolyTerm.App.Surfaces.Terminal.TerminalColorScheme.Exists(scheme)
-                ? PolyTerm.App.Surfaces.Terminal.TerminalColorScheme.Find(scheme).Name
-                : "Inherit";
+            var scheme = GetSetting(existing.Settings, "colorScheme");
+            if (string.IsNullOrWhiteSpace(scheme))
+            {
+                _selectedColorScheme = "Inherit";
+            }
+            else if (App.TerminalSchemes.Get(scheme) is { } knownScheme)
+            {
+                _selectedColorScheme = knownScheme.Name;
+            }
+            else
+            {
+                _missingColorScheme = scheme;
+                ColorSchemeOptions = [.. ColorSchemeOptions, MissingColorSchemeLabel];
+                _selectedColorScheme = MissingColorSchemeLabel;
+            }
             _selectedTabColor = TabColors.Normalize(GetSetting(existing.Settings, "tabColor")) ?? "None";
             _x11Forwarding  = GetBoolSetting(existing.Settings, "x11Forwarding");
             _openExternally = GetBoolSetting(existing.Settings, "openExternally");
@@ -1025,7 +1046,8 @@ public sealed partial class NewConnectionViewModel : ViewModelBase
         if (SelectedOnClose != "Ask")
             settings["onClose"] = JsonSerializer.SerializeToElement(SelectedOnClose);
         if (SelectedColorScheme != "Inherit")
-            settings["colorScheme"] = JsonSerializer.SerializeToElement(SelectedColorScheme);
+            settings["colorScheme"] = JsonSerializer.SerializeToElement(
+                _missingColorScheme is not null && SelectedColorScheme == MissingColorSchemeLabel ? _missingColorScheme : SelectedColorScheme);
         if (SelectedTabColor != "None")
             settings["tabColor"] = JsonSerializer.SerializeToElement(SelectedTabColor);
 

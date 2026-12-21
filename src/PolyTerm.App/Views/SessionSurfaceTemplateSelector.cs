@@ -5,6 +5,7 @@ using Avalonia.Data;
 using PolyTerm.App.Surfaces.Framebuffer;
 using PolyTerm.App.Surfaces.Terminal;
 using PolyTerm.App.Surfaces.Web;
+using PolyTerm.App.Themes;
 using PolyTerm.App.ViewModels;
 using PolyTerm.Engine;
 
@@ -86,20 +87,23 @@ public sealed class SessionSurfaceTemplateSelector : IDataTemplate
     }
 
     /// <summary>
-    /// The scheme a terminal shows: the connection's own "colorScheme" setting if it names a built-in scheme,
-    /// otherwise the app-wide one, otherwise the theme's suggestion (issue #456), otherwise the default. A
-    /// name that isn't a built-in scheme counts as no choice.
+    /// The scheme a terminal shows: the connection's own "colorScheme" setting if it has one, otherwise the
+    /// app-wide one, otherwise the theme's suggestion (issue #456). A chosen name that isn't a scheme, built in or
+    /// installed (issue #673), such as one that was uninstalled, shows the default scheme, as an uninstalled theme
+    /// does; the setting itself is kept, so the scheme is used again once it is installed.
     /// </summary>
-    internal static TerminalColorScheme ResolveColorScheme(ConnectionProfile? profile, string? appScheme, string? themeScheme = null)
+    /// <param name="schemes">The schemes to look names up in; <see cref="App.TerminalSchemes"/> if null.</param>
+    internal static TerminalColorScheme ResolveColorScheme(ConnectionProfile? profile, string? appScheme, string? themeScheme = null,
+        TerminalSchemes? schemes = null)
     {
+        schemes ??= App.TerminalSchemes;
         if (profile is not null
             && profile.Settings.TryGetValue("colorScheme", out var value)
             && value.ValueKind == System.Text.Json.JsonValueKind.String
-            && TerminalColorScheme.Exists(value.GetString()))
-            return TerminalColorScheme.Find(value.GetString());
+            && !string.IsNullOrWhiteSpace(value.GetString()))
+            return schemes.Find(value.GetString());
 
-        return TerminalColorScheme.Exists(appScheme) ? TerminalColorScheme.Find(appScheme)
-            : TerminalColorScheme.Find(themeScheme); // the default for null or an unknown name
+        return schemes.Find(string.IsNullOrWhiteSpace(appScheme) ? themeScheme : appScheme);
     }
 
     private static Control BuildFramebufferSurface() => new FramebufferSurface

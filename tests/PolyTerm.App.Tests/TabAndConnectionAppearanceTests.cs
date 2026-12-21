@@ -5,6 +5,7 @@ using AwesomeAssertions;
 using Moq;
 using PolyTerm.App.Serial;
 using PolyTerm.App.Surfaces.Terminal;
+using PolyTerm.App.Themes;
 using PolyTerm.App.ViewModels;
 using PolyTerm.App.Views;
 using PolyTerm.Engine;
@@ -167,11 +168,34 @@ public sealed class TabAndConnectionAppearanceTests
     }
 
     [Fact]
-    public void ResolveColorScheme_NoOrUnknownOverride_UsesTheAppWideScheme()
+    public void ResolveColorScheme_NoOverride_UsesTheAppWideScheme()
     {
         SessionSurfaceTemplateSelector.ResolveColorScheme(Profile(), "Dracula").Name.Should().Be("Dracula");
-        SessionSurfaceTemplateSelector.ResolveColorScheme(Profile(("colorScheme", "Not A Scheme")), "Nord").Name.Should().Be("Nord");
+        SessionSurfaceTemplateSelector.ResolveColorScheme(Profile(("colorScheme", "")), "Nord").Name.Should().Be("Nord");
         SessionSurfaceTemplateSelector.ResolveColorScheme(null, null).Name.Should().Be(TerminalColorScheme.DefaultName);
+    }
+
+    [Fact]
+    public void ResolveColorScheme_AChosenSchemeThatIsntInstalled_ShowsTheDefault()
+    {
+        // As an uninstalled theme does (issue #673): the saved name stays, and is used once the scheme is installed.
+        SessionSurfaceTemplateSelector.ResolveColorScheme(Profile(("colorScheme", "Not A Scheme")), "Nord", "Dracula")
+            .Name.Should().Be(TerminalColorScheme.DefaultName);
+        SessionSurfaceTemplateSelector.ResolveColorScheme(null, "Not A Scheme", "Nord").Name.Should().Be(TerminalColorScheme.DefaultName);
+    }
+
+    [Fact]
+    public void ResolveColorScheme_FindsInstalledSchemes()
+    {
+        var installed = TerminalSchemeTests.Scheme("Prism Dark");
+        var schemes = new TerminalSchemes([installed]);
+
+        SessionSurfaceTemplateSelector.ResolveColorScheme(Profile(("colorScheme", "prism dark")), "Nord", null, schemes)
+            .Should().BeSameAs(installed);
+        SessionSurfaceTemplateSelector.ResolveColorScheme(null, "Prism Dark", null, schemes).Should().BeSameAs(installed);
+        SessionSurfaceTemplateSelector.ResolveColorScheme(null, null, "Prism Dark", schemes).Should().BeSameAs(installed);
+        SessionSurfaceTemplateSelector.ResolveColorScheme(null, "Prism Dark", null, TerminalSchemes.BuiltInOnly)
+            .Name.Should().Be(TerminalColorScheme.DefaultName, "once it is removed");
     }
 
     [Fact]
@@ -179,8 +203,6 @@ public sealed class TabAndConnectionAppearanceTests
     {
         SessionSurfaceTemplateSelector.ResolveColorScheme(null, null, "Nord").Name.Should().Be("Nord");
         SessionSurfaceTemplateSelector.ResolveColorScheme(Profile(), null, "Nord").Name.Should().Be("Nord");
-        SessionSurfaceTemplateSelector.ResolveColorScheme(Profile(("colorScheme", "Not A Scheme")), "Not A Scheme", "Nord")
-            .Name.Should().Be("Nord", "a name that isn't a scheme is no choice");
         SessionSurfaceTemplateSelector.ResolveColorScheme(null, null, "Not A Scheme").Name.Should().Be(TerminalColorScheme.DefaultName);
     }
 
@@ -248,5 +270,38 @@ public sealed class TabAndConnectionAppearanceTests
 
         vm.SelectedColorScheme.Should().Be("Nord");
         vm.SelectedTabColor.Should().Be("Teal");
+    }
+
+    [AvaloniaFact]
+    public void Editor_ListsInstalledSchemesAfterTheBuiltInOnes()
+    {
+        var original = App.TerminalSchemes;
+        try
+        {
+            App.TerminalSchemes = new TerminalSchemes([TerminalSchemeTests.Scheme("Prism Dark")]);
+            var (vm, _) = MakeEditor(Profile(("colorScheme", "prism dark")));
+
+            vm.ColorSchemeOptions.Should().Equal(["Inherit", .. TerminalColorScheme.BuiltIn.Select(s => s.Name), "Prism Dark"]);
+            vm.SelectedColorScheme.Should().Be("Prism Dark");
+        }
+        finally
+        {
+            App.TerminalSchemes = original;
+        }
+    }
+
+    [AvaloniaFact]
+    public async Task Editor_KeepsASavedSchemeThatIsntInstalled()
+    {
+        var (vm, saved) = MakeEditor(Profile(("colorScheme", "Prism Dark")));
+
+        vm.ColorSchemeOptions[^1].Should().Be("Prism Dark (not installed)");
+        vm.SelectedColorScheme.Should().Be("Prism Dark (not installed)");
+
+        vm.Name = "prod";
+        vm.Host = "prod.example.com";
+        await vm.SaveCommand.ExecuteAsync(null);
+
+        saved()!.Settings["colorScheme"].GetString().Should().Be("Prism Dark", "the name is saved again as it was");
     }
 }

@@ -146,15 +146,11 @@ internal static class ThemeLoader
         private string? About(JsonElement root, string property, int maxLength)
         {
             if (!root.TryGetProperty(property, out _)) return null;
-            if (Name(root, property, maxLength) is { } text && !text.EnumerateRunes().Any(IsInvisible)) return text;
+            if (Name(root, property, maxLength) is { } text && IsPlainText(text)) return text;
             logger.LogWarning("Theme {Source}: its {Property} isn't plain text of 1 to {Max} characters; ignored.",
                 source, property, maxLength);
             return null;
         }
-
-        private static bool IsInvisible(Rune rune) => Rune.GetUnicodeCategory(rune)
-            is UnicodeCategory.Control or UnicodeCategory.Format
-            or UnicodeCategory.LineSeparator or UnicodeCategory.ParagraphSeparator;
 
         /// <summary>The set the theme names, or null for the default one. A bad choice costs the theme its icons, not itself.</summary>
         private IconSet? Icons(JsonElement root)
@@ -353,6 +349,14 @@ internal static class ThemeLoader
         var text = value.GetString();
         return !string.IsNullOrWhiteSpace(text) && text.Length <= maxLength ? text : null;
     }
+
+    /// <summary>
+    /// Whether <paramref name="text"/> has no control, formatting or separator character, which could break up a
+    /// menu or make text read as something else. Terminal schemes (issue #673) are held to the same rule.
+    /// </summary>
+    internal static bool IsPlainText(string text) => !text.EnumerateRunes().Any(rune => Rune.GetUnicodeCategory(rune)
+        is UnicodeCategory.Control or UnicodeCategory.Format
+        or UnicodeCategory.LineSeparator or UnicodeCategory.ParagraphSeparator);
 
     /// <summary>A colour written as #RRGGBB or #AARRGGBB, and in no other way, so the format stays small.</summary>
     private static Color? Hex(JsonElement value) =>

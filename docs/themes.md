@@ -5,7 +5,8 @@ A theme sets the colours and the icons together
 View → Theme, or in the command palette ("Theme: …"). Switching applies while the app runs, and the
 choice is saved. Colours of one theme can't be mixed with the icons of another.
 
-Terminals have their own colour schemes (View → Terminal Appearance), which themes don't change.
+Terminals have their own colour schemes (View → Terminal Appearance, and [below](#terminal-schemes)),
+which themes don't change.
 The macOS menu bar and the window title bars stay native. Fluent's own controls (menus, drop-downs,
 tooltips, buttons, text boxes, tabs and the rest) take the theme's accent, and their surfaces follow
 the window, panel, toolbar and divider colours it sets ([how](#fluents-own-controls)). Text stays
@@ -375,3 +376,86 @@ PolyTerm. Its CONTRIBUTING.md says how.
 Solarized Light, which the tests load as installed themes. Nord and Solarized Light set every token and
 Fluent name, and `TestThemesTests.cs` checks that they stay readable. **Adding a token** means giving it a
 value in both, and in the themes in PolyTerm-Themes that set their own colours.
+
+## Terminal schemes
+
+A terminal colour scheme sets a terminal's foreground, background, cursor and selection colours and its 16
+ANSI colours. The 11 built-in schemes (`TerminalColorScheme.BuiltIn`) stay built in. Other schemes are
+installed ([#670](https://github.com/pipedream-studios/PolyTerm/issues/670)).
+
+### Installed schemes
+
+PolyTerm loads schemes from `terminal-schemes/<id>/` in its data folder when it starts
+([#673](https://github.com/pipedream-studios/PolyTerm/issues/673)). Each folder holds `scheme.json` and
+`LICENSE.txt`.
+
+| System | Folder |
+|---|---|
+| Windows | `%AppData%\PolyTerm\terminal-schemes` |
+| macOS | `~/Library/Application Support/PolyTerm/terminal-schemes` |
+| Linux | `~/.config/PolyTerm/terminal-schemes` |
+
+- **Where they appear.** After the built-in schemes, by name, in View → Terminal Appearance and in the
+  connection editor's colour scheme list.
+- **Settings store the name,** as for built-in schemes (`terminalColorScheme` in `settings.json`, and a
+  connection's `colorScheme`), matched ignoring case.
+- **A saved name that isn't installed,** such as a scheme that was removed, shows the default scheme, as an
+  uninstalled theme does. It stays chosen, listed as "*name* (not installed)", and is saved again as it was, so
+  the scheme comes back once it is installed again.
+- **Names are unique.** A scheme whose name is a built-in scheme's is left out, with a warning, and so is one
+  whose name another installed scheme has (the first by folder name stays).
+- **The ID** follows the installed-theme rules (1 to 64 of `a-z`, `0-9` and `-`, and not a name Windows keeps
+  for devices), and must be its folder's name.
+- **`LICENSE.txt`** follows [the theme rules](#the-licence-file). The app doesn't need it to load the scheme.
+
+### `scheme.json`, format v1
+
+```json
+{
+  "formatVersion": 1,
+  "id": "prism-dark",
+  "name": "Prism Dark",
+  "author": "Someone",
+  "license": "MIT",
+  "description": "Night colours for Prism.",
+  "colors": {
+    "foreground": "#C0CAF5",
+    "background": "#1A1B26",
+    "cursor": "#C0CAF5",
+    "selection": "#33467C",
+    "ansi": [
+      "#15161E", "#F7768E", "#9ECE6A", "#E0AF68", "#7AA2F7", "#BB9AF7", "#7DCFFF", "#A9B1D6",
+      "#414868", "#F7768E", "#9ECE6A", "#E0AF68", "#7AA2F7", "#BB9AF7", "#7DCFFF", "#C0CAF5"
+    ]
+  }
+}
+```
+
+| Field | Required | Meaning |
+|---|---|---|
+| `formatVersion` | Yes | `1` |
+| `id` | Yes | Names the scheme's folder (above) |
+| `name` | No | What lists show and settings store. The ID if it is missing |
+| `author`, `license`, `description` | No | About the scheme, shown with it |
+| `colors.foreground`, `.background`, `.cursor`, `.selection` | Yes | `#RRGGBB` |
+| `colors.ansi` | Yes | 16 colours, `#RRGGBB`: 0–7 normal, 8–15 bright |
+
+### Broken schemes and limits
+
+`Themes/TerminalSchemeLoader.cs` reads every scheme as untrusted and never throws. A scheme is one palette that
+has to be whole, so unlike a theme nothing in its colours is dropped on its own.
+
+- **The whole scheme is refused,** with a warning, if it isn't valid JSON, has another `formatVersion`, has no
+  `id`, is missing a colour or has one that isn't `#RRGGBB` (no alpha: a terminal draws its colours opaque),
+  hasn't exactly 16 ANSI colours, or has a name that is too long, starts or ends with a space, or has control or
+  invisible formatting characters (the name is what settings store, so it isn't swapped for the ID).
+- **An author, licence or description** that is too long or has such characters is dropped, with a warning.
+- **Unknown fields** are ignored, with a log line.
+
+| Limit | Value |
+|---|---|
+| `scheme.json` size | 32 KiB |
+| Nesting | 4 levels |
+| Characters in an ID | 64 |
+| Characters in a name, author or licence | 128 |
+| Characters in a description | 512 |

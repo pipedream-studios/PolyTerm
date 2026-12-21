@@ -52,11 +52,27 @@ public sealed partial class TerminalAppearanceWindow : Window
         FontCombo.SelectedIndex = IndexOf(saved);
         SizeBox.Value           = (decimal)App.Settings.TerminalFontSize;
 
-        SchemeCombo.ItemsSource  = new[] { MatchTheme }.Concat(TerminalColorScheme.BuiltIn.Select(s => s.Name)).ToList();
-        // No saved scheme (or one that no longer exists) is no choice: the theme's suggestion applies.
-        SchemeCombo.SelectedItem = TerminalColorScheme.Exists(App.Settings.TerminalColorScheme)
-            ? TerminalColorScheme.Find(App.Settings.TerminalColorScheme).Name
-            : MatchTheme;
+        // The built-in schemes, then the installed ones (issue #673).
+        var schemes = new[] { MatchTheme }.Concat(App.TerminalSchemes.All.Select(s => s.Name)).ToList();
+        var savedScheme = App.Settings.TerminalColorScheme;
+        if (string.IsNullOrWhiteSpace(savedScheme))
+        {
+            // No saved scheme is no choice: the theme's suggestion applies.
+            SchemeCombo.SelectedItem = MatchTheme;
+        }
+        else if (App.TerminalSchemes.Get(savedScheme) is { } known)
+        {
+            SchemeCombo.SelectedItem = known.Name;
+        }
+        else
+        {
+            // A scheme that isn't installed, such as one that was removed, stays chosen and is saved again as it
+            // was, so it comes back once it is installed. Terminals show the default meanwhile.
+            _missingScheme = savedScheme;
+            schemes.Add(MissingLabel(savedScheme));
+        }
+        SchemeCombo.ItemsSource = schemes;
+        if (_missingScheme is not null) SchemeCombo.SelectedItem = MissingLabel(_missingScheme);
 
         CursorCombo.ItemsSource  = Enum.GetNames<TerminalCursorStyle>();
         CursorCombo.SelectedItem = Enum.TryParse<TerminalCursorStyle>(App.Settings.TerminalCursorStyle, true, out var cursor)
@@ -72,8 +88,19 @@ public sealed partial class TerminalAppearanceWindow : Window
     /// <summary>The first entry of the scheme list: no scheme chosen, so new terminals take the theme's suggestion (issue #456).</summary>
     internal const string MatchTheme = "Match theme";
 
-    /// <summary>The list's selection: <see cref="MatchTheme"/> or the name of a built-in scheme.</summary>
-    internal string SelectedScheme => SchemeCombo.SelectedItem as string ?? MatchTheme;
+    /// <summary>The saved scheme, if it isn't installed (issue #673); it is listed under <see cref="MissingLabel"/>.</summary>
+    private readonly string? _missingScheme;
+
+    /// <summary>How a saved scheme that isn't installed is listed.</summary>
+    internal static string MissingLabel(string name) => $"{name} (not installed)";
+
+    /// <summary>
+    /// The list's selection: <see cref="MatchTheme"/>, or the name of a scheme, built in or installed, or of a
+    /// saved one that isn't installed.
+    /// </summary>
+    internal string SelectedScheme => SchemeCombo.SelectedItem as string is { } item
+        ? _missingScheme is not null && item == MissingLabel(_missingScheme) ? _missingScheme : item
+        : MatchTheme;
 
     /// <summary>
     /// What Save stores: null for <see cref="MatchTheme"/>, otherwise the scheme's name. The default scheme is
@@ -121,7 +148,7 @@ public sealed partial class TerminalAppearanceWindow : Window
 
         var scheme = SelectedScheme == MatchTheme
             ? SessionSurfaceTemplateSelector.ResolveColorScheme(null, null, App.Themes?.SuggestedTerminalScheme)
-            : TerminalColorScheme.Find(SelectedScheme);
+            : App.TerminalSchemes.Find(SelectedScheme);
         var family = TerminalFonts.Resolve(SelectedFamily);
         var size   = (double)(SizeBox.Value ?? 14);
         IBrush Ansi(int i) => new SolidColorBrush(scheme.Ansi[i]);

@@ -190,8 +190,21 @@ public sealed partial class App : Application
     /// <summary>The themes in the data folder (issue #561). Set with <see cref="Themes"/>.</summary>
     internal static InstalledThemes InstalledThemes { get; private set; } = null!;
 
+    /// <summary>The terminal colour schemes in the data folder (issue #673). Set at startup, before the themes.</summary>
+    internal static InstalledSchemes? InstalledSchemes { get; private set; }
+
+    /// <summary>
+    /// Every terminal colour scheme, built in and installed (issue #673). Only the built-in ones until startup has
+    /// loaded the installed ones, and in tests unless one sets it.
+    /// </summary>
+    internal static TerminalSchemes TerminalSchemes { get; set; } = TerminalSchemes.BuiltInOnly;
+
     private void StartThemes(ILoggerFactory loggers)
     {
+        // First, so that the themes are read knowing which schemes there are.
+        InstalledSchemes = new InstalledSchemes(InstalledSchemes.DefaultFolder, loggers.CreateLogger<InstalledSchemes>());
+        TerminalSchemes = new TerminalSchemes(InstalledSchemes.Load());
+
         IconLibrary.Initialise(loggers.CreateLogger(typeof(IconLibrary)));
         var baseColors = ThemeBase.FromApplication(this);
         var builtIn = BuiltInThemes.Load(baseColors, loggers.CreateLogger(typeof(BuiltInThemes)));
