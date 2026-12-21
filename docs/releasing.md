@@ -16,9 +16,10 @@ which builds, tests and smoke-tests every platform and publishes the GitHub Rele
 
 1. **Bump the version.** Set `Version` and `InformationalVersion` in `Directory.Build.props`, and merge
    that to `main` by pull request. `release.yml` fails the build if the tag and this version disagree.
-2. **Match the AUR package.** Set `pkgver` in `packaging/linux/aur/PKGBUILD` to the same version and
-   `pkgrel=1`. Leave `sha256sums` as the placeholder: the real hash exists only after the release
-   (step 3). This is in the same pull request as the version bump.
+2. **Keep the AUR `PKGBUILD` in step.** Set `pkgver` in `packaging/linux/aur/PKGBUILD` to the same version
+   and `pkgrel=1`, in the same pull request as the version bump. Leave `sha256sums` as the placeholder:
+   the real hash exists only after the release (step 3). This is cheap, and it means publishing to the
+   AUR later is only step 3.
 3. **Dry run.** Run the Release workflow by hand on `main` (`gh workflow run release.yml --ref main`).
    A manual run builds everything and uploads build artifacts but publishes nothing. Wait for it to
    pass: the tag run has the same jobs.
@@ -34,11 +35,15 @@ which builds, tests and smoke-tests every platform and publishes the GitHub Rele
    names and counts in the table above.
 4. **Add the notes:** `gh release edit vX.Y.Z --notes-file <file>` (this doesn't trigger a build).
 
-## 3. After the release: update the AUR package
+## 3. After the release: update the AUR package (not done yet)
 
-**Needed on every release.** The AUR package `polyterm-bin` installs the published Linux tarball, so it
-can only be updated once that tarball exists, and it needs the real hash of the published file (not a
-local build). On an Arch-based machine, in `packaging/linux/aur/`, follow
+Decided 2026-12-21: PolyTerm isn't published to the AUR yet, so **skip this step for now**. The
+`PKGBUILD` and instructions are kept so it can be turned on later. Once it is published, this step is
+needed on every release.
+
+The AUR package `polyterm-bin` installs the published Linux tarball, so it can only be updated once
+that tarball exists, and it needs the real hash of the published file (not a local build). On an
+Arch-based machine, in `packaging/linux/aur/`, follow
 [its README](../packaging/linux/aur/README.md): `updpkgsums`, `makepkg -si`, `namcap`, a launch check
 of `polyterm --version`, `polyterm-gui` and `polyterm-mcp`, then `makepkg --printsrcinfo > .SRCINFO` and
 push `PKGBUILD` and `.SRCINFO` to `ssh://aur@aur.archlinux.org/polyterm-bin.git`.

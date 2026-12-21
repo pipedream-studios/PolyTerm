@@ -5,10 +5,12 @@ for Arch Linux and derivatives (including CachyOS), installing the app into `/op
 `polyterm`, `polyterm-gui`, and `polyterm-mcp` into `/usr/bin`, and installing the `.desktop` entry,
 hicolor PNG icons, and third-party licence notices under `/usr/share`.
 
-**Do this after every release** (see [`docs/releasing.md`](../../../docs/releasing.md)). The package
-installs the published tarball, so it can only be updated once that release exists. `v1.3.0` and earlier
-can't be packaged: those tarballs predate issue #197 and lack `share/applications/polyterm.desktop` and
-`share/icons/hicolor/`, so `v1.4.0` is the first version to submit.
+**Not published to the AUR yet** (decided 2026-12-21), so no release needs this today. It is kept ready
+for when that changes; after that, do it after every release (see
+[`docs/releasing.md`](../../../docs/releasing.md)). The package installs the published tarball, so it
+can only be updated once that release exists. `v1.3.0` and earlier can't be packaged: those tarballs
+predate issue #197 and lack `share/applications/polyterm.desktop` and `share/icons/hicolor/`, so
+`v1.4.0` is the first version that can be submitted.
 
 `sha256sums` in `PKGBUILD` is an intentional placeholder, so nobody submits the repo copy by accident.
 The real hash goes into the copy you push to the AUR, not back into this repo.

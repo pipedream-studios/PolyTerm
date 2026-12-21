@@ -285,7 +285,7 @@ notarized, so the first launch needs System Settings → Privacy & Security → 
 | [`docs/toolbars.md`](docs/toolbars.md) | The saved toolbar layout format and its rules |
 | [`docs/status-bar.md`](docs/status-bar.md) | What the status bar shows, and the credential vault item |
 | [`docs/testing.md`](docs/testing.md) | Testing strategy and what's verified vs. still open |
-| [`docs/releasing.md`](docs/releasing.md) | The steps for cutting a release, including updating the AUR package |
+| [`docs/releasing.md`](docs/releasing.md) | The steps for cutting a release, including the (not yet used) AUR update |
 
 ## Contributing
 
