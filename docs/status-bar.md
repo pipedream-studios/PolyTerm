@@ -42,17 +42,22 @@ It's hidden when no external vault is chosen. The OS keychain, which is always o
 ### Bitwarden
 
 Bitwarden's state is held in memory, so the item follows it as soon as it changes: a login, an
-unlock, the automatic unlock at start-up, Lock, or an expired session. When the server rejects an
-expired access token with 401, PolyTerm refreshes it automatically using the session's refresh token;
-if the server refuses the refresh (or no refresh token is held), the vault locks itself and the item
-switches to **Bitwarden: Locked** ([#500](https://github.com/pipedream-studios/PolyTerm/issues/500)).
+unlock, the automatic unlock at start-up, Lock, an expired session, or a vault request finding the
+server unreachable or answering again ([#653](https://github.com/pipedream-studios/PolyTerm/issues/653)).
+When the server rejects an expired access token with 401, PolyTerm refreshes it automatically using
+the session's refresh token; if the server refuses the refresh (or no refresh token is held), the
+vault locks itself and the item switches to **Bitwarden: Locked**
+([#500](https://github.com/pipedream-studios/PolyTerm/issues/500)). If the server can't be reached
+or answers with an error instead, the session stays unlocked and the item switches to
+**Bitwarden: Unreachable** until a sync or **Refresh Status** succeeds again.
 **Refresh Status** (in the item's menu or in **Vault Provider**) verifies an unlocked session against
-the server's `/api/accounts/revision-date` endpoint so an expired session is refreshed or detected
-immediately.
+the server's `/api/accounts/revision-date` endpoint so an expired session or server outage is
+detected immediately.
 
 | State | Text | Colour | Click | Menu |
 | --- | --- | --- | --- | --- |
 | Unlocked | Bitwarden: Unlocked | Success | Vault Provider… | Lock, Refresh Status, Vault Provider… |
+| Unlocked, server unreachable | Bitwarden: Unreachable | Danger | Vault Provider… | Lock, Refresh Status, Vault Provider… |
 | Locked (logged in earlier this run) | Bitwarden: Locked | Warning | Unlock… | Unlock…, Refresh Status, Vault Provider… |
 | Logged out | Bitwarden: Logged out | Warning | Log In… | Log In…, Refresh Status, Vault Provider… |
 
@@ -170,6 +175,7 @@ is the item's own dialog, with no question first.
 | --- | --- |
 | Bitwarden locked | The Bitwarden dialog, to unlock |
 | Bitwarden logged out | The Bitwarden dialog, to log in |
+| Bitwarden server unreachable or returning an error | "The Bitwarden server at *URL* isn't answering. Check your network connection and that the server is running, then choose Retry." (Retry / Cancel) |
 | KeePass not paired, or the pairing rejected | Pair with KeePass |
 | KeePass not running | "KeePass isn't answering on port *N*. Start KeePass, with the KeePassRPC plugin installed, and unlock its database. Then choose Retry." (Retry / Cancel) |
 | KeePass running, no database open | "KeePass has no open database. Open or unlock it in KeePass, then choose Retry." (Retry / Cancel) |
@@ -201,6 +207,7 @@ colour and tooltip, and a button for the action that fits:
 | --- | --- |
 | Bitwarden locked | Unlock… |
 | Bitwarden logged out | Log In… |
+| Bitwarden server unreachable | Check Again |
 | KeePass not paired, or the pairing rejected | Pair with KeePass… |
 | KeePass not running, or no database open | Check Again |
 | KeePassXC not paired, or the pairing rejected | Pair with KeePassXC… |
@@ -212,8 +219,8 @@ colour and tooltip, and a button for the action that fits:
   without being reopened: a vault that became usable fills the list, and the line under the list
   follows the state. That also happens when the state changes on its own while the picker is open,
   such as Bitwarden's automatic unlock finishing.
-- **Check Again** checks KeePass, for problems fixed in KeePass itself: starting it, or unlocking its
-  database.
+- **Check Again** re-checks the vault, for problems fixed outside PolyTerm: starting KeePass or
+  KeePassXC, unlocking its database, or bringing the Bitwarden server back online.
 - **A change waiting for a restart** doesn't show here. The picker lists this run's providers, so it
   shows the state of the vault this run uses.
 - **The OS keychain** gets no state in the picker.

@@ -109,7 +109,6 @@ Then subclass `VaultContractTests`:
 | `Lock`, `UnlockAsync` | The vault locks and unlocks |
 | `Revoke` | The app stops trusting PolyTerm |
 | `Stop` | The app stops running |
-| `NotRunningProblem` | `NotRunning` unless overridden. Null for a server, where being down is an ordinary connection error |
 | `DisposeFake` | Stops the fake |
 
 The subclass gets these tests, and `VaultContractCoverageTests` fails until every registered vault has one:

@@ -14,7 +14,7 @@ public enum VaultProblem
     NotPaired,
     /// <summary>The vault app answered but turned down the saved pairing, for example because it was revoked there.</summary>
     PairingRejected,
-    /// <summary>Nothing answered: the vault app isn't running, or what PolyTerm talks to in it isn't installed.</summary>
+    /// <summary>Nothing answered: the vault app isn't running, what PolyTerm talks to in it isn't installed, or the vault server couldn't be reached or answered with an error.</summary>
     NotRunning,
 }
 

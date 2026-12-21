@@ -109,8 +109,13 @@ public sealed class BitwardenApiClient : IDisposable
     internal const string ReportedClientVersion = "2024.12.0";
 
     private const string SessionExpiredMessage = "Bitwarden session has expired — unlock the vault to continue.";
-    private const string RefreshUnavailableMessage = "Could not reach the Bitwarden server to refresh the session.";
     private const string VerifyUnavailableMessage = "Could not reach the Bitwarden server to verify the session.";
+
+    /// <summary>
+    /// Time limit for <see cref="VerifySessionAsync"/>'s lightweight <c>/api/accounts/revision-date</c> check so a
+    /// server that accepts connections without answering fails promptly (issue #653).
+    /// </summary>
+    internal TimeSpan VerifyTimeout { get; set; } = TimeSpan.FromSeconds(5);
 
     private readonly BitwardenProviderOptions _options;
     private readonly OsKeychainProvider _keychain;
@@ -128,8 +133,11 @@ public sealed class BitwardenApiClient : IDisposable
     private readonly Dictionary<string, byte[]> _orgKeyCache = new();
     private int? _pendingTwoFactorProvider;
     private bool _isDeviceRemembered;
+    private string? _serverError;
+    private long _requestSequence;
+    private long _lastSuccessSequence;
 
-    // Held while a password login, auto-unlock, lock or token refresh updates the in-memory session.
+    // Held while a password login, auto-unlock, lock, reachability change or token refresh updates the in-memory session.
     private readonly Lock _sessionLock = new();
 
     // Serialises mid-session refresh grants (issue #500) so concurrent 401s share one refresh instead of
@@ -146,7 +154,12 @@ public sealed class BitwardenApiClient : IDisposable
     }
 
     /// <summary>Current auth state, purely from in-memory session data — no network call.</summary>
-    public BitwardenAuthStatus CheckStatus() =>
+    public BitwardenAuthStatus CheckStatus()
+    {
+        lock (_sessionLock) return CheckStatusLocked();
+    }
+
+    private BitwardenAuthStatus CheckStatusLocked() =>
         _userKey is not null ? BitwardenAuthStatus.Unlocked
         : _loggedInEmail is not null ? BitwardenAuthStatus.Locked
         : BitwardenAuthStatus.Unauthenticated;
@@ -154,9 +167,10 @@ public sealed class BitwardenApiClient : IDisposable
     public Task<BitwardenAuthStatus> CheckStatusAsync(CancellationToken ct = default) => Task.FromResult(CheckStatus());
 
     /// <summary>
-    /// Raised when <see cref="CheckStatus"/> starts returning something else: after a login, an unlock, an
-    /// auto-unlock, <see cref="Lock"/> or <see cref="LogOut"/> (issue #487). Raised on the thread that made the
-    /// change, which can be a pool thread.
+    /// Raised when <see cref="CheckStatus"/> or <see cref="ServerError"/> starts returning something else: after a
+    /// login, an unlock, an auto-unlock, <see cref="Lock"/>, <see cref="LogOut"/>, or a vault request finding the
+    /// server unreachable or answering again (issues #487, #653). Raised on the thread that made the change, which
+    /// can be a pool thread.
     /// </summary>
     public event EventHandler? StatusChanged;
 
@@ -166,18 +180,63 @@ public sealed class BitwardenApiClient : IDisposable
     /// <summary>The vault server this client talks to.</summary>
     public string BaseUrl => _options.BaseUrl;
 
-    private BitwardenAuthStatus _reportedStatus = BitwardenAuthStatus.Unauthenticated;
+    /// <summary>
+    /// Non-null while unlocked and the last vault request couldn't reach the server or got a server error; cleared as
+    /// soon as a request succeeds or the session locks/logs out (issue #653).
+    /// </summary>
+    public string? ServerError
+    {
+        get { lock (_sessionLock) return _serverError; }
+    }
 
-    /// <summary>Raises <see cref="StatusChanged"/> if the status differs from the one last reported.</summary>
+    private BitwardenAuthStatus _reportedStatus = BitwardenAuthStatus.Unauthenticated;
+    private string? _reportedServerError;
+
+    /// <summary>Raises <see cref="StatusChanged"/> if the auth status or server reachability differs from what was last reported.</summary>
     private void ReportStatus()
     {
-        var status = CheckStatus();
+        bool changed;
         lock (_sessionLock)
         {
-            if (status == _reportedStatus) return;
+            var status = CheckStatusLocked();
+            changed = status != _reportedStatus || !string.Equals(_serverError, _reportedServerError, StringComparison.Ordinal);
             _reportedStatus = status;
+            _reportedServerError = _serverError;
         }
-        StatusChanged?.Invoke(this, EventArgs.Empty);
+        if (changed) StatusChanged?.Invoke(this, EventArgs.Empty);
+    }
+
+    /// <summary>Starts a vault request and returns its monotonic sequence number for reachability ordering (issue #653).</summary>
+    private long BeginRequest()
+    {
+        lock (_sessionLock) return ++_requestSequence;
+    }
+
+    /// <summary>Records that a request started at <paramref name="requestSequence"/> reached the server, clearing any server error.</summary>
+    private void RecordServerSuccess(long requestSequence)
+    {
+        lock (_sessionLock)
+        {
+            if (requestSequence > _lastSuccessSequence)
+                _lastSuccessSequence = requestSequence;
+            _serverError = null;
+        }
+        ReportStatus();
+    }
+
+    /// <summary>
+    /// Records that a request started at <paramref name="requestSequence"/> failed to reach the server, unless a newer
+    /// request has already succeeded or the vault is no longer unlocked (issue #653).
+    /// </summary>
+    private void RecordServerError(string error, long requestSequence)
+    {
+        lock (_sessionLock)
+        {
+            if (_userKey is null || requestSequence < _lastSuccessSequence)
+                return;
+            _serverError = error;
+        }
+        ReportStatus();
     }
 
     /// <summary>Logs in with an account email + master password, optionally with a 2FA code if the account requires one (see <see cref="BitwardenAuthResult.TwoFactorRequired"/>).</summary>
@@ -228,6 +287,8 @@ public sealed class BitwardenApiClient : IDisposable
         _refreshToken = null;
         _userKey = null;
         _isDeviceRemembered = false;
+        _serverError = null;
+        _lastSuccessSequence = ++_requestSequence;
         _rsaPrivateKey?.Dispose();
         _rsaPrivateKey = null;
         _orgKeyCache.Clear();
@@ -290,7 +351,7 @@ public sealed class BitwardenApiClient : IDisposable
             return BitwardenAutoUnlockResult.AlreadyUnlocked; // before the refresh, so the remembered token isn't used for nothing
         }
 
-        var (refreshed, failure) = await RefreshAccessTokenAsync(remembered.RefreshToken, ct).ConfigureAwait(false);
+        var (refreshed, failure, _) = await RefreshAccessTokenAsync(remembered.RefreshToken, ct).ConfigureAwait(false);
         if (refreshed is null) return failure;
 
         lock (_sessionLock)
@@ -306,6 +367,8 @@ public sealed class BitwardenApiClient : IDisposable
             _userKey = userKey;
             _loggedInEmail = email;
             _isDeviceRemembered = true;
+            _serverError = null;
+            _lastSuccessSequence = ++_requestSequence;
             // The next sync restores the RSA private key (see RestorePrivateKey).
             _rsaPrivateKey?.Dispose();
             _rsaPrivateKey = null;
@@ -436,7 +499,7 @@ public sealed class BitwardenApiClient : IDisposable
     /// for a network failure or a server error, <see cref="BitwardenAutoUnlockResult.Refused"/> for any other
     /// non-2xx response (a revoked/expired refresh token) or an unparseable body.
     /// </summary>
-    private async Task<(RefreshedTokens? Tokens, BitwardenAutoUnlockResult Failure)> RefreshAccessTokenAsync(string refreshToken, CancellationToken ct)
+    private async Task<(RefreshedTokens? Tokens, BitwardenAutoUnlockResult Failure, string? ErrorDetail)> RefreshAccessTokenAsync(string refreshToken, CancellationToken ct)
     {
         const BitwardenAutoUnlockResult refused = BitwardenAutoUnlockResult.Refused;
         var form = new Dictionary<string, string>
@@ -455,37 +518,42 @@ public sealed class BitwardenApiClient : IDisposable
             using var content = new FormUrlEncodedContent(form);
             resp = await _http.PostAsync("identity/connect/token", content, ct).ConfigureAwait(false);
         }
-        catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException)
+        catch (HttpRequestException ex)
         {
             _logger.LogDebug(ex, "Could not reach the vault server to refresh the access token.");
-            return (null, BitwardenAutoUnlockResult.ServerUnavailable);
+            return (null, BitwardenAutoUnlockResult.ServerUnavailable, ex.Message);
+        }
+        catch (TaskCanceledException ex)
+        {
+            _logger.LogDebug(ex, "Timed out reaching the vault server to refresh the access token.");
+            return (null, BitwardenAutoUnlockResult.ServerUnavailable, "the request timed out.");
         }
 
-        if (!resp.IsSuccessStatusCode)
+        using (resp)
         {
-            _logger.LogDebug("Refresh token grant failed with {StatusCode}.", resp.StatusCode);
-            return (null, (int)resp.StatusCode >= 500 ? BitwardenAutoUnlockResult.ServerUnavailable : refused);
-        }
+            if (!resp.IsSuccessStatusCode)
+            {
+                _logger.LogDebug("Refresh token grant failed with {StatusCode}.", resp.StatusCode);
+                return (int)resp.StatusCode >= 500
+                    ? (null, BitwardenAutoUnlockResult.ServerUnavailable, $"HTTP {(int)resp.StatusCode}.")
+                    : (null, refused, null);
+            }
 
-        try
-        {
-            var body = await resp.Content.ReadAsStringAsync(ct).ConfigureAwait(false);
-            using var doc = JsonDocument.Parse(body);
-            var root = doc.RootElement;
-            if (!root.TryGetProperty("access_token", out var tokenProp) || tokenProp.GetString() is not { } accessToken)
-                return (null, refused);
-            var newRefreshToken = root.TryGetProperty("refresh_token", out var r) ? r.GetString() : null;
-            return (new RefreshedTokens(accessToken, newRefreshToken), refused);
-        }
-        catch (JsonException ex)
-        {
-            _logger.LogDebug(ex, "Refresh token grant returned an unparseable response.");
-            return (null, refused);
-        }
-        catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException)
-        {
-            _logger.LogDebug(ex, "The vault server stopped answering while refreshing the access token.");
-            return (null, BitwardenAutoUnlockResult.ServerUnavailable);
+            try
+            {
+                var body = await resp.Content.ReadAsStringAsync(ct).ConfigureAwait(false);
+                using var doc = JsonDocument.Parse(body);
+                var root = doc.RootElement;
+                if (!root.TryGetProperty("access_token", out var tokenProp) || tokenProp.GetString() is not { } accessToken)
+                    return (null, refused, null);
+                var newRefreshToken = root.TryGetProperty("refresh_token", out var r) ? r.GetString() : null;
+                return (new RefreshedTokens(accessToken, newRefreshToken), refused, null);
+            }
+            catch (JsonException ex)
+            {
+                _logger.LogDebug(ex, "Refresh token grant returned an unparseable response.");
+                return (null, refused, null);
+            }
         }
     }
 
@@ -653,6 +721,8 @@ public sealed class BitwardenApiClient : IDisposable
             _loggedInEmail = email;
             _userKey = userKey;
             _isDeviceRemembered = false;
+            _serverError = null;
+            _lastSuccessSequence = ++_requestSequence;
             _rsaPrivateKey?.Dispose();
             _rsaPrivateKey = rsaPrivateKey;
             _orgKeyCache.Clear();
@@ -752,19 +822,32 @@ public sealed class BitwardenApiClient : IDisposable
         if (current != BitwardenAuthStatus.Unlocked)
             return new BitwardenSessionCheck(current);
 
+        var startedAt = BeginRequest();
+        using var timeoutCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        timeoutCts.CancelAfter(VerifyTimeout);
+
         try
         {
             var (resp, _) = await SendAuthenticatedAsync(
-                () => new HttpRequestMessage(HttpMethod.Get, "api/accounts/revision-date"), ct).ConfigureAwait(false);
+                () => new HttpRequestMessage(HttpMethod.Get, "api/accounts/revision-date"), startedAt, timeoutCts.Token).ConfigureAwait(false);
             using (resp)
             {
                 if (!resp.IsSuccessStatusCode)
                 {
                     _logger.LogDebug("Bitwarden session check returned HTTP {StatusCode}.", (int)resp.StatusCode);
-                    return new BitwardenSessionCheck(CheckStatus(), VerifyUnavailableMessage);
+                    var error = $"Could not reach the Bitwarden server to verify the session: HTTP {(int)resp.StatusCode}.";
+                    RecordServerError(error, startedAt);
+                    return new BitwardenSessionCheck(CheckStatus(), error);
                 }
             }
+            RecordServerSuccess(startedAt);
             return new BitwardenSessionCheck(CheckStatus());
+        }
+        catch (VaultUnavailableException ex) when (ex.Problem == VaultProblem.NotRunning)
+        {
+            _logger.LogDebug(ex, "Could not reach the Bitwarden server to verify the session.");
+            RecordServerError(ex.Message, startedAt);
+            return new BitwardenSessionCheck(CheckStatus(), ex.Message);
         }
         catch (VaultUnavailableException)
         {
@@ -774,22 +857,62 @@ public sealed class BitwardenApiClient : IDisposable
         {
             throw;
         }
-        catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or InvalidOperationException)
+        catch (OperationCanceledException ex)
+        {
+            _logger.LogDebug(ex, "Timed out reaching the Bitwarden server to verify the session.");
+            var error = $"{VerifyUnavailableMessage} The request timed out.";
+            RecordServerError(error, startedAt);
+            return new BitwardenSessionCheck(CheckStatus(), error);
+        }
+        catch (Exception ex) when (ex is HttpRequestException or InvalidOperationException)
         {
             _logger.LogDebug(ex, "Could not reach the Bitwarden server to verify the session.");
-            return new BitwardenSessionCheck(CheckStatus(), VerifyUnavailableMessage);
+            var error = $"Could not reach the Bitwarden server to verify the session: {ex.Message}";
+            RecordServerError(error, startedAt);
+            return new BitwardenSessionCheck(CheckStatus(), error);
         }
     }
 
-    /// <summary>Fetches and lightly parses <c>/api/sync</c> — ciphers and org memberships stay as raw EncStrings; decryption is the caller's job (<see cref="BitwardenProvider"/>), via <see cref="DecryptWithUserKey"/>/<see cref="TryGetOrganizationKey"/>.</summary>
+    /// <summary>
+    /// Fetches and lightly parses <c>/api/sync</c> — ciphers and org memberships stay as raw EncStrings; decryption is
+    /// the caller's job (<see cref="BitwardenProvider"/>), via <see cref="DecryptWithUserKey"/>/<see cref="TryGetOrganizationKey"/>.
+    /// Reports an unreachable or failing server as a <see cref="VaultUnavailableException"/> with
+    /// <see cref="VaultProblem.NotRunning"/>, leaving the session unlocked and updating <see cref="ServerError"/>
+    /// (issue #653).
+    /// </summary>
     internal async Task<BitwardenSyncData> SyncAsync(CancellationToken ct = default)
     {
-        var (resp, userKey) = await SendAuthenticatedAsync(
-            () => new HttpRequestMessage(HttpMethod.Get, "api/sync?excludeDomains=true"), ct).ConfigureAwait(false);
+        var startedAt = BeginRequest();
+        HttpResponseMessage resp;
+        byte[] userKey;
+        try
+        {
+            (resp, userKey) = await SendAuthenticatedAsync(
+                () => new HttpRequestMessage(HttpMethod.Get, "api/sync?excludeDomains=true"), startedAt, ct).ConfigureAwait(false);
+        }
+        catch (HttpRequestException ex)
+        {
+            var message = $"Could not reach the Bitwarden server at {_options.BaseUrl}: {ex.Message}";
+            RecordServerError(message, startedAt);
+            throw ServerUnavailableException(message, ex);
+        }
+        catch (TaskCanceledException ex) when (!ct.IsCancellationRequested)
+        {
+            var message = $"Could not reach the Bitwarden server at {_options.BaseUrl}: the request timed out.";
+            RecordServerError(message, startedAt);
+            throw ServerUnavailableException(message, ex);
+        }
+
         using (resp)
         {
-            resp.EnsureSuccessStatusCode();
+            if (!resp.IsSuccessStatusCode)
+            {
+                var message = $"The Bitwarden server at {_options.BaseUrl} returned HTTP {(int)resp.StatusCode}.";
+                RecordServerError(message, startedAt);
+                throw ServerUnavailableException(message);
+            }
 
+            RecordServerSuccess(startedAt);
             using var doc = JsonDocument.Parse(await resp.Content.ReadAsStreamAsync(ct).ConfigureAwait(false));
             var root = doc.RootElement;
 
@@ -878,7 +1001,7 @@ public sealed class BitwardenApiClient : IDisposable
     /// or the server still rejects the refreshed token.
     /// </summary>
     private async Task<(HttpResponseMessage Response, byte[] UserKey)> SendAuthenticatedAsync(
-        Func<HttpRequestMessage> buildRequest, CancellationToken ct)
+        Func<HttpRequestMessage> buildRequest, long requestSequence, CancellationToken ct)
     {
         var (userKey, accessToken) = GetActiveSessionOrThrow();
 
@@ -887,7 +1010,7 @@ public sealed class BitwardenApiClient : IDisposable
             return (resp, userKey);
 
         resp.Dispose();
-        (userKey, accessToken) = await RefreshAfterUnauthorizedAsync(userKey, accessToken, ct).ConfigureAwait(false);
+        (userKey, accessToken) = await RefreshAfterUnauthorizedAsync(userKey, accessToken, requestSequence, ct).ConfigureAwait(false);
 
         resp = await SendWithBearerAsync(buildRequest, accessToken, ct).ConfigureAwait(false);
         if (resp.StatusCode != HttpStatusCode.Unauthorized)
@@ -912,7 +1035,7 @@ public sealed class BitwardenApiClient : IDisposable
     /// already remembered.
     /// </summary>
     private async Task<(byte[] UserKey, string? AccessToken)> RefreshAfterUnauthorizedAsync(
-        byte[] failedUserKey, string? failedAccessToken, CancellationToken ct)
+        byte[] failedUserKey, string? failedAccessToken, long requestSequence, CancellationToken ct)
     {
         await _refreshLock.WaitAsync(ct).ConfigureAwait(false);
         try
@@ -938,13 +1061,19 @@ public sealed class BitwardenApiClient : IDisposable
                 throw CreateUnavailableException(SessionExpiredMessage);
             }
 
-            var (refreshed, failure) = await RefreshAccessTokenAsync(refreshToken, ct).ConfigureAwait(false);
+            var (refreshed, failure, detail) = await RefreshAccessTokenAsync(refreshToken, ct).ConfigureAwait(false);
             ct.ThrowIfCancellationRequested();
 
             if (refreshed is null)
             {
                 if (failure == BitwardenAutoUnlockResult.ServerUnavailable)
-                    throw new InvalidOperationException(RefreshUnavailableMessage);
+                {
+                    var message = detail is { Length: > 0 }
+                        ? $"Could not reach the Bitwarden server at {_options.BaseUrl} to refresh the session: {detail}"
+                        : $"Could not reach the Bitwarden server at {_options.BaseUrl} to refresh the session.";
+                    RecordServerError(message, requestSequence);
+                    throw ServerUnavailableException(message);
+                }
 
                 _logger.LogInformation("Bitwarden session refresh was refused; locking vault.");
                 LockIfSameSession(currentUserKey);
@@ -1010,6 +1139,9 @@ public sealed class BitwardenApiClient : IDisposable
 
     private VaultUnavailableException CreateUnavailableException(string message) =>
         new(CheckStatus() == BitwardenAuthStatus.Locked ? VaultProblem.Locked : VaultProblem.LoggedOut, message);
+
+    private static VaultUnavailableException ServerUnavailableException(string message, Exception? innerException = null) =>
+        new(VaultProblem.NotRunning, message, innerException);
 
     /// <summary>A string property of a JSON object, or null if it's missing, JSON null, or not a string.</summary>
     private static string? GetOptionalString(JsonElement obj, string property) =>

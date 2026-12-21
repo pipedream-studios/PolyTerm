@@ -1052,7 +1052,7 @@ public sealed partial class MainWindow : Window
             {
                 var retry = await new ConfirmDialog(vault.Definition.DisplayName, message, "Retry", destructive: false)
                     .ShowDialog<bool>(this).ConfigureAwait(true);
-                await monitor.RefreshAsync().ConfigureAwait(true);
+                if (retry) await monitor.RefreshAsync().ConfigureAwait(true);
                 return retry;
             }).ConfigureAwait(true);
         }

@@ -25,6 +25,7 @@ internal sealed class FakeVaultwardenServer : IDisposable
     public int TokenStatusCode { get; set; } = 200;
     public string TokenResponseBody { get; set; } = """{"access_token":"unused","refresh_token":"unused"}""";
     public string SyncResponseBody { get; set; } = """{"profile":{"organizations":[]},"ciphers":[]}""";
+    public int SyncStatusCode { get; set; } = 200;
     public int RevisionDateStatusCode { get; set; } = 200;
     public bool RequireTwoFactor { get; set; }
 
@@ -41,6 +42,12 @@ internal sealed class FakeVaultwardenServer : IDisposable
     /// <summary>When set, a refresh request isn't answered until this completes; other requests are still served meanwhile.</summary>
     public Task? HoldRefreshUntil { get; set; }
 
+    /// <summary>When set, <c>/api/sync</c> isn't answered until this completes; other requests are still served meanwhile.</summary>
+    public Task? HoldSyncUntil { get; set; }
+
+    /// <summary>When set, <c>/api/accounts/revision-date</c> isn't answered until this completes; other requests are still served meanwhile.</summary>
+    public Task? HoldRevisionDateUntil { get; set; }
+
     private int _refreshCallCount;
     private int _syncCallCount;
     private int _revisionDateCallCount;
@@ -53,9 +60,13 @@ internal sealed class FakeVaultwardenServer : IDisposable
     public string? LastRefreshTokenReceived { get; private set; }
 
     private readonly TaskCompletionSource _refreshRequested = new(TaskCreationOptions.RunContinuationsAsynchronously);
+    private readonly TaskCompletionSource _syncRequested = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
     /// <summary>Completes once a refresh request has arrived.</summary>
     public Task RefreshRequested => _refreshRequested.Task;
+
+    /// <summary>Completes once a sync request has arrived.</summary>
+    public Task SyncRequested => _syncRequested.Task;
 
     public FakeVaultwardenServer()
     {
@@ -154,6 +165,22 @@ internal sealed class FakeVaultwardenServer : IDisposable
                 }
             }
 
+            if (ctx.Request.Url.AbsolutePath == "/api/sync")
+            {
+                _syncRequested.TrySetResult();
+                if (HoldSyncUntil is { } holdSync)
+                {
+                    _ = RespondAfterAsync(holdSync, ctx, status, response);
+                    continue;
+                }
+            }
+
+            if (ctx.Request.Url.AbsolutePath == "/api/accounts/revision-date" && HoldRevisionDateUntil is { } holdRevision)
+            {
+                _ = RespondAfterAsync(holdRevision, ctx, status, response);
+                continue;
+            }
+
             await RespondAsync(ctx, status, response).ConfigureAwait(false);
         }
     }
@@ -206,6 +233,8 @@ internal sealed class FakeVaultwardenServer : IDisposable
         Interlocked.Increment(ref _syncCallCount);
         if (!IsAuthorized(request))
             return (401, "");
+        if (SyncStatusCode != 200)
+            return (SyncStatusCode, "");
         return (200, FilterSshKeysForOldClients(SyncResponseBody, request.Headers["Bitwarden-Client-Version"]));
     }
 

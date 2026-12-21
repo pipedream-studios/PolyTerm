@@ -34,19 +34,28 @@ internal sealed class BitwardenActiveVault : ActiveVault
     public override VaultDefinition Definition => BitwardenVault.Instance;
 
     public override VaultStatus Describe(DateTimeOffset now) =>
-        Describe(_client.CheckStatus(), _client.AccountEmail, _client.BaseUrl, now);
+        Describe(_client.CheckStatus(), _client.AccountEmail, _client.BaseUrl, now, _client.ServerError);
 
     /// <summary>What the status bar item shows for <paramref name="state"/>.</summary>
     /// <param name="state">The client's state.</param>
     /// <param name="account">The account logged in this run, locked or not.</param>
     /// <param name="server">The vault server.</param>
     /// <param name="checkedAt">When the state was read.</param>
-    internal static VaultStatus Describe(BitwardenAuthStatus state, string? account, string? server, DateTimeOffset? checkedAt)
+    /// <param name="serverError">Non-null when the last check couldn't reach the server while unlocked (issue #653).</param>
+    internal static VaultStatus Describe(
+        BitwardenAuthStatus state, string? account, string? server, DateTimeOffset? checkedAt, string? serverError = null)
     {
         var lines = new List<string> { $"Bitwarden vault at {server ?? "an unknown server"}" };
         VaultStatus status;
         switch (state)
         {
+            case BitwardenAuthStatus.Unlocked when serverError is { Length: > 0 }:
+                lines.Add($"Unlocked, as {account}, but the server couldn't be reached.");
+                lines.Add(serverError);
+                status = new VaultStatus("Bitwarden: Unreachable", VaultSeverity.Danger, VaultStatusDescriber.ProblemIcon, "",
+                    VaultAction.OpenVaultProvider,
+                    [Lock, VaultAction.Refresh, VaultAction.OpenVaultProvider]);
+                break;
             case BitwardenAuthStatus.Unlocked:
                 lines.Add($"Unlocked, as {account}.");
                 status = new VaultStatus("Bitwarden: Unlocked", VaultSeverity.Success, VaultStatusDescriber.UnlockedIcon, "",
@@ -122,14 +131,30 @@ internal sealed class BitwardenActiveVault : ActiveVault
         return true;
     }
 
+    /// <summary>
+    /// Offers Unlock or Log In when the vault isn't unlocked, or Retry when the server couldn't be reached (issue #653).
+    /// Reads the client's recorded reachability without making another network call, so a hanging server doesn't wait
+    /// twice, an endpoint-only failure still prompts, and a queued connect whose server already recovered retries
+    /// without asking.
+    /// </summary>
     public override async Task<bool> FixAsync(
         VaultUnavailableException problem, Func<VaultAction, Task<bool>> run, Func<string, Task<bool>> askRetry)
     {
         var status = _client.CheckStatus();
-        if (status == BitwardenAuthStatus.Unlocked) return true;
-        await run(status == BitwardenAuthStatus.Locked ? Unlock : LogIn).ConfigureAwait(true);
-        return _client.CheckStatus() == BitwardenAuthStatus.Unlocked;
+        if (status != BitwardenAuthStatus.Unlocked)
+        {
+            await run(status == BitwardenAuthStatus.Locked ? Unlock : LogIn).ConfigureAwait(true);
+            return _client.CheckStatus() == BitwardenAuthStatus.Unlocked;
+        }
+
+        if (problem.Problem != VaultProblem.NotRunning || _client.ServerError is null) return true;
+
+        return await askRetry(RetryPrompt(_client.BaseUrl)).ConfigureAwait(true);
     }
+
+    /// <summary>What a connect asks when the Bitwarden server couldn't be reached or answered with an error (issue #653).</summary>
+    internal static string RetryPrompt(string? server) =>
+        $"The Bitwarden server at {server ?? "an unknown server"} isn't answering. Check your network connection and that the server is running, then choose Retry.";
 
     public override void Dispose()
     {
