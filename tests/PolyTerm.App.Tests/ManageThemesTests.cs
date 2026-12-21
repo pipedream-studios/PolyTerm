@@ -189,6 +189,83 @@ public sealed class ManageThemesTests : IDisposable
         window.Close();
     }
 
+    private static string ThemeNaming(string? dark, string? light, string id = "mine") =>
+        ThemeTestHost.Theme(
+            dark: dark is null ? null : $$""" "suggestedTerminalScheme": "{{dark}}" """,
+            light: light is null ? null : $$""" "suggestedTerminalScheme": "{{light}}" """,
+            id: id);
+
+    private static string? NoticeShown(ManageThemesWindow window, string id) => Rows(window).Single(r => r.Id == id).SchemeNotice;
+
+    [AvaloniaFact]
+    public async Task TheNotice_IsInTheThemesRow_AndGoesWhenTheSchemeIsInstalled()
+    {
+        var original = App.TerminalSchemes;
+        try
+        {
+            App.TerminalSchemes = TerminalSchemes.BuiltInOnly;
+            var window = Open();
+            await window.ImportAsync(Zip(("theme.json", ThemeNaming("Prism Dark", null))), "a.zip"); // selects, and scrolls to, its row
+            Dispatcher.UIThread.RunJobs();
+
+            List<TextBlock> Notices() => [.. window.GetVisualDescendants().OfType<TextBlock>()
+                .Where(t => t.IsEffectivelyVisible && t.Text?.StartsWith("Terminal scheme", StringComparison.Ordinal) == true)];
+
+            Notices().Should().ContainSingle().Which.Text.Should().Be(
+                "Terminal scheme \"Prism Dark\" isn't installed; terminals use the default until it is.");
+
+            App.SetTerminalSchemes(new TerminalSchemes([TerminalSchemeTests.Scheme("Prism Dark")]));
+            Dispatcher.UIThread.RunJobs();
+            Notices().Should().BeEmpty();
+            window.Close();
+        }
+        finally
+        {
+            App.TerminalSchemes = original;
+        }
+    }
+
+    [AvaloniaFact]
+    public async Task AnImportedTheme_NamingSchemesThatArentInstalled_SaysSoUntilTheyAre()
+    {
+        var original = App.TerminalSchemes;
+        try
+        {
+            App.TerminalSchemes = TerminalSchemes.BuiltInOnly;
+            var window = Open();
+
+            await window.ImportAsync(Zip(("theme.json", ThemeNaming("Prism Dark", "prism light", "both"))), "a.zip");
+            await window.ImportAsync(Zip(("theme.json", ThemeNaming("Prism Dark", "PRISM DARK", "same"))), "b.zip");
+            await window.ImportAsync(Zip(("theme.json", ThemeNaming("Nord", "dracula", "builtin"))), "c.zip");
+            await window.ImportAsync(Zip(("theme.json", ThemeNaming("Prism Dark", null, "dark-only"))), "d.zip");
+            await window.ImportAsync(Zip(("theme.json", Theme(id: "none"))), "e.zip");
+
+            NoticeShown(window, "both").Should().Be(
+                "Terminal schemes \"Prism Dark\" and \"prism light\" aren't installed; terminals use the default until they are.");
+            NoticeShown(window, "same").Should().Be(
+                "Terminal scheme \"Prism Dark\" isn't installed; terminals use the default until it is.", "each missing scheme is named once");
+            NoticeShown(window, "dark-only").Should().Be(
+                "Terminal scheme \"Prism Dark\" isn't installed; terminals use the default until it is.");
+            NoticeShown(window, "builtin").Should().BeNull("built-in schemes are always there");
+            NoticeShown(window, "none").Should().BeNull();
+            Rows(window).Single(r => r.Id == "none").AccessibleName.Should().NotContain("Terminal scheme");
+            Rows(window).Single(r => r.Id == "same").AccessibleName.Should().EndWith("isn't installed; terminals use the default until it is.");
+
+            // One of the two is installed, then the other (issue #674).
+            App.SetTerminalSchemes(new TerminalSchemes([TerminalSchemeTests.Scheme("Prism Light")]));
+            NoticeShown(window, "both").Should().Be(
+                "Terminal scheme \"Prism Dark\" isn't installed; terminals use the default until it is.");
+            App.SetTerminalSchemes(new TerminalSchemes([TerminalSchemeTests.Scheme("Prism Light"), TerminalSchemeTests.Scheme("Prism Dark", "prism-dark")]));
+            NoticeShown(window, "both").Should().BeNull();
+            NoticeShown(window, "same").Should().BeNull();
+            window.Close();
+        }
+        finally
+        {
+            App.TerminalSchemes = original;
+        }
+    }
+
     [AvaloniaFact]
     public async Task Importing_ShowsWhatWasDroppedOrIgnored_AndWhyAThemeWasRefused()
     {

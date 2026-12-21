@@ -10,6 +10,7 @@ using AwesomeAssertions;
 using Microsoft.Extensions.Logging;
 using PolyTerm.App.Actions;
 using PolyTerm.App.Icons;
+using PolyTerm.App.Surfaces.Terminal;
 using PolyTerm.App.Themes;
 using PolyTerm.App.Views;
 using Xunit;
@@ -291,6 +292,51 @@ public sealed class ThemeManagerTests : IDisposable
         manager.SuggestedTerminalScheme.Should().Be("Nord");
         _systemIsDark = false;
         manager.SuggestedTerminalScheme.Should().Be("Tango Light", "it follows the system as that changes");
+    }
+
+    [AvaloniaFact]
+    public void ASuggestedInstalledScheme_IsUsedOnceInstalled_ForEachVariantAsItIsSwitchedTo()
+    {
+        var manager = Manager(ThemeTestHost.Theme(
+            dark: """ "suggestedTerminalScheme": "Prism Dark" """, light: """ "suggestedTerminalScheme": "Prism Light" """));
+        var prismDark = TerminalSchemeTests.Scheme("Prism Dark", "prism-dark");
+        var prismLight = TerminalSchemeTests.Scheme("Prism Light", "prism-light");
+        var original = App.TerminalSchemes;
+        var raised = 0;
+        EventHandler count = (_, _) => raised++;
+        App.TerminalSchemesChanged += count;
+        try
+        {
+            // What a terminal with no scheme of its own shows (issue #674).
+            Terminal().Name.Should().Be(TerminalColorScheme.DefaultName, "nothing is installed yet");
+
+            manager.Apply("mine", "Dark");
+            manager.SuggestedTerminalScheme.Should().Be("Prism Dark", "the theme keeps the name of a scheme that isn't installed");
+            Terminal().Name.Should().Be(TerminalColorScheme.DefaultName, "nothing is installed yet");
+
+            App.SetTerminalSchemes(new TerminalSchemes([prismDark]));
+            raised.Should().Be(1);
+            Terminal().Should().BeSameAs(prismDark);
+
+            manager.Apply("mine", "Light");
+            Terminal().Name.Should().Be(TerminalColorScheme.DefaultName, "the Light variant's scheme isn't installed");
+
+            App.SetTerminalSchemes(new TerminalSchemes([prismDark, prismLight]));
+            Terminal().Should().BeSameAs(prismLight);
+            manager.Apply("mine", "Dark");
+            Terminal().Should().BeSameAs(prismDark);
+
+            App.SetTerminalSchemes(TerminalSchemes.BuiltInOnly);
+            Terminal().Name.Should().Be(TerminalColorScheme.DefaultName, "once it is removed");
+        }
+        finally
+        {
+            App.TerminalSchemesChanged -= count;
+            App.TerminalSchemes = original;
+        }
+
+        TerminalColorScheme Terminal() =>
+            SessionSurfaceTemplateSelector.ResolveColorScheme(null, null, manager.SuggestedTerminalScheme);
     }
 
     [AvaloniaFact]

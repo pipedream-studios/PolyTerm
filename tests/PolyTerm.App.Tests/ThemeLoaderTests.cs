@@ -126,13 +126,38 @@ public sealed class ThemeLoaderTests
     }
 
     [AvaloniaFact]
-    public void ASuggestedSchemeThatIsntABuiltInOne_IsIgnoredWithALogLine()
+    public void ASuggestedSchemeThatIsntABuiltInOne_IsKept_AndOnlyMentionedAtInformation()
     {
-        var theme = Load(Theme(dark: """ "suggestedTerminalScheme": "No Such Scheme" """, light: """ "suggestedTerminalScheme": "dracula" """), _log)!;
+        // It may be installed, or be installed later (issue #674), so the loader doesn't drop it or warn.
+        var theme = Load(Theme(dark: """ "suggestedTerminalScheme": "Prism Dark" """, light: """ "suggestedTerminalScheme": "dracula" """), _log)!;
+
+        theme.Dark!.SuggestedTerminalScheme.Should().Be("Prism Dark");
+        theme.Light!.SuggestedTerminalScheme.Should().Be("dracula", "scheme names match without regard to case");
+        _log.Warnings.Should().BeEmpty();
+        _log.Entries.Should().ContainSingle().Which.Should().Match<(LogLevel Level, string Message)>(
+            e => e.Level == LogLevel.Information && e.Message.Contains("Prism Dark"));
+    }
+
+    [AvaloniaTheory]
+    [InlineData("\"\"")]
+    [InlineData("\"   \"")]
+    [InlineData("4")]
+    [InlineData("null")]
+    public void ASuggestedSchemeThatIsntAShortString_IsDroppedWithAWarning(string value)
+    {
+        var theme = Load(Theme(dark: $$""" "suggestedTerminalScheme": {{value}} """), _log)!;
 
         theme.Dark!.SuggestedTerminalScheme.Should().BeNull();
-        theme.Light!.SuggestedTerminalScheme.Should().Be("dracula", "scheme names match without regard to case");
-        _log.Warnings.Should().ContainSingle().Which.Should().Contain("No Such Scheme");
+        _log.Warnings.Should().ContainSingle().Which.Should().Contain("suggestedTerminalScheme");
+    }
+
+    [AvaloniaFact]
+    public void ASuggestedSchemeThatIsTooLong_IsDroppedWithAWarning()
+    {
+        var theme = Load(Theme(dark: $$""" "suggestedTerminalScheme": "{{new string('x', 500)}}" """), _log)!;
+
+        theme.Dark!.SuggestedTerminalScheme.Should().BeNull();
+        _log.Warnings.Should().ContainSingle();
     }
 
     [AvaloniaFact]

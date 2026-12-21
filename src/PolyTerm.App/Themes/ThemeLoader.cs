@@ -203,9 +203,10 @@ internal static class ThemeLoader
                         source, name);
                 else if (!PolyTerm.App.Surfaces.Terminal.TerminalColorScheme.Exists(scheme))
                 {
-                    logger.LogWarning("Theme {Source}: the {Variant} variant's suggestedTerminalScheme \"{Scheme}\" isn't a terminal colour scheme; ignored.",
+                    // Kept (issue #674): it may be installed, or be installed later, and themes are only read at startup
+                    // and on install, so whether it is isn't this loader's to say. Until then terminals use the default.
+                    logger.LogInformation("Theme {Source}: the {Variant} variant's suggestedTerminalScheme \"{Scheme}\" isn't a built-in terminal colour scheme; it is used once a scheme of that name is installed.",
                         source, name, scheme);
-                    scheme = null;
                 }
             }
             return new ThemeVariantDefinition(colors, iconColors, scheme);

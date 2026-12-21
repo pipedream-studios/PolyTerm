@@ -96,6 +96,10 @@
                              Foreground="{DynamicResource SystemControlForegroundBaseMediumBrush}" />
                   <TextBlock Text="{Binding Description}" FontSize="11" TextWrapping="Wrap"
                              IsVisible="{Binding Description, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
+                  <!-- A suggested terminal scheme that isn't installed (issue #674). -->
+                  <TextBlock Text="{Binding SchemeNotice}" FontSize="11" TextWrapping="Wrap"
+                             IsVisible="{Binding SchemeNotice, Converter={x:Static StringConverters.IsNotNullOrEmpty}}"
+                             Foreground="{DynamicResource SystemControlForegroundBaseMediumBrush}" />
                   <ItemsControl ItemsSource="{Binding Previews}" Margin="0,5,0,1"
                                 ItemTemplate="{StaticResource VariantPreviewTemplate}">
                     <ItemsControl.ItemsPanel>

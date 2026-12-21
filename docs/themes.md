@@ -158,7 +158,7 @@ in `src/PolyTerm.App/Assets/Themes/`. A theme is data only. No XAML is ever load
 | `variants` | Yes | `dark`, `light` or both |
 | `…colors` | No | Colours by name, laid over the base's own |
 | `…iconColors` | No | A colour for single icons, by [icon ID](icon-sets.md#ids) |
-| `…suggestedTerminalScheme` | No | The name of a built-in terminal scheme that suits the variant. New terminals use it when no scheme is chosen (View → Terminal Appearance set to Match theme, and none on the connection). A name that isn't a built-in scheme is ignored, with a log line |
+| `…suggestedTerminalScheme` | No | The name of a terminal scheme that suits the variant, built in or [installed](#terminal-schemes). New terminals use it when no scheme is chosen (View → Terminal Appearance set to Match theme, and none on the connection). A name that isn't a scheme is kept, and terminals use the default scheme until one of that name is installed. Manage Themes says so. Only a name that isn't a short string is ignored, with a log line |
 
 Colours are written `#RRGGBB` or `#AARRGGBB`. Unknown sections are ignored with a log line, so that
 later additions don't break older versions. Versions before `fonts` ignore it in the same way.
@@ -407,6 +407,23 @@ PolyTerm loads schemes from `terminal-schemes/<id>/` in its data folder when it 
 - **The ID** follows the installed-theme rules (1 to 64 of `a-z`, `0-9` and `-`, and not a name Windows keeps
   for devices), and must be its folder's name.
 - **`LICENSE.txt`** follows [the theme rules](#the-licence-file). The app doesn't need it to load the scheme.
+
+### Schemes that themes name
+
+A variant's [`suggestedTerminalScheme`](#format-v1) can name an installed scheme as well as a
+built-in one ([#674](https://github.com/pipedream-studios/PolyTerm/issues/674)).
+
+- **A name that isn't a scheme stays in the theme.** The loader only logs it (at Information level), because
+  whether the scheme is installed can change after the themes are read. Until it is installed, terminals that
+  take the theme's scheme (Match theme, or a connection with none of its own) use the default scheme.
+- **Installing the scheme later takes effect at once.** Open terminals that take the theme's scheme, or the
+  installed scheme chosen in Terminal Appearance or on a connection, switch to it without a restart. A
+  terminal's own zoom is kept.
+- **Switching theme or variant** works for installed schemes as for built-in ones: the name of the variant now
+  in use is looked up when a terminal is opened or its scheme is applied again.
+- **Manage Themes** says, under a theme in its Installed list, when a scheme it suggests isn't installed, such
+  as after Import from Zip…, because a zip holds only the theme. Each missing scheme is named once, whichever
+  variants suggest it.
 
 ### `scheme.json`, format v1
 

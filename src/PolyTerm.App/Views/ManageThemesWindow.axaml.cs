@@ -57,10 +57,12 @@ public sealed partial class ManageThemesWindow : Window
         ListThemes(this, EventArgs.Empty);
         themes.ThemesChanged += ListThemes;
         themes.Changed += MarkTheOneInUse;
+        App.TerminalSchemesChanged += ShowSchemeNotices;
         Closed += (_, _) =>
         {
             themes.ThemesChanged -= ListThemes;
             themes.Changed -= MarkTheOneInUse;
+            App.TerminalSchemesChanged -= ShowSchemeNotices;
             _closed.Cancel();
             ReleaseBrowsePictures();
         };
@@ -86,6 +88,12 @@ public sealed partial class ManageThemesWindow : Window
         MarkTheOneInUse(sender, e);
         ThemeList.ItemsSource = _rows;
         ThemeList.SelectedItem = _rows.Find(row => row.Id == selected);
+    }
+
+    /// <summary>A scheme was installed or removed (issue #674): the notices about missing schemes are read again.</summary>
+    private void ShowSchemeNotices(object? sender, EventArgs e)
+    {
+        foreach (var row in _rows) row.RefreshSchemeNotice();
     }
 
     private void MarkTheOneInUse(object? sender, EventArgs e)
@@ -442,8 +450,10 @@ public sealed partial class ManageThemesWindow : Window
 }
 
 /// <summary>A theme in the Manage Themes list.</summary>
+/// <param name="schemeExists">Whether a terminal scheme is installed or built in; <see cref="App.TerminalSchemes"/> looks it up if null.</param>
 internal sealed partial class ThemeRow(
-    ThemeDefinition theme, bool hasLicense = false, ThemeBase? baseColors = null, Func<string, bool>? isInstalled = null) : ObservableObject
+    ThemeDefinition theme, bool hasLicense = false, ThemeBase? baseColors = null, Func<string, bool>? isInstalled = null,
+    Func<string, bool>? schemeExists = null) : ObservableObject
 {
     /// <summary>The theme's icons and font on each variant's colours (issue #629); none for a row made without the base colours.</summary>
     public IReadOnlyList<VariantPreview> Previews { get; } =
@@ -479,14 +489,45 @@ internal sealed partial class ThemeRow(
 
     public string RemoveLabel => $"Remove {Name}";
 
+    /// <summary>
+    /// Says which of the theme's suggested terminal schemes aren't installed (issue #674), or null if all are, or it
+    /// suggests none. A zip holds only the theme, so this is what shows after Import from Zip….
+    /// </summary>
+    public string? SchemeNotice => SchemeNoticeOf(theme, schemeExists ?? (name => App.TerminalSchemes.Exists(name)));
+
+    /// <summary>Tells the list that schemes were installed or removed, so that <see cref="SchemeNotice"/> is read again.</summary>
+    public void RefreshSchemeNotice()
+    {
+        OnPropertyChanged(nameof(SchemeNotice));
+        OnPropertyChanged(nameof(AccessibleName));
+    }
+
+    /// <summary>The schemes the variants suggest that <paramref name="exists"/> says aren't there, each named once (Dark's first).</summary>
+    internal static string? SchemeNoticeOf(ThemeDefinition theme, Func<string, bool> exists)
+    {
+        var missing = new[] { theme.Dark?.SuggestedTerminalScheme, theme.Light?.SuggestedTerminalScheme }
+            .OfType<string>()
+            .Where(name => !exists(name))
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .Select(name => $"\"{name}\"")
+            .ToList();
+        return missing.Count switch
+        {
+            0 => null,
+            1 => $"Terminal scheme {missing[0]} isn't installed; terminals use the default until it is.",
+            _ => $"Terminal schemes {string.Join(" and ", missing)} aren't installed; terminals use the default until they are.",
+        };
+    }
+
     /// <summary>Screen-reader name for this row in the Installed themes list (issue #660).</summary>
     public string AccessibleName
     {
         get
         {
-            var parts = new List<string>(3) { Name };
+            var parts = new List<string>(4) { Name };
             if (!string.IsNullOrWhiteSpace(Details)) parts.Add(Details);
             if (InUse) parts.Add("In use");
+            if (SchemeNotice is { } notice) parts.Add(notice);
             return string.Join(", ", parts);
         }
     }
