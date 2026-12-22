@@ -30,6 +30,8 @@ public sealed class SshSession : IProtocolSession
     private SshTunnelManager? _tunnelManager;
     private readonly List<SshClient> _jumpClients = [];
     private readonly List<ForwardedPortLocal> _jumpForwards = [];
+    private readonly object _internalsLock = new();
+    private Task _inFlightDispose = Task.CompletedTask;
     private CancellationTokenSource? _reconnectCts;
     private Task? _reconnectTask;
     private int _shellEndHandled;
@@ -117,15 +119,15 @@ public sealed class SshSession : IProtocolSession
         catch (OperationCanceledException) when (ct.IsCancellationRequested)
         {
             _logger.LogInformation("SSH connect cancelled.");
-            SetState(SessionState.Closed);
             await DisposeConnectionInternalsAsync().ConfigureAwait(false);
+            SetState(SessionState.Closed);
             throw;
         }
         catch (Exception ex)
         {
             _logger.LogError(ex, "SSH connect failed.");
-            SetState(SessionState.Faulted);
             await DisposeConnectionInternalsAsync().ConfigureAwait(false);
+            SetState(SessionState.Faulted);
             var reported = DescribeConnectFailure(ex);
             ErrorOccurred?.Invoke(this, new SessionErrorEventArgs { Exception = reported, IsFatal = true });
             throw reported;
@@ -219,10 +221,13 @@ public sealed class SshSession : IProtocolSession
             var hopClient = await ConnectVerifiedAsync(hopConnInfo, hopHost, hopPort,
                 prepare: c =>
                 {
-                    _jumpClients.Add(c);
+                    lock (_internalsLock) { _jumpClients.Add(c); }
                     c.KeepAliveInterval = TimeSpan.FromSeconds(hopKeepAlive);
                 },
-                discard: c => _jumpClients.Remove(c),
+                discard: c =>
+                {
+                    lock (_internalsLock) { _jumpClients.Remove(c); }
+                },
                 accepted: null, ct).ConfigureAwait(false);
 
             var (nextRealHost, nextRealPort) = i + 1 < jumpChain.Count
@@ -232,7 +237,7 @@ public sealed class SshSession : IProtocolSession
             var forward = new ForwardedPortLocal("127.0.0.1", 0, nextRealHost, (uint)nextRealPort);
             hopClient.AddForwardedPort(forward);
             forward.Start();
-            _jumpForwards.Add(forward);
+            lock (_internalsLock) { _jumpForwards.Add(forward); }
             tunnelEndpoint = ("127.0.0.1", (int)forward.BoundPort);
 
             _logger.LogInformation("Connected jump hop {Host}:{Port}, forwarding to {NextHost}:{NextPort}",
@@ -264,7 +269,15 @@ public sealed class SshSession : IProtocolSession
                     c.KeepAliveInterval = TimeSpan.FromSeconds(keepAlive);
                     c.ErrorOccurred += OnClientError;
                 },
-                discard: c => c.ErrorOccurred -= OnClientError,
+                discard: c =>
+                {
+                    c.ErrorOccurred -= OnClientError;
+                    lock (_internalsLock)
+                    {
+                        if (ReferenceEquals(_client, c))
+                            _client = null;
+                    }
+                },
                 accepted => acceptedHostKey = accepted, ct).ConfigureAwait(false);
         }
         catch (SshAuthenticationException ex)
@@ -423,30 +436,101 @@ public sealed class SshSession : IProtocolSession
     }
 
     /// <summary>
-    /// Tears down the terminal, shell, tunnels, SFTP, jump chain, and primary client, then nulls the
-    /// corresponding fields so a subsequent <see cref="ConnectCoreAsync"/> call (from <see cref="ReconnectLoopAsync"/>)
-    /// starts from a clean slate. Does not touch <see cref="_state"/> or reconnect bookkeeping.
+    /// Atomically claims and clears the terminal, shell, tunnels, SFTP, jump chain, and primary client,
+    /// then tears them down so a subsequent <see cref="ConnectCoreAsync"/> call (from <see cref="ReconnectLoopAsync"/>)
+    /// starts from a clean slate. Concurrent callers (for example <see cref="BeginFaultAfterDrop"/>'s background
+    /// teardown racing with <see cref="DisposeAsync"/> or <see cref="DisconnectAsync"/>) await the in-flight
+    /// teardown rather than disposing the same SSH.NET clients on two threads at once (issue #669).
+    /// Does not touch <see cref="_state"/> or reconnect bookkeeping.
     /// </summary>
-    private async Task DisposeConnectionInternalsAsync()
+    private Task DisposeConnectionInternalsAsync()
     {
-        (_terminal as IDisposable)?.Dispose();
-        _shell?.Dispose();
-        _x11Forwarder?.Dispose();
-        if (_tunnelManager is not null)
-            await _tunnelManager.DisposeAsync().ConfigureAwait(false);
-        _sftp?.Dispose();
-        DisconnectJumpChain();
-        DisposeJumpChain();
-        _client?.Dispose();
+        ITerminalChannel? terminal;
+        ShellStream? shell;
+        X11Forwarder? x11Forwarder;
+        SshTunnelManager? tunnelManager;
+        SftpClient? sftp;
+        SshClient? client;
+        ForwardedPortLocal[] jumpForwards;
+        SshClient[] jumpClients;
+        Task previousDispose;
+        TaskCompletionSource mine;
 
-        _terminal = null;
-        _shell = null;
-        _x11Forwarder = null;
-        _sftp = null;
-        _transfer = null;
-        _fileTransferUnavailableReason = null;
-        _tunnelManager = null;
-        _client = null;
+        lock (_internalsLock)
+        {
+            previousDispose = _inFlightDispose;
+
+            terminal = _terminal;
+            shell = _shell;
+            x11Forwarder = _x11Forwarder;
+            tunnelManager = _tunnelManager;
+            sftp = _sftp;
+            client = _client;
+            jumpForwards = [.. _jumpForwards];
+            jumpClients = [.. _jumpClients];
+
+            _terminal = null;
+            _shell = null;
+            _x11Forwarder = null;
+            _tunnelManager = null;
+            _sftp = null;
+            _transfer = null;
+            _fileTransferUnavailableReason = null;
+            _client = null;
+            _jumpForwards.Clear();
+            _jumpClients.Clear();
+
+            var hasWork = terminal is not null || shell is not null || x11Forwarder is not null
+                || tunnelManager is not null || sftp is not null || client is not null
+                || jumpForwards.Length > 0 || jumpClients.Length > 0;
+
+            if (!hasWork)
+                return previousDispose;
+
+            mine = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            _inFlightDispose = mine.Task;
+        }
+
+        return RunDisposeAsync();
+
+        async Task RunDisposeAsync()
+        {
+            try
+            {
+                await previousDispose.ConfigureAwait(false);
+
+                SafeDispose(terminal as IDisposable, "terminal");
+                SafeDispose(shell, "shell");
+                SafeDispose(x11Forwarder, "X11 forwarder");
+                if (tunnelManager is not null)
+                {
+                    try { await tunnelManager.DisposeAsync().ConfigureAwait(false); }
+                    catch (Exception ex) { _logger.LogDebug(ex, "Error disposing SSH tunnel manager."); }
+                }
+
+                if (sftp is not null || client is not null || jumpForwards.Length > 0 || jumpClients.Length > 0)
+                {
+                    await Task.Run(() =>
+                    {
+                        SafeDispose(sftp, "SFTP client");
+                        SafeDispose(client, "client");
+                        DisconnectJumpChain(jumpForwards, jumpClients);
+                        DisposeJumpChain(jumpForwards, jumpClients);
+                    }).ConfigureAwait(false);
+                }
+            }
+            finally
+            {
+                mine.TrySetResult();
+            }
+        }
+    }
+
+    private void SafeDispose(IDisposable? resource, string name)
+    {
+        if (resource is null) return;
+        try { resource.Dispose(); }
+        catch (Exception ex) { _logger.LogDebug(ex, "Error disposing SSH {Resource}.", name); }
     }
 
     /// <summary>
@@ -466,7 +550,7 @@ public sealed class SshSession : IProtocolSession
 
         try
         {
-            await DisconnectCoreAsync(ct).ConfigureAwait(false);
+            await DisconnectCoreAsync().ConfigureAwait(false);
         }
         finally
         {
@@ -474,8 +558,14 @@ public sealed class SshSession : IProtocolSession
         }
     }
 
-    private async Task DisconnectCoreAsync(CancellationToken ct)
+    private async Task DisconnectCoreAsync()
     {
+        if (_state is SessionState.Closed or SessionState.Faulted)
+        {
+            await DisposeConnectionInternalsAsync().ConfigureAwait(false);
+            return;
+        }
+
         SetState(SessionState.Closing);
         if (_reconnectCts is not null)
         {
@@ -487,16 +577,7 @@ public sealed class SshSession : IProtocolSession
         }
         try
         {
-            (_terminal as IDisposable)?.Dispose();
-            _shell?.Dispose();
-            _x11Forwarder?.Dispose();
-            if (_tunnelManager is not null)
-                await _tunnelManager.DisposeAsync().ConfigureAwait(false);
-            if (_sftp?.IsConnected == true)
-                await Task.Run(() => _sftp.Disconnect(), ct).ConfigureAwait(false);
-            if (_client?.IsConnected == true)
-                await Task.Run(() => _client.Disconnect(), ct).ConfigureAwait(false);
-            DisconnectJumpChain();
+            await DisposeConnectionInternalsAsync().ConfigureAwait(false);
         }
         finally
         {
@@ -504,47 +585,39 @@ public sealed class SshSession : IProtocolSession
         }
     }
 
-    /// <summary>Disconnects if not already closed/faulted, then disposes all owned resources.</summary>
+    /// <summary>Disconnects if not already closed/faulted, then awaits and disposes all owned resources.</summary>
     public async ValueTask DisposeAsync()
     {
         if (_state is not (SessionState.Closed or SessionState.Faulted))
             await DisconnectAsync().ConfigureAwait(false);
 
-        if (_tunnelManager is not null)
-            await _tunnelManager.DisposeAsync().ConfigureAwait(false);
-        (_terminal as IDisposable)?.Dispose();
-        _x11Forwarder?.Dispose();
-        _sftp?.Dispose();
-        _client?.Dispose();
-        DisposeJumpChain();
+        await DisposeConnectionInternalsAsync().ConfigureAwait(false);
     }
 
-    private void DisconnectJumpChain()
+    private void DisconnectJumpChain(IReadOnlyList<ForwardedPortLocal> jumpForwards, IReadOnlyList<SshClient> jumpClients)
     {
-        for (var i = _jumpForwards.Count - 1; i >= 0; i--)
+        for (var i = jumpForwards.Count - 1; i >= 0; i--)
         {
-            try { _jumpForwards[i].Stop(); }
+            try { jumpForwards[i].Stop(); }
             catch (Exception ex) { _logger.LogWarning(ex, "Error stopping jump hop forward."); }
         }
-        for (var i = _jumpClients.Count - 1; i >= 0; i--)
+        for (var i = jumpClients.Count - 1; i >= 0; i--)
         {
             try
             {
-                if (_jumpClients[i].IsConnected)
-                    _jumpClients[i].Disconnect();
+                if (jumpClients[i].IsConnected)
+                    jumpClients[i].Disconnect();
             }
             catch (Exception ex) { _logger.LogWarning(ex, "Error disconnecting jump hop."); }
         }
     }
 
-    private void DisposeJumpChain()
+    private void DisposeJumpChain(IReadOnlyList<ForwardedPortLocal> jumpForwards, IReadOnlyList<SshClient> jumpClients)
     {
-        foreach (var forward in _jumpForwards)
-            forward.Dispose();
-        foreach (var client in _jumpClients)
-            client.Dispose();
-        _jumpForwards.Clear();
-        _jumpClients.Clear();
+        foreach (var forward in jumpForwards)
+            SafeDispose(forward, "jump forward");
+        foreach (var client in jumpClients)
+            SafeDispose(client, "jump client");
     }
 
     /// <summary>What <see cref="OnClientError"/> does with a connection error from SSH.NET.</summary>

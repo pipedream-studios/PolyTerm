@@ -393,6 +393,73 @@ public sealed class SshSessionTests
         reportedError!.Message.Should().Be("The connection was lost. Connect again to sign in.");
         events.ToArray().Should().ContainInOrder("error", "Faulted");
     }
+
+    /// <summary>
+    /// Issue #669: when a connection without a refresh delegate drops, <c>BeginFaultAfterDrop</c> starts
+    /// tearing down internals in the background right after moving to <see cref="SessionState.Faulted"/>.
+    /// Disposing (or disconnecting) the session immediately upon <c>Faulted</c> used to race with that
+    /// background teardown on the same <c>SftpClient</c> and throw <see cref="ObjectDisposedException"/>.
+    /// </summary>
+    [Fact]
+    public async Task DroppedConnection_ImmediateDisposeAndDisconnect_NeverThrowsObjectDisposed()
+    {
+        await using var server = await FakeSshServer.StartAsync(TestContext.Current.CancellationToken);
+        using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(60));
+        var logger = new RecordingLogger<SshSession>();
+
+        var settings = new Dictionary<string, JsonElement>
+        {
+            ["privateKeyPath"] = JsonSerializer.SerializeToElement(server.ClientPrivateKeyPath),
+        };
+        var profile = new ConnectionProfile
+        {
+            Name = "fake-ssh-drop-dispose", ProtocolId = "ssh", Host = "127.0.0.1", Port = server.Port,
+            Settings = settings,
+        };
+
+        for (var i = 0; i < 10; i++)
+        {
+            if (i > 0)
+                await server.RestartOnSamePortAsync(cts.Token);
+
+            var ctx = new SessionContext
+            {
+                SessionId               = Guid.NewGuid(),
+                Profile                 = profile,
+                HostKeyPolicy           = new AlwaysTrustHostKeyPolicy(),
+                RefreshCredentialsAsync = null,
+            };
+
+            await using var session = new SshSession(ctx, logger, NullBundledX11ServerProvider.Instance);
+            await session.ConnectAsync(cts.Token);
+            session.FileTransfer.Should().NotBeNull("this test exercises SFTP client teardown after a drop");
+
+            var faulted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            session.StateChanged += (_, e) =>
+            {
+                if (e.Current == SessionState.Faulted) faulted.TrySetResult();
+            };
+
+            await server.StopAsync();
+
+            var completed = await Task.WhenAny(faulted.Task, Task.Delay(TimeSpan.FromSeconds(15), cts.Token));
+            completed.Should().Be(faulted.Task, $"iteration {i}: a dropped session with no refresh delegate should fault promptly");
+
+            // Race DisposeAsync (and DisconnectAsync) directly against BeginFaultAfterDrop's background teardown.
+            await Task.WhenAll(
+                session.DisposeAsync().AsTask(),
+                session.DisconnectAsync(cts.Token),
+                session.DisposeAsync().AsTask());
+
+            session.State.Should().Be(SessionState.Faulted, "tearing down an already-faulted session should keep its Faulted state");
+        }
+
+        logger.Entries.Where(e =>
+                e.Message.Contains("Error disposing SSH", StringComparison.Ordinal) ||
+                e.Message.Contains("Error tearing down", StringComparison.Ordinal))
+            .Should().BeEmpty("teardown must be serialised rather than racing Dispose calls on the same SSH.NET client");
+        logger.Entries.Where(e => e.Level >= LogLevel.Error).Should().BeEmpty();
+    }
     /// <summary>
     /// Issue #264: a remote <c>exit</c> ends the shell, and the server then closes the connection.
     /// That is a normal end of session, so the session must reach <see cref="SessionState.Closed"/>
