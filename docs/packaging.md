@@ -33,3 +33,24 @@ that adds it.
 
 Setting the environment variable `POLYTERM_NO_UPDATE_CHECK=1` also turns off automatic checks and the question
 about them, for managed machines.
+
+## The Linux install record
+
+`install.sh` writes `install-record.txt` into the install folder, with the folders it used. An update can then
+run the new version's `install.sh` with the same ones. A plain extracted tarball has no record.
+
+```
+# Written by install.sh. PolyTerm uses it to update with the same folders.
+format=1
+system=0
+install-dir=/home/user/.local/opt/polyterm
+bin-dir=/home/user/.local/bin
+data-dir=/home/user/.local/share
+```
+
+- **Values are taken literally** up to the end of the line, with no quoting or escapes.
+- **`install-dir` is where it was installed.** If that isn't the folder the record is in, the folder was moved
+  or copied, and the record no longer applies.
+- `install.sh` adds the record to the installed `MANIFEST.txt`, so it doesn't count as an extra file.
+
+Packages shouldn't include it.

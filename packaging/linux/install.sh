@@ -157,6 +157,10 @@ ICONS_DIR="$DATA_DIR/icons/hicolor"
 DESKTOP_FILE="$APPS_DIR/polyterm.desktop"
 ICON_SIZES=(16x16 32x32 48x48 64x64 128x128 256x256)
 
+# Written into the install folder, so that an update can reuse the same folders (issue #693).
+# See docs/packaging.md.
+RECORD_NAME="install-record.txt"
+
 # A directory is considered a PolyTerm installation only when all three bundled binaries exist.
 is_polyterm_install_dir() {
   local dir="$1"
@@ -196,14 +200,40 @@ read_manifest() {
   fi
 }
 
-# Return 0 if every file and symlink inside $1 is listed in $1/MANIFEST.txt (or is MANIFEST.txt).
+# Record the folders used in $1/install-record.txt. It's also added to $1/MANIFEST.txt, so that an older
+# install.sh, which doesn't know about it, still accepts the folder and still removes it on uninstall.
+write_install_record() {
+  local dir="$1"
+  local manifest_file="$dir/MANIFEST.txt"
+  local tmp
+  tmp="$(mktemp "$dir/.install-record.XXXXXX")"
+  {
+    echo "# Written by install.sh. PolyTerm uses it to update with the same folders."
+    printf 'format=1\n'
+    printf 'system=%s\n' "$SYSTEM"
+    printf 'install-dir=%s\n' "$INSTALL_DIR"
+    printf 'bin-dir=%s\n' "$BIN_DIR"
+    printf 'data-dir=%s\n' "$DATA_DIR"
+  } > "$tmp"
+  chmod 644 "$tmp"
+  mv -fT "$tmp" "$dir/$RECORD_NAME"
+
+  if ! grep -Fxq "$RECORD_NAME" "$manifest_file"; then
+    # Don't join it to a last line that has no newline.
+    [[ -z "$(tail -c 1 "$manifest_file")" ]] || echo >> "$manifest_file"
+    printf '%s\n' "$RECORD_NAME" >> "$manifest_file"
+  fi
+}
+
+# Return 0 if every file and symlink inside $1 is listed in $1/MANIFEST.txt (or is MANIFEST.txt or the
+# install record, which a newer tarball's MANIFEST.txt doesn't list).
 dir_has_only_manifest_files() {
   local dir="$1"
   [[ -f "$dir/MANIFEST.txt" ]] || return 1
   local extra
   extra="$(
     LC_ALL=C comm -23 \
-      <(cd "$dir" && find . -mindepth 1 ! -path './MANIFEST.txt' \( -type f -o -type l \) -printf '%P\n' | LC_ALL=C sort -u) \
+      <(cd "$dir" && find . -mindepth 1 ! -path './MANIFEST.txt' ! -path "./$RECORD_NAME" \( -type f -o -type l \) -printf '%P\n' | LC_ALL=C sort -u) \
       <(sed '/^$/d; /^MANIFEST\.txt$/d' "$dir/MANIFEST.txt" | LC_ALL=C sort -u)
   )"
   [[ -z "$extra" ]]
@@ -225,7 +255,7 @@ remove_manifest_files() {
       parent="$(dirname "$parent")"
     done
   done
-  rm -f "$dir/MANIFEST.txt"
+  rm -f "$dir/MANIFEST.txt" "$dir/$RECORD_NAME"
 
   if [[ "${#seen_dirs[@]}" -gt 0 ]]; then
     local sub
@@ -301,6 +331,11 @@ if [[ "$SYSTEM" -eq 1 && "$EUID" -ne 0 && -z "$CUSTOM_INSTALL_DIR" && -z "$CUSTO
 fi
 
 check_safe_install_dir "$INSTALL_DIR"
+
+if [[ "$UNINSTALL" -eq 0 && "$INSTALL_DIR$BIN_DIR$DATA_DIR" == *$'\n'* ]]; then
+  echo "Error: folder names can't contain line breaks." >&2
+  exit 1
+fi
 
 if [[ "$UNINSTALL" -eq 1 ]]; then
   # Validate INSTALL_DIR up front before removing any symlinks or desktop files.
@@ -438,6 +473,7 @@ REAL_INSTALL_DIR="$(canonical_path "$INSTALL_DIR")"
 
 if [[ "$SCRIPT_DIR" == "$REAL_INSTALL_DIR" ]]; then
   echo "Files are already in $INSTALL_DIR; refreshing symlinks and desktop integration."
+  write_install_record "$INSTALL_DIR"
   if [[ "$SYSTEM" -eq 1 ]]; then
     chmod 755 "$INSTALL_DIR"
     chmod -R u+rwX,go+rX,go-w "$INSTALL_DIR"
@@ -447,7 +483,22 @@ if [[ "$SCRIPT_DIR" == "$REAL_INSTALL_DIR" ]]; then
   fi
 else
   STAGE_TMP="$(mktemp -d "$(dirname "$INSTALL_DIR")/.polyterm-install.XXXXXX")"
+  OLD_TMP=""
+  OLD_MOVED=0
+  # Runs on any failure or signal before the new version is in place. Puts the old version back if it was
+  # moved aside.
   cleanup_tmp() {
+    if [[ -n "$OLD_TMP" && -d "$OLD_TMP/polyterm" ]]; then
+      # With the old version safely aside, anything at INSTALL_DIR is an incomplete copy of the new one.
+      [[ "$OLD_MOVED" -eq 1 ]] && rm -rf "$INSTALL_DIR"
+      if [[ ! -e "$INSTALL_DIR" ]] && mv -T "$OLD_TMP/polyterm" "$INSTALL_DIR"; then
+        echo "The install failed. The previous version is back in $INSTALL_DIR." >&2
+      else
+        echo "The install failed, and the previous version couldn't be put back. It's in $OLD_TMP/polyterm." >&2
+      fi
+    fi
+    # Only ever removes an empty folder, so an old version that couldn't be put back stays.
+    [[ -z "$OLD_TMP" ]] || rmdir "$OLD_TMP" 2>/dev/null || true
     if [[ -n "${STAGE_TMP:-}" && -d "$STAGE_TMP" ]]; then
       rm -rf "$STAGE_TMP"
     fi
@@ -459,6 +510,7 @@ else
   # install directory (or exposes private files under --system).
   read_manifest "$SCRIPT_DIR" require_present
   (cd "$SCRIPT_DIR" && cp -a --parents -- "${MANIFEST_ENTRIES[@]}" "MANIFEST.txt" "$STAGE_TMP/")
+  write_install_record "$STAGE_TMP"
   # mktemp creates directories with mode 0700; make the installed directory traversable (and
   # root-owned, world-readable for --system installs so non-root users can launch but not modify it).
   chmod 755 "$STAGE_TMP"
@@ -468,10 +520,18 @@ else
       chown -R root:root "$STAGE_TMP"
     fi
   fi
-  rm -rf "$INSTALL_DIR"
-  mv "$STAGE_TMP" "$INSTALL_DIR"
+  # Move the old version aside instead of deleting it first, so a failure never leaves no PolyTerm.
+  if [[ -d "$INSTALL_DIR" ]]; then
+    OLD_TMP="$(mktemp -d "$(dirname "$INSTALL_DIR")/.polyterm-old.XXXXXX")"
+    mv -T "$INSTALL_DIR" "$OLD_TMP/polyterm"
+    OLD_MOVED=1
+  fi
+  mv -T "$STAGE_TMP" "$INSTALL_DIR"
   STAGE_TMP=""
   trap - EXIT
+  if [[ -n "$OLD_TMP" ]] && ! rm -rf "$OLD_TMP"; then
+    echo "Note: couldn't remove all of the previous version. You can delete $OLD_TMP." >&2
+  fi
 fi
 
 chmod +x \
