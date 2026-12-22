@@ -310,11 +310,12 @@ untrusted. It never throws.
 needs the .NET SDK but no display. From the repository root:
 
 ```bash
-dotnet run --project tools/ThemeCheck -- <a theme's folder, or a folder of theme folders>
+dotnet run --project tools/ThemeCheck -- [--schemes <a folder of scheme folders>] <a theme's folder, or a folder of theme folders>
 ```
 
-It exits with 0 if every theme is good, 1 if one isn't, and 2 if there was nothing to check. It is
-stricter than the app:
+It exits with 0 if every theme is good, 1 if one isn't, and 2 if there was nothing to check. With
+`--schemes` it checks the repository's `schemes/` folder as well ([below](#checking-a-terminal-scheme)), and
+a scheme that fails is named `schemes/<id>` in the output. It is stricter than the app:
 
 - Anything the app would refuse, drop or ignore is a problem, and so is an icon ID no built-in set has.
 - The [ID rules for installed themes](#installed-themes) apply.
@@ -334,12 +335,37 @@ stricter than the app:
   without a word. The check reads every part of the file and that its pixels unpack to the size it says.
 - **`theme.json`.** At most 32 KiB, and UTF-8 text without a byte order mark. Browse reads the themes
   repository's [index](#the-themes-repository-index), which holds each `theme.json` as text.
-- **Size.** The themes in a folder have to take no more than 20 MiB together, counting every file. PolyTerm 1.3.x
-  downloads the whole repository as one zip, refuses one over 32 MiB, and then its Browse stops working for
-  everyone, so there is room to spare. Later versions take one theme at a time and aren't held back by it.
+- **Size.** The themes in a folder, and the schemes if `--schemes` is given, have to take no more than 20 MiB
+  together, counting every file. PolyTerm 1.3.x downloads the whole repository as one zip, refuses one over
+  32 MiB, and then its Browse stops working for everyone, so there is room to spare. Later versions take one
+  theme at a time and aren't held back by it.
 - In a folder of themes, each name is used once, and a built-in theme's name isn't used.
+- **Suggested terminal schemes.** A variant's `suggestedTerminalScheme` has to be the name of a built-in terminal
+  scheme or of a scheme in the folder given to `--schemes`, spelt as it is there (the app ignores case, but the
+  name is what settings store). Without `--schemes` only built-in names pass. The check reads the name from
+  `theme.json` itself, so it doesn't depend on what the app does with a name it doesn't know.
 
 Without the SDK, importing a zip of the theme in **Manage Themes…** shows what the app makes of it.
+
+### Checking a terminal scheme
+
+The same tool checks `schemes/<id>/` for the themes repository
+([#675](https://github.com/pipedream-studios/PolyTerm/issues/675)), with
+[the loader for `scheme.json`](#broken-schemes-and-limits) and the same strictness as for themes: anything the
+loader refuses or logs is a problem, so is an unknown field.
+
+- **About the scheme.** `name` (that isn't just the ID), `author` and `license` are required, and `license` follows
+  the themes' [licence rule](#checking-a-theme).
+- **Files.** The folder holds `scheme.json` and `LICENSE.txt`, which follows the themes' rule for it (UTF-8
+  text, at most 64 KiB, no control or invisible characters, so no byte order mark). No other files, and no links.
+- **`scheme.json`.** At most 32 KiB, and UTF-8 text without a byte order mark, as `theme.json`.
+- **ID.** The ID is the folder's name and follows the [ID rules](#installed-schemes) (1 to 64 of `a-z`, `0-9` and `-`).
+- **Unique names.** Each name is used once, ignoring case, and is not a built-in scheme's.
+- **No theme's ID.** A scheme's zip is `<id>.zip`, as a theme's is, in the same release, so a scheme can't have a
+  theme's ID. Name them apart, such as a theme `prism` and schemes `prism-dark` and `prism-light`.
+- **Contrast.** The foreground on the background has to have a contrast ratio of at least **4.5:1**, the WCAG AA
+  figure for text, worked out as for a theme's colours. The 16 ANSI colours aren't held to it, since a faint
+  grey is often meant. Of the built-in schemes, which aren't checked, only Solarized Light (4.13:1) is below it.
 
 ### The themes repository's index
 
@@ -348,13 +374,16 @@ What the [themes repository](#adding-a-theme) publishes for Browse
 workflow runs `tools/ThemeCheck` with `--publish`, which writes the files and publishes them as a GitHub release:
 
 ```bash
-dotnet run --project tools/ThemeCheck -- --publish <empty output folder> --tag <release tag> <folder of theme folders>
+dotnet run --project tools/ThemeCheck -- [--schemes <folder of scheme folders>] --publish <empty output folder> --tag <release tag> <folder of theme folders>
 ```
 
-It checks the themes first, and writes nothing if one fails. What it writes:
+It checks the themes (and the schemes, if `--schemes` is given) first, and writes nothing if one fails. What it writes:
 
 - **`<id>.zip`** for each theme, with the theme's files at the top of the zip, which is what **Import from
   Zip…** reads. The same themes give the same zips.
+- **`<id>.zip`** for each terminal scheme too
+  ([#675](https://github.com/pipedream-studios/PolyTerm/issues/675)), holding `scheme.json` and `LICENSE.txt`,
+  made the same way. No scheme has a theme's ID, so no two zips are called the same.
 - **`index.json`**, which Browse downloads in place of the whole repository:
 
 | Field | Meaning |
@@ -366,6 +395,11 @@ It checks the themes first, and writes nothing if one fails. What it writes:
 | `themes[].ownIcons` | The theme has its own `icons.json`, so its icons need its zip. |
 | `themes[].zip` | The zip's `name` (`<id>.zip`), `size` and `sha256`. The download is refused if it doesn't match. |
 | `themes[].files` | Every file the theme installs, with `name`, `size` and `sha256` (lower-case hexadecimal). An installed theme that differs from these has an update. |
+| `schemes[]` | The terminal schemes, beside `themes`, and left out if there are none. The format number stays `1`: versions from before schemes read only the fields they know and ignore this list, and an index without it has no schemes. |
+| `schemes[].id` | The scheme's ID, which is its folder's name. No theme has the same ID. |
+| `schemes[].schemeJson` | The scheme's `scheme.json`, as it is. The list (name, author, licence, colours) is read from it. |
+| `schemes[].zip` | As for a theme: `<id>.zip`, `size` and `sha256`. |
+| `schemes[].files` | `scheme.json` and `LICENSE.txt`, as for a theme's files. |
 
 ## Adding a theme
 

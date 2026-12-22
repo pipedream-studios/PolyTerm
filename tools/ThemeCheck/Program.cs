@@ -12,35 +12,38 @@ using PolyTerm.App.Themes;
 using PolyTerm.ThemeCheck;
 
 const string Usage = """
-    Usage: ThemeCheck <a theme's folder, or a folder of theme folders>
-           ThemeCheck --publish <empty output folder> --tag <release tag> <a folder of theme folders>
+    Usage: ThemeCheck [--schemes <a folder of terminal scheme folders>] <a theme's folder, or a folder of theme folders>
+           ThemeCheck [--schemes <a folder of terminal scheme folders>] --publish <empty output folder> --tag <release tag> <a folder of theme folders>
     """;
 
-string? output = null, tag = null, themes = null;
+string? output = null, tag = null, themes = null, schemes = null;
 for (var i = 0; i < args.Length; i++)
 {
     switch (args[i])
     {
         case "--publish" when output is null && i + 1 < args.Length: output = args[++i]; break;
         case "--tag" when tag is null && i + 1 < args.Length: tag = args[++i]; break;
+        case "--schemes" when schemes is null && i + 1 < args.Length: schemes = args[++i]; break;
         case var other when themes is null && !other.StartsWith("--", StringComparison.Ordinal): themes = other; break;
         default: return Usage2();
     }
 }
-if (themes is null || !Directory.Exists(themes) || (output is null) != (tag is null)) return Usage2();
+if (themes is null || !Directory.Exists(themes) || (schemes is not null && !Directory.Exists(schemes)) || (output is null) != (tag is null))
+    return Usage2();
 
 AppBuilder.Configure<CheckApp>().UseHeadless(new AvaloniaHeadlessPlatformOptions()).SetupWithoutStarting();
 var baseColors = ThemeBase.FromApplication(Application.Current!);
 IReadOnlyList<(string Name, IReadOnlyList<string> Problems)> results;
 if (output is not null)
 {
-    var (index, published) = ThemePublisher.Publish(themes, output, tag!, baseColors);
+    var (index, published) = ThemePublisher.Publish(themes, output, tag!, baseColors, schemes);
     results = published;
-    if (index is not null) Console.WriteLine($"Wrote the index and {index.Themes.Count} zips to {Plain(output)}.");
+    if (index is not null)
+        Console.WriteLine($"Wrote the index and {index.Themes.Count} theme zips{(schemes is null ? "" : $" and {index.Schemes.Count} scheme zips")} to {Plain(output)}.");
 }
 else
 {
-    results = ThemeChecker.Check(themes, baseColors);
+    results = ThemeChecker.Check(themes, baseColors, schemes);
 }
 
 if (results.Count == 0)
