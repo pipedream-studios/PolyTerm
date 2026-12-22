@@ -29,7 +29,7 @@ public sealed class ActionRegistry
     private readonly List<BoundEntry> _bound = [];
     private readonly UiAction _sftp, _recordStart, _recordPause, _recordResume, _recordStop, _recordToggle,
         _broadcast, _tree, _ctrlAltDelete, _themeDark, _themeLight, _themeSystem,
-        _sftpCustomiseToolbar, _copyOnSelect, _keepEndedTabs, _vaultLogIn;
+        _sftpCustomiseToolbar, _copyOnSelect, _keepEndedTabs, _vaultLogIn, _automaticUpdateChecks;
     private readonly UiAction _sftpUp, _sftpRefresh, _sftpNewFolder, _sftpEdit, _sftpRename, _sftpPermissions,
         _sftpDelete, _sftpDownload, _sftpUpload;
     private SessionTabViewModel? _tab;
@@ -113,6 +113,13 @@ public sealed class ActionRegistry
             "🔌", handlers.ToggleKeepEndedTabs)
         {
             MenuHeader = "_Keep Ended Sessions Open", ShowToolTipInMenu = true, OfferedOnToolbar = false,
+        };
+        // Hidden until SetAutomaticUpdateChecks says this PolyTerm can check by itself.
+        _automaticUpdateChecks = new("action.help.automaticUpdateChecks", "Auto Updates",
+            "Ask GitHub for the latest release when PolyTerm starts, at most once a day.", "🔄",
+            handlers.ToggleAutomaticUpdateChecks)
+        {
+            MenuHeader = "Check for Updates Au_tomatically", ShowToolTipInMenu = true, IsVisible = false, OfferedOnToolbar = false,
         };
         // Hidden until SetVaultLogIn names a vault. The ID names Bitwarden, the first vault with a log-in: IDs are a
         // public contract and aren't renamed.
@@ -296,6 +303,11 @@ public sealed class ActionRegistry
             {
                 MenuHeader = "Open _Log Folder", ShowToolTipInMenu = true, OfferedOnToolbar = false,
             },
+            new("action.help.checkForUpdates", "Updates", "Check for Updates…", "⬇️", handlers.CheckForUpdates)
+            {
+                MenuHeader = "Check for _Updates…", PaletteTitle = "Check for Updates…", Category = "Help", OfferedOnToolbar = false,
+            },
+            _automaticUpdateChecks,
             new("action.help.about", "About", "About PolyTerm", "ℹ️", handlers.About)
             {
                 MenuHeader = "_About PolyTerm", OfferedOnToolbar = false,
@@ -451,6 +463,16 @@ public sealed class ActionRegistry
 
     /// <summary>Updates the checked state of the Keep Ended Sessions Open action to match the saved setting (issue #351).</summary>
     public void SetKeepEndedTabs(bool enabled) => _keepEndedTabs.IsChecked = enabled;
+
+    /// <summary>
+    /// Updates the checked state of the automatic update checks (issue #687), or hides the action: null when this
+    /// PolyTerm can't check by itself, such as one from a package manager.
+    /// </summary>
+    public void SetAutomaticUpdateChecks(bool? enabled)
+    {
+        _automaticUpdateChecks.IsVisible = enabled is not null;
+        _automaticUpdateChecks.IsChecked = enabled == true;
+    }
 
     /// <summary>
     /// Shows the login action for the vault this run uses, named after it, or hides it: null when that vault has no

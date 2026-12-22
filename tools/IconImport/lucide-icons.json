@@ -33,9 +33,12 @@
     "action.toolbar.customise": "sliders-horizontal",
     "action.sftp.customiseToolbar": "sliders-horizontal",
     "action.terminal.copyOnSelect": "clipboard-copy",
+    "action.session.keepEndedTabs": "plug",
     "action.vault.settings": "key",
     "action.vault.bitwardenLogin": "log-in",
     "action.help.logFolder": "folder-open",
+    "action.help.checkForUpdates": "cloud-download",
+    "action.help.automaticUpdateChecks": "refresh-cw",
     "action.help.about": "info",
     "action.app.exit": "log-out",
 

@@ -109,7 +109,8 @@ policies and rate limit, which have no on state and are too easy to click by acc
 theme choices, Close Tab (every tab has its own close button), the single Record button that turns into Pause and
 Resume (`action.recording.toggle`; the built-in Record, Pause and Resume already take each other's place), and the
 dialog/settings entries added for the menu bar (such as Detached Sessions, Command Palette, Terminal Appearance,
-Customise Toolbar, Copy on Select, Keep Ended Sessions Open, Vault Provider, Bitwarden Login, Open Log Folder and About). They stay available
+Customise Toolbar, Copy on Select, Keep Ended Sessions Open, Vault Provider, Bitwarden Login, Open Log Folder, Check for
+Updates, Check for Updates Automatically and About). They stay available
 by ID in `settings.json`, and the ones with a `PaletteTitle` stay in the command palette.
 
 ## Items

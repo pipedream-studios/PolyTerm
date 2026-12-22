@@ -57,7 +57,8 @@ public sealed class ActionRegistryTests : IDisposable
         _registry.Actions.Select(a => a.Id).Should().BeEquivalentTo(
         [
             "action.app.exit", "action.broadcast.toggle", "action.connection.connect", "action.connection.new",
-            "action.connection.quick", "action.folder.new", "action.help.about", "action.help.logFolder",
+            "action.connection.quick", "action.folder.new", "action.help.about", "action.help.automaticUpdateChecks",
+            "action.help.checkForUpdates", "action.help.logFolder",
             "action.import.mobaxterm", "action.import.mremoteng", "action.macros.manage", "action.macros.run",
             "action.mcp.policyAllow", "action.mcp.policyDeny",
             "action.mcp.policyPrompt", "action.mcp.rateLimit", "action.palette.open", "action.recording.pause",
@@ -130,6 +131,8 @@ public sealed class ActionRegistryTests : IDisposable
     [InlineData("action.vault.settings", "VaultSettings")]
     [InlineData("action.vault.bitwardenLogin", "VaultLogIn")]
     [InlineData("action.help.logFolder", "OpenLogFolder")]
+    [InlineData("action.help.checkForUpdates", "CheckForUpdates")]
+    [InlineData("action.help.automaticUpdateChecks", "ToggleAutomaticUpdateChecks")]
     [InlineData("action.help.about", "About")]
     [InlineData("action.app.exit", "Exit")]
     public void Command_RunsTheActionsHandler(string id, string handler)
@@ -334,7 +337,8 @@ public sealed class ActionRegistryTests : IDisposable
             ("MCP", "MCP Rate Limit…", null),
             ("View", "Toggle Connection Tree", null),
             ("Session", "Toggle Broadcast Mode", null),
-            ("Session", "Close Active Tab", null));
+            ("Session", "Close Active Tab", null),
+            ("Help", "Check for Updates…", null)); // Added since (issue #687).
     }
 
     [Fact]
@@ -407,6 +411,19 @@ public sealed class ActionRegistryTests : IDisposable
 
         _viewModel.ActiveTab = tab;
         customise.IsEnabled.Should().BeTrue();
+    }
+
+    [Fact]
+    public void AutomaticUpdateChecks_FollowTheirSetting_AndAreHiddenWhereTheyCannotBeMade()
+    {
+        var automatic = Action("action.help.automaticUpdateChecks");
+        automatic.IsVisible.Should().BeFalse("nothing has said yet that this PolyTerm can check by itself");
+        _registry.SetAutomaticUpdateChecks(true);
+        (automatic.IsVisible, automatic.IsChecked).Should().Be((true, true));
+        _registry.SetAutomaticUpdateChecks(false);
+        (automatic.IsVisible, automatic.IsChecked).Should().Be((true, false));
+        _registry.SetAutomaticUpdateChecks(null);
+        automatic.IsVisible.Should().BeFalse();
     }
 
     [Fact]

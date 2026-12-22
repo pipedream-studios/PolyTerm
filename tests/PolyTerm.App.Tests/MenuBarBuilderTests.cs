@@ -93,7 +93,7 @@ public sealed class MenuBarBuilderTests : IDisposable
             "C_opy on Select", "_Keep Ended Sessions Open", "_Vault Provider…", "Vault _Login…");
 
         Describe(TopMenu(menu, "_Help").Items).Should().Equal(
-            "Open _Log Folder", "---", "_About PolyTerm");
+            "Open _Log Folder", "---", "Check for _Updates…", "Check for Updates Au_tomatically", "---", "_About PolyTerm");
     }
 
     [AvaloniaFact]
@@ -309,8 +309,9 @@ public sealed class MenuBarBuilderTests : IDisposable
             .Should().Be(new KeyGesture(Key.P, KeyModifiers.Meta | KeyModifiers.Shift));
 
         var helpItems = native.Items.OfType<NativeMenuItem>().Single(i => i.Header == "Help").Menu!.Items;
-        helpItems.Should().ContainSingle().Which.Should().BeOfType<NativeMenuItem>()
-            .Which.Header.Should().Be("Open Log Folder");
+        helpItems.Where(i => i is not NativeMenuItemSeparator).OfType<NativeMenuItem>().Select(i => i.Header).Should().Equal(
+            "Open Log Folder", "Check for Updates…", "Check for Updates Automatically");
+        helpItems[^1].Should().NotBeOfType<NativeMenuItemSeparator>("trailing separator before excluded About is dropped");
     }
 
     [AvaloniaFact]

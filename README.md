@@ -182,6 +182,20 @@ signing in through xrdp on Ubuntu 24.04, where the sign-in wasn't set up to crea
 keyring. The keyring belongs to your desktop, not to PolyTerm, and you may be asked to unlock it
 again in later sessions. Don't leave its password blank: GNOME then stores the keyring unencrypted.
 
+## Updates
+
+The first time it starts, PolyTerm asks whether it may check for updates by itself. If you say yes, it asks
+GitHub for the latest release when it starts, at most once a day, and shows the highlights if there's a newer
+one. It doesn't download or install anything: **Open Download Page** opens the release in your browser, and
+**Skip This Version** stops it mentioning that one again.
+
+- **Help > Check for Updates** checks at any time, whatever you answered. It's in the command palette too.
+- **Help > Check for Updates Automatically** changes your answer.
+- **What's sent:** a request to `api.github.com` that says only that it's from PolyTerm. It has no version,
+  system details or identifier. GitHub sees your IP address, as any website does.
+- **Managed machines:** `POLYTERM_NO_UPDATE_CHECK=1` turns off automatic checks and the question. A PolyTerm
+  from a package manager never checks by itself (see [`docs/packaging.md`](docs/packaging.md)).
+
 ## Troubleshooting logs
 
 PolyTerm saves its log to a file, however it was started. **Help > Open Log Folder** opens the folder,
