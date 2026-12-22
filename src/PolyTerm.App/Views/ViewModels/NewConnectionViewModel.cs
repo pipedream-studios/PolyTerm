@@ -284,11 +284,23 @@ public sealed partial class NewConnectionViewModel : ViewModelBase
     /// Terminal colour scheme for this connection's tabs - "Inherit" uses the app-wide one (View → Terminal
     /// Appearance). Universal, same treatment as <see cref="SelectedMcpPolicy"/>; e.g. a red-tinted scheme for production.
     /// </summary>
-    [ObservableProperty] private string _selectedColorScheme = "Inherit";
+    [ObservableProperty] private string _selectedColorScheme = InheritColorSchemeNow();
 
-    /// <summary>"Inherit", the built-in schemes, then the installed ones (issue #673), and a saved scheme that isn't installed.</summary>
+    /// <summary>
+    /// "Inherit" with what it gives (issue #681), the built-in schemes, then the installed ones (issue #673), and a saved
+    /// scheme that isn't installed.
+    /// </summary>
     public IReadOnlyList<string> ColorSchemeOptions { get; private set; } =
-        ["Inherit", .. App.TerminalSchemes.All.Select(s => s.Name)];
+        [InheritColorSchemeNow(), .. App.TerminalSchemes.All.Select(s => s.Name)];
+
+    /// <summary>How "Inherit" is listed: with the app-wide scheme it gives now, such as <c>Inherit (Prism Dark)</c>.</summary>
+    public string InheritColorSchemeLabel => ColorSchemeOptions[0];
+
+    private static string InheritColorSchemeNow() =>
+        $"Inherit {Themes.SchemeInUse.Describe(App.Settings.TerminalColorScheme, App.Themes?.SuggestedTerminalScheme, App.TerminalSchemes)}";
+
+    /// <summary>Whether <paramref name="choice"/> is "Inherit", as listed or as plain text.</summary>
+    private bool IsInheritColorScheme(string choice) => choice == "Inherit" || choice == InheritColorSchemeLabel;
 
     /// <summary>
     /// The connection's saved scheme, if it isn't installed (issue #673): it is listed and saved again as it was,
@@ -584,7 +596,7 @@ public sealed partial class NewConnectionViewModel : ViewModelBase
             var scheme = GetSetting(existing.Settings, "colorScheme");
             if (string.IsNullOrWhiteSpace(scheme))
             {
-                _selectedColorScheme = "Inherit";
+                _selectedColorScheme = InheritColorSchemeLabel;
             }
             else if (App.TerminalSchemes.Get(scheme) is { } knownScheme)
             {
@@ -1045,7 +1057,7 @@ public sealed partial class NewConnectionViewModel : ViewModelBase
             settings["mcpPolicy"] = JsonSerializer.SerializeToElement(SelectedMcpPolicy);
         if (SelectedOnClose != "Ask")
             settings["onClose"] = JsonSerializer.SerializeToElement(SelectedOnClose);
-        if (SelectedColorScheme != "Inherit")
+        if (!IsInheritColorScheme(SelectedColorScheme))
             settings["colorScheme"] = JsonSerializer.SerializeToElement(
                 _missingColorScheme is not null && SelectedColorScheme == MissingColorSchemeLabel ? _missingColorScheme : SelectedColorScheme);
         if (SelectedTabColor != "None")

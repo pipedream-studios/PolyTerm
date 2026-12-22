@@ -83,7 +83,8 @@ public sealed class TerminalAppearanceWindowTests : IDisposable
         window.SelectedScheme.Should().Be(TerminalAppearanceWindow.MatchTheme);
         window.SchemeToSave.Should().BeNull();
         window.FindControl<ComboBox>("SchemeCombo")!.Items.Cast<string>()
-            .Should().Equal(new[] { TerminalAppearanceWindow.MatchTheme }.Concat(TerminalColorScheme.BuiltIn.Select(s => s.Name)));
+            .Should().Equal(new[] { window.MatchThemeLabel }.Concat(TerminalColorScheme.BuiltIn.Select(s => s.Name)));
+        window.MatchThemeLabel.Should().Be("Match theme (PolyTerm Dark)", "with no theme suggestion, the default is what Match theme gives");
     }
 
     [AvaloniaFact]
@@ -110,7 +111,7 @@ public sealed class TerminalAppearanceWindowTests : IDisposable
             var window = new TerminalAppearanceWindow();
 
             window.FindControl<ComboBox>("SchemeCombo")!.Items.Cast<string>().Should().Equal(
-                [TerminalAppearanceWindow.MatchTheme, .. TerminalColorScheme.BuiltIn.Select(s => s.Name), "Prism Dark"]);
+                [window.MatchThemeLabel, .. TerminalColorScheme.BuiltIn.Select(s => s.Name), "Prism Dark"]);
             window.SelectedScheme.Should().Be("Prism Dark");
         }
         finally

@@ -317,6 +317,52 @@ public sealed class ManageSchemesTests : IDisposable
     }
 
     [AvaloniaFact]
+    public void TheSchemeInUse_IsMarked_AndFollowsTheThemesVariant()
+    {
+        _schemes.Install(Package("prism-dark", "Prism Dark"));
+        _schemes.Install(Package("prism-light", "Prism Light", background: "#EFF1F5"));
+        App.TerminalSchemes = new TerminalSchemes(_schemes.Load());
+        App.Settings.TerminalColorScheme = null;
+        _manager.Add(ThemeTestHost.Load(Theme("prism", "Prism Dark", "Prism Light"), _logger)!);
+        _manager.Apply("prism", ThemeManager.Dark);
+        var window = Open();
+        window.ShowKind(schemes: true);
+
+        string InUse() => Installed(window).Single(r => r.InUse).Name;
+
+        InUse().Should().Be("Prism Dark");
+        Installed(window).Single(r => r.InUse).AccessibleName.Should().EndWith(", In use");
+
+        _manager.Apply("prism", ThemeManager.Light);
+        Dispatcher.UIThread.RunJobs();
+        InUse().Should().Be("Prism Light");
+
+        _manager.Apply(BuiltInThemes.DefaultId, ThemeManager.Dark);
+        Dispatcher.UIThread.RunJobs();
+        InUse().Should().Be(TerminalColorScheme.DefaultName, "the default theme suggests no scheme");
+        window.Close();
+    }
+
+    [AvaloniaFact]
+    public void TheAppWideChoice_WinsOverTheTheme_AndAMissingOneMarksTheDefault()
+    {
+        _schemes.Install(Package("prism-dark", "Prism Dark"));
+        App.TerminalSchemes = new TerminalSchemes(_schemes.Load());
+        _manager.Add(ThemeTestHost.Load(Theme("prism", "Prism Dark"), _logger)!);
+        _manager.Apply("prism", ThemeManager.Dark);
+
+        App.Settings.TerminalColorScheme = "Nord";
+        var window = Open();
+        Installed(window).Single(r => r.InUse).Name.Should().Be("Nord");
+        window.Close();
+
+        App.Settings.TerminalColorScheme = "Gone";
+        window = Open();
+        Installed(window).Single(r => r.InUse).Name.Should().Be(TerminalColorScheme.DefaultName);
+        window.Close();
+    }
+
+    [AvaloniaFact]
     public void RemovingAScheme_AsksFirst_AndKeepsTheSettingThatNamesIt()
     {
         _schemes.Install(Package("prism-dark", "Prism Dark"));

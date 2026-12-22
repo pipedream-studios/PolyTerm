@@ -72,11 +72,14 @@ public sealed partial class ManageThemesWindow : Window
         themes.ThemesChanged += ListThemes;
         themes.Changed += MarkTheOneInUse;
         App.TerminalSchemesChanged += ShowSchemeNotices;
+        // A scheme chosen in Terminal Appearance while this is open moves the In use mark (issue #681).
+        App.TerminalAppearanceChanged += OnTerminalAppearanceChanged;
         Closed += (_, _) =>
         {
             themes.ThemesChanged -= ListThemes;
             themes.Changed -= MarkTheOneInUse;
             App.TerminalSchemesChanged -= ShowSchemeNotices;
+            App.TerminalAppearanceChanged -= OnTerminalAppearanceChanged;
             _closed.Cancel();
             ReleaseBrowsePictures();
         };
@@ -129,7 +132,20 @@ public sealed partial class ManageThemesWindow : Window
             new SchemeRow(scheme, scheme.Id is { } id && _schemes?.HasLicense(id) == true))];
         SchemeList.ItemsSource = _schemeRows;
         SchemeList.SelectedItem = _schemeRows.Find(row => row.Name == selected);
+        MarkTheSchemeInUse();
     }
+
+    /// <summary>
+    /// Marks the scheme new terminals use (issue #681): the one chosen in Terminal Appearance, or for Match theme the one
+    /// the theme's variant in use suggests, or the default when that isn't installed.
+    /// </summary>
+    private void MarkTheSchemeInUse()
+    {
+        var used = SchemeInUse.ForNewTerminals(App.Settings.TerminalColorScheme, _themes?.SuggestedTerminalScheme, App.TerminalSchemes);
+        foreach (var row in _schemeRows) row.InUse = row.Scheme.Name == used.Name;
+    }
+
+    private void OnTerminalAppearanceChanged(object? sender, EventArgs e) => MarkTheSchemeInUse();
 
     /// <summary>Whether the lists show terminal schemes rather than themes (issue #676).</summary>
     internal bool ShowingSchemes => _showSchemes;
@@ -163,6 +179,8 @@ public sealed partial class ManageThemesWindow : Window
     {
         foreach (var row in _rows) row.InUse = row.Id == _themes!.Current.Id;
         MarkWhatIsInstalled();
+        // Another theme or variant may suggest another scheme.
+        MarkTheSchemeInUse();
     }
 
     private void Use_Click(object? sender, RoutedEventArgs e)

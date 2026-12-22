@@ -312,12 +312,39 @@ public sealed class TabAndConnectionAppearanceTests
             App.TerminalSchemes = new TerminalSchemes([TerminalSchemeTests.Scheme("Prism Dark")]);
             var (vm, _) = MakeEditor(Profile(("colorScheme", "prism dark")));
 
-            vm.ColorSchemeOptions.Should().Equal(["Inherit", .. TerminalColorScheme.BuiltIn.Select(s => s.Name), "Prism Dark"]);
+            vm.ColorSchemeOptions.Should().Equal([vm.InheritColorSchemeLabel, .. TerminalColorScheme.BuiltIn.Select(s => s.Name), "Prism Dark"]);
+            vm.InheritColorSchemeLabel.Should().StartWith("Inherit (");
             vm.SelectedColorScheme.Should().Be("Prism Dark");
         }
         finally
         {
             App.TerminalSchemes = original;
+        }
+    }
+
+    [AvaloniaFact]
+    public async Task Editor_InheritSaysWhatItGives_AndStillSavesNothing()
+    {
+        var original = App.Settings.TerminalColorScheme;
+        try
+        {
+            App.Settings.TerminalColorScheme = "Dracula";
+            var (vm, saved) = MakeEditor();
+
+            vm.InheritColorSchemeLabel.Should().Be("Inherit (Dracula)");
+            vm.SelectedColorScheme.Should().Be("Inherit (Dracula)");
+
+            vm.Name = "prod";
+            vm.Host = "prod.example.com";
+            await vm.SaveCommand.ExecuteAsync(null);
+            saved()!.Settings.Should().NotContainKey("colorScheme");
+
+            App.Settings.TerminalColorScheme = "Gone";
+            MakeEditor().Vm.InheritColorSchemeLabel.Should().Be("Inherit (Gone, not installed: default used)");
+        }
+        finally
+        {
+            App.Settings.TerminalColorScheme = original;
         }
     }
 
