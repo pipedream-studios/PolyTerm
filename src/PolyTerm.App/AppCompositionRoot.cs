@@ -5,6 +5,7 @@ using Microsoft.Extensions.Logging;
 using PolyTerm.App.McpBridge;
 using PolyTerm.App.McpBridge.Approval;
 using PolyTerm.App.Serial;
+using PolyTerm.App.Updates;
 using PolyTerm.App.Vault;
 using PolyTerm.App.ViewModels;
 using PolyTerm.Engine;
@@ -86,6 +87,16 @@ internal static class AppCompositionRoot
             () => DateTimeOffset.Now,
             action => Avalonia.Threading.Dispatcher.UIThread.Post(action),
             sp.GetRequiredService<ILogger<KeyringStatusMonitor>>()));
+
+        // Checking for a newer version (issue #685).
+        services.AddSingleton(sp => new UpdateChecker(
+            App.Settings, App.Settings.Save, ReleaseVersion.Running, LatestRelease.RunningPlatform,
+            UpdateChecker.CanCheckAutomatically(
+                developmentBuild: AppLogLevel.BuildDefault == LogLevel.Debug,
+                Environment.GetEnvironmentVariable("POLYTERM_DATA_DIR"),
+                Environment.GetEnvironmentVariable(UpdateChecker.NoCheckVariable)),
+            () => DateTimeOffset.UtcNow,
+            sp.GetRequiredService<ILogger<UpdateChecker>>()));
 
         // ViewModels
         services.AddTransient<MainViewModel>();
