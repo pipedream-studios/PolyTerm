@@ -32,6 +32,9 @@ public sealed class SshSession : IProtocolSession
     private readonly List<ForwardedPortLocal> _jumpForwards = [];
     private readonly object _internalsLock = new();
     private Task _inFlightDispose = Task.CompletedTask;
+    private CancellationTokenSource? _connectCts;
+    private Task? _connectTask;
+    private bool _disconnectRequested;
     private CancellationTokenSource? _reconnectCts;
     private Task? _reconnectTask;
     private int _shellEndHandled;
@@ -110,18 +113,54 @@ public sealed class SshSession : IProtocolSession
     /// </summary>
     public async Task ConnectAsync(CancellationToken ct = default)
     {
+        CancellationTokenSource connectCts;
+        var connectDone = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        lock (_internalsLock)
+        {
+            if (_disconnectRequested)
+                throw new OperationCanceledException(ct);
+
+            connectCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
+            _connectCts = connectCts;
+            _connectTask = connectDone.Task;
+        }
+
+        var connectCt = connectCts.Token;
         SetState(SessionState.Connecting);
         try
         {
-            await ConnectCoreAsync(_ctx.Credential, _ctx.JumpChain, ct).ConfigureAwait(false);
-            SetState(SessionState.Connected);
+            await ConnectCoreAsync(_ctx.Credential, _ctx.JumpChain, connectCt).ConfigureAwait(false);
+
+            SessionState previousState;
+            lock (_internalsLock)
+            {
+                if (_disconnectRequested || connectCt.IsCancellationRequested)
+                    throw new OperationCanceledException(connectCt);
+
+                _connectCts = null;
+                _connectTask = null;
+                previousState = _state;
+                _state = SessionState.Connected;
+            }
+
+            connectCts.Dispose();
+            connectDone.TrySetResult();
+            if (previousState != SessionState.Connected)
+                StateChanged?.Invoke(this, new SessionStateChangedEventArgs { Previous = previousState, Current = SessionState.Connected });
         }
-        catch (OperationCanceledException) when (ct.IsCancellationRequested)
+        catch (OperationCanceledException) when (connectCt.IsCancellationRequested)
         {
             _logger.LogInformation("SSH connect cancelled.");
             await DisposeConnectionInternalsAsync().ConfigureAwait(false);
             SetState(SessionState.Closed);
             throw;
+        }
+        catch (Exception ex) when (connectCt.IsCancellationRequested)
+        {
+            _logger.LogInformation(ex, "SSH connect cancelled.");
+            await DisposeConnectionInternalsAsync().ConfigureAwait(false);
+            SetState(SessionState.Closed);
+            throw new OperationCanceledException(connectCt);
         }
         catch (Exception ex)
         {
@@ -131,6 +170,18 @@ public sealed class SshSession : IProtocolSession
             var reported = DescribeConnectFailure(ex);
             ErrorOccurred?.Invoke(this, new SessionErrorEventArgs { Exception = reported, IsFatal = true });
             throw reported;
+        }
+        finally
+        {
+            lock (_internalsLock)
+            {
+                if (ReferenceEquals(_connectCts, connectCts))
+                    _connectCts = null;
+                if (ReferenceEquals(_connectTask, connectDone.Task))
+                    _connectTask = null;
+            }
+            connectCts.Dispose();
+            connectDone.TrySetResult();
         }
     }
 
@@ -288,6 +339,8 @@ public sealed class SshSession : IProtocolSession
                 SupportsDomain = false,
             };
         }
+
+        ct.ThrowIfCancellationRequested();
 
         var termCols = 80u; var termRows = 24u;
         if (GetBoolSetting(profile.Settings, "x11Forwarding"))
@@ -560,6 +613,23 @@ public sealed class SshSession : IProtocolSession
 
     private async Task DisconnectCoreAsync()
     {
+        CancellationTokenSource? connectCts;
+        Task? connectTask;
+        lock (_internalsLock)
+        {
+            _disconnectRequested = true;
+            connectCts = _connectCts;
+            connectTask = _connectTask;
+        }
+
+        if (connectCts is not null)
+        {
+            try { connectCts.Cancel(); }
+            catch (ObjectDisposedException) { }
+        }
+        if (connectTask is not null)
+            await connectTask.ConfigureAwait(false);
+
         if (_state is SessionState.Closed or SessionState.Faulted)
         {
             await DisposeConnectionInternalsAsync().ConfigureAwait(false);
@@ -735,8 +805,12 @@ public sealed class SshSession : IProtocolSession
 
     private void SetState(SessionState next)
     {
-        var prev = _state;
-        _state = next;
+        SessionState prev;
+        lock (_internalsLock)
+        {
+            prev = _state;
+            _state = next;
+        }
         if (prev != next)
             StateChanged?.Invoke(this, new SessionStateChangedEventArgs { Previous = prev, Current = next });
     }
@@ -781,18 +855,22 @@ public sealed class SshSession : IProtocolSession
             try
             {
                 var keyInfo = SshHostKeys.Describe(e, realHost, realPort);
-                var decision = _ctx.HostKeyPolicy.EvaluateAsync(keyInfo, ct).GetAwaiter().GetResult();
-                e.CanTrust = decision == HostKeyDecision.Trust;
+                var decision = _ctx.HostKeyPolicy.EvaluateAsync(keyInfo, ct).WaitAsync(ct).GetAwaiter().GetResult();
+                e.CanTrust = !ct.IsCancellationRequested && decision == HostKeyDecision.Trust;
                 if (e.CanTrust)
                 {
                     trustedKey = e.HostKey;
                     accepted?.Invoke(e.HostKey);
                 }
-                else
+                else if (!ct.IsCancellationRequested)
                 {
                     _logger.LogWarning("Host key rejected for {Host}:{Port} — key changed or policy rejected.", realHost, realPort);
                     _rejectedHostKeys[client] = $"{realHost}:{realPort}";
                 }
+            }
+            catch (OperationCanceledException) when (ct.IsCancellationRequested)
+            {
+                e.CanTrust = false;
             }
             finally
             {

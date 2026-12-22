@@ -26,6 +26,113 @@ public sealed class SshSessionTests
             Task.FromResult(HostKeyDecision.Trust);
     }
 
+    /// <summary>
+    /// Trusts calls before <paramref name="blockOnCall"/>, then blocks on <see cref="Release"/> without
+    /// observing the cancellation token so tests can verify <see cref="SshSession.DisconnectAsync"/> cancels
+    /// an in-flight connect even if the policy is still waiting.
+    /// </summary>
+    private sealed class BlockingHostKeyPolicy(int blockOnCall = 1) : IHostKeyPolicy
+    {
+        private int _calls;
+        public TaskCompletionSource Entered { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        public TaskCompletionSource<HostKeyDecision> Release { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        public Task<HostKeyDecision> EvaluateAsync(HostKeyInfo key, CancellationToken ct = default)
+        {
+            if (Interlocked.Increment(ref _calls) < blockOnCall)
+                return Task.FromResult(HostKeyDecision.Trust);
+
+            Entered.TrySetResult();
+            return Release.Task;
+        }
+    }
+
+    /// <summary>
+    /// Minimal loopback TCP proxy that counts client connections currently open to a <see cref="FakeSshServer"/>,
+    /// so tests can verify a cancelled or disposed <see cref="SshSession"/> actually closed its sockets.
+    /// </summary>
+    private sealed class CountingTcpProxy : IDisposable
+    {
+        private readonly TcpListener _listener = new(IPAddress.Loopback, 0);
+        private readonly System.Collections.Concurrent.ConcurrentBag<TcpClient> _sockets = [];
+        private int _openConnections;
+
+        public CountingTcpProxy(int targetPort)
+        {
+            _listener.Start();
+            _ = AcceptLoopAsync(targetPort);
+        }
+
+        public int Port => ((IPEndPoint)_listener.LocalEndpoint).Port;
+        public int OpenConnections => Volatile.Read(ref _openConnections);
+
+        public async Task<bool> WaitForAllClosedAsync(TimeSpan timeout, CancellationToken ct)
+        {
+            var deadline = DateTime.UtcNow + timeout;
+            while (OpenConnections > 0 && DateTime.UtcNow < deadline)
+                await Task.Delay(50, ct).ConfigureAwait(false);
+            return OpenConnections == 0;
+        }
+
+        private async Task AcceptLoopAsync(int targetPort)
+        {
+            try
+            {
+                while (true)
+                {
+                    var client = await _listener.AcceptTcpClientAsync().ConfigureAwait(false);
+                    _sockets.Add(client);
+                    _ = HandleClientAsync(client, targetPort);
+                }
+            }
+            catch (Exception ex) when (ex is SocketException or ObjectDisposedException)
+            {
+                // Proxy disposed.
+            }
+        }
+
+        private async Task HandleClientAsync(TcpClient client, int targetPort)
+        {
+            Interlocked.Increment(ref _openConnections);
+            TcpClient? server = null;
+            try
+            {
+                server = new TcpClient();
+                _sockets.Add(server);
+                await server.ConnectAsync(IPAddress.Loopback, targetPort).ConfigureAwait(false);
+
+                var c2s = PumpAsync(client, server);
+                var s2c = PumpAsync(server, client);
+                await Task.WhenAny(c2s, s2c).ConfigureAwait(false);
+                client.Close();
+                server.Close();
+                await Task.WhenAll(c2s, s2c).ConfigureAwait(false);
+            }
+            catch (Exception ex) when (ex is IOException or SocketException or ObjectDisposedException or InvalidOperationException)
+            {
+            }
+            finally
+            {
+                client.Dispose();
+                server?.Dispose();
+                Interlocked.Decrement(ref _openConnections);
+            }
+        }
+
+        private static async Task PumpAsync(TcpClient from, TcpClient to)
+        {
+            try { await from.GetStream().CopyToAsync(to.GetStream()).ConfigureAwait(false); }
+            catch (Exception ex) when (ex is IOException or SocketException or ObjectDisposedException or InvalidOperationException) { }
+        }
+
+        public void Dispose()
+        {
+            _listener.Stop();
+            foreach (var socket in _sockets)
+                socket.Dispose();
+        }
+    }
+
     /// <summary>Records every log entry's level and message, so tests can check what was (not) logged at Error.</summary>
     private sealed class RecordingLogger<T> : ILogger<T>
     {
@@ -460,6 +567,113 @@ public sealed class SshSessionTests
             .Should().BeEmpty("teardown must be serialised rather than racing Dispose calls on the same SSH.NET client");
         logger.Entries.Where(e => e.Level >= LogLevel.Error).Should().BeEmpty();
     }
+
+    /// <summary>
+    /// Calling <see cref="SshSession.DisconnectAsync"/> while <see cref="SshSession.ConnectAsync"/> is waiting
+    /// on the host key policy must cancel the connect and wait for it to unwind before disposing, rather than
+    /// disposing the client mid-handshake and letting SSH.NET finish connecting into a leaked live session.
+    /// </summary>
+    [Fact]
+    public async Task DisconnectDuringConnect_WhileHostKeyPolicyIsWaiting_CancelsConnectAndClosesConnection()
+    {
+        await using var server = await FakeSshServer.StartAsync(TestContext.Current.CancellationToken);
+        using var proxy = new CountingTcpProxy(server.Port);
+        using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+
+        var policy = new BlockingHostKeyPolicy();
+        var profile = new ConnectionProfile
+        {
+            Name = "fake-ssh-disconnect-mid-connect", ProtocolId = "ssh", Host = "127.0.0.1", Port = proxy.Port,
+            Settings = new Dictionary<string, JsonElement>
+            {
+                ["privateKeyPath"] = JsonSerializer.SerializeToElement(server.ClientPrivateKeyPath),
+            },
+        };
+        var ctx = new SessionContext
+        {
+            SessionId     = Guid.NewGuid(),
+            Profile       = profile,
+            HostKeyPolicy = policy,
+        };
+
+        await using var session = new SshSession(ctx, NullLogger<SshSession>.Instance, NullBundledX11ServerProvider.Instance);
+        var connectTask = session.ConnectAsync(cts.Token);
+
+        await policy.Entered.Task.WaitAsync(TimeSpan.FromSeconds(10), cts.Token);
+        proxy.OpenConnections.Should().BeGreaterThan(0, "the handshake socket should be open while waiting on the host key policy");
+
+        await session.DisconnectAsync(cts.Token);
+        policy.Release.TrySetResult(HostKeyDecision.Trust);
+
+        await FluentActions.Awaiting(() => connectTask.WaitAsync(TimeSpan.FromSeconds(10), cts.Token))
+            .Should().ThrowAsync<OperationCanceledException>();
+        session.State.Should().Be(SessionState.Closed);
+
+        await session.DisposeAsync();
+        (await proxy.WaitForAllClosedAsync(TimeSpan.FromSeconds(5), cts.Token)).Should().BeTrue(
+            "cancelling connect via DisconnectAsync must not leave a live SSH connection behind");
+    }
+
+    /// <summary>
+    /// Same mid-connect <see cref="SshSession.DisconnectAsync"/> race with a jump host: the bastion hop is already
+    /// connected and forwarding when the target hop waits on the host key policy; disconnecting must cancel the
+    /// connect and close both the target and bastion connections.
+    /// </summary>
+    [Fact]
+    public async Task DisconnectDuringConnect_WithJumpHost_WhileTargetHostKeyPolicyIsWaiting_ClosesAllConnections()
+    {
+        await using var bastion = await FakeSshServer.StartAsync(TestContext.Current.CancellationToken);
+        await using var target = await FakeSshServer.StartAsync(TestContext.Current.CancellationToken);
+        using var bastionProxy = new CountingTcpProxy(bastion.Port);
+        using var targetProxy = new CountingTcpProxy(target.Port);
+        using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+
+        var policy = new BlockingHostKeyPolicy(blockOnCall: 2);
+        var bastionProfile = new ConnectionProfile
+        {
+            Name = "bastion", ProtocolId = "ssh", Host = "127.0.0.1", Port = bastionProxy.Port,
+            Settings = new Dictionary<string, JsonElement>
+            {
+                ["privateKeyPath"] = JsonSerializer.SerializeToElement(bastion.ClientPrivateKeyPath),
+            },
+        };
+        var targetProfile = new ConnectionProfile
+        {
+            Name = "target", ProtocolId = "ssh", Host = "127.0.0.1", Port = targetProxy.Port,
+            Settings = new Dictionary<string, JsonElement>
+            {
+                ["privateKeyPath"] = JsonSerializer.SerializeToElement(target.ClientPrivateKeyPath),
+            },
+        };
+        var ctx = new SessionContext
+        {
+            SessionId     = Guid.NewGuid(),
+            Profile       = targetProfile,
+            HostKeyPolicy = policy,
+            JumpChain     = [new JumpHopContext { Profile = bastionProfile, Credential = null }],
+        };
+
+        await using var session = new SshSession(ctx, NullLogger<SshSession>.Instance, NullBundledX11ServerProvider.Instance);
+        var connectTask = session.ConnectAsync(cts.Token);
+
+        await policy.Entered.Task.WaitAsync(TimeSpan.FromSeconds(10), cts.Token);
+        bastionProxy.OpenConnections.Should().BeGreaterThan(0);
+        targetProxy.OpenConnections.Should().BeGreaterThan(0);
+
+        await session.DisconnectAsync(cts.Token);
+        policy.Release.TrySetResult(HostKeyDecision.Trust);
+
+        await FluentActions.Awaiting(() => connectTask.WaitAsync(TimeSpan.FromSeconds(10), cts.Token))
+            .Should().ThrowAsync<OperationCanceledException>();
+        session.State.Should().Be(SessionState.Closed);
+
+        await session.DisposeAsync();
+        (await targetProxy.WaitForAllClosedAsync(TimeSpan.FromSeconds(5), cts.Token)).Should().BeTrue(
+            "the target connection must be closed");
+        (await bastionProxy.WaitForAllClosedAsync(TimeSpan.FromSeconds(5), cts.Token)).Should().BeTrue(
+            "the bastion connection must be closed");
+    }
+
     /// <summary>
     /// Issue #264: a remote <c>exit</c> ends the shell, and the server then closes the connection.
     /// That is a normal end of session, so the session must reach <see cref="SessionState.Closed"/>
