@@ -31,6 +31,45 @@
         <views:ThemeSampleView DataContext="{Binding Sample}" />
       </StackPanel>
     </DataTemplate>
+
+    <!-- A terminal scheme, in the Installed and Browse lists (issue #676): a strip of its background, foreground and
+         16 colours, then a line drawn in it. -->
+    <DataTemplate x:Key="SchemeLookTemplate" x:DataType="views:SchemeRowBase">
+      <StackPanel Spacing="3" Margin="0,5,0,1">
+        <Border HorizontalAlignment="Left" BorderThickness="1" CornerRadius="3" ClipToBounds="True"
+                AutomationProperties.Name="{Binding StripLabel}" ToolTip.Tip="Background, foreground and the 16 colours"
+                BorderBrush="{DynamicResource SystemControlForegroundBaseMediumBrush}">
+          <ItemsControl ItemsSource="{Binding Strip}">
+            <ItemsControl.ItemsPanel>
+              <ItemsPanelTemplate>
+                <StackPanel Orientation="Horizontal" />
+              </ItemsPanelTemplate>
+            </ItemsControl.ItemsPanel>
+            <ItemsControl.ItemTemplate>
+              <DataTemplate x:DataType="IBrush">
+                <Border Width="14" Height="14" Background="{Binding}" />
+              </DataTemplate>
+            </ItemsControl.ItemTemplate>
+          </ItemsControl>
+        </Border>
+        <Border HorizontalAlignment="Left" CornerRadius="3" Padding="6,3" Background="{Binding SampleBackground}"
+                AutomationProperties.Name="{Binding SampleLabel}">
+          <ItemsControl ItemsSource="{Binding Sample}">
+            <ItemsControl.ItemsPanel>
+              <ItemsPanelTemplate>
+                <StackPanel Orientation="Horizontal" />
+              </ItemsPanelTemplate>
+            </ItemsControl.ItemsPanel>
+            <ItemsControl.ItemTemplate>
+              <DataTemplate x:DataType="views:SampleRun">
+                <TextBlock Text="{Binding Text}" Foreground="{Binding Brush}" FontSize="12"
+                           FontFamily="{DynamicResource TerminalFontFamily}" />
+              </DataTemplate>
+            </ItemsControl.ItemTemplate>
+          </ItemsControl>
+        </Border>
+      </StackPanel>
+    </DataTemplate>
   </Window.Resources>
 
   <Window.Styles>
@@ -81,6 +120,42 @@
     <TabControl x:Name="Tabs" Padding="0,8,0,0" SelectionChanged="Tabs_SelectionChanged">
 
       <TabItem Header="Installed">
+        <DockPanel>
+        <!-- Themes or terminal schemes (issue #676). One choice for both tabs: switching here switches Browse too. -->
+        <StackPanel DockPanel.Dock="Top" Orientation="Horizontal" Spacing="12" Margin="0,0,0,8">
+          <RadioButton x:Name="InstalledThemesSwitch" GroupName="InstalledKind" Content="Themes" IsChecked="True"
+                       IsCheckedChanged="Kind_Changed" AutomationProperties.Name="Show installed themes" />
+          <RadioButton x:Name="InstalledSchemesSwitch" GroupName="InstalledKind" Content="Terminal schemes"
+                       IsCheckedChanged="Kind_Changed" AutomationProperties.Name="Show terminal schemes" />
+        </StackPanel>
+        <Panel>
+        <ListBox x:Name="SchemeList" IsVisible="False">
+          <ListBox.Styles>
+            <Style Selector="ListBoxItem" x:DataType="views:SchemeRow">
+              <Setter Property="AutomationProperties.Name" Value="{Binding AccessibleName}" />
+            </Style>
+          </ListBox.Styles>
+          <ListBox.ItemTemplate>
+            <DataTemplate x:DataType="views:SchemeRow">
+              <Grid ColumnDefinitions="*,Auto,Auto" Margin="0,2">
+                <StackPanel Grid.Column="0" VerticalAlignment="Center" Margin="0,0,8,0">
+                  <TextBlock Text="{Binding Name}" FontWeight="Bold" TextTrimming="CharacterEllipsis" />
+                  <TextBlock Text="{Binding Details}" FontSize="11" TextTrimming="CharacterEllipsis"
+                             Foreground="{DynamicResource SystemControlForegroundBaseMediumBrush}" />
+                  <TextBlock Text="{Binding Description}" FontSize="11" TextWrapping="Wrap"
+                             IsVisible="{Binding Description, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
+                  <ContentControl Content="{Binding}" ContentTemplate="{StaticResource SchemeLookTemplate}" />
+                </StackPanel>
+                <Button Grid.Column="1" Content="Licence" Padding="6,3" Margin="0,0,4,0" VerticalAlignment="Center"
+                        Click="SchemeLicense_Click" IsVisible="{Binding HasLicense}"
+                        AutomationProperties.Name="{Binding LicenseLabel}" />
+                <Button Grid.Column="2" Content="Remove…" Padding="6,3" VerticalAlignment="Center"
+                        Click="RemoveScheme_Click" IsVisible="{Binding CanRemove}"
+                        AutomationProperties.Name="{Binding RemoveLabel}" />
+              </Grid>
+            </DataTemplate>
+          </ListBox.ItemTemplate>
+        </ListBox>
         <ListBox x:Name="ThemeList">
           <ListBox.Styles>
             <Style Selector="ListBoxItem" x:DataType="views:ThemeRow">
@@ -124,11 +199,19 @@
             </DataTemplate>
           </ListBox.ItemTemplate>
         </ListBox>
+        </Panel>
+        </DockPanel>
       </TabItem>
 
       <!-- The themes repository (issue #564). Nothing is downloaded until this tab is opened. -->
       <TabItem x:Name="BrowseTab" Header="Browse">
         <DockPanel>
+          <StackPanel DockPanel.Dock="Top" Orientation="Horizontal" Spacing="12" Margin="0,0,0,8">
+            <RadioButton x:Name="BrowseThemesSwitch" GroupName="BrowseKind" Content="Themes" IsChecked="True"
+                         IsCheckedChanged="Kind_Changed" AutomationProperties.Name="Browse themes" />
+            <RadioButton x:Name="BrowseSchemesSwitch" GroupName="BrowseKind" Content="Terminal schemes"
+                         IsCheckedChanged="Kind_Changed" AutomationProperties.Name="Browse terminal schemes" />
+          </StackPanel>
           <TextBlock x:Name="LeftOutText" DockPanel.Dock="Bottom" IsVisible="False" FontSize="11" TextWrapping="Wrap" Margin="0,8,0,0"
                      Foreground="{DynamicResource SystemControlForegroundBaseMediumBrush}" />
           <Panel>
@@ -156,6 +239,10 @@
                                  Foreground="{DynamicResource SystemControlForegroundBaseMediumBrush}" />
                       <TextBlock Text="{Binding Description}" FontSize="11" TextWrapping="Wrap"
                                  IsVisible="{Binding Description, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
+                      <!-- The terminal schemes that installing it also installs (issue #676). -->
+                      <TextBlock Text="{Binding Brings}" FontSize="11" TextWrapping="Wrap"
+                                 IsVisible="{Binding Brings, Converter={x:Static StringConverters.IsNotNullOrEmpty}}"
+                                 Foreground="{DynamicResource SystemControlForegroundBaseMediumBrush}" />
                       <ItemsControl ItemsSource="{Binding Previews}" Margin="0,5,0,1"
                                     ItemTemplate="{StaticResource VariantPreviewTemplate}">
                         <ItemsControl.ItemsPanel>
@@ -178,6 +265,39 @@
                       <Button Content="Use" Padding="6,3" Click="Use_Click" IsVisible="{Binding CanUse}"
                               AutomationProperties.Name="{Binding UseLabel}" />
                       <TextBlock Text="In use" FontSize="12" Margin="6,3" VerticalAlignment="Center" IsVisible="{Binding InUse}" />
+                    </Panel>
+                  </Grid>
+                </DataTemplate>
+              </ListBox.ItemTemplate>
+            </ListBox>
+            <ListBox x:Name="BrowseSchemeList" IsVisible="False">
+              <ListBox.Styles>
+                <Style Selector="ListBoxItem" x:DataType="views:BrowseSchemeRow">
+                  <Setter Property="AutomationProperties.Name" Value="{Binding AccessibleName}" />
+                </Style>
+              </ListBox.Styles>
+              <ListBox.ItemTemplate>
+                <DataTemplate x:DataType="views:BrowseSchemeRow">
+                  <Grid ColumnDefinitions="*,Auto,Auto,Auto" Margin="0,2">
+                    <StackPanel Grid.Column="0" VerticalAlignment="Center" Margin="0,0,8,0">
+                      <TextBlock Text="{Binding Name}" FontWeight="Bold" TextTrimming="CharacterEllipsis" />
+                      <TextBlock Text="{Binding Details}" FontSize="11" TextTrimming="CharacterEllipsis"
+                                 Foreground="{DynamicResource SystemControlForegroundBaseMediumBrush}" />
+                      <TextBlock Text="{Binding Description}" FontSize="11" TextWrapping="Wrap"
+                                 IsVisible="{Binding Description, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
+                      <ContentControl Content="{Binding}" ContentTemplate="{StaticResource SchemeLookTemplate}" />
+                    </StackPanel>
+                    <Button Grid.Column="1" Content="Licence" Padding="6,3" Margin="0,0,4,0" VerticalAlignment="Center"
+                            Click="SchemeLicense_Click" IsVisible="{Binding HasLicense}" IsEnabled="{Binding !Busy}"
+                            AutomationProperties.Name="{Binding LicenseLabel}" />
+                    <Button Grid.Column="2" Content="Update…" Padding="6,3" Margin="0,0,4,0" VerticalAlignment="Center"
+                            Click="InstallScheme_Click" IsVisible="{Binding CanUpdate}" IsEnabled="{Binding !Busy}"
+                            ToolTip.Tip="The themes repository's copy differs from the installed one"
+                            AutomationProperties.Name="{Binding UpdateLabel}" />
+                    <Panel Grid.Column="3" VerticalAlignment="Center">
+                      <Button Content="Install" Padding="6,3" Click="InstallScheme_Click" IsVisible="{Binding CanInstall}"
+                              IsEnabled="{Binding !Busy}" AutomationProperties.Name="{Binding InstallLabel}" />
+                      <TextBlock Text="Installed" FontSize="12" Margin="6,3" VerticalAlignment="Center" IsVisible="{Binding IsInstalled}" />
                     </Panel>
                   </Grid>
                 </DataTemplate>

@@ -39,7 +39,7 @@ the built-in ones, by name, and go through the same loader and checks.
 
 **View → Theme → Manage Themes…** (also in the command palette) lists every theme, switches between
 them, installs one from the themes repository or a zip file, and removes installed ones. Nothing needs a
-restart.
+restart. It does the same for terminal schemes ([below](#managing-schemes)).
 
 **The Browse tab** lists the themes in
 [PolyTerm-Themes](https://github.com/pipedream-studios/PolyTerm-Themes), with a strip of each variant's
@@ -447,7 +447,8 @@ PolyTerm loads schemes from `terminal-schemes/<id>/` in its data folder when it 
 A variant's [`suggestedTerminalScheme`](#format-v1) can name an installed scheme as well as a
 built-in one ([#674](https://github.com/pipedream-studios/PolyTerm/issues/674)).
 
-- **A name that isn't a scheme stays in the theme.** The loader only logs it (at Information level), because
+- **A name that isn't a scheme stays in the theme.** The loader only logs it (at Debug level, so an import doesn't
+  list it as a problem), because
   whether the scheme is installed can change after the themes are read. Until it is installed, terminals that
   take the theme's scheme (Match theme, or a connection with none of its own) use the default scheme.
 - **Installing the scheme later takes effect at once.** Open terminals that take the theme's scheme, or the
@@ -458,6 +459,39 @@ built-in one ([#674](https://github.com/pipedream-studios/PolyTerm/issues/674)).
 - **Manage Themes** says, under a theme in its Installed list, when a scheme it suggests isn't installed, such
   as after Import from Zip…, because a zip holds only the theme. Each missing scheme is named once, whichever
   variants suggest it.
+
+### Managing schemes
+
+Manage Themes installs, updates and removes terminal schemes as it does themes
+([#676](https://github.com/pipedream-studios/PolyTerm/issues/676)).
+
+- **Themes or Terminal schemes.** The Installed and Browse tabs each have a switch between the two. It is one
+  choice for both tabs, so it holds when switching tabs.
+- **A scheme row** shows its name, whether it is built in or installed, its author and licence, a strip of its
+  background, foreground and 16 colours, and a sample line drawn in it (a prompt, `ls` and some coloured output,
+  in the terminal font). Screen readers get the name and details for the row, and "Colours of *name*" and
+  "Sample of *name*" for the strip and the line.
+- **Installed → Terminal schemes** lists the built-in schemes and then the installed ones. An installed one has
+  **Licence** (if it has a `LICENSE.txt`) and **Remove…**, which asks first. Removing a scheme that is in use
+  shows the default scheme in those terminals, and the settings that name it are kept, so it comes back if it is
+  installed again.
+- **Browse → Terminal schemes** lists the schemes in the themes repository's [index](#the-themes-repository-index),
+  read from their `scheme.json`, with **Install**, or **Update…** (after asking) for an installed copy whose files
+  differ, and **Licence**. A scheme this version can't use is left out, and the tab says how many were. Its zip
+  is downloaded only for an install, an update or its licence, and is checked against the index's size and
+  SHA-256 as a theme's is.
+- **A theme brings its schemes.** A theme row in Browse says which schemes from the repository its variants
+  suggest ("Brings the terminal schemes "Prism Dark" and "Prism Light""). Installing or updating the theme also
+  installs or updates those, unless they are installed as the repository has them, and the result says so. A
+  scheme that can't be downloaded or installed is listed as a problem, and doesn't undo the theme.
+- **Removing a theme leaves its schemes installed,** since the settings or a connection may use them.
+- **Import from Zip…** takes a scheme's zip as well as a theme's: one with a `scheme.json` and no `theme.json`,
+  at the top or in a folder there. It asks before replacing an installed scheme with the same ID.
+- **Names stay unique.** A scheme isn't installed if an installed scheme with another ID already has its name,
+  nor if a built-in scheme does.
+- **Terminal Appearance** has **Get more…** beside the scheme list, which opens Manage Themes at Browse →
+  Terminal schemes. When it closes, the list shows what is installed now, and the choice is kept.
+- **Open terminals** switch as soon as a scheme they use is installed, updated or removed.
 
 ### `scheme.json`, format v1
 

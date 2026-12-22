@@ -78,6 +78,138 @@ internal sealed class InstalledSchemes(string folder, ILogger logger)
         return null;
     }
 
+    /// <summary>Whether the folder for <paramref name="id"/> has a scheme in it, even one that can't be used.</summary>
+    public bool Contains(string id) =>
+        InstalledThemes.WhyNotAFolderId(id) is null && File.Exists(Path.Combine(folder, id, SchemeFile));
+
+    /// <summary>Reads and checks the scheme in a zip file, without installing it (issue #676). Never throws.</summary>
+    public SchemePackage ReadZip(Stream zip, string source) => SchemePackage.Read(zip, source, logger);
+
+    /// <summary>
+    /// The scheme the themes index lists (issue #676), read from its <c>scheme.json</c> alone, which is all the Browse
+    /// list needs. Null if this version of PolyTerm can't use it, and then why is logged. Never throws.
+    /// </summary>
+    public TerminalColorScheme? ReadListed(IndexScheme entry)
+    {
+        try
+        {
+            var quiet = new ProblemLogger(Microsoft.Extensions.Logging.Abstractions.NullLogger.Instance);
+            using var stream = new MemoryStream(System.Text.Encoding.UTF8.GetBytes(entry.SchemeJson), writable: false);
+            var scheme = TerminalSchemeLoader.Load(stream, entry.Id, quiet);
+            string? why = scheme is null ? string.Join(" ", quiet.Problems)
+                : scheme.Id != entry.Id ? $"its ID is \"{scheme.Id}\", which isn't its folder's name"
+                : InstalledThemes.WhyNotAFolderId(scheme.Id) ?? (TerminalColorScheme.Exists(scheme.Name) ? $"a built-in scheme is called \"{scheme.Name}\"" : null);
+            if (why is null) return scheme;
+            logger.LogWarning("Terminal scheme {Source} in the themes index can't be used: {Reason}", entry.Id, why);
+        }
+        catch (Exception ex)
+        {
+            logger.LogWarning("Terminal scheme {Source} in the themes index can't be used: {Reason}", entry.Id, ex.Message);
+        }
+        return null;
+    }
+
+    /// <summary>
+    /// Whether the installed scheme with <paramref name="entry"/>'s ID has the same files as the themes index says it
+    /// has: the same size and SHA-256 for each, and no <c>LICENSE.txt</c> the index doesn't have. False if there is
+    /// none, or it can't be read. Never throws.
+    /// </summary>
+    public bool Matches(IndexScheme entry)
+    {
+        if (!Contains(entry.Id)) return false;
+        try
+        {
+            var path = Path.Combine(folder, entry.Id);
+            return entry.Files.All(file => Same(Path.Combine(path, file.Name), file))
+                && entry.Files.Any(file => file.Name == ThemeLicense.FileName) == File.Exists(Path.Combine(path, ThemeLicense.FileName));
+        }
+        catch (Exception ex)
+        {
+            logger.LogWarning("Installed terminal scheme {Source} couldn't be compared: {Reason}", entry.Id, ex.Message);
+            return false;
+        }
+
+        static bool Same(string path, IndexFile file)
+        {
+            // Only the two files a scheme has: a name from the index is never a path.
+            if (file.Name is not (SchemeFile or ThemeLicense.FileName)) return false;
+            var info = new FileInfo(path);
+            if (!info.Exists || InstalledThemes.IsLinkOrReparsePoint(info) || info.Length != file.Size) return false;
+            using var stream = info.OpenRead();
+            return ThemeIndex.Hash(DataFile.ReadCapped(stream, (int)Math.Min(file.Size, int.MaxValue)).Span) == file.Sha256;
+        }
+    }
+
+    /// <summary>
+    /// Writes a scheme that was accepted to its folder, in place of any that is there, with its <c>LICENSE.txt</c>,
+    /// which an old version's is not kept for. Other files in the folder are left alone. Both files are written beside
+    /// their places first, and <c>scheme.json</c> goes into place last, so a write that fails leaves the old scheme as
+    /// it was. Throws if it can't be written.
+    /// </summary>
+    public void Install(SchemePackage package)
+    {
+        var id = package.Scheme?.Id ?? throw new ArgumentException("The scheme was refused.", nameof(package));
+        var path = FolderOf(id);
+        // A link is someone's own copy, kept elsewhere: the scheme takes the link's place, not that copy's.
+        if (InstalledThemes.IsLink(path)) Directory.Delete(path);
+        Directory.CreateDirectory(path);
+
+        var license = Path.Combine(path, ThemeLicense.FileName);
+        var scheme = Path.Combine(path, SchemeFile);
+        var staged = new List<(string Temporary, string Target)>();
+        try
+        {
+            if (package.LicenseFile is { } licenseFile) staged.Add((InstalledThemes.Stage(license, licenseFile), license));
+            staged.Add((InstalledThemes.Stage(scheme, package.SchemeFile), scheme));
+        }
+        catch
+        {
+            foreach (var (temporary, _) in staged) InstalledThemes.TryDelete(temporary);
+            throw;
+        }
+
+        var finished = 0;
+        try
+        {
+            foreach (var (temporary, target) in staged)
+            {
+                File.Move(temporary, target, overwrite: true);
+                finished++;
+            }
+        }
+        catch
+        {
+            foreach (var (temporary, _) in staged.Skip(finished)) InstalledThemes.TryDelete(temporary);
+            throw;
+        }
+        if (package.LicenseFile is null) File.Delete(license);
+        logger.LogInformation("Terminal scheme {Id} was installed.", id);
+    }
+
+    /// <summary>
+    /// Deletes an installed scheme's <c>LICENSE.txt</c> and then its <c>scheme.json</c>, and its folder unless something
+    /// else is in it. A link in the folder's place is deleted, not what it points at. Throws if they can't be deleted.
+    /// </summary>
+    public void Delete(string id)
+    {
+        var path = FolderOf(id);
+        if (InstalledThemes.IsLink(path))
+        {
+            Directory.Delete(path);
+        }
+        else if (Directory.Exists(path))
+        {
+            File.Delete(Path.Combine(path, ThemeLicense.FileName));
+            // scheme.json goes last, so that a scheme that couldn't be removed is still listed to try again.
+            File.Delete(Path.Combine(path, SchemeFile));
+            if (!Directory.EnumerateFileSystemEntries(path).Any()) Directory.Delete(path);
+        }
+        logger.LogInformation("Terminal scheme {Id} was removed.", id);
+    }
+
+    private string FolderOf(string id) =>
+        InstalledThemes.WhyNotAFolderId(id) is { } reason ? throw new ArgumentException(reason, nameof(id)) : Path.Combine(folder, id);
+
     /// <summary>Whether the installed scheme <paramref name="id"/> has a <c>LICENSE.txt</c>, which may still be one that can't be shown. Never throws.</summary>
     public bool HasLicense(string id)
     {

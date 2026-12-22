@@ -126,16 +126,17 @@ public sealed class ThemeLoaderTests
     }
 
     [AvaloniaFact]
-    public void ASuggestedSchemeThatIsntABuiltInOne_IsKept_AndOnlyMentionedAtInformation()
+    public void ASuggestedSchemeThatIsntABuiltInOne_IsKept_AndOnlyMentionedAtDebug()
     {
-        // It may be installed, or be installed later (issue #674), so the loader doesn't drop it or warn.
+        // It may be installed, or be installed later (issue #674), so the loader doesn't drop it or warn. Nor does an
+        // import list it as a problem (issue #676).
         var theme = Load(Theme(dark: """ "suggestedTerminalScheme": "Prism Dark" """, light: """ "suggestedTerminalScheme": "dracula" """), _log)!;
 
         theme.Dark!.SuggestedTerminalScheme.Should().Be("Prism Dark");
         theme.Light!.SuggestedTerminalScheme.Should().Be("dracula", "scheme names match without regard to case");
         _log.Warnings.Should().BeEmpty();
         _log.Entries.Should().ContainSingle().Which.Should().Match<(LogLevel Level, string Message)>(
-            e => e.Level == LogLevel.Information && e.Message.Contains("Prism Dark"));
+            e => e.Level == LogLevel.Debug && e.Message.Contains("Prism Dark"));
     }
 
     [AvaloniaTheory]

@@ -205,7 +205,9 @@ internal static class ThemeLoader
                 {
                     // Kept (issue #674): it may be installed, or be installed later, and themes are only read at startup
                     // and on install, so whether it is isn't this loader's to say. Until then terminals use the default.
-                    logger.LogInformation("Theme {Source}: the {Variant} variant's suggestedTerminalScheme \"{Scheme}\" isn't a built-in terminal colour scheme; it is used once a scheme of that name is installed.",
+                    // Debug, not Information: it isn't a problem with the theme, so an import or install doesn't list it
+                    // as one (issue #676); Manage Themes says on the theme's row when the scheme isn't installed.
+                    logger.LogDebug("Theme {Source}: the {Variant} variant's suggestedTerminalScheme \"{Scheme}\" isn't a built-in terminal colour scheme; it is used once a scheme of that name is installed.",
                         source, name, scheme);
                 }
             }

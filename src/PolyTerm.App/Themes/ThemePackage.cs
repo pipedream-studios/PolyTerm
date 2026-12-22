@@ -140,7 +140,7 @@ internal sealed record ThemePackage(
         };
     }
 
-    private static ZipArchive OpenZip(byte[] bytes)
+    internal static ZipArchive OpenZip(byte[] bytes)
     {
         try
         {
@@ -152,7 +152,7 @@ internal sealed record ThemePackage(
         }
     }
 
-    private static byte[] ReadZip(Stream zip)
+    internal static byte[] ReadZip(Stream zip)
     {
         using var copy = new MemoryStream();
         var buffer = new byte[81920];
@@ -167,7 +167,7 @@ internal sealed record ThemePackage(
     }
 
     // Capped by what comes out, whatever size the zip claims.
-    private static ReadOnlyMemory<byte> Read(ZipArchiveEntry entry, int maxBytes)
+    internal static ReadOnlyMemory<byte> Read(ZipArchiveEntry entry, int maxBytes)
     {
         try
         {
