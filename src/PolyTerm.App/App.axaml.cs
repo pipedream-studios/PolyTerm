@@ -199,6 +199,24 @@ public sealed partial class App : Application
     /// </summary>
     internal static TerminalSchemes TerminalSchemes { get; set; } = TerminalSchemes.BuiltInOnly;
 
+    /// <summary>
+    /// Replaces the scheme list, after a scheme was installed or removed (issue #674), and has every open terminal
+    /// pick its scheme again: a terminal whose chosen scheme, or whose theme's, has just been installed now shows it,
+    /// and one whose scheme was removed shows the default. Nothing is saved; settings keep the names.
+    /// </summary>
+    /// <remarks>
+    /// Raises <see cref="TerminalSchemesChanged"/> and not <see cref="TerminalAppearanceChanged"/>, which re-applies
+    /// the saved font size and would undo every tab's own zoom.
+    /// </remarks>
+    internal static void SetTerminalSchemes(TerminalSchemes schemes)
+    {
+        TerminalSchemes = schemes;
+        TerminalSchemesChanged?.Invoke(null, EventArgs.Empty);
+    }
+
+    /// <summary>Raised after <see cref="SetTerminalSchemes"/>, so open terminals and Manage Themes can look their schemes up again.</summary>
+    internal static event EventHandler? TerminalSchemesChanged;
+
     private void StartThemes(ILoggerFactory loggers)
     {
         // First, so that the themes are read knowing which schemes there are.

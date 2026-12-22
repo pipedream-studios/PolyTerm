@@ -198,6 +198,37 @@ public sealed class TabAndConnectionAppearanceTests
             .Name.Should().Be(TerminalColorScheme.DefaultName, "once it is removed");
     }
 
+    [AvaloniaFact]
+    public void OpenTerminals_SwitchWhenTheirSchemeIsInstalledOrRemoved_KeepingTheirOwnZoom()
+    {
+        var originalSchemes = App.TerminalSchemes;
+        var originalChoice = App.Settings.TerminalColorScheme;
+        try
+        {
+            App.TerminalSchemes = TerminalSchemes.BuiltInOnly;
+            App.Settings.TerminalColorScheme = "Prism Dark";
+            var surface = (TerminalSurface)new SessionSurfaceTemplateSelector().Build(null);
+            var window = new Window { Content = surface };
+            window.Show();
+            surface.ColorScheme.Name.Should().Be(TerminalColorScheme.DefaultName, "the chosen scheme isn't installed yet");
+            surface.FontSize = 23; // as Ctrl+wheel does
+
+            var installed = TerminalSchemeTests.Scheme("Prism Dark");
+            App.SetTerminalSchemes(new TerminalSchemes([installed]));
+            surface.ColorScheme.Should().BeSameAs(installed);
+            surface.FontSize.Should().Be(23, "installing a scheme doesn't apply the saved font size again");
+
+            App.SetTerminalSchemes(TerminalSchemes.BuiltInOnly);
+            surface.ColorScheme.Name.Should().Be(TerminalColorScheme.DefaultName);
+            window.Close();
+        }
+        finally
+        {
+            App.TerminalSchemes = originalSchemes;
+            App.Settings.TerminalColorScheme = originalChoice;
+        }
+    }
+
     [Fact]
     public void ResolveColorScheme_WithNoSchemeChosen_TakesTheThemesSuggestion()
     {

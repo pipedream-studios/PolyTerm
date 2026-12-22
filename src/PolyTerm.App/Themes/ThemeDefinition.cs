@@ -43,7 +43,7 @@ internal sealed record ThemeFont(string? Family, double? Size);
 /// laid over the base's own. Empty for a variant that changes none.
 /// </param>
 /// <param name="IconColors">Icons that have a colour of their own, by icon ID.</param>
-/// <param name="SuggestedTerminalScheme">A terminal colour scheme that suits the variant (see <see cref="ThemeManager.SuggestedTerminalScheme"/>); a name that isn't a built-in scheme is dropped by the loader.</param>
+/// <param name="SuggestedTerminalScheme">A terminal colour scheme that suits the variant (see <see cref="ThemeManager.SuggestedTerminalScheme"/>); the name of a built-in or installed scheme. The loader keeps a name that is neither (issue #674): terminals use the default scheme until one of that name is installed.</param>
 internal sealed record ThemeVariantDefinition(
     IReadOnlyDictionary<string, Color> Overrides,
     IReadOnlyDictionary<string, Color> IconColors,

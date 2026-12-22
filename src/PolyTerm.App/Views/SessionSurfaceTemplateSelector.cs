@@ -59,18 +59,24 @@ public sealed class SessionSurfaceTemplateSelector : IDataTemplate
         void OnChanged(object? s, EventArgs e) => Apply();
         void ApplyCopyOnSelect() => surface.CopyOnSelect = App.Settings.TerminalCopyOnSelect;
         void OnCopyOnSelectChanged(object? s, EventArgs e) => ApplyCopyOnSelect();
+        // Only the scheme, so that a tab's own zoom survives a scheme being installed (issue #674).
+        void ApplyScheme() => surface.ColorScheme = ResolveColorScheme(profile, App.Settings.TerminalColorScheme, App.Themes?.SuggestedTerminalScheme);
+        void OnSchemesChanged(object? s, EventArgs e) => ApplyScheme();
         Apply();
         ApplyCopyOnSelect();
         surface.AttachedToVisualTree   += (_, _) =>
         {
             Apply();
+            ApplyScheme(); // the list may have changed while this tab was detached
             ApplyCopyOnSelect();
             App.TerminalAppearanceChanged   += OnChanged;
+            App.TerminalSchemesChanged      += OnSchemesChanged;
             App.TerminalCopyOnSelectChanged += OnCopyOnSelectChanged;
         };
         surface.DetachedFromVisualTree += (_, _) =>
         {
             App.TerminalAppearanceChanged   -= OnChanged;
+            App.TerminalSchemesChanged      -= OnSchemesChanged;
             App.TerminalCopyOnSelectChanged -= OnCopyOnSelectChanged;
         };
         return surface;

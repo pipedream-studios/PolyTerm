@@ -64,7 +64,8 @@ internal sealed class ThemeManager
 
     /// <summary>
     /// The terminal colour scheme the variant on show suggests (issue #456), or null if it names none. It is for
-    /// terminals that have no scheme chosen; the loader has already checked that the name is a built-in scheme.
+    /// terminals that have no scheme chosen. The name is a built-in scheme's or an installed one's, or neither
+    /// (issue #674): whoever looks it up in <see cref="App.TerminalSchemes"/> uses the default scheme for one that isn't there.
     /// </summary>
     public string? SuggestedTerminalScheme
     {
