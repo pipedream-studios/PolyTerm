@@ -209,7 +209,8 @@ public sealed class ManageThemesTests : IDisposable
             Dispatcher.UIThread.RunJobs();
 
             List<TextBlock> Notices() => [.. window.GetVisualDescendants().OfType<TextBlock>()
-                .Where(t => t.IsEffectivelyVisible && t.Text?.StartsWith("Terminal scheme", StringComparison.Ordinal) == true)];
+                .Where(t => t.IsEffectivelyVisible && t.Text?.StartsWith("Terminal scheme", StringComparison.Ordinal) == true
+                            && t.Text.Contains("installed", StringComparison.Ordinal))];
 
             Notices().Should().ContainSingle().Which.Text.Should().Be(
                 "Terminal scheme \"Prism Dark\" isn't installed; terminals use the default until it is.");

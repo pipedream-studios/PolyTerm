@@ -85,7 +85,7 @@ public sealed partial class MainWindow : Window
                 if (slotId == MenuBarLayout.ThemeSlot)
                 {
                     _themeMenu = new ThemeMenu(item, App.Themes, App.ChooseTheme, App.ChooseAppearance,
-                        () => RunAction(() => new ManageThemesWindow(App.Themes, App.InstalledThemes, App.ChooseTheme).ShowDialog(this), "Manage Themes"),
+                        () => RunAction(() => new ManageThemesWindow(App.Themes, App.InstalledThemes, App.ChooseTheme, App.InstalledSchemes).ShowDialog(this), "Manage Themes"),
                         () => RunAction(() => new InterfaceFontWindow(App.Themes.Current.Font, App.Settings.InterfaceFontFamily,
                             App.Settings.InterfaceFontSize, Themes.InterfaceFont.Installed(), App.SetInterfaceFont).ShowDialog(this), "Interface Font"));
                 }

@@ -52,27 +52,7 @@ public sealed partial class TerminalAppearanceWindow : Window
         FontCombo.SelectedIndex = IndexOf(saved);
         SizeBox.Value           = (decimal)App.Settings.TerminalFontSize;
 
-        // The built-in schemes, then the installed ones (issue #673).
-        var schemes = new[] { MatchTheme }.Concat(App.TerminalSchemes.All.Select(s => s.Name)).ToList();
-        var savedScheme = App.Settings.TerminalColorScheme;
-        if (string.IsNullOrWhiteSpace(savedScheme))
-        {
-            // No saved scheme is no choice: the theme's suggestion applies.
-            SchemeCombo.SelectedItem = MatchTheme;
-        }
-        else if (App.TerminalSchemes.Get(savedScheme) is { } known)
-        {
-            SchemeCombo.SelectedItem = known.Name;
-        }
-        else
-        {
-            // A scheme that isn't installed, such as one that was removed, stays chosen and is saved again as it
-            // was, so it comes back once it is installed. Terminals show the default meanwhile.
-            _missingScheme = savedScheme;
-            schemes.Add(MissingLabel(savedScheme));
-        }
-        SchemeCombo.ItemsSource = schemes;
-        if (_missingScheme is not null) SchemeCombo.SelectedItem = MissingLabel(_missingScheme);
+        ListSchemes(App.Settings.TerminalColorScheme);
 
         CursorCombo.ItemsSource  = Enum.GetNames<TerminalCursorStyle>();
         CursorCombo.SelectedItem = Enum.TryParse<TerminalCursorStyle>(App.Settings.TerminalCursorStyle, true, out var cursor)
@@ -88,8 +68,57 @@ public sealed partial class TerminalAppearanceWindow : Window
     /// <summary>The first entry of the scheme list: no scheme chosen, so new terminals take the theme's suggestion (issue #456).</summary>
     internal const string MatchTheme = "Match theme";
 
-    /// <summary>The saved scheme, if it isn't installed (issue #673); it is listed under <see cref="MissingLabel"/>.</summary>
-    private readonly string? _missingScheme;
+    /// <summary>The chosen scheme, if it isn't installed (issue #673); it is listed under <see cref="MissingLabel"/>.</summary>
+    private string? _missingScheme;
+
+    /// <summary>
+    /// Fills the scheme list: <see cref="MatchTheme"/>, the built-in schemes, then the installed ones (issue #673), and
+    /// selects <paramref name="chosen"/>, a scheme's name or null for <see cref="MatchTheme"/>.
+    /// </summary>
+    private void ListSchemes(string? chosen)
+    {
+        var schemes = new[] { MatchTheme }.Concat(App.TerminalSchemes.All.Select(s => s.Name)).ToList();
+        string selected;
+        _missingScheme = null;
+        if (string.IsNullOrWhiteSpace(chosen) || chosen == MatchTheme)
+        {
+            // No saved scheme is no choice: the theme's suggestion applies.
+            selected = MatchTheme;
+        }
+        else if (App.TerminalSchemes.Get(chosen) is { } known)
+        {
+            selected = known.Name;
+        }
+        else
+        {
+            // A scheme that isn't installed, such as one that was removed, stays chosen and is saved again as it
+            // was, so it comes back once it is installed. Terminals show the default meanwhile.
+            _missingScheme = chosen;
+            selected = MissingLabel(chosen);
+            schemes.Add(selected);
+        }
+        SchemeCombo.ItemsSource = schemes;
+        SchemeCombo.SelectedItem = selected;
+    }
+
+    /// <summary>
+    /// Opens Manage Themes at Browse → Terminal schemes (issue #676), and returns once it is closed. Tests replace it,
+    /// so that no window opens.
+    /// </summary>
+    internal Func<Window, Task> OpenGetMore { get; set; } = owner =>
+        App.Themes is null || App.InstalledSchemes is null
+            ? Task.CompletedTask
+            : new ManageThemesWindow(App.Themes, App.InstalledThemes, App.ChooseTheme, App.InstalledSchemes).AtBrowseSchemes().ShowDialog(owner);
+
+    private async void GetMore_Click(object? sender, Avalonia.Interactivity.RoutedEventArgs e) => await GetMoreAsync();
+
+    /// <summary>Opens Manage Themes for more schemes, then lists what is installed now, keeping the choice.</summary>
+    internal async Task GetMoreAsync()
+    {
+        await OpenGetMore(this);
+        ListSchemes(SelectedScheme);
+        UpdatePreview();
+    }
 
     /// <summary>How a saved scheme that isn't installed is listed.</summary>
     internal static string MissingLabel(string name) => $"{name} (not installed)";

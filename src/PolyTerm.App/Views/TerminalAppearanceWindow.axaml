@@ -31,8 +31,13 @@
 
     <Grid ColumnDefinitions="*,12,140" RowDefinitions="Auto,Auto">
       <TextBlock Grid.Row="0" Grid.Column="0" Text="Colour scheme" FontSize="12" />
-      <ComboBox Grid.Row="1" Grid.Column="0" x:Name="SchemeCombo" HorizontalAlignment="Stretch" Margin="0,2,0,12"
-                MaxDropDownHeight="420" SelectionChanged="Input_Changed" />
+      <DockPanel Grid.Row="1" Grid.Column="0" Margin="0,2,0,12">
+        <!-- Opens Manage Themes at Browse → Terminal schemes (issue #676). -->
+        <Button x:Name="GetMoreButton" DockPanel.Dock="Right" Content="Get more…" Margin="6,0,0,0" Click="GetMore_Click"
+                AutomationProperties.Name="Get more terminal schemes" />
+        <ComboBox x:Name="SchemeCombo" HorizontalAlignment="Stretch"
+                  MaxDropDownHeight="420" SelectionChanged="Input_Changed" />
+      </DockPanel>
       <TextBlock Grid.Row="0" Grid.Column="2" Text="Cursor" FontSize="12" />
       <ComboBox Grid.Row="1" Grid.Column="2" x:Name="CursorCombo" HorizontalAlignment="Stretch" Margin="0,2,0,12"
                 SelectionChanged="Input_Changed" />

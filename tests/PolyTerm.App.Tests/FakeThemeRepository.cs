@@ -25,8 +25,31 @@ internal sealed class FakeThemeRepository
     /// <summary>When it isn't null, a zip request for the ID is answered with what it does.</summary>
     public Func<string, byte[]?>? ZipAnswer { get; set; }
 
-    /// <summary>The index as published.</summary>
-    public ThemeIndex Index => new(ThemeIndex.CurrentFormat, "index-test", [.. _themes]);
+    private readonly List<IndexScheme> _schemes = [];
+
+    /// <summary>The index as published, with its terminal schemes (issue #676).</summary>
+    public ThemeIndex Index => new(ThemeIndex.CurrentFormat, "index-test", [.. _themes]) { Schemes = [.. _schemes] };
+
+    /// <summary>Adds a terminal scheme with its <c>scheme.json</c> and, unless null, its <c>LICENSE.txt</c>.</summary>
+    public FakeThemeRepository AddScheme(string id, string schemeJson, string? license = "MIT License\n")
+    {
+        List<(string Name, byte[] Bytes)> files = [(InstalledSchemes.SchemeFile, Encoding.UTF8.GetBytes(schemeJson))];
+        if (license is not null) files.Add((ThemeLicense.FileName, Encoding.UTF8.GetBytes(license)));
+        var zip = Zip(files);
+        _zips["scheme:" + id] = zip;
+        _schemes.Add(new IndexScheme(id, schemeJson, new IndexZip(id + ".zip", zip.Length, ThemeIndex.Hash(zip)),
+            [.. files.Select(file => new IndexFile(file.Name, file.Bytes.Length, ThemeIndex.Hash(file.Bytes)))]));
+        return this;
+    }
+
+    /// <summary>A scheme's zip, as the repository serves it.</summary>
+    public byte[] SchemeZip(string id) => _zips["scheme:" + id];
+
+    public Task<byte[]> GetSchemeZip(ThemeIndex index, IndexScheme scheme, CancellationToken cancel)
+    {
+        Requests.Add("scheme:" + scheme.Id);
+        return Task.FromResult(ZipAnswer?.Invoke("scheme:" + scheme.Id) ?? _zips["scheme:" + scheme.Id]);
+    }
 
     public int ZipRequests => Requests.Count(request => request.StartsWith("zip:", StringComparison.Ordinal));
 

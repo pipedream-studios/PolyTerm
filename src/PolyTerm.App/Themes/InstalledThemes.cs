@@ -306,7 +306,7 @@ internal sealed class InstalledThemes(string folder, ThemeBase baseColors, ILogg
     private string FolderOf(string id) =>
         WhyNotAnId(id) is { } reason ? throw new ArgumentException(reason, nameof(id)) : Path.Combine(folder, id);
 
-    private static bool IsLink(string path) => new DirectoryInfo(path) is { Exists: true, LinkTarget: not null };
+    internal static bool IsLink(string path) => new DirectoryInfo(path) is { Exists: true, LinkTarget: not null };
 
     internal static bool IsLinkOrReparsePoint(FileSystemInfo info) =>
         info.LinkTarget is not null || info.Attributes.HasFlag(FileAttributes.ReparsePoint);
@@ -351,7 +351,7 @@ internal sealed class InstalledThemes(string folder, ThemeBase baseColors, ILogg
     }
 
     /// <summary>Writes <paramref name="contents"/> beside <paramref name="path"/> and returns where. It is moved into place by the caller.</summary>
-    private static string Stage(string path, ReadOnlyMemory<byte> contents)
+    internal static string Stage(string path, ReadOnlyMemory<byte> contents)
     {
         var temporary = path + ".tmp";
         // Not written through whatever is there, such as a link left by something that was cut short.
@@ -369,7 +369,7 @@ internal sealed class InstalledThemes(string folder, ThemeBase baseColors, ILogg
         return temporary;
     }
 
-    private static void TryDelete(string file)
+    internal static void TryDelete(string file)
     {
         try
         {

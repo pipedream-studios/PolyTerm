@@ -52,6 +52,20 @@ internal static class ThemeRepository
         return zip;
     }
 
+    /// <summary>Where a terminal scheme's zip is (issue #676): in the same release as the themes.</summary>
+    public static string ZipUrl(ThemeIndex index, IndexScheme scheme) => $"{Releases}/download/{index.Tag}/{scheme.Zip.Name}";
+
+    /// <summary>A terminal scheme's zip, checked against the size and SHA-256 the index gives for it, as a theme's is.</summary>
+    /// <exception cref="ThemeDownloadException">It couldn't be downloaded, or isn't what the index says it is. The message is for the user.</exception>
+    public static async Task<byte[]> GetZipAsync(
+        ThemeIndex index, IndexScheme scheme, CancellationToken cancel, HttpMessageHandler? handler = null)
+    {
+        var zip = await DownloadAsync(new Uri(ZipUrl(index, scheme)), scheme.Zip.Size, cancel, handler);
+        if (zip.Length != scheme.Zip.Size || ThemeIndex.Hash(zip) != scheme.Zip.Sha256)
+            throw new ThemeDownloadException($"The download of \"{scheme.Id}\" isn't the one the themes index describes, so it was not used.");
+        return zip;
+    }
+
     /// <summary>Downloads <paramref name="url"/>, which can't be longer than <paramref name="maxBytes"/>.</summary>
     /// <param name="stallLimit">Null for <see cref="StallLimit"/>.</param>
     /// <param name="timeLimit">Null for <see cref="TimeLimit"/>.</param>

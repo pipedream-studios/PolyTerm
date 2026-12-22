@@ -6,6 +6,7 @@ using Avalonia.Media.Immutable;
 using Avalonia.Platform.Storage;
 using CommunityToolkit.Mvvm.ComponentModel;
 using PolyTerm.App.Icons;
+using PolyTerm.App.Surfaces.Terminal;
 using PolyTerm.App.Themes;
 
 namespace PolyTerm.App.Views;
@@ -27,6 +28,15 @@ public sealed partial class ManageThemesWindow : Window
     private bool _browsed;
     private ThemeIndex? _index;
 
+    // Terminal schemes (issue #676).
+    private readonly InstalledSchemes? _schemes;
+    private List<SchemeRow> _schemeRows = [];
+    private List<BrowseSchemeRow> _browseSchemeRows = [];
+    private bool _showSchemes;
+    private bool _browseListed;
+    private string? _leftOutThemes;
+    private string? _leftOutSchemes;
+
     // Stops what is downloading when the window closes. Every download for the Browse tab is for as long as the window is open.
     private readonly CancellationTokenSource _closed = new();
 
@@ -43,12 +53,16 @@ public sealed partial class ManageThemesWindow : Window
     /// <param name="themes">The themes in the running app.</param>
     /// <param name="installed">The installed ones on disk.</param>
     /// <param name="chooseTheme">Switches to a theme, by ID, and saves the choice.</param>
-    internal ManageThemesWindow(ThemeManager themes, InstalledThemes installed, Action<string> chooseTheme)
+    /// <param name="schemes">The installed terminal schemes on disk (issue #676), or null for none to manage.</param>
+    internal ManageThemesWindow(ThemeManager themes, InstalledThemes installed, Action<string> chooseTheme, InstalledSchemes? schemes = null)
     {
         InitializeComponent();
         _themes = themes;
         _installed = installed;
         _chooseTheme = chooseTheme;
+        _schemes = schemes;
+        InstalledSchemesSwitch.IsEnabled = BrowseSchemesSwitch.IsEnabled = schemes is not null;
+        ListSchemes();
         Confirm = (title, message, action) => new ConfirmDialog(title, message, action).ShowDialog<bool>(this);
         ShowLicenseText = (title, text) => new LicenseWindow(title, text).ShowDialog(this);
 
@@ -90,10 +104,59 @@ public sealed partial class ManageThemesWindow : Window
         ThemeList.SelectedItem = _rows.Find(row => row.Id == selected);
     }
 
-    /// <summary>A scheme was installed or removed (issue #674): the notices about missing schemes are read again.</summary>
+    /// <summary>
+    /// A scheme was installed or removed (issue #674): the notices about missing schemes are read again, and the
+    /// scheme lists show what is installed now (issue #676).
+    /// </summary>
     private void ShowSchemeNotices(object? sender, EventArgs e)
     {
         foreach (var row in _rows) row.RefreshSchemeNotice();
+        ListSchemes();
+        MarkWhatIsInstalled();
+    }
+
+    /// <summary>Sets the scheme list after a scheme was installed or removed. Tests replace it.</summary>
+    internal Action<TerminalSchemes> SetSchemes { get; set; } = App.SetTerminalSchemes;
+
+    /// <summary>Gets the zip of a terminal scheme in the index, checked against the index. Tests replace it.</summary>
+    internal Func<ThemeIndex, IndexScheme, CancellationToken, Task<byte[]>> GetSchemeZip { get; set; } =
+        (index, scheme, cancel) => ThemeRepository.GetZipAsync(index, scheme, cancel);
+
+    private void ListSchemes()
+    {
+        var selected = (SchemeList.SelectedItem as SchemeRow)?.Name;
+        _schemeRows = [.. App.TerminalSchemes.All.Select(scheme =>
+            new SchemeRow(scheme, scheme.Id is { } id && _schemes?.HasLicense(id) == true))];
+        SchemeList.ItemsSource = _schemeRows;
+        SchemeList.SelectedItem = _schemeRows.Find(row => row.Name == selected);
+    }
+
+    /// <summary>Whether the lists show terminal schemes rather than themes (issue #676).</summary>
+    internal bool ShowingSchemes => _showSchemes;
+
+    /// <summary>Opens at Browse → Terminal schemes, as Terminal Appearance's Get more… does (issue #676).</summary>
+    internal ManageThemesWindow AtBrowseSchemes()
+    {
+        ShowKind(schemes: true);
+        Tabs.SelectedItem = BrowseTab;
+        return this;
+    }
+
+    private void Kind_Changed(object? sender, RoutedEventArgs e)
+    {
+        if (sender is RadioButton { IsChecked: true } button)
+            ShowKind(button == InstalledSchemesSwitch || button == BrowseSchemesSwitch);
+    }
+
+    /// <summary>Shows themes or terminal schemes on both tabs, so the choice holds when switching tabs.</summary>
+    internal void ShowKind(bool schemes)
+    {
+        _showSchemes = schemes;
+        InstalledSchemesSwitch.IsChecked = BrowseSchemesSwitch.IsChecked = schemes;
+        InstalledThemesSwitch.IsChecked = BrowseThemesSwitch.IsChecked = !schemes;
+        ThemeList.IsVisible = !schemes;
+        SchemeList.IsVisible = schemes;
+        if (_browseListed) ShowBrowse(BrowseList);
     }
 
     private void MarkTheOneInUse(object? sender, EventArgs e)
@@ -189,7 +252,7 @@ public sealed partial class ManageThemesWindow : Window
         {
             var files = await StorageProvider.OpenFilePickerAsync(new FilePickerOpenOptions
             {
-                Title          = "Import Theme",
+                Title          = "Import Theme or Terminal Scheme",
                 AllowMultiple  = false,
                 FileTypeFilter =
                 [
@@ -208,10 +271,29 @@ public sealed partial class ManageThemesWindow : Window
         }
     }
 
-    /// <summary>Checks the theme in a zip file and installs it, without switching to it.</summary>
+    /// <summary>
+    /// Checks the theme in a zip file and installs it, without switching to it. A zip that holds a terminal scheme
+    /// instead is installed as one (issue #676).
+    /// </summary>
     internal async Task ImportAsync(Stream zip, string fileName)
     {
-        var package = _installed!.ReadZip(zip, fileName);
+        byte[] bytes;
+        try
+        {
+            bytes = ThemePackage.ReadZip(zip);
+        }
+        catch (InvalidDataException ex)
+        {
+            ShowResult("error", $"{fileName} wasn't imported.", [ex.Message]);
+            return;
+        }
+        if (_schemes is not null && SchemePackage.IsSchemeZip(bytes))
+        {
+            await ImportSchemeAsync(bytes, fileName);
+            return;
+        }
+
+        var package = _installed!.ReadZip(new MemoryStream(bytes, writable: false), fileName);
         if (package.Theme is not { } theme)
         {
             ShowResult("error", $"{fileName} wasn't imported.", package.Problems);
@@ -222,11 +304,32 @@ public sealed partial class ManageThemesWindow : Window
             return;
 
         // From the Browse tab too: an imported theme is only sure to be in the other one's list.
-        if (Install(package, theme, "installed")) Tabs.SelectedIndex = 0;
+        if (!Install(package, theme, "installed")) return;
+        Tabs.SelectedIndex = 0;
+        ShowKind(schemes: false);
+    }
+
+    /// <summary>Checks the terminal scheme in a zip file and installs it, then shows the terminal schemes.</summary>
+    private async Task ImportSchemeAsync(byte[] zip, string fileName)
+    {
+        var package = _schemes!.ReadZip(new MemoryStream(zip, writable: false), fileName);
+        if (package.Scheme is not { } scheme)
+        {
+            ShowResult("error", $"{fileName} wasn't imported.", package.Problems);
+            return;
+        }
+        if (_schemes.Contains(scheme.Id!)
+            && !await Confirm("Replace Terminal Scheme", $"A terminal scheme with the ID \"{scheme.Id}\" is already installed. Replace it with \"{scheme.Name}\" from {fileName}?", "Replace"))
+            return;
+        Tabs.SelectedIndex = 0;
+        ShowKind(schemes: true);
+        InstallScheme(package, "installed");
     }
 
     /// <summary>Installs a theme that was accepted, without switching to it, and says how it went.</summary>
-    private bool Install(ThemePackage package, ThemeDefinition theme, string done)
+    /// <param name="schemes">Installs the terminal schemes the theme brings once it is installed (issue #676), or null for none.</param>
+    private bool Install(ThemePackage package, ThemeDefinition theme, string done,
+        Func<(IReadOnlyList<string> Installed, IReadOnlyList<string> Problems)>? schemes = null)
     {
         try
         {
@@ -248,8 +351,15 @@ public sealed partial class ManageThemesWindow : Window
         // It isn't done for the Browse list, which would read every theme's files. What is read is kept for the first use.
         if (theme.Icons?.ReadSvgs() is { } why)
             problems = [.. problems, $"Icon set {theme.Icons.Id} can't be used, so the {IconLibrary.DefaultSetId} icons are used instead: {why}"];
-        if (problems.Count == 0) ShowResult(null, $"\"{theme.Name}\" was {done}.", []);
-        else ShowResult("warning", $"\"{theme.Name}\" was {done}, but not everything in it can be used:", problems);
+        var with = "";
+        if (schemes?.Invoke() is { } brought)
+        {
+            problems = [.. problems, .. brought.Problems];
+            if (brought.Installed.Count > 0)
+                with = $", with the terminal scheme{(brought.Installed.Count == 1 ? "" : "s")} {Names(brought.Installed)}";
+        }
+        if (problems.Count == 0) ShowResult(null, $"\"{theme.Name}\" was {done}{with}.", []);
+        else ShowResult("warning", $"\"{theme.Name}\" was {done}{with}, but not everything in it can be used:", problems);
         return true;
     }
 
@@ -270,6 +380,7 @@ public sealed partial class ManageThemesWindow : Window
     {
         if (_installed is null) return;
         _browsed = true;
+        _browseListed = false;
         ShowBrowse(LoadingPanel);
         try
         {
@@ -286,14 +397,30 @@ public sealed partial class ManageThemesWindow : Window
                     .Select(listed => new BrowseRow(listed.Entry, listed.Theme!, _installed.BaseColors, IsFontInstalled))
                     .OrderBy(row => row.Name, StringComparer.CurrentCultureIgnoreCase),
             ];
+            _browseSchemeRows = _schemes is null ? [] :
+            [
+                .. index.Schemes
+                    .Select(entry => (Entry: entry, Scheme: _schemes.ReadListed(entry)))
+                    .Where(listed => listed.Scheme is not null)
+                    .Select(listed => new BrowseSchemeRow(listed.Entry, listed.Scheme!))
+                    .OrderBy(row => row.Name, StringComparer.CurrentCultureIgnoreCase),
+            ];
+            // A theme row says which schemes installing it brings along.
+            foreach (var row in _browseRows) row.Brings = BringsOf(SchemesOf(row.Theme));
+
             MarkWhatIsInstalled();
             BrowseList.ItemsSource = _browseRows;
+            BrowseSchemeList.ItemsSource = _browseSchemeRows;
 
             var leftOut = index.Themes.Count - _browseRows.Count;
-            LeftOutText.Text = leftOut == 1
+            _leftOutThemes = leftOut == 0 ? null : leftOut == 1
                 ? "1 theme isn't listed, because this version of PolyTerm can't use it."
                 : $"{leftOut} themes aren't listed, because this version of PolyTerm can't use them.";
-            LeftOutText.IsVisible = leftOut > 0;
+            var schemesLeftOut = _schemes is null ? 0 : index.Schemes.Count - _browseSchemeRows.Count;
+            _leftOutSchemes = schemesLeftOut == 0 ? null : schemesLeftOut == 1
+                ? "1 terminal scheme isn't listed, because this version of PolyTerm can't use it."
+                : $"{schemesLeftOut} terminal schemes aren't listed, because this version of PolyTerm can't use them.";
+            _browseListed = true;
             ShowBrowse(BrowseList);
         }
         catch (Exception ex)
@@ -379,10 +506,46 @@ public sealed partial class ManageThemesWindow : Window
         }
     }
 
+    /// <summary>Shows the loading or failed panel, or (for <see cref="BrowseList"/>) the list of what the switch shows.</summary>
     private void ShowBrowse(Control shown)
     {
-        foreach (var control in new Control[] { LoadingPanel, FailedPanel, BrowseList }) control.IsVisible = control == shown;
+        if (shown == BrowseList && _showSchemes) shown = BrowseSchemeList;
+        foreach (var control in new Control[] { LoadingPanel, FailedPanel, BrowseList, BrowseSchemeList }) control.IsVisible = control == shown;
+        var leftOut = shown == BrowseList ? _leftOutThemes : shown == BrowseSchemeList ? _leftOutSchemes : null;
+        LeftOutText.Text = leftOut;
+        LeftOutText.IsVisible = leftOut is not null;
     }
+
+    /// <summary>
+    /// The schemes in the repository that <paramref name="theme"/> suggests and installing it brings along (issue #676):
+    /// those that aren't built in, matched by name as settings are. Each once.
+    /// </summary>
+    internal IReadOnlyList<IndexScheme> SchemesOf(ThemeDefinition theme)
+    {
+        if (_index is null || _schemes is null) return [];
+        return
+        [
+            .. new[] { theme.Dark?.SuggestedTerminalScheme, theme.Light?.SuggestedTerminalScheme }
+                .OfType<string>()
+                .Where(name => !TerminalColorScheme.Exists(name))
+                .Distinct(StringComparer.OrdinalIgnoreCase)
+                .Select(name => _browseSchemeRows.Find(row => row.Name.Equals(name, StringComparison.OrdinalIgnoreCase))?.Entry)
+                .OfType<IndexScheme>(),
+        ];
+    }
+
+    private string? BringsOf(IReadOnlyList<IndexScheme> schemes) => schemes.Count switch
+    {
+        0 => null,
+        1 => $"Brings the terminal scheme {NameOf(schemes[0])}",
+        _ => $"Brings the terminal schemes {Names(schemes.Select(NameOf).ToList())}",
+    };
+
+    private string NameOf(IndexScheme entry) => $"\"{_browseSchemeRows.Find(row => row.Id == entry.Id)?.Name ?? entry.Id}\"";
+
+    /// <summary>"A", "A and B", or "A, B and C".</summary>
+    private static string Names(IReadOnlyList<string> names) =>
+        names.Count <= 1 ? string.Concat(names) : $"{string.Join(", ", names.Take(names.Count - 1))} and {names[^1]}";
 
     private void MarkWhatIsInstalled()
     {
@@ -395,6 +558,14 @@ public sealed partial class ManageThemesWindow : Window
             row.CanInstall = !row.CanUpdate && !(same && loaded);
             row.InUse = !row.CanInstall && loaded && _themes.Current.Id == row.Id;
             row.CanUse = !row.CanInstall && loaded && !row.InUse;
+        }
+        if (_schemes is null) return;
+        foreach (var row in _browseSchemeRows)
+        {
+            var same = _schemes.Matches(row.Entry);
+            row.CanUpdate = !same && _schemes.Contains(row.Id);
+            row.IsInstalled = same;
+            row.CanInstall = !row.CanUpdate && !same;
         }
     }
 
@@ -432,7 +603,208 @@ public sealed partial class ManageThemesWindow : Window
         {
             row.Busy = false;
         }
-        Install(package, row.Theme, replaces ? "updated" : "installed");
+
+        // Its schemes from the repository come with it, unless they are already installed as they are there (issue #676).
+        var schemes = new List<(BrowseSchemeRow Row, SchemePackage? Package, string? Why)>();
+        foreach (var entry in SchemesOf(row.Theme))
+        {
+            if (_browseSchemeRows.Find(r => r.Id == entry.Id) is not { } schemeRow || _schemes!.Matches(entry)) continue;
+            try
+            {
+                schemes.Add((schemeRow, await SchemePackageOf(schemeRow), null));
+            }
+            catch (Exception ex) when (ex is ThemeDownloadException or InvalidDataException)
+            {
+                schemes.Add((schemeRow, null, ex.Message));
+            }
+            catch (OperationCanceledException) when (_closed.IsCancellationRequested)
+            {
+                return;
+            }
+        }
+        Install(package, row.Theme, replaces ? "updated" : "installed", schemes.Count == 0 ? null : () => InstallSchemes(schemes));
+    }
+
+    /// <summary>
+    /// Installs the schemes a theme brings, after the theme itself (issue #676), and returns which were installed and
+    /// the problems with the others, which don't undo the theme.
+    /// </summary>
+    private (IReadOnlyList<string> Installed, IReadOnlyList<string> Problems) InstallSchemes(
+        IReadOnlyList<(BrowseSchemeRow Row, SchemePackage? Package, string? Why)> schemes)
+    {
+        var installed = new List<string>();
+        var problems = new List<string>();
+        foreach (var (row, package, why) in schemes)
+        {
+            if (package is null)
+                problems.Add($"The terminal scheme \"{row.Name}\" couldn't be downloaded: {why}");
+            else if (WriteScheme(package) is { } error)
+                problems.Add($"The terminal scheme \"{row.Name}\" couldn't be installed: {error}");
+            else
+                installed.Add($"\"{row.Name}\"");
+        }
+        if (installed.Count > 0) ReloadSchemes();
+        return (installed, problems);
+    }
+
+    /// <summary>
+    /// Writes a scheme that was accepted to the data folder, or says why not: also when an installed scheme with
+    /// another ID has its name, since settings tell schemes apart by name.
+    /// </summary>
+    private string? WriteScheme(SchemePackage package)
+    {
+        var scheme = package.Scheme!;
+        if (App.TerminalSchemes.Get(scheme.Name) is { } other && other.Id != scheme.Id)
+            return $"the installed scheme \"{other.Id}\" is already called \"{other.Name}\"";
+        try
+        {
+            _schemes!.Install(package);
+            return null;
+        }
+        catch (Exception ex)
+        {
+            return ex.Message;
+        }
+    }
+
+    /// <summary>Reads the installed schemes again and gives the app the new list, which updates open terminals and these lists.</summary>
+    private void ReloadSchemes() => SetSchemes(new TerminalSchemes(_schemes!.Load()));
+
+    /// <summary>The files of a scheme in the repository, downloaded and checked once for each row.</summary>
+    /// <exception cref="ThemeDownloadException">It couldn't be downloaded, or can't be used.</exception>
+    internal async Task<SchemePackage> SchemePackageOf(BrowseSchemeRow row)
+    {
+        if (row.Package is { } have) return have;
+        var cancel = _closed.Token;
+        byte[] zip;
+        await _downloads.WaitAsync(cancel);
+        try
+        {
+            zip = await GetSchemeZip(_index!, row.Entry, cancel);
+        }
+        finally
+        {
+            _downloads.Release();
+        }
+        cancel.ThrowIfCancellationRequested();
+
+        using var stream = new MemoryStream(zip, writable: false);
+        var package = _schemes!.ReadZip(stream, row.Entry.Zip.Name);
+        if (package.Scheme is not { } scheme || scheme.Id != row.Entry.Id)
+            throw new ThemeDownloadException($"\"{row.Name}\" can't be used: {(package.Problems.Count > 0 ? string.Join(" ", package.Problems) : "its files aren't the ones the index describes")}");
+        return row.Package = package;
+    }
+
+    private async void InstallScheme_Click(object? sender, RoutedEventArgs e)
+    {
+        if ((sender as Control)?.DataContext is BrowseSchemeRow row) await InstallSchemeAsync(row);
+    }
+
+    /// <summary>Installs a terminal scheme from the repository, or updates the installed one after asking (issue #676).</summary>
+    internal async Task InstallSchemeAsync(BrowseSchemeRow row)
+    {
+        var replaces = _schemes!.Contains(row.Id) && !_schemes.Matches(row.Entry);
+        if (replaces && !await Confirm("Update Terminal Scheme",
+                $"Replace the installed \"{row.Name}\" with the copy in the themes repository? Any changes made to the installed copy will be lost.",
+                "Update"))
+            return;
+
+        SchemePackage package;
+        row.Busy = true;
+        try
+        {
+            package = await SchemePackageOf(row);
+        }
+        catch (Exception ex) when (ex is ThemeDownloadException or InvalidDataException)
+        {
+            ShowResult("error", $"\"{row.Name}\" couldn't be downloaded.", [ex.Message]);
+            return;
+        }
+        catch (OperationCanceledException) when (_closed.IsCancellationRequested)
+        {
+            return;
+        }
+        finally
+        {
+            row.Busy = false;
+        }
+        InstallScheme(package, replaces ? "updated" : "installed");
+    }
+
+    /// <summary>Installs a scheme that was accepted and says how it went.</summary>
+    private void InstallScheme(SchemePackage package, string done)
+    {
+        var name = package.Scheme!.Name;
+        if (WriteScheme(package) is { } error)
+        {
+            ShowResult("error", $"\"{name}\" couldn't be {done}.", [error]);
+            return;
+        }
+        ReloadSchemes();
+        SchemeList.SelectedItem = _schemeRows.Find(r => r.Name == name);
+        var title = $"The terminal scheme \"{name}\" was {done}. Choose it in View → Terminal Appearance, or on a connection.";
+        if (package.Problems.Count == 0) ShowResult(null, title, []);
+        else ShowResult("warning", title, package.Problems);
+    }
+
+    private async void RemoveScheme_Click(object? sender, RoutedEventArgs e)
+    {
+        if ((sender as Control)?.DataContext is SchemeRow row) await RemoveSchemeAsync(row);
+    }
+
+    /// <summary>
+    /// Removes an installed scheme after asking (issue #676). Terminals using it show the default scheme, and the
+    /// settings that name it are kept, so it comes back if it is installed again.
+    /// </summary>
+    internal async Task RemoveSchemeAsync(SchemeRow row)
+    {
+        if (row.Scheme.Id is not { } id) return;
+        if (!await Confirm("Remove Terminal Scheme",
+                $"Remove the terminal scheme \"{row.Name}\"? Terminals that use it show the default scheme until it is installed again.", "Remove"))
+            return;
+        try
+        {
+            _schemes!.Delete(id);
+        }
+        catch (Exception ex)
+        {
+            ShowResult("error", $"\"{row.Name}\" couldn't be removed.", [ex.Message]);
+            return;
+        }
+        ReloadSchemes();
+        ShowResult(null, $"The terminal scheme \"{row.Name}\" was removed.", []);
+    }
+
+    private async void SchemeLicense_Click(object? sender, RoutedEventArgs e)
+    {
+        switch ((sender as Control)?.DataContext)
+        {
+            case SchemeRow { Scheme.Id: { } id } row:
+                await ShowLicenseAsync(row.Name, _schemes!.ReadLicense(id));
+                break;
+            case BrowseSchemeRow row:
+                row.Busy = true;
+                SchemePackage package;
+                try
+                {
+                    package = await SchemePackageOf(row);
+                }
+                catch (Exception ex) when (ex is ThemeDownloadException or InvalidDataException)
+                {
+                    ShowResult("error", $"The licence of \"{row.Name}\" can't be shown.", [ex.Message]);
+                    return;
+                }
+                catch (OperationCanceledException) when (_closed.IsCancellationRequested)
+                {
+                    return;
+                }
+                finally
+                {
+                    row.Busy = false;
+                }
+                await ShowLicenseAsync(row.Name, (package.LicenseText, package.LicenseText is null ? "It has a licence file that can't be shown." : null));
+                break;
+        }
     }
 
     /// <param name="kind">The panel's style class: <c>warning</c>, <c>error</c>, or null when all went well.</param>
@@ -591,6 +963,11 @@ internal sealed partial class BrowseRow : ObservableObject
 
     public string UseLabel => $"Use {Name}";
 
+    /// <summary>Which terminal schemes from the repository installing it brings (issue #676), or null for none.</summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(AccessibleName))]
+    private string? _brings;
+
     /// <summary>The theme's zip has been downloaded, and the same row's buttons wait for it.</summary>
     [ObservableProperty]
     private bool _busy;
@@ -619,6 +996,7 @@ internal sealed partial class BrowseRow : ObservableObject
             if (!string.IsNullOrWhiteSpace(Details)) parts.Add(Details);
             if (InUse) parts.Add("In use");
             else if (CanUpdate) parts.Add("Update available");
+            if (Brings is { } brings) parts.Add(brings);
             return string.Join(", ", parts);
         }
     }
