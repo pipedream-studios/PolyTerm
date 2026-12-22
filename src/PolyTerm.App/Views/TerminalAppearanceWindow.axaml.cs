@@ -5,6 +5,7 @@ using Avalonia.Interactivity;
 using Avalonia.Layout;
 using Avalonia.Media;
 using PolyTerm.App.Surfaces.Terminal;
+using PolyTerm.App.Themes;
 
 namespace PolyTerm.App.Views;
 
@@ -61,6 +62,21 @@ public sealed partial class TerminalAppearanceWindow : Window
 
         UpdatePreview();
         _ = LoadInstalledAsync();
+
+        // What Match theme gives follows a switch of theme or variant, or a scheme being installed, while this is open (issue #681).
+        if (App.Themes is { } themes) themes.Changed += OnSchemeSourcesChanged;
+        App.TerminalSchemesChanged += OnSchemeSourcesChanged;
+        Closed += (_, _) =>
+        {
+            if (App.Themes is { } open) open.Changed -= OnSchemeSourcesChanged;
+            App.TerminalSchemesChanged -= OnSchemeSourcesChanged;
+        };
+    }
+
+    private void OnSchemeSourcesChanged(object? sender, EventArgs e)
+    {
+        ListSchemes(SelectedScheme);
+        UpdatePreview();
     }
 
     internal string? SelectedFamily => (FontCombo.SelectedItem as FontChoice)?.Family;
@@ -71,19 +87,23 @@ public sealed partial class TerminalAppearanceWindow : Window
     /// <summary>The chosen scheme, if it isn't installed (issue #673); it is listed under <see cref="MissingLabel"/>.</summary>
     private string? _missingScheme;
 
+    /// <summary>How <see cref="MatchTheme"/> is listed: with the scheme it gives now, such as <c>Match theme (Prism Dark)</c> (issue #681).</summary>
+    internal string MatchThemeLabel { get; private set; } = MatchTheme;
+
     /// <summary>
     /// Fills the scheme list: <see cref="MatchTheme"/>, the built-in schemes, then the installed ones (issue #673), and
     /// selects <paramref name="chosen"/>, a scheme's name or null for <see cref="MatchTheme"/>.
     /// </summary>
     private void ListSchemes(string? chosen)
     {
-        var schemes = new[] { MatchTheme }.Concat(App.TerminalSchemes.All.Select(s => s.Name)).ToList();
+        MatchThemeLabel = $"{MatchTheme} {SchemeInUse.Describe(null, App.Themes?.SuggestedTerminalScheme, App.TerminalSchemes)}";
+        var schemes = new[] { MatchThemeLabel }.Concat(App.TerminalSchemes.All.Select(s => s.Name)).ToList();
         string selected;
         _missingScheme = null;
         if (string.IsNullOrWhiteSpace(chosen) || chosen == MatchTheme)
         {
             // No saved scheme is no choice: the theme's suggestion applies.
-            selected = MatchTheme;
+            selected = MatchThemeLabel;
         }
         else if (App.TerminalSchemes.Get(chosen) is { } known)
         {
@@ -128,7 +148,8 @@ public sealed partial class TerminalAppearanceWindow : Window
     /// saved one that isn't installed.
     /// </summary>
     internal string SelectedScheme => SchemeCombo.SelectedItem as string is { } item
-        ? _missingScheme is not null && item == MissingLabel(_missingScheme) ? _missingScheme : item
+        ? item == MatchThemeLabel ? MatchTheme
+        : _missingScheme is not null && item == MissingLabel(_missingScheme) ? _missingScheme : item
         : MatchTheme;
 
     /// <summary>

@@ -77,7 +77,12 @@ internal sealed partial class SchemeRow(TerminalColorScheme scheme, bool hasLice
 
     public string RemoveLabel => $"Remove {Name}";
 
-    public override string AccessibleName => $"{Name}, {Details}";
+    /// <summary>New terminals use it: the app-wide choice, or what Match theme gives (issue #681).</summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(AccessibleName))]
+    private bool _inUse;
+
+    public override string AccessibleName => InUse ? $"{Name}, {Details}, In use" : $"{Name}, {Details}";
 }
 
 /// <summary>A scheme in the themes repository, in the Browse list's terminal schemes.</summary>

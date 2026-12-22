@@ -489,6 +489,16 @@ Manage Themes installs, updates and removes terminal schemes as it does themes
   at the top or in a folder there. It asks before replacing an installed scheme with the same ID.
 - **Names stay unique.** A scheme isn't installed if an installed scheme with another ID already has its name,
   nor if a built-in scheme does.
+- **Which scheme is in use** ([#681](https://github.com/pipedream-studios/PolyTerm/issues/681)). New terminals use the
+  scheme chosen in Terminal Appearance or, for Match theme, the one the theme's variant in use suggests, or the default
+  when that isn't installed. That scheme is shown in three places:
+  - **Terminal Appearance** lists Match theme with the scheme it gives now, such as "Match theme (Prism Dark)", or
+    "Match theme (Prism Light, not installed: default used)". The label follows a switch of theme or variant, or a
+    scheme being installed, while the window is open.
+  - **Manage Themes → Installed → Terminal schemes** marks the scheme new terminals use as **In use**. The mark follows a
+    switch of theme or variant, and a scheme saved in Terminal Appearance.
+  - **The connection editor** lists "Inherit" with what it gives, such as "Inherit (Prism Dark)". Choosing it still
+    stores nothing on the connection.
 - **Terminal Appearance** has **Get more…** beside the scheme list, which opens Manage Themes at Browse →
   Terminal schemes. When it closes, the list shows what is installed now, and the choice is kept.
 - **Open terminals** switch as soon as a scheme they use is installed, updated or removed.
