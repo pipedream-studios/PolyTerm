@@ -1,3 +1,4 @@
+using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Interactivity;
 using PolyTerm.App.Updates;
@@ -58,7 +59,31 @@ public sealed partial class UpdateWindow : Window
             // Such as the settings file that can't be written. The window mustn't stay at "Checking…".
             result = new UpdateCheckResult.Failed(ex.Message);
         }
-        if (!_closed.IsCancellationRequested) Show(result);
+        if (_closed.IsCancellationRequested) return;
+
+        KeepCentreWhenItGrows();
+        Show(result);
+    }
+
+    /// <summary>
+    /// Keeps the window's middle where it is when the result makes it taller. It would otherwise only grow
+    /// downwards, which can put its buttons below the screen. The middle is noted first, because some window
+    /// managers move a window that grows.
+    /// </summary>
+    private void KeepCentreWhenItGrows()
+    {
+        var middle = Position.Y + Bounds.Height * DesktopScaling / 2;
+        SizeChanged += Grown;
+
+        void Grown(object? sender, SizeChangedEventArgs e)
+        {
+            if (!e.HeightChanged) return;
+            SizeChanged -= Grown;
+
+            var top = (int)(middle - e.NewSize.Height * DesktopScaling / 2);
+            if (Screens.ScreenFromWindow(this) is { } screen) top = Math.Max(top, screen.WorkingArea.Y);
+            Position = Position.WithY(top);
+        }
     }
 
     private void Show(UpdateCheckResult result)

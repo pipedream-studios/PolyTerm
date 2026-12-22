@@ -1,6 +1,8 @@
+using System.Diagnostics;
 using System.Net;
 using System.Net.Http;
 using System.Text.Json;
+using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Automation.Peers;
 using Avalonia.Controls;
@@ -8,6 +10,7 @@ using Avalonia.Headless;
 using Avalonia.Headless.XUnit;
 using Avalonia.Input;
 using Avalonia.Interactivity;
+using Avalonia.Themes.Fluent;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
 using AwesomeAssertions;
@@ -58,7 +61,8 @@ public sealed class UpdateWindowTests
     /// <summary>Lets the window work until <paramref name="done"/>, and fails if it never is.</summary>
     private static async Task Until(Func<bool> done)
     {
-        for (var i = 0; i < 500 && !done(); i++)
+        var started = Stopwatch.StartNew();
+        while (!done() && started.Elapsed < TimeSpan.FromSeconds(5))
         {
             Dispatcher.UIThread.RunJobs();
             await Task.Delay(10, Cancel);
@@ -89,6 +93,25 @@ public sealed class UpdateWindowTests
         highlights.GetVisualDescendants().OfType<HyperlinkButton>().Single().NavigateUri!.AbsoluteUri.Should().Be("https://example.com/guide");
         highlights.GetVisualDescendants().OfType<TextBlock>().Select(ControlAutomationPeer.CreatePeerForElement).Select(p => p.GetName())
             .Should().Contain(["Vaults", "New: a guide"], "a screen reader reads the text, not the pieces it's made of");
+    }
+
+    [AvaloniaFact]
+    public async Task TheResult_MakesTheWindowGrowAroundItsCentre()
+    {
+        var answer = new TaskCompletionSource();
+        var window = new UpdateWindow(Checker(Release("1.5.0"), wait: answer.Task));
+        window.Styles.Add(new FluentTheme()); // Without a theme, a window doesn't fit its height to what's in it.
+        window.Show();
+        await Until(() => _requests == 1);
+        window.Position = new PixelPoint(100, 400);
+        Dispatcher.UIThread.RunJobs(); // Its first layout, which gives it its height.
+        double Centre() => window.Position.Y + window.Bounds.Height * window.DesktopScaling / 2;
+        var (height, centre) = (window.Bounds.Height, Centre());
+
+        answer.SetResult();
+        await Until(() => window.Bounds.Height > height);
+
+        Centre().Should().BeApproximately(centre, 1);
     }
 
     [AvaloniaFact]
