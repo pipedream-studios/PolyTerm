@@ -40,12 +40,12 @@ It goes public when you publish the draft (step 2), with its notes and files alr
      -in release-check/SHA256SUMS -sigfile release-check/SHA256SUMS.sig
    (cd release-check && sha256sum -c SHA256SUMS)
    ```
-   It must say `Signature Verified Successfully`, then `OK` for all seven packages. Delete `release-check` after
-   step 4. Don't publish without this:
-   PolyTerm won't install an update whose signature or checksum is wrong or missing.
-4. **Check the draft's assets,** not just that the run was green. Confirm the Linux tarball in `release-check` contains `install.sh`, `MANIFEST.txt`,
-   `share/applications/polyterm.desktop` and `share/icons/hicolor/`, and that `cli/`, `mcp/` and
-   `licenses/` are present. Check the file names and counts in the table above.
+   It must say `Signature Verified Successfully`, then `OK` for all seven packages. Don't publish without this:
+   PolyTerm won't install an update whose signature or checksum is wrong or missing. Delete `release-check` after
+   step 4.
+4. **Check the draft's assets,** not just that the run was green. Confirm the Linux tarball in
+   `release-check` contains `install.sh`, `MANIFEST.txt`, `share/applications/polyterm.desktop` and
+   `share/icons/hicolor/`, and that `cli/`, `mcp/` and `licenses/` are present. Check the file names and counts in the table above.
 5. **Add the notes:** `gh release edit vX.Y.Z --notes-file <file>` (this doesn't trigger a build).
 6. **Publish it:** `gh release edit vX.Y.Z --draft=false`. Then check that `gh release view` (no tag, so the
    latest release) shows the new version.
@@ -67,9 +67,9 @@ If you reject it, the draft stays unsigned. To sign it after all, run the failed
 ### If the release is already published
 
 The workflow won't change a published release, because people may have downloaded its files, so its
-`Draft GitHub Release` and `Sign checksums` jobs fail. If the release went out by mistake and nobody should have its files yet,
-turn it back into a draft with `gh release edit vX.Y.Z --draft`, run the failed jobs again, then carry on from
-step 2 above. Otherwise leave it, and put the fix in a new version.
+`Draft GitHub Release` and `Sign checksums` jobs fail. If the release went out by mistake and nobody
+should have its files yet, turn it back into a draft with `gh release edit vX.Y.Z --draft`, run the failed jobs
+again, then carry on from step 2 above. Otherwise leave it, and put the fix in a new version.
 
 ## 3. After the release: update the AUR package (not done yet)
 
