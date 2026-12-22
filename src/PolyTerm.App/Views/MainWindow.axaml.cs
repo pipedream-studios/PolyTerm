@@ -17,6 +17,7 @@ using PolyTerm.App.Surfaces.Framebuffer;
 using PolyTerm.App.Surfaces.Terminal;
 using PolyTerm.App.Surfaces.Web;
 using PolyTerm.App.Themes;
+using PolyTerm.App.Updates;
 using PolyTerm.App.Vault;
 using PolyTerm.App.ViewModels;
 using PolyTerm.Engine;
@@ -276,6 +277,7 @@ public sealed partial class MainWindow : Window
             _actions.SetCopyOnSelect(App.Settings.TerminalCopyOnSelect);
             vm.KeepEndedTabsOpen = App.Settings.KeepEndedTabsOpen;
             _actions.SetKeepEndedTabs(App.Settings.KeepEndedTabsOpen);
+            ShowAutomaticUpdateChecks();
             ShowMenuBar();
             ShowThemeState();
             ShowToolbar();
@@ -432,6 +434,8 @@ public sealed partial class MainWindow : Window
         VaultSettings        = () => RunAction(() => RunVaultActionAsync(VaultAction.OpenVaultProvider), "Vault Provider"),
         VaultLogIn           = () => RunAction(VaultLogInAsync, "Vault Login"),
         OpenLogFolder        = () => RunAction(OpenLogFolderAsync, "Open Log Folder"),
+        CheckForUpdates      = () => RunAction(CheckForUpdatesAsync, "Check for Updates"),
+        ToggleAutomaticUpdateChecks = ToggleAutomaticUpdateChecks,
         About                = () => RunAction(() => new AboutWindow().ShowDialog(this), "About PolyTerm"),
         Exit                 = ExitApp,
         ConnectSaved         = node => RunAction(() => node.ConnectCommand.ExecuteAsync(null), "Connect"),
@@ -967,6 +971,70 @@ public sealed partial class MainWindow : Window
         App.SetKeepEndedTabsOpen(!App.Settings.KeepEndedTabsOpen);
         if (DataContext is MainViewModel vm) vm.KeepEndedTabsOpen = App.Settings.KeepEndedTabsOpen;
         _actions?.SetKeepEndedTabs(App.Settings.KeepEndedTabsOpen);
+    }
+
+    /// <summary>Null when the window is used without the app's services, as some tests do.</summary>
+    private static UpdateChecker? Updates => App.Services?.GetService<UpdateChecker>();
+
+    // An update the check at start-up found. That window doesn't block this one.
+    private UpdateWindow? _foundUpdate;
+    private bool _checkedForUpdates;
+
+    /// <summary>Help → Check for Updates (issue #687).</summary>
+    private async Task CheckForUpdatesAsync()
+    {
+        if (Updates is not { } updates) return;
+        if (_foundUpdate is { } open)
+        {
+            open.Activate();
+            return;
+        }
+        _checkedForUpdates = true;
+        await new UpdateWindow(updates).ShowDialog(this);
+    }
+
+    private void ToggleAutomaticUpdateChecks()
+    {
+        if (Updates is not { } updates) return;
+        updates.ChecksAutomatically = !updates.ChecksAutomatically;
+        ShowAutomaticUpdateChecks();
+    }
+
+    private void ShowAutomaticUpdateChecks() =>
+        _actions?.SetAutomaticUpdateChecks(Updates is { AutomaticChecksPossible: true } updates ? updates.ChecksAutomatically : null);
+
+    /// <summary>Asks the first-launch question if it hasn't been answered, then makes the check at start-up (issue #687).</summary>
+    internal void StartUpdateChecks(UpdateChecker updates, CancellationToken cancel) =>
+        RunAction(() => CheckForUpdatesAtStartUpAsync(updates, cancel), "Checking for updates");
+
+    /// <param name="delay">Null for <see cref="UpdateChecker.StartUpDelay"/>.</param>
+    internal async Task CheckForUpdatesAtStartUpAsync(UpdateChecker updates, CancellationToken cancel, TimeSpan? delay = null)
+    {
+        if (updates.ShouldAsk)
+        {
+            var question = new UpdateQuestionDialog();
+            await question.ShowDialog(this);
+            if (question.Answer is not { } answer) return;
+            updates.ChecksAutomatically = answer;
+            ShowAutomaticUpdateChecks();
+        }
+
+        if (await updates.CheckAtStartUpAsync(cancel, delay) is not { } release) return;
+
+        // Not on top of a dialog the user is in the middle of.
+        while (!cancel.IsCancellationRequested && OwnedWindows.FirstOrDefault(w => w.IsVisible) is { } busy)
+        {
+            var closed = new TaskCompletionSource();
+            busy.Closed += (_, _) => closed.TrySetResult();
+            await closed.Task.WaitAsync(cancel);
+        }
+        // They may have checked by hand in the meantime, and seen it.
+        if (_checkedForUpdates || cancel.IsCancellationRequested) return;
+
+        // It comes up by itself, so it mustn't take the keys from someone typing in a session.
+        _foundUpdate = new UpdateWindow(updates, release) { ShowActivated = false };
+        _foundUpdate.Closed += (_, _) => _foundUpdate = null;
+        _foundUpdate.Show(this);
     }
 
     private async void VaultStatus_ActionRequested(object? sender, VaultAction action) => await RunVaultActionAsync(action);

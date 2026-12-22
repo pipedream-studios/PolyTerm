@@ -35,6 +35,8 @@ public sealed class DialogCancelKeyTests
         { typeof(ConfirmDialog), "Cancel" },
         { typeof(InputDialog), "Cancel" },
         { typeof(LoginDialog), "Cancel" },
+        { typeof(UpdateQuestionDialog), "Don't Check" },
+        { typeof(UpdateWindow), "Close" },
         { typeof(MacrosWindow), "Close" },
         { typeof(ManageThemesWindow), "Close" },
     };

@@ -118,6 +118,9 @@ public static class MenuBarLayout
         [
             new MenuActionEntry("action.help.logFolder"),
             Sep,
+            new MenuActionEntry("action.help.checkForUpdates"),
+            new MenuActionEntry("action.help.automaticUpdateChecks", Checkable: true),
+            Sep,
             new MenuActionEntry("action.help.about"),
         ]),
     ];

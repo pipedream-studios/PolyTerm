@@ -45,6 +45,8 @@ internal sealed class ActionTestHost : IDisposable
         CustomiseSftpToolbar = Note(nameof(ActionHandlers.CustomiseSftpToolbar)),
         ToggleCopyOnSelect = Note(nameof(ActionHandlers.ToggleCopyOnSelect)),
         ToggleKeepEndedTabs = Note(nameof(ActionHandlers.ToggleKeepEndedTabs)),
+        CheckForUpdates = Note(nameof(ActionHandlers.CheckForUpdates)),
+        ToggleAutomaticUpdateChecks = Note(nameof(ActionHandlers.ToggleAutomaticUpdateChecks)),
         VaultSettings = Note(nameof(ActionHandlers.VaultSettings)),
         VaultLogIn = Note(nameof(ActionHandlers.VaultLogIn)),
         OpenLogFolder = Note(nameof(ActionHandlers.OpenLogFolder)),

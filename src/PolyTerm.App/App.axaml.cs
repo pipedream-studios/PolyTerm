@@ -62,18 +62,21 @@ public sealed partial class App : Application
             // still pop in a few hundred ms late).
             Services.GetRequiredService<ComPortWatcherService>().Start();
 
-            desktop.MainWindow = new MainWindow
+            var mainWindow = new MainWindow
             {
                 DataContext = Services.GetRequiredService<MainViewModel>(),
             };
+            desktop.MainWindow = mainWindow;
 
             if (OperatingSystem.IsMacOS())
                 InstallMacAppMenu(this);
 
-            // Fire-and-forget. It does nothing unless the user has said PolyTerm may check for updates (issue #685).
-            // What it finds is only logged until there's a dialog to show it in (issue #687).
+            // Asks once whether PolyTerm may check for updates, and checks if it may (issues #685, #687). Posted, so
+            // that the window has its final size and place before the question is centred on it.
             var quitting = new CancellationTokenSource();
-            _ = Services.GetRequiredService<UpdateChecker>().CheckAtStartUpAsync(quitting.Token);
+            mainWindow.Opened += (_, _) => Avalonia.Threading.Dispatcher.UIThread.Post(
+                () => mainWindow.StartUpdateChecks(Services.GetRequiredService<UpdateChecker>(), quitting.Token),
+                Avalonia.Threading.DispatcherPriority.Background);
 
             desktop.ShutdownRequested += async (_, _) =>
             {

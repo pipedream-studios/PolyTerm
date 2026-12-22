@@ -1,0 +1,22 @@
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        x:Class="PolyTerm.App.Views.UpdateQuestionDialog"
+        Title="Check for Updates"
+        Width="460" SizeToContent="Height"
+        CanResize="False"
+        ShowInTaskbar="False"
+        WindowStartupLocation="CenterOwner">
+  <StackPanel Margin="16" Spacing="12">
+    <TextBlock Text="Let PolyTerm check for updates by itself?" TextWrapping="Wrap" FontSize="16" FontWeight="SemiBold" />
+    <TextBlock TextWrapping="Wrap" FontSize="13"
+               Text="When it starts, at most once a day, PolyTerm would ask GitHub for the latest release and tell you if it's newer. Nothing is downloaded or installed." />
+    <TextBlock TextWrapping="Wrap" FontSize="13"
+               Text="The request says only that it comes from PolyTerm. It doesn't include your version, your system or anything about you. As with any website, GitHub sees your IP address." />
+    <TextBlock TextWrapping="Wrap" FontSize="13"
+               Text="You can change this in the Help menu, and check yourself there at any time." />
+    <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Spacing="8" Margin="0,4,0,0">
+      <Button x:Name="YesButton" Content="Check Automatically" Click="Yes_Click" />
+      <Button x:Name="NoButton" Content="Don't Check" Click="No_Click" IsCancel="True" />
+    </StackPanel>
+  </StackPanel>
+</Window>

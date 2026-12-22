@@ -62,11 +62,32 @@ internal sealed class UpdateChecker(
     /// <summary>The package this PolyTerm is from, or null. With one, show its advice and don't offer to update.</summary>
     public PackageInstall? Package => package;
 
+    /// <summary>The version that's running, or null when the build has none.</summary>
+    public ReleaseVersion? Running => running;
+
     /// <summary>Whether PolyTerm can check by itself, if the user lets it.</summary>
     public bool AutomaticChecksPossible => automaticChecksPossible && package is null;
 
     /// <summary>Whether to ask the user if PolyTerm may check by itself: once, and only if the answer would matter.</summary>
     public bool ShouldAsk => AutomaticChecksPossible && settings.CheckForUpdates is null;
+
+    /// <summary>Whether the user lets PolyTerm check by itself. Setting it is their answer, so they aren't asked again.</summary>
+    public bool ChecksAutomatically
+    {
+        get => settings.CheckForUpdates == true;
+        set
+        {
+            settings.CheckForUpdates = value;
+            save();
+        }
+    }
+
+    /// <summary>Stops the check at start-up from mentioning <paramref name="release"/>. It will still mention a newer one.</summary>
+    public void Skip(LatestRelease release)
+    {
+        settings.SkippedUpdateVersion = release.Version.ToString();
+        save();
+    }
 
     /// <summary>
     /// The check at start-up. It's only made if the user has said yes, and at most once in <see cref="Interval"/>.
