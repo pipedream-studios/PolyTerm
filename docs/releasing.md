@@ -4,7 +4,8 @@ The steps for cutting a release, in order. Track each release as an issue ("Bump
 for release", as in #436, #537 and #586) and tick these off in it.
 
 A release is a version tag (`vX.Y.Z`) on `main`. Pushing the tag runs `.github/workflows/release.yml`,
-which builds, tests and smoke-tests every platform and publishes the GitHub Release with these assets:
+which builds, tests and smoke-tests every platform and makes a **draft** GitHub Release with these assets.
+It goes public when you publish the draft (step 2), with its notes and files already in place:
 
 | Platform | Assets |
 |---|---|
@@ -28,12 +29,24 @@ which builds, tests and smoke-tests every platform and publishes the GitHub Rele
 ## 2. Tag and publish
 
 1. `git tag vX.Y.Z` on the merged version-bump commit, then `git push origin vX.Y.Z`.
-2. Wait for the Release workflow to finish. It creates the release with generated notes.
-3. **Check the published assets,** not just that the run was green. Download the Linux tarball and
-   confirm it contains `install.sh`, `MANIFEST.txt`, `share/applications/polyterm.desktop` and
-   `share/icons/hicolor/`, and that `cli/`, `mcp/` and `licenses/` are present. Check the file
-   names and counts in the table above.
+2. Wait for the Release workflow to finish. It makes a draft release with generated notes. Only people with
+   write access to the repo can see a draft.
+3. **Check the draft's assets,** not just that the run was green. Get the Linux tarball with
+   `gh release download vX.Y.Z --pattern '*linux*'` and confirm it contains `install.sh`, `MANIFEST.txt`,
+   `share/applications/polyterm.desktop` and `share/icons/hicolor/`, and that `cli/`, `mcp/` and
+   `licenses/` are present. Check the file names and counts in the table above.
 4. **Add the notes:** `gh release edit vX.Y.Z --notes-file <file>` (this doesn't trigger a build).
+5. **Publish it:** `gh release edit vX.Y.Z --draft=false`. Then check that `gh release view` (no tag, so the
+   latest release) shows the new version.
+
+Don't make the release on GitHub's website before pushing the tag. That publishes it with no files.
+
+### If the release is already published
+
+The workflow won't change a published release, because people may have downloaded its files, so its
+`Draft GitHub Release` job fails. If the release went out by mistake and nobody should have its files yet,
+turn it back into a draft with `gh release edit vX.Y.Z --draft`, run the failed job again, then carry on from
+step 3 above. Otherwise leave it, and put the fix in a new version.
 
 ## 3. After the release: update the AUR package (not done yet)
 

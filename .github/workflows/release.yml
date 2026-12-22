@@ -1,9 +1,10 @@
 name: Release
 
-# Tag push (v0.9.0 etc.) builds real release artifacts and attaches them to a GitHub Release.
+# Tag push (v0.9.0 etc.) builds real release artifacts and attaches them to a draft GitHub Release, which
+# is published by hand once its notes are written (issue #684, docs/releasing.md).
 # workflow_dispatch lets you run the exact same pipeline by hand first, before ever pushing a tag -
-# it builds and uploads a build artifact but skips the "create a GitHub Release" step (gated on
-# github.ref_type == 'tag' below), so a manual run can't accidentally publish anything.
+# it builds and uploads a build artifact but skips the job that drafts a GitHub Release (gated on
+# github.ref_type == 'tag' below), so a manual run never touches a release.
 # A PR that changes the release pipeline runs that same dry run automatically (issue #211), so
 # packaging breakage shows up on the PR instead of on the next tag push. Its artifacts are kept for
 # 3 days (the `retention-days` on each upload; 0 means the repository default for other runs).
@@ -20,7 +21,7 @@ on:
       # vcpkg RDP shim that the zip and MSI ship, so native changes get the dry run too.
       - "native/**"
 
-# Read-only by default; publish-release (tag pushes only) asks for write itself. A PR run never
+# Read-only by default; draft-release (tag pushes only) asks for write itself. A PR run never
 # gets a write token.
 permissions:
   contents: read
@@ -343,16 +344,21 @@ jobs:
           retention-days: ${{ github.event_name == 'pull_request' && 3 || 0 }}
 
   # Only runs for a real tag push (workflow_dispatch runs stop after the build/upload-artifact steps
-  # above, so testing this pipeline by hand can never accidentally create a public release).
-  publish-release:
-    name: Publish GitHub Release
+  # above). The release stays a draft: publishing it is a manual step, after its notes are written.
+  draft-release:
+    name: Draft GitHub Release
     needs: [windows-portable-zip, windows-msi, linux-portable-tarball, macos-portable-tarball]
     if: github.ref_type == 'tag'
     runs-on: ubuntu-latest
     timeout-minutes: 15
     permissions:
-      contents: write # to create/attach to a GitHub Release
+      contents: write # to create/attach to a draft GitHub Release
     steps:
+      # First, because checkout empties the folder. Only for the script below.
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
       - uses: actions/download-artifact@v8
         with:
           name: PolyTerm-${{ needs.windows-portable-zip.outputs.version }}-win-x64
@@ -388,28 +394,7 @@ jobs:
           name: PolyTerm-${{ needs.macos-portable-tarball.outputs.version }}-osx-arm64-dmg
           path: dist
 
-      # Creating the release from the GitHub UI also creates (and pushes) its tag, which triggers this
-      # workflow - so the release may already exist by the time we get here. Attach to it in that
-      # case rather than failing on `gh release create`'s "already exists".
-      - name: Create release (or reuse an existing one) and attach the zip + MSI + tarballs + .dmgs
+      - name: Attach the zip + MSI + tarballs + .dmgs to a draft release
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: |
-          if gh release view "${{ github.ref_name }}" --repo "${{ github.repository }}" > /dev/null 2>&1; then
-            gh release upload "${{ github.ref_name }}" \
-              dist/*.zip \
-              dist/*.msi \
-              dist/*.tar.gz \
-              dist/*.dmg \
-              --clobber \
-              --repo "${{ github.repository }}"
-          else
-            gh release create "${{ github.ref_name }}" \
-              dist/*.zip \
-              dist/*.msi \
-              dist/*.tar.gz \
-              dist/*.dmg \
-              --title "PolyTerm ${{ github.ref_name }}" \
-              --generate-notes \
-              --repo "${{ github.repository }}"
-          fi
+        run: ./.github/scripts/draft-release.sh "$GITHUB_REPOSITORY" "$GITHUB_REF_NAME" dist
