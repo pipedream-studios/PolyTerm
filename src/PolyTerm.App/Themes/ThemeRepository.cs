@@ -1,3 +1,4 @@
+using System.Net;
 using System.Net.Http;
 
 namespace PolyTerm.App.Themes;
@@ -85,7 +86,7 @@ internal static class ThemeRepository
             http.DefaultRequestHeaders.UserAgent.ParseAdd("PolyTerm");
             using var response = await http.GetAsync(url, HttpCompletionOption.ResponseHeadersRead, stalled.Token);
             if (!response.IsSuccessStatusCode)
-                throw new ThemeDownloadException($"GitHub answered with an error ({(int)response.StatusCode}).");
+                throw new ThemeDownloadException($"GitHub answered with an error ({(int)response.StatusCode}).") { Status = response.StatusCode };
             if (response.Content.Headers.ContentLength > maxBytes) throw TooLarge(maxBytes);
 
             await using var body = await response.Content.ReadAsStreamAsync(stalled.Token);
@@ -119,4 +120,8 @@ internal static class ThemeRepository
 }
 
 /// <summary>Something from the themes repository couldn't be downloaded. The message is for the user.</summary>
-internal sealed class ThemeDownloadException(string message, Exception? inner = null) : Exception(message, inner);
+internal sealed class ThemeDownloadException(string message, Exception? inner = null) : Exception(message, inner)
+{
+    /// <summary>The error GitHub answered with, or null when that isn't what went wrong.</summary>
+    public HttpStatusCode? Status { get; init; }
+}

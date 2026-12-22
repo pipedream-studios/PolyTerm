@@ -11,6 +11,7 @@ using PolyTerm.App.Icons;
 using PolyTerm.App.McpBridge;
 using PolyTerm.App.Serial;
 using PolyTerm.App.Themes;
+using PolyTerm.App.Updates;
 using PolyTerm.App.ViewModels;
 using PolyTerm.App.Views;
 using PolyTerm.Protocols.Ssh.X11;
@@ -69,6 +70,11 @@ public sealed partial class App : Application
             if (OperatingSystem.IsMacOS())
                 InstallMacAppMenu(this);
 
+            // Fire-and-forget. It does nothing unless the user has said PolyTerm may check for updates (issue #685).
+            // What it finds is only logged until there's a dialog to show it in (issue #687).
+            var quitting = new CancellationTokenSource();
+            _ = Services.GetRequiredService<UpdateChecker>().CheckAtStartUpAsync(quitting.Token);
+
             desktop.ShutdownRequested += async (_, _) =>
             {
                 // Cancels the bridge's pipe loops right away; the Exit handler below waits for them.
@@ -85,6 +91,7 @@ public sealed partial class App : Application
             // pipe's socket file behind (issue #226). Exit runs
             // synchronously before Main returns; Dispose() waits (bounded) for the loops to finish.
             desktop.Exit += (_, _) => Services.GetRequiredService<McpBridgeService>().Dispose();
+            desktop.Exit += (_, _) => quitting.Cancel();
             // In the log, tells a normal quit apart from a crash or a kill (issue #366).
             desktop.Exit += (_, e) => Services.GetRequiredService<ILogger<App>>()
                 .LogInformation("PolyTerm is exiting with code {ExitCode}.", e.ApplicationExitCode);

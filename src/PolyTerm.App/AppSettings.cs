@@ -97,6 +97,24 @@ internal sealed class AppSettings : IJsonOnDeserialized, IJsonOnSerializing
     public int McpMaxCallsPerMinute { get; set; } = 120;
 
     /// <summary>
+    /// Whether PolyTerm may check for a newer version by itself (issue #685). Null until the user has been asked,
+    /// and until then it doesn't. Checking when the user asks for it always works.
+    /// </summary>
+    [JsonPropertyName("checkForUpdates")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public bool? CheckForUpdates { get; set; }
+
+    /// <summary>The version the user chose not to be told about again. A newer one than that is shown.</summary>
+    [JsonPropertyName("skippedUpdateVersion")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? SkippedUpdateVersion { get; set; }
+
+    /// <summary>When a check for updates last got an answer.</summary>
+    [JsonPropertyName("lastUpdateCheck")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public DateTimeOffset? LastUpdateCheck { get; set; }
+
+    /// <summary>
     /// The <see cref="VaultDefinition.Id"/> of the external vault to use, or <see cref="VaultRegistry.NoneId"/>
     /// (default: only the OS keychain). An ID this build doesn't have is kept, and no external vault is used.
     /// </summary>
