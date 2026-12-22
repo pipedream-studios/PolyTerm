@@ -32,10 +32,11 @@ internal abstract record UpdateCheckResult
 /// <param name="running">The version that's running, or null when the build has none, and then nothing is newer.</param>
 /// <param name="platform">See <see cref="LatestRelease.RunningPlatform"/>.</param>
 /// <param name="automaticChecksPossible">See <see cref="CanCheckAutomatically"/>.</param>
+/// <param name="package">The package this PolyTerm is from, or null. One from a package only checks when it's asked to.</param>
 /// <param name="handler">What sends the request, or null for the network. Tests pass one.</param>
 internal sealed class UpdateChecker(
     AppSettings settings, Action save, ReleaseVersion? running, string platform, bool automaticChecksPossible,
-    Func<DateTimeOffset> now, ILogger<UpdateChecker> logger, HttpMessageHandler? handler = null)
+    PackageInstall? package, Func<DateTimeOffset> now, ILogger<UpdateChecker> logger, HttpMessageHandler? handler = null)
 {
     /// <summary>Set to <c>1</c> or <c>true</c>, it turns off automatic checks and the question about them, for managed machines.</summary>
     public const string NoCheckVariable = "POLYTERM_NO_UPDATE_CHECK";
@@ -58,8 +59,14 @@ internal sealed class UpdateChecker(
     public static bool CanCheckAutomatically(bool developmentBuild, string? dataDirectory, string? noCheck) =>
         !developmentBuild && string.IsNullOrEmpty(dataDirectory) && !AppLogFilters.IsOptedIn(noCheck);
 
+    /// <summary>The package this PolyTerm is from, or null. With one, show its advice and don't offer to update.</summary>
+    public PackageInstall? Package => package;
+
+    /// <summary>Whether PolyTerm can check by itself, if the user lets it.</summary>
+    public bool AutomaticChecksPossible => automaticChecksPossible && package is null;
+
     /// <summary>Whether to ask the user if PolyTerm may check by itself: once, and only if the answer would matter.</summary>
-    public bool ShouldAsk => automaticChecksPossible && settings.CheckForUpdates is null;
+    public bool ShouldAsk => AutomaticChecksPossible && settings.CheckForUpdates is null;
 
     /// <summary>
     /// The check at start-up. It's only made if the user has said yes, and at most once in <see cref="Interval"/>.
@@ -69,6 +76,9 @@ internal sealed class UpdateChecker(
     /// <param name="delay">Null for <see cref="StartUpDelay"/>.</param>
     public async Task<LatestRelease?> CheckAtStartUpAsync(CancellationToken cancel, TimeSpan? delay = null)
     {
+        if (package is not null)
+            logger.LogInformation("PolyTerm doesn't check for updates by itself, because a package manager installed it ({Manager}).",
+                package.Manager ?? "not named");
         try
         {
             if (!IsDue()) return null;
@@ -94,7 +104,7 @@ internal sealed class UpdateChecker(
 
     private bool IsDue()
     {
-        if (!automaticChecksPossible || settings.CheckForUpdates != true) return false;
+        if (!AutomaticChecksPossible || settings.CheckForUpdates != true) return false;
         // A time in the future is from before the clock was put right, and mustn't stop checks until it comes.
         return settings.LastUpdateCheck is not { } last || last > now() || now() - last >= Interval;
     }
@@ -132,7 +142,8 @@ internal sealed class UpdateChecker(
             logger.LogInformation("PolyTerm is up to date. The latest release is {Version}.", release.Version);
             return new UpdateCheckResult.UpToDate();
         }
-        if (!release.IsFor(platform))
+        // A package isn't made for the same platforms as our own files.
+        if (package is null && !release.IsFor(platform))
         {
             logger.LogInformation("PolyTerm {Version} is available, but not for {Platform}.", release.Version, platform);
             return new UpdateCheckResult.NotForThisPlatform(release);

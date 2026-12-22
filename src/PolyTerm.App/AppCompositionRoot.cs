@@ -95,6 +95,10 @@ internal static class AppCompositionRoot
                 developmentBuild: AppLogLevel.BuildDefault == LogLevel.Debug,
                 Environment.GetEnvironmentVariable("POLYTERM_DATA_DIR"),
                 Environment.GetEnvironmentVariable(UpdateChecker.NoCheckVariable)),
+            PackageInstall.Detect(
+                AppContext.BaseDirectory,
+                Environment.GetEnvironmentVariable("FLATPAK_ID"),
+                Environment.GetEnvironmentVariable("SNAP")),
             () => DateTimeOffset.UtcNow,
             sp.GetRequiredService<ILogger<UpdateChecker>>()));
 

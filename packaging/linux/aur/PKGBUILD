@@ -73,6 +73,9 @@ package() {
     "${pkgdir}/opt/polyterm/MANIFEST.txt" \
     "${pkgdir}/opt/polyterm/share"
 
+  # Tells PolyTerm that a package manager updates it (docs/packaging.md).
+  echo 'AUR' > "${pkgdir}/opt/polyterm/package-managed"
+
   chmod -R u+rwX,go+rX,go-w "${pkgdir}/opt/polyterm"
   chmod 755 \
     "${pkgdir}/opt/polyterm/PolyTerm" \
