@@ -198,6 +198,52 @@ if [[ "$SMOKE_TEST" -eq 1 ]]; then
     echo "install.sh did not install 256x256 hicolor icon." >&2
     exit 1
   fi
+  if ! grep -Fxq "bin-dir=$INSTALL_SMOKE_DIR/bin" "$INSTALL_SMOKE_DIR/opt/polyterm/install-record.txt"; then
+    echo "install.sh did not record the folders it used in install-record.txt." >&2
+    exit 1
+  fi
+
+  echo "== Smoke-testing install.sh over an existing install, first with a failing move =="
+  echo "old version" > "$INSTALL_SMOKE_DIR/opt/polyterm/licenses/libjpeg-turbo-LICENSE.txt"
+  # A stand-in mv that refuses to move the new version into place, and passes everything else on.
+  mkdir "$INSTALL_SMOKE_DIR/fake"
+  cat > "$INSTALL_SMOKE_DIR/fake/mv" <<'EOF_MV'
+#!/usr/bin/env bash
+[[ "$1" == "-T" && "$2" == *"/.polyterm-install."* ]] && { echo "mv: failing on purpose" >&2; exit 1; }
+exec "$REAL_MV" "$@"
+EOF_MV
+  chmod +x "$INSTALL_SMOKE_DIR/fake/mv"
+  if REAL_MV="$(command -v mv)" PATH="$INSTALL_SMOKE_DIR/fake:$PATH" "$STAGE_DIR/install.sh" \
+    --install-dir "$INSTALL_SMOKE_DIR/opt/polyterm" \
+    --bin-dir "$INSTALL_SMOKE_DIR/bin" \
+    --data-dir "$INSTALL_SMOKE_DIR/share" 2> "$INSTALL_SMOKE_DIR/failed-install.log"
+  then
+    echo "install.sh reported success although the new version couldn't be moved into place." >&2
+    exit 1
+  fi
+  cat "$INSTALL_SMOKE_DIR/failed-install.log" >&2
+  # Without this message the install failed before the old version was moved, so the test proved nothing.
+  if ! grep -Fq "The previous version is back in" "$INSTALL_SMOKE_DIR/failed-install.log"; then
+    echo "install.sh didn't get as far as putting the old version back." >&2
+    exit 1
+  fi
+  if ! grep -Fxq "old version" "$INSTALL_SMOKE_DIR/opt/polyterm/licenses/libjpeg-turbo-LICENSE.txt"; then
+    echo "install.sh didn't put the old version back after a failed install." >&2
+    exit 1
+  fi
+  "$STAGE_DIR/install.sh" \
+    --install-dir "$INSTALL_SMOKE_DIR/opt/polyterm" \
+    --bin-dir "$INSTALL_SMOKE_DIR/bin" \
+    --data-dir "$INSTALL_SMOKE_DIR/share"
+  if ! cmp -s "$STAGE_DIR/licenses/libjpeg-turbo-LICENSE.txt" "$INSTALL_SMOKE_DIR/opt/polyterm/licenses/libjpeg-turbo-LICENSE.txt"; then
+    echo "install.sh didn't replace the old version." >&2
+    exit 1
+  fi
+  if [[ "$(ls -A "$INSTALL_SMOKE_DIR/opt")" != "polyterm" ]]; then
+    echo "install.sh left temporary folders behind in $INSTALL_SMOKE_DIR/opt." >&2
+    exit 1
+  fi
+
   if [[ "$RID_ARCH" == "$HOST_ARCH" ]]; then
     SYMLINK_CLI_VERSION="$("$INSTALL_SMOKE_DIR/bin/polyterm" --version)"
     if [[ "$SYMLINK_CLI_VERSION" != *"$VERSION"* ]]; then
