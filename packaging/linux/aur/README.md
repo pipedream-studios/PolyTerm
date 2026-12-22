@@ -41,6 +41,8 @@ The real hash goes into the copy you push to the AUR, not back into this repo.
 
 ## Notes
 
+- **Updates:** the package puts a `package-managed` file beside the binary, so PolyTerm leaves updating to the
+  package manager. See [`docs/packaging.md`](../../../docs/packaging.md).
 - **RDP (`freerdp`):** The release tarball's `libpolyterm_rdp_shim.so` is compiled on Ubuntu against
   system FreeRDP 3 (`libfreerdp-client3` and `libwinpr3`). On Arch/CachyOS, install `freerdp` for RDP
   support and verify it connects after updating; if FreeRDP's soname ever diverges from the release

@@ -35,8 +35,9 @@ public sealed class UpdateCheckerTests
     private UpdateChecker Checker(string answer, HttpStatusCode status = HttpStatusCode.OK, bool automatic = true, string? running = "1.4.0") =>
         Checker(() => new HttpResponseMessage(status) { Content = new StringContent(answer, Encoding.UTF8, "application/json") }, automatic, running);
 
-    private UpdateChecker Checker(Func<HttpResponseMessage> answer, bool automatic = true, string? running = "1.4.0") =>
-        new(_settings, () => _saves++, ReleaseVersion.Parse(running), "osx-arm64", automatic, () => Now,
+    private UpdateChecker Checker(
+        Func<HttpResponseMessage> answer, bool automatic = true, string? running = "1.4.0", PackageInstall? package = null) =>
+        new(_settings, () => _saves++, ReleaseVersion.Parse(running), "osx-arm64", automatic, package, () => Now,
             NullLogger<UpdateChecker>.Instance, new Handler(request =>
             {
                 _requests.Add(request);
@@ -124,6 +125,24 @@ public sealed class UpdateCheckerTests
         _requests.Should().BeEmpty();
 
         (await checker.CheckAsync(Cancel)).Should().BeOfType<UpdateCheckResult.Available>();
+    }
+
+    [Fact]
+    public async Task APackage_OnlyChecksWhenAskedTo_AndNeedsNoFileOfOurs()
+    {
+        var checker = Checker(
+            () => new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(Release("v1.5.0")) },
+            package: new PackageInstall("AUR"));
+
+        checker.AutomaticChecksPossible.Should().BeFalse();
+        checker.ShouldAsk.Should().BeFalse();
+        _settings.CheckForUpdates = true; // Such as from before, when it wasn't a package.
+        (await StartUp(checker)).Should().BeNull();
+        _requests.Should().BeEmpty();
+
+        (await checker.CheckAsync(Cancel)).Should().BeOfType<UpdateCheckResult.Available>()
+            .Which.Release.Notes.Should().Be("## Highlights");
+        checker.Package!.Advice.Should().Contain("AUR");
     }
 
     [Theory]
