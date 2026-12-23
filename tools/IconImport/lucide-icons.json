@@ -27,7 +27,7 @@
     "action.broadcast.toggle": "megaphone",
     "action.tab.close": "x",
     "action.session.ctrlAltDelete": "keyboard",
-    "action.session.detached": "history",
+    "action.session.detached": "rotate-ccw-clock",
     "action.palette.open": "search",
     "action.terminal.appearance": "paintbrush",
     "action.toolbar.customise": "sliders-horizontal",
@@ -62,7 +62,7 @@
 
     "vault.unlocked": "lock-keyhole-open",
     "vault.locked": "lock-keyhole",
-    "vault.problem": "shield-alert",
+    "vault.problem": "shield-exclamation-point",
 
     "action.sftp.up": "arrow-up",
     "action.sftp.refresh": "refresh-cw",
@@ -70,7 +70,7 @@
     "action.sftp.edit": "square-pen",
     "action.sftp.rename": "text-cursor-input",
     "action.sftp.permissions": "shield-check",
-    "action.sftp.delete": "trash-2",
+    "action.sftp.delete": "trash",
     "action.sftp.download": "download",
     "action.sftp.upload": "upload"
   }
