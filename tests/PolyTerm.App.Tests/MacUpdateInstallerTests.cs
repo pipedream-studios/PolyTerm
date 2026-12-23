@@ -9,7 +9,7 @@ namespace PolyTerm.App.Tests;
 public sealed class MacUpdateInstallerTests : IDisposable
 {
     private readonly string _root = Directory.CreateTempSubdirectory("polyterm-macos-update-tests-").FullName;
-    /// <summary>A name with what a shell or AppleScript would trip over if it took it for anything but a name.</summary>
+    /// <summary>A name with what a shell would trip over if it took it for anything but a name.</summary>
     private readonly string _folder;
 
     public MacUpdateInstallerTests()
@@ -68,23 +68,19 @@ public sealed class MacUpdateInstallerTests : IDisposable
 
         installer.FileExtension.Should().Be(".dmg");
         installer.Obstacle.Should().BeNull();
-        installer.Notice.Should().Contain("keychain").And.NotContain("administrator");
+        installer.Notice.Should().Contain("keychain");
     }
 
     [Theory]
     [InlineData("Apps")]
     [InlineData("Apps/PolyTerm.app")]
     [InlineData("Apps/PolyTerm.app/Contents/MacOS")]
-    public void AnAppThisUserCantReplace_NeedsAnAdministrator(string locked)
+    public void AnAppThisUserCantReplace_IsLeftAlone(string locked)
     {
         Assert.SkipWhen(Environment.IsPrivilegedProcess, "Unix file permissions");
         var installer = new MacUpdateInstaller(App() + "/Contents/MacOS/");
 
-        Locked(Path.Combine(_root, locked), () =>
-        {
-            installer.Obstacle.Should().BeNull();
-            installer.Notice.Should().Contain("administrator's password");
-        });
+        Locked(Path.Combine(_root, locked), () => installer.Obstacle.Should().Contain("Your account can't change this copy"));
     }
 
     [Fact]
@@ -185,15 +181,12 @@ public sealed class MacUpdateInstallerTests : IDisposable
 
     // The script.
 
-    /// <summary>The same AppleScript, without the password.</summary>
-    private static readonly string s_ask = MacUpdateInstaller.AskForAdministrator.Replace(" with administrator privileges", "");
-
     /// <summary>Runs the script while a stand-in for the old PolyTerm closes, and gives how the new one was started.</summary>
-    private async Task<string> RunAsync(string staged = "")
+    private async Task<string> RunAsync()
     {
         Write(Path.Combine(Download, "PolyTerm.tar.gz"), "");
         using var old = Process.Start(new ProcessStartInfo("/bin/cat") { RedirectStandardInput = true })!;
-        await MacUpdateInstaller.StartHelperAsync(_folder, Work, staged, Download, old.Id, s_ask, Cancel);
+        await MacUpdateInstaller.StartHelperAsync(_folder, Work, Download, old.Id, Cancel);
         File.ReadAllText(Path.Combine(_folder, "mcp", "polyterm-mcp")).Should().Be("old", "nothing changes until PolyTerm has closed");
         old.StandardInput.Close();
 
@@ -221,28 +214,5 @@ public sealed class MacUpdateInstallerTests : IDisposable
         (await RunAsync()).Should().Be("old [--update-failed=failed]");
 
         File.ReadAllText(Path.Combine(_folder, "mcp", "polyterm-mcp")).Should().Be("old");
-    }
-
-    [Fact]
-    public async Task AsAnAdministrator_TheNewVersionIsCopiedFromTheDownload()
-    {
-        var staged = Path.Combine(Download, "new");
-        Fill(staged, "new");
-
-        (await RunAsync(staged)).Should().Be("new []");
-    }
-
-    [Theory]
-    [InlineData("error number -128", "*administrator's permission*")]
-    [InlineData("error \"no\" number 1", "*couldn't be put beside*")]
-    public async Task WithoutAnAdministratorsPassword_NothingIsStarted(string ask, string message)
-    {
-        Directory.CreateDirectory(Download);
-
-        (await FluentActions.Awaiting(() => MacUpdateInstaller.StartHelperAsync(
-                _folder, Work, Path.Combine(Download, "new"), Download, Environment.ProcessId, ask, Cancel))
-            .Should().ThrowAsync<UpdateException>()).WithMessage(message);
-
-        Directory.EnumerateDirectories(_root).Should().BeEquivalentTo([_folder, Download]);
     }
 }

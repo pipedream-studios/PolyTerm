@@ -199,8 +199,8 @@ one. **Skip This Version** stops it mentioning that one again.
   put back and opened.
   - **Saved passwords:** macOS asks again before PolyTerm can use passwords it saved in your keychain, because each
     version counts as a different app until PolyTerm has an Apple Developer ID. Choose **Always Allow**.
-  - **`PolyTerm.app`:** macOS asks for an administrator's password only if you can't change the app yourself. If it's
-    running from the `.dmg`, move it to Applications first.
+  - **`PolyTerm.app`:** if your account can't change the app, or it's running from the `.dmg`, you get **Open Download
+    Page** instead. An update never asks for an administrator's password.
   - **Portable tarball:** the whole folder is replaced, as with the Windows zip.
   - **AI tools using PolyTerm's MCP server** should be restarted afterwards.
 - **On Linux** it doesn't download or install anything. **Open Download Page** opens the release in your browser.

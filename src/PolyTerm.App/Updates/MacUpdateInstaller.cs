@@ -22,23 +22,14 @@ internal sealed class MacUpdateInstaller(string folder) : IUpdateInstaller
 
     private const string ReadOnly =
         "PolyTerm can't update itself while it's running from a disk image or another read-only place. Move it to Applications and open it from there.";
+    private const string CantReplaceApp =
+        "Your account can't change this copy of PolyTerm, so it can't update itself. You can download the new version and replace it in the Finder.";
     private const string CantChange = "PolyTerm can't update itself because it can't change the folder it's in.";
 
     /// <summary>Which app an update has to be. An ad-hoc signature doesn't say whose it is: the signed checksum does that.</summary>
     private const string Requirement = "=identifier \"com.polyterm.PolyTerm\"";
 
-    /// <summary>Runs its arguments with <c>sh -c</c> as an administrator, after macOS has asked for the password.</summary>
-    internal const string AskForAdministrator = """
-        on run argv
-            set command to "/bin/sh -c"
-            repeat with value in argv
-                set command to command & " " & quoted form of (value as text)
-            end repeat
-            do shell script command with prompt "PolyTerm needs permission to replace itself with the new version." with administrator privileges
-        end run
-        """;
-
-    /// <summary>For the script to start, which takes no time. It has no limit while the user is asked for a password.</summary>
+    /// <summary>For the script to start, which takes no time.</summary>
     private static readonly TimeSpan s_startLimit = TimeSpan.FromSeconds(60);
 
     private readonly string _folder = Path.TrimEndingDirectorySeparator(Path.GetFullPath(folder));
@@ -59,8 +50,10 @@ internal sealed class MacUpdateInstaller(string folder) : IUpdateInstaller
             if (_folder.Contains("/AppTranslocation/", StringComparison.Ordinal) || IsReadOnly(target)) return ReadOnly;
             if (Path.GetDirectoryName(target) is not { } parent || new DirectoryInfo(target).LinkTarget is not null)
                 return "PolyTerm can't update itself in this folder. It needs an ordinary folder of its own.";
-            if (IsApp) return null;
-            return CanWrite(parent) && CanWrite(target) ? PortableObstacle() : CantChange;
+            // Someone else's app in a shared folder could be moved, but not deleted afterwards. PolyTerm doesn't ask for an
+            // administrator's password: macOS's prompt would name one of the system's tools, which no one should trust.
+            if (!CanWrite(parent) || !CanWrite(target) || !CanWrite(_folder)) return IsApp ? CantReplaceApp : CantChange;
+            return IsApp ? null : PortableObstacle();
         }
     }
 
@@ -70,19 +63,11 @@ internal sealed class MacUpdateInstaller(string folder) : IUpdateInstaller
         {
             // Each build counts as a different app until there's a Developer ID signature.
             var notice = "If PolyTerm has saved passwords in your keychain, macOS will ask you to allow access to them again.";
-            if (NeedsAdministrator) notice += " Updating needs an administrator's password.";
             if (RunningPrograms.Paths("polyterm-mcp").Any(path => path?.StartsWith(_folder + "/", StringComparison.Ordinal) == true))
                 notice += " Restart any AI tools using PolyTerm's MCP server afterwards.";
             return notice;
         }
     }
-
-    /// <summary>
-    /// Whether this user can't replace the app. Someone else's in a shared folder counts too: it could be moved, but
-    /// not deleted afterwards.
-    /// </summary>
-    private bool NeedsAdministrator =>
-        IsApp && !(CanWrite(Path.GetDirectoryName(Target)!) && CanWrite(Target) && CanWrite(_folder));
 
     /// <summary>Why the portable folder can't be swapped for the new version's. The swap takes everything in it away.</summary>
     private string? PortableObstacle()
@@ -122,20 +107,15 @@ internal sealed class MacUpdateInstaller(string folder) : IUpdateInstaller
         // Beside the target, so that the swap is only two renames.
         var work = Path.Combine(Path.GetDirectoryName(Target)!, $".polyterm-update-{Path.GetRandomFileName()}");
         var download = Path.GetDirectoryName(update.FilePath)!;
-        // An administrator's part of the script copies it from here to there.
-        var staged = NeedsAdministrator ? Path.Combine(download, "new") : "";
         try
         {
-            if (staged.Length == 0) Directory.CreateDirectory(work);
-            var unpacked = staged.Length > 0 ? staged : Path.Combine(work, "new");
+            var unpacked = Path.Combine(Directory.CreateDirectory(work).FullName, "new");
             await (IsApp ? CopyAppAsync(update.FilePath, unpacked, cancel) : UnpackAsync(update.FilePath, unpacked, cancel));
-            await StartHelperAsync(Target, work, staged, download, Environment.ProcessId, AskForAdministrator, cancel);
+            await StartHelperAsync(Target, work, download, Environment.ProcessId, cancel);
         }
         catch
         {
-            // The script deletes an administrator's own.
-            if (staged.Length == 0) Updater.DeleteFolder(work);
-            else Updater.DeleteFolder(staged);
+            Updater.DeleteFolder(work);
             throw;
         }
     }
@@ -196,33 +176,25 @@ internal sealed class MacUpdateInstaller(string folder) : IUpdateInstaller
 
     /// <summary>
     /// Starts the script that waits for <paramref name="processId"/> to end, and returns once it's waiting. The arguments
-    /// are described there. The user is asked for a password, when one is needed, before this returns.
+    /// are described there.
     /// </summary>
     internal static async Task StartHelperAsync(
-        string target, string work, string staged, string download, int processId, string ask, CancellationToken cancel)
+        string target, string work, string download, int processId, CancellationToken cancel)
     {
         using var stream = typeof(MacUpdateInstaller).Assembly.GetManifestResourceStream("macos-update.sh")!;
         using var reader = new StreamReader(stream);
-        // As a command, not a file, because an administrator's part of it mustn't come from somewhere the user can change.
         var script = await reader.ReadToEndAsync(cancel);
         using var helper = Process.Start(new ProcessStartInfo("/bin/sh",
-            ["-c", script, "polyterm-update", "update", target, work, staged, download, processId.ToString(CultureInfo.InvariantCulture), script, ask])
+            ["-c", script, "polyterm-update", target, work, download, processId.ToString(CultureInfo.InvariantCulture)])
         {
             RedirectStandardOutput = true,
         })!;
         try
         {
             using var limit = CancellationTokenSource.CreateLinkedTokenSource(cancel);
-            if (staged.Length == 0) limit.CancelAfter(s_startLimit);
-            switch (await helper.StandardOutput.ReadLineAsync(limit.Token))
-            {
-                case "ready":
-                    return;
-                case "declined":
-                    throw new UpdateException("PolyTerm didn't get an administrator's permission to replace itself. Nothing was changed.", canTryAgain: true);
-                default:
-                    throw new UpdateException("The new version couldn't be put beside the old one. Nothing was changed.", canTryAgain: true);
-            }
+            limit.CancelAfter(s_startLimit);
+            if (await helper.StandardOutput.ReadLineAsync(limit.Token) != "ready")
+                throw new UpdateException("The program that installs the update couldn't be started.", canTryAgain: true);
         }
         catch (Exception ex)
         {
