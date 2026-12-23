@@ -111,6 +111,7 @@ public static class MenuBarLayout
             new MenuActionEntry("action.sftp.customiseToolbar"),
             new MenuActionEntry("action.terminal.copyOnSelect", Checkable: true),
             new MenuActionEntry("action.session.keepEndedTabs", Checkable: true),
+            new MenuActionEntry("action.app.askBeforeQuitting", Checkable: true),
             new MenuActionEntry("action.vault.settings"),
             new MenuActionEntry("action.vault.bitwardenLogin"),
         ]),

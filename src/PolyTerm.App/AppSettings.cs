@@ -85,6 +85,13 @@ internal sealed class AppSettings : IJsonOnDeserialized, IJsonOnSerializing
     [JsonPropertyName("keepEndedTabsOpen")]
     public bool KeepEndedTabsOpen { get; set; }
 
+    /// <summary>
+    /// Ask before quitting while sessions are open, as quitting ends them all (View → Ask Before Quitting, issue
+    /// #701). On by default. An update asks its own question, whatever this says.
+    /// </summary>
+    [JsonPropertyName("askBeforeQuitting")]
+    public bool AskBeforeQuitting { get; set; } = true;
+
     [JsonPropertyName("mcpApprovalPolicy")]
     public string McpApprovalPolicy { get; set; } = "Prompt";
 

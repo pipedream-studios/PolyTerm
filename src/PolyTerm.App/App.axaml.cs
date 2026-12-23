@@ -79,22 +79,18 @@ public sealed partial class App : Application
                     Services.GetRequiredService<UpdateChecker>(), FailedUpdate.Message(desktop.Args ?? []), quitting.Token),
                 Avalonia.Threading.DispatcherPriority.Background);
 
-            desktop.ShutdownRequested += async (_, _) =>
+            // Everything is stopped on Exit and not on ShutdownRequested, which is raised before the main window
+            // asks about open sessions: PolyTerm stays open if the answer is no (issue #701).
+            desktop.Exit += (_, _) =>
             {
-                // Cancels the bridge's pipe loops right away; the Exit handler below waits for them.
-                _ = Services.GetRequiredService<McpBridgeService>().StopAsync();
                 Services.GetRequiredService<ComPortWatcherService>().Stop();
-                // Same explicit lifecycle convention as the Stop() calls above - stops PolyTerm's
-                // own bundled X server (issue #76) if one was ever started this run. A no-op on every
-                // platform except Windows (NullBundledX11ServerProvider.StopAsync()).
-                await Services.GetRequiredService<IBundledX11ServerProvider>().StopAsync();
+                // Stops PolyTerm's own bundled X server (issue #76) if one was ever started this run. A no-op on
+                // every platform except Windows. It's killed before the first await, so nothing has to wait here.
+                _ = Services.GetRequiredService<IBundledX11ServerProvider>().StopAsync();
+                // Waits (bounded) for the bridge's pipe loops to dispose their pipes. On macOS/Linux the pipe's
+                // socket file would be left behind otherwise (issue #226).
+                Services.GetRequiredService<McpBridgeService>().Dispose();
             };
-
-            // ShutdownRequested's async handler isn't awaited by Avalonia, so the process can exit
-            // before the bridge's pipe loops dispose their pipes. On macOS/Linux that would leave the
-            // pipe's socket file behind (issue #226). Exit runs
-            // synchronously before Main returns; Dispose() waits (bounded) for the loops to finish.
-            desktop.Exit += (_, _) => Services.GetRequiredService<McpBridgeService>().Dispose();
             desktop.Exit += (_, _) => quitting.Cancel();
             // In the log, tells a normal quit apart from a crash or a kill (issue #366).
             desktop.Exit += (_, e) => Services.GetRequiredService<ILogger<App>>()
@@ -185,6 +181,13 @@ public sealed partial class App : Application
     internal static void SetKeepEndedTabsOpen(bool enabled)
     {
         Settings.KeepEndedTabsOpen = enabled;
+        Settings.Save();
+    }
+
+    /// <summary>Persists the ask-before-quitting setting (issue #701). The main window reads it when it closes.</summary>
+    internal static void SetAskBeforeQuitting(bool enabled)
+    {
+        Settings.AskBeforeQuitting = enabled;
         Settings.Save();
     }
 

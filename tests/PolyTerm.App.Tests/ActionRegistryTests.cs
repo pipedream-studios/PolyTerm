@@ -56,7 +56,7 @@ public sealed class ActionRegistryTests : IDisposable
         // rename or remove an ID that has shipped.
         _registry.Actions.Select(a => a.Id).Should().BeEquivalentTo(
         [
-            "action.app.exit", "action.broadcast.toggle", "action.connection.connect", "action.connection.new",
+            "action.app.askBeforeQuitting", "action.app.exit", "action.broadcast.toggle", "action.connection.connect", "action.connection.new",
             "action.connection.quick", "action.folder.new", "action.help.about", "action.help.automaticUpdateChecks",
             "action.help.checkForUpdates", "action.help.logFolder",
             "action.import.mobaxterm", "action.import.mremoteng", "action.macros.manage", "action.macros.run",
@@ -128,6 +128,7 @@ public sealed class ActionRegistryTests : IDisposable
     [InlineData("action.sftp.customiseToolbar", "CustomiseSftpToolbar")]
     [InlineData("action.terminal.copyOnSelect", "ToggleCopyOnSelect")]
     [InlineData("action.session.keepEndedTabs", "ToggleKeepEndedTabs")]
+    [InlineData("action.app.askBeforeQuitting", "ToggleAskBeforeQuitting")]
     [InlineData("action.vault.settings", "VaultSettings")]
     [InlineData("action.vault.bitwardenLogin", "VaultLogIn")]
     [InlineData("action.help.logFolder", "OpenLogFolder")]
@@ -435,6 +436,16 @@ public sealed class ActionRegistryTests : IDisposable
         keep.IsChecked.Should().BeTrue();
         _registry.SetKeepEndedTabs(false);
         keep.IsChecked.Should().BeFalse();
+    }
+
+    [Fact]
+    public void AskBeforeQuitting_FollowsItsStateSetter()
+    {
+        var ask = Action("action.app.askBeforeQuitting");
+        _registry.SetAskBeforeQuitting(true);
+        ask.IsChecked.Should().BeTrue();
+        _registry.SetAskBeforeQuitting(false);
+        ask.IsChecked.Should().BeFalse();
     }
 
     [Fact]
