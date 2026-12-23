@@ -23,6 +23,9 @@
     <AvaloniaResource Include="Assets\IconSets\*.json" />
     <!-- The built-in themes, one folder each (issue #452, docs/themes.md). -->
     <AvaloniaResource Include="Assets\Themes\**\*.json" />
+    <!-- The keys an update has to be signed with (issue #690, docs/releasing.md). -->
+    <EmbeddedResource Include="..\..\packaging\release-keys\main.pem" LogicalName="release-key-main.pem" />
+    <EmbeddedResource Include="..\..\packaging\release-keys\spare.pem" LogicalName="release-key-spare.pem" />
   </ItemGroup>
 
   <ItemGroup>

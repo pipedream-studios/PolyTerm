@@ -1,4 +1,5 @@
 using Avalonia;
+using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Interactivity;
 using PolyTerm.App.Updates;
@@ -7,17 +8,28 @@ namespace PolyTerm.App.Views;
 
 /// <summary>
 /// Checks for a newer PolyTerm and says what it found, or shows a release that the check at start-up found
-/// (issue #687).
+/// (issue #687). Where PolyTerm can update itself, it also downloads the update and starts installing it (issue #690).
 /// </summary>
 public sealed partial class UpdateWindow : Window
 {
     private readonly UpdateChecker? _checker;
+    private readonly Updater? _updater;
     /// <summary>Cancelled when the window closes.</summary>
     private readonly CancellationToken _closed;
     private LatestRelease? _release;
+    /// <summary>The downloaded update, kept in case the user chooses not to close PolyTerm yet. Deleted with the window.</summary>
+    private VerifiedUpdate? _ready;
+    /// <summary>The installer is working. Closing the window now would delete the update it's using.</summary>
+    private bool _installing;
 
     /// <summary>Opens a web page, and says whether it could. Tests replace it.</summary>
     internal Func<Uri, Task<bool>> OpenPage { get; set; }
+
+    /// <summary>How many sessions closing PolyTerm would end.</summary>
+    internal Func<int> OpenSessions { get; init; } = () => 0;
+
+    /// <summary>Closes PolyTerm, so that the update can be installed.</summary>
+    internal Action Quit { get; init; } = () => { };
 
     /// <summary>For the XAML loader.</summary>
     public UpdateWindow()
@@ -26,13 +38,20 @@ public sealed partial class UpdateWindow : Window
         OpenPage = Launcher.LaunchUriAsync;
         var closed = new CancellationTokenSource();
         _closed = closed.Token;
-        Closed += (_, _) => closed.Cancel();
+        Closing += (_, e) => e.Cancel |= _installing;
+        Closed += (_, _) =>
+        {
+            closed.Cancel();
+            _ready?.Dispose();
+        };
     }
 
     /// <param name="found">The release to show, or null to check for one when the window opens.</param>
-    internal UpdateWindow(UpdateChecker checker, LatestRelease? found = null) : this()
+    /// <param name="updater">Null when PolyTerm can't update itself.</param>
+    internal UpdateWindow(UpdateChecker checker, LatestRelease? found = null, Updater? updater = null) : this()
     {
         _checker = checker;
+        _updater = updater;
         if (found is not null)
         {
             Show(new UpdateCheckResult.Available(found));
@@ -92,9 +111,11 @@ public sealed partial class UpdateWindow : Window
         switch (result)
         {
             case UpdateCheckResult.Available { Release: var release }:
-                ShowRelease(release, $"PolyTerm {release.Version} is available", _checker!.Package?.Advice);
-                // A package's files come from its package manager, not from the download page.
-                DownloadButton.IsVisible = _checker.Package is null;
+                var package = _checker!.Package;
+                ShowRelease(release, $"PolyTerm {release.Version} is available", package?.Advice ?? _updater?.Obstacle);
+                // A package's files come from its package manager, not from us or the download page.
+                UpdateButton.IsVisible = package is null && _updater?.CanInstall(release) == true;
+                DownloadButton.IsVisible = package is null && !UpdateButton.IsVisible;
                 // Skipping only affects the check PolyTerm makes by itself.
                 SkipButton.IsVisible = _checker.AutomaticChecksPossible;
                 break;
@@ -130,6 +151,99 @@ public sealed partial class UpdateWindow : Window
         HeadlineLabel.Text = headline;
         DetailLabel.Text = detail;
         DetailLabel.IsVisible = !string.IsNullOrEmpty(detail);
+    }
+
+    private async void Update_Click(object? sender, RoutedEventArgs e)
+    {
+        UpdateButton.IsVisible = DownloadButton.IsVisible = SkipButton.IsVisible = false;
+        CloseButton.Content = "Cancel";
+        CloseButton.Focus(); // The button that had it is gone.
+        try
+        {
+            if (_ready is null)
+            {
+                Say($"Downloading PolyTerm {_release!.Version}…", null);
+                AutomationProperties.SetName(Progress, "Downloading the update");
+                Progress.IsIndeterminate = true;
+                Progress.IsVisible = true;
+                var update = await _updater!.DownloadAsync(_release, new Progress<DownloadProgress>(ShowProgress), _closed);
+                if (_closed.IsCancellationRequested)
+                {
+                    update.Dispose();
+                    return;
+                }
+                _ready = update;
+            }
+            HideProgress();
+            Say($"PolyTerm {_ready.Version} is ready to install", "PolyTerm will close, install it and start again.");
+
+            if (!await MayCloseAsync())
+            {
+                if (_closed.IsCancellationRequested) return;
+                UpdateButton.Content = "Update";
+                UpdateButton.IsVisible = true;
+                CloseButton.Content = "Close";
+                return;
+            }
+            if (_closed.IsCancellationRequested) return;
+
+            Say($"Installing PolyTerm {_ready.Version}…", null);
+            Progress.IsIndeterminate = true;
+            Progress.IsVisible = true;
+            AutomationProperties.SetName(Progress, "Installing the update");
+            CloseButton.IsEnabled = false;
+            _installing = true;
+            await _updater!.InstallAsync(_ready, _closed);
+            _ready = null; // The installer deletes it.
+            _installing = false;
+            Quit();
+        }
+        catch (OperationCanceledException) when (_closed.IsCancellationRequested)
+        {
+            // The window was closed.
+        }
+        catch (Exception ex)
+        {
+            _installing = false;
+            if (_closed.IsCancellationRequested) return;
+            HideProgress();
+            Say("PolyTerm couldn't be updated", ex.Message);
+            // Not the download page for one that failed a check: it has the same files.
+            var refused = ex is UpdateException { CanTryAgain: false };
+            UpdateButton.Content = "Try Again";
+            UpdateButton.IsVisible = DownloadButton.IsVisible = !refused;
+            CloseButton.Content = "Close";
+            CloseButton.IsEnabled = true;
+        }
+    }
+
+    /// <summary>Asks before ending sessions. With none open there's nothing to ask, as choosing Update was the answer.</summary>
+    private async Task<bool> MayCloseAsync()
+    {
+        var sessions = OpenSessions();
+        if (sessions == 0) return true;
+        var message = sessions == 1
+            ? "PolyTerm has to close to install the update. 1 open session will be disconnected."
+            : $"PolyTerm has to close to install the update. {sessions} open sessions will be disconnected.";
+        return await new ConfirmDialog("Update PolyTerm", message, "Close and Update", destructive: false).ShowDialog<bool>(this);
+    }
+
+    private void HideProgress() => Progress.IsVisible = ProgressLabel.IsVisible = false;
+
+    private void ShowProgress(DownloadProgress progress)
+    {
+        // One can still arrive after the download has ended.
+        if (_ready is not null || !Progress.IsVisible) return;
+        const double mb = 1_000_000;
+        ProgressLabel.IsVisible = true;
+        Progress.IsIndeterminate = progress.Total is null;
+        if (progress.Total is { } total)
+        {
+            Progress.Value = 100.0 * progress.Done / total;
+            ProgressLabel.Text = $"{progress.Done / mb:F0} of {total / mb:F0} MB";
+        }
+        else
+            ProgressLabel.Text = $"{progress.Done / mb:F0} MB";
     }
 
     private async void Download_Click(object? sender, RoutedEventArgs e)

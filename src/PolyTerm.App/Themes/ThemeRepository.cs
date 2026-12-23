@@ -75,6 +75,17 @@ internal static class ThemeRepository
         Uri url, long maxBytes, CancellationToken cancel, HttpMessageHandler? handler = null,
         TimeSpan? stallLimit = null, TimeSpan? timeLimit = null)
     {
+        using var download = new MemoryStream();
+        await DownloadAsync(url, download, maxBytes, cancel, handler, stallLimit, timeLimit);
+        return download.ToArray();
+    }
+
+    /// <summary>The same, written to <paramref name="destination"/> as it arrives. If it fails, part of it may have been written.</summary>
+    /// <param name="progress">Told about it at most once for each percent, or for each MiB when GitHub doesn't say how long it is.</param>
+    public static async Task DownloadAsync(
+        Uri url, Stream destination, long maxBytes, CancellationToken cancel, HttpMessageHandler? handler = null,
+        TimeSpan? stallLimit = null, TimeSpan? timeLimit = null, IProgress<Updates.DownloadProgress>? progress = null)
+    {
         var stalls = stallLimit ?? StallLimit;
         using var limited = CancellationTokenSource.CreateLinkedTokenSource(cancel);
         limited.CancelAfter(timeLimit ?? TimeLimit);
@@ -87,19 +98,24 @@ internal static class ThemeRepository
             using var response = await http.GetAsync(url, HttpCompletionOption.ResponseHeadersRead, stalled.Token);
             if (!response.IsSuccessStatusCode)
                 throw new ThemeDownloadException($"GitHub answered with an error ({(int)response.StatusCode}).") { Status = response.StatusCode };
-            if (response.Content.Headers.ContentLength > maxBytes) throw TooLarge(maxBytes);
+            var total = response.Content.Headers.ContentLength;
+            if (total > maxBytes) throw TooLarge(maxBytes);
 
             await using var body = await response.Content.ReadAsStreamAsync(stalled.Token);
-            using var download = new MemoryStream();
             var buffer = new byte[81920];
+            var (done, reported) = (0L, 0L);
+            var step = total / 100 ?? 1024 * 1024;
             int read;
             while ((read = await body.ReadAsync(buffer, stalled.Token)) > 0)
             {
-                if (download.Length + read > maxBytes) throw TooLarge(maxBytes);
-                download.Write(buffer, 0, read);
+                done += read;
+                if (done > maxBytes) throw TooLarge(maxBytes);
+                await WriteAsync(buffer.AsMemory(0, read));
                 stalled.CancelAfter(stalls);
+                if (done - reported < step && done != total) continue;
+                reported = done;
+                progress?.Report(new(done, total));
             }
-            return download.ToArray();
         }
         catch (OperationCanceledException ex) when (!cancel.IsCancellationRequested)
         {
@@ -110,6 +126,19 @@ internal static class ThemeRepository
         catch (Exception ex) when (ex is HttpRequestException or IOException && !cancel.IsCancellationRequested)
         {
             throw new ThemeDownloadException($"GitHub couldn't be reached. Check your network connection.{Environment.NewLine}{ex.Message}", ex);
+        }
+
+        // Not the network's fault, so it mustn't be reported as that.
+        async Task WriteAsync(ReadOnlyMemory<byte> data)
+        {
+            try
+            {
+                await destination.WriteAsync(data, cancel);
+            }
+            catch (IOException ex)
+            {
+                throw new ThemeDownloadException($"The download couldn't be saved.{Environment.NewLine}{ex.Message}", ex);
+            }
         }
 
         static ThemeDownloadException TooLarge(long max) =>
