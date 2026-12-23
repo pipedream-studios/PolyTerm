@@ -52,8 +52,10 @@ updating themselves. It also refuses a release that has no signed `SHA256SUMS`.
    the macOS tarballs have `MANIFEST.txt` too. Without it (and on Linux, without `install.sh`), those copies won't be
    able to update themselves. Check the file names and counts in the table above.
 5. **Add the notes:** `gh release edit vX.Y.Z --notes-file <file>` (this doesn't trigger a build).
-6. **Publish it:** `gh release edit vX.Y.Z --draft=false`. Then check that `gh release view` (no tag, so the
-   latest release) shows the new version.
+6. **Publish it:** `gh release edit vX.Y.Z --draft=false`. **This can't be undone:** from then on its files and tag
+   can't be changed ([immutable releases](#if-the-release-is-already-published)). Then check that
+   `gh release view` (no tag, so the latest release) shows the new version, and that `gh release verify vX.Y.Z`
+   says it's immutable.
 
 Don't make the release on GitHub's website before pushing the tag. That publishes it with no files.
 
@@ -71,10 +73,15 @@ If you reject it, the draft stays unsigned. To sign it after all, run the failed
 
 ### If the release is already published
 
-The workflow won't change a published release, because people may have downloaded its files, so its
-`Draft GitHub Release` and `Sign checksums` jobs fail. If the release went out by mistake and nobody
-should have its files yet, turn it back into a draft with `gh release edit vX.Y.Z --draft`, run the failed jobs
-again, then carry on from step 2 above. Otherwise leave it, and put the fix in a new version.
+The repository has **immutable releases** turned on (Settings > General > Releases), from the release after v1.5.0. Once
+a release is published, GitHub doesn't let anyone change, add or delete its files, or move its tag. Its title and
+notes can still be edited. The workflow's `Draft GitHub Release` and `Sign checksums` jobs fail on a published
+release.
+
+So if something is wrong with the files, put the fix in a new version. Until that's out, stop PolyTerm offering the
+bad one by making the version before it the latest again: `gh release edit vA.B.C --latest`.
+
+Don't delete a published release to start again: its tag name can never be used a second time.
 
 ## 3. After the release: update the AUR package (not done yet)
 
