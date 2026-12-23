@@ -21,16 +21,10 @@ tag="$2"
 folder="$3"
 version="${tag#v}"
 
-# The same list as the table in docs/releasing.md.
-files=()
-for name in win-x64.zip win-x64.msi linux-x64.tar.gz osx-x64.tar.gz osx-arm64.tar.gz osx-x64.dmg osx-arm64.dmg; do
-  file="$folder/PolyTerm-$version-$name"
-  if [[ ! -s "$file" ]]; then
-    echo "Error: '$file' is missing or empty, so no release was made or changed." >&2
-    exit 1
-  fi
-  files+=("$file")
-done
+scripts="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+# shellcheck source=.github/scripts/release-files.sh
+source "$scripts/release-files.sh"
+release_files "$version" "$folder"
 
 # Only "not found" means there is no release. Anything else, such as GitHub not answering, must not lead to a
 # second draft for the same tag.
@@ -58,4 +52,4 @@ else
   exit 1
 fi
 
-echo "The release for $tag is a draft. Add its notes and publish it: docs/releasing.md."
+echo "The release for $tag is a draft. Next, approve the signing job: docs/releasing.md."

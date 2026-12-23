@@ -12,6 +12,7 @@ It goes public when you publish the draft (step 2), with its notes and files alr
 | Windows (x64) | `PolyTerm-<version>-win-x64.zip`, `PolyTerm-<version>-win-x64.msi` |
 | Linux (x64) | `PolyTerm-<version>-linux-x64.tar.gz` |
 | macOS | `PolyTerm-<version>-osx-x64.tar.gz`, `-osx-arm64.tar.gz`, and a `.dmg` for each |
+| All | `SHA256SUMS` and its signature, `SHA256SUMS.sig`, added once an owner approves the signing |
 
 ## 1. Before tagging
 
@@ -29,24 +30,46 @@ It goes public when you publish the draft (step 2), with its notes and files alr
 ## 2. Tag and publish
 
 1. `git tag vX.Y.Z` on the merged version-bump commit, then `git push origin vX.Y.Z`.
-2. Wait for the Release workflow to finish. It makes a draft release with generated notes. Only people with
-   write access to the repo can see a draft.
-3. **Check the draft's assets,** not just that the run was green. Get the Linux tarball with
-   `gh release download vX.Y.Z --pattern '*linux*'` and confirm it contains `install.sh`, `MANIFEST.txt`,
-   `share/applications/polyterm.desktop` and `share/icons/hicolor/`, and that `cli/`, `mcp/` and
-   `licenses/` are present. Check the file names and counts in the table above.
-4. **Add the notes:** `gh release edit vX.Y.Z --notes-file <file>` (this doesn't trigger a build).
-5. **Publish it:** `gh release edit vX.Y.Z --draft=false`. Then check that `gh release view` (no tag, so the
+2. Wait for the Release workflow to make a draft release with generated notes, then
+   [approve the signing](#approving-the-signing). Only people with write access to the repo can see a draft.
+3. **Check the signature** against every file on the draft. This needs OpenSSL 3, so not macOS's own `openssl`.
+   Run it from the root of the repo:
+   ```bash
+   gh release download vX.Y.Z --dir release-check
+   openssl pkeyutl -verify -rawin -pubin -inkey packaging/release-keys/main.pem \
+     -in release-check/SHA256SUMS -sigfile release-check/SHA256SUMS.sig
+   (cd release-check && sha256sum -c SHA256SUMS)
+   ```
+   It must say `Signature Verified Successfully`, then `OK` for all seven packages. Don't publish without this:
+   PolyTerm won't install an update whose signature or checksum is wrong or missing. Delete `release-check` after
+   step 4.
+4. **Check the draft's assets,** not just that the run was green. Confirm the Linux tarball in
+   `release-check` contains `install.sh`, `MANIFEST.txt`, `share/applications/polyterm.desktop` and
+   `share/icons/hicolor/`, and that `cli/`, `mcp/` and `licenses/` are present. Check the file names and counts in the table above.
+5. **Add the notes:** `gh release edit vX.Y.Z --notes-file <file>` (this doesn't trigger a build).
+6. **Publish it:** `gh release edit vX.Y.Z --draft=false`. Then check that `gh release view` (no tag, so the
    latest release) shows the new version.
 
 Don't make the release on GitHub's website before pushing the tag. That publishes it with no files.
 
+### Approving the signing
+
+The `Sign checksums` job waits until an approver lets it use the signing key. One approver is enough, and it can
+be the person who pushed the tag, so one owner can get a release out alone.
+
+1. **Check what you're approving:** the run is for the tag you expect, and that tag is on `main`. Anyone who can
+   push a tag can start this job, with their own version of the workflow. After `git fetch origin --tags`,
+   `git merge-base --is-ancestor vX.Y.Z origin/main && echo ok` must print `ok`.
+2. Open the run on GitHub, choose **Review deployments**, tick `release-signing` and approve.
+
+If you reject it, the draft stays unsigned. To sign it after all, run the failed job again and approve that.
+
 ### If the release is already published
 
 The workflow won't change a published release, because people may have downloaded its files, so its
-`Draft GitHub Release` job fails. If the release went out by mistake and nobody should have its files yet,
-turn it back into a draft with `gh release edit vX.Y.Z --draft`, run the failed job again, then carry on from
-step 3 above. Otherwise leave it, and put the fix in a new version.
+`Draft GitHub Release` and `Sign checksums` jobs fail. If the release went out by mistake and nobody
+should have its files yet, turn it back into a draft with `gh release edit vX.Y.Z --draft`, run the failed jobs
+again, then carry on from step 2 above. Otherwise leave it, and put the fix in a new version.
 
 ## 3. After the release: update the AUR package (not done yet)
 
@@ -64,6 +87,45 @@ push `PKGBUILD` and `.SRCINFO` to `ssh://aur@aur.archlinux.org/polyterm-bin.git`
 The AUR repository is separate from this one, so it has its own commit history. The real hash is not
 committed back here: the copy of `PKGBUILD` in this repo keeps its placeholder, so a pull request can't
 leave a stale hash behind for the next release.
+
+## The signing key
+
+PolyTerm trusts two Ed25519 public keys, both in `packaging/release-keys`. An update signed with either is accepted.
+
+| Key | Private half |
+|---|---|
+| `main.pem` | The `RELEASE_SIGNING_KEY` secret of the `release-signing` environment, with a backup in a shared vault |
+| `spare.pem` | Only in the shared vault, never on GitHub until it's needed |
+
+The private keys are stored as base64 of the PKCS#8 DER form, on one line. Never print one or paste it into a chat.
+
+The `release-signing` environment (Settings > Environments) keeps the key away from everything but an approved
+release. Only `v*` tags can use it, so branches, pull requests and dry runs can't, and administrators can't bypass
+the approval.
+
+**Adding or removing an approver.** Change **Required reviewers** in the environment's settings (six at most).
+Leave "Prevent self-review" off, or an owner can't release alone. An approver also needs access to the vault to
+replace the key. If someone who could read the keys leaves, replace them.
+
+**Replacing the key,** if the main one is lost or may have leaked:
+
+1. Set the environment's `RELEASE_SIGNING_KEY` to the **spare** private key. Every PolyTerm that can update itself
+   already trusts it, so releases carry on. If the key may have leaked, delete the old private key too.
+2. Make a new key pair. Its private half goes straight into the vault:
+   `openssl genpkey -algorithm ed25519 -outform DER | openssl base64 -A` piped into the vault's own tool.
+3. Rename `spare.pem` to `main.pem`, replacing the old one, and add the new public key as `spare.pem`. The next
+   release then trusts the new pair. Until people have that release, only the old spare works for them, so don't
+   sign with the new key yet.
+
+Versions released before the change still trust the old key. If it leaked, say so in the release notes and ask
+people to update.
+
+If both keys are lost, installed copies can't update themselves, and people have to download the next release by
+hand.
+
+**Attestations.** Each package also gets a GitHub artifact attestation, which shows that this repository's workflow
+built it: `gh attestation verify <file> --repo pipedream-studios/PolyTerm`. It's an extra check for people and
+packagers. PolyTerm doesn't use it.
 
 ## Release notes
 

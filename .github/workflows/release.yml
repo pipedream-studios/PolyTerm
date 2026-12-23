@@ -1,7 +1,8 @@
 name: Release
 
 # Tag push (v0.9.0 etc.) builds real release artifacts and attaches them to a draft GitHub Release, which
-# is published by hand once its notes are written (issue #684, docs/releasing.md).
+# is published by hand once its notes are written (issue #684, docs/releasing.md). An owner approves the job that
+# signs its checksums (issue #689).
 # workflow_dispatch lets you run the exact same pipeline by hand first, before ever pushing a tag -
 # it builds and uploads a build artifact but skips the job that drafts a GitHub Release (gated on
 # github.ref_type == 'tag' below), so a manual run never touches a release.
@@ -21,7 +22,7 @@ on:
       # vcpkg RDP shim that the zip and MSI ship, so native changes get the dry run too.
       - "native/**"
 
-# Read-only by default; draft-release (tag pushes only) asks for write itself. A PR run never
+# Read-only by default; draft-release and sign-checksums (tag pushes only) ask for write themselves. A PR run never
 # gets a write token.
 permissions:
   contents: read
@@ -353,6 +354,8 @@ jobs:
     timeout-minutes: 15
     permissions:
       contents: write # to create/attach to a draft GitHub Release
+      id-token: write # for the attestation's short-lived certificate
+      attestations: write # to store the attestation
     steps:
       # First, because checkout empties the folder. Only for the script below.
       - uses: actions/checkout@v7
@@ -394,7 +397,53 @@ jobs:
           name: PolyTerm-${{ needs.macos-portable-tarball.outputs.version }}-osx-arm64-dmg
           path: dist
 
+      # An extra check for people and packagers (`gh attestation verify`). PolyTerm's updater doesn't use it.
+      - name: Attest where the packages were built
+        uses: actions/attest@v4
+        with:
+          subject-path: dist/PolyTerm-*
+
       - name: Attach the zip + MSI + tarballs + .dmgs to a draft release
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: ./.github/scripts/draft-release.sh "$GITHUB_REPOSITORY" "$GITHUB_REF_NAME" dist
+
+  # Signs the checksums PolyTerm's updater will check (issue #689). The key is a secret of the release-signing
+  # environment, which only v* tags can use and which waits for an owner to approve the job. So this job does
+  # nothing else, and its actions are pinned to exact commits. The packages come from this run's own builds, not
+  # from the draft, whose files anyone with write access could have replaced.
+  sign-checksums:
+    name: Sign checksums (needs approval)
+    needs: draft-release
+    if: github.ref_type == 'tag'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    environment: release-signing
+    permissions:
+      contents: write # to attach to the draft GitHub Release
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: PolyTerm-*
+          path: dist
+          merge-multiple: true
+
+      - name: Write and sign SHA256SUMS
+        env:
+          RELEASE_SIGNING_KEY: ${{ secrets.RELEASE_SIGNING_KEY }}
+        run: ./.github/scripts/sign-checksums.sh "$GITHUB_REF_NAME" dist
+
+      - name: Attach SHA256SUMS + SHA256SUMS.sig to the draft release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          draft=$(gh release view "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --json isDraft --jq .isDraft)
+          if [ "$draft" != "true" ]; then
+            echo "The release for $GITHUB_REF_NAME is already published, so its files were not changed. See docs/releasing.md." >&2
+            exit 1
+          fi
+          gh release upload "$GITHUB_REF_NAME" dist/SHA256SUMS dist/SHA256SUMS.sig --clobber --repo "$GITHUB_REPOSITORY"
