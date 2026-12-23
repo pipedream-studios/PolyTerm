@@ -55,6 +55,13 @@ public sealed partial class MainViewModel : ViewModelBase
     /// </summary>
     [ObservableProperty] private bool _keepEndedTabsOpen;
 
+    /// <summary>
+    /// How many sessions quitting would end (issue #701). Detached ones count, as they end just the same, and so does
+    /// one that is reconnecting. One still connecting for the first time, or already closing, doesn't.
+    /// </summary>
+    public int OpenSessionCount =>
+        _sessions.ActiveSessions.Count(s => s.State is SessionState.Connected or SessionState.Reconnecting);
+
     // Whether each open session came from a saved profile, so a tab can reconnect the right way (issue #351).
     private readonly System.Collections.Concurrent.ConcurrentDictionary<Guid, bool> _sessionIsSaved = new();
 

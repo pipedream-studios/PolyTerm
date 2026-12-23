@@ -34,6 +34,7 @@
     "action.sftp.customiseToolbar": "sliders-horizontal",
     "action.terminal.copyOnSelect": "clipboard-copy",
     "action.session.keepEndedTabs": "plug",
+    "action.app.askBeforeQuitting": "hand",
     "action.vault.settings": "key",
     "action.vault.bitwardenLogin": "log-in",
     "action.help.logFolder": "folder-open",

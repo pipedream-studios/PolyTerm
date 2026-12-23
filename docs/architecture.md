@@ -136,6 +136,11 @@ table or the UI's tab-close logic work. `SessionClosed` carries `EndedByRequest`
 `CloseAsync` asked for the end, false when the session ended on its own) so the App can keep an
 ended terminal tab open, read-only, when View → Keep Ended Sessions Open is enabled (issue #351).
 
+Quitting ends every session. `MainWindow.OnClosing` is where every way to quit meets, so it asks there first when
+sessions are open (issue #701), unless View → Ask Before Quitting is off, an update has already asked, or the computer
+is shutting down. Because the answer can be no, nothing may be stopped on `ShutdownRequested`, which is raised before
+it: `App` stops its services on `Exit`.
+
 ## Capability model
 
 `IProtocolDescriptor.Capabilities` is a `[Flags] ProtocolCapabilities` bitmask. `IProtocolSession`
