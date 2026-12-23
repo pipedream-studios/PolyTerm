@@ -1,6 +1,8 @@
 using System.Diagnostics;
 using System.Net;
 using System.Net.Http;
+using System.Security.Cryptography;
+using System.Text;
 using System.Text.Json;
 using Avalonia;
 using Avalonia.Automation;
@@ -15,6 +17,9 @@ using Avalonia.Threading;
 using Avalonia.VisualTree;
 using AwesomeAssertions;
 using Microsoft.Extensions.Logging.Abstractions;
+using Org.BouncyCastle.Crypto.Parameters;
+using Org.BouncyCastle.Math.EC.Rfc8032;
+using Org.BouncyCastle.Security;
 using PolyTerm.App.Updates;
 using PolyTerm.App.Views;
 using Xunit;
@@ -26,7 +31,7 @@ public sealed class UpdateWindowTests
 {
     private const string Notes = "## Highlights in v1.5.0\n### Vaults\n- **New:** a [guide](https://example.com/guide)\n## What's Changed\n* x";
 
-    private static readonly string[] s_buttons = ["DownloadButton", "SkipButton", "CloseButton"];
+    private static readonly string[] s_buttons = ["UpdateButton", "DownloadButton", "SkipButton", "CloseButton"];
 
     private readonly AppSettings _settings = new();
     private int _requests;
@@ -43,7 +48,7 @@ public sealed class UpdateWindowTests
 
     private UpdateChecker Checker(string answer, bool automatic = true, PackageInstall? package = null, Task? wait = null) =>
         new(_settings, () => { }, ReleaseVersion.Parse("1.4.0"), "osx-arm64", automatic, package, () => DateTimeOffset.UtcNow,
-            NullLogger<UpdateChecker>.Instance, new Handler(async cancel =>
+            NullLogger<UpdateChecker>.Instance, new Handler(async (_, cancel) =>
             {
                 _requests++;
                 if (wait is not null) await wait.WaitAsync(cancel);
@@ -210,6 +215,185 @@ public sealed class UpdateWindowTests
         if (!opens) Detail(window).Should().Contain(opened.AbsoluteUri);
     }
 
+    // Updating (issue #690).
+
+    private static readonly byte[] s_package = [1, 2, 3];
+
+    /// <summary>A window showing 1.5.0, whose installer and downloads are fakes.</summary>
+    private UpdateWindow Updatable(
+        Installer installer, Func<int>? sessions = null, Action? quit = null, Func<string, byte[]?>? file = null, Task? wait = null,
+        PackageInstall? package = null)
+    {
+        var key = new Ed25519PrivateKeyParameters(new SecureRandom());
+        var list = Encoding.UTF8.GetBytes($"{Convert.ToHexStringLower(SHA256.HashData(s_package))}  PolyTerm-1.5.0-osx-arm64.dmg\n");
+        var signature = new byte[Ed25519PrivateKeyParameters.SignatureSize];
+        key.Sign(Ed25519.Algorithm.Ed25519, null, list, 0, list.Length, signature, 0);
+        var updater = new Updater(installer, ReleaseVersion.Parse("1.4.0"), "osx-arm64", [key.GeneratePublicKey()],
+            NullLogger<Updater>.Instance, new Handler(async (request, cancel) =>
+            {
+                _requests++;
+                if (wait is not null) await wait.WaitAsync(cancel);
+                var name = request.RequestUri!.Segments[^1];
+                var data = file?.Invoke(name) ?? name switch { "SHA256SUMS" => list, "SHA256SUMS.sig" => signature, _ => s_package };
+                return new HttpResponseMessage(HttpStatusCode.OK) { Content = new ByteArrayContent(data) };
+            }));
+        var release = new LatestRelease(ReleaseVersion.Parse("1.5.0")!, Notes, ["PolyTerm-1.5.0-osx-arm64.dmg", "SHA256SUMS", "SHA256SUMS.sig"]);
+        var window = new UpdateWindow(Checker("", package: package), release, updater)
+        {
+            OpenSessions = sessions ?? (() => 0),
+            Quit = quit ?? (() => { }),
+        };
+        window.Show();
+        return window;
+    }
+
+    private static ConfirmDialog? Question(Window window) => window.OwnedWindows.OfType<ConfirmDialog>().SingleOrDefault(w => w.IsVisible);
+
+    [AvaloniaFact]
+    public async Task Update_DownloadsIt_StartsTheInstaller_AndClosesPolyTerm()
+    {
+        var installer = new Installer();
+        var quits = 0;
+        var window = Updatable(installer, quit: () => quits++);
+        ButtonsShown(window).Should().Equal("UpdateButton", "SkipButton", "CloseButton");
+
+        Click(window, "UpdateButton");
+        await Until(() => quits > 0);
+
+        quits.Should().Be(1);
+        installer.Started!.Version.ToString().Should().Be("1.5.0");
+        window.Close();
+        File.Exists(installer.Started.FilePath).Should().BeTrue("it's the installer's to delete now");
+        installer.Started.Dispose();
+    }
+
+    [AvaloniaFact]
+    public async Task WithSessionsOpen_ItAsksFirst_AndNoKeepsTheDownloadForLater()
+    {
+        var installer = new Installer();
+        var quits = 0;
+        var window = Updatable(installer, sessions: () => 2, quit: () => quits++);
+
+        Click(window, "UpdateButton");
+        await Until(() => Question(window) is not null);
+        Find<TextBlock>(Question(window)!, "MessageLabel").Text.Should().Contain("2 open sessions will be disconnected");
+        Question(window)!.Close(false);
+        await Until(() => Find<Button>(window, "UpdateButton").IsVisible);
+
+        installer.Started.Should().BeNull();
+        quits.Should().Be(0);
+        Headline(window).Should().Be("PolyTerm 1.5.0 is ready to install");
+        var requests = _requests;
+
+        Click(window, "UpdateButton");
+        await Until(() => Question(window) is not null);
+        Question(window)!.Close(true);
+        await Until(() => quits > 0);
+
+        _requests.Should().Be(requests, "it was already downloaded");
+        installer.Started!.Dispose();
+    }
+
+    [AvaloniaFact]
+    public async Task AnUpdateThatFailsACheck_IsNotInstalled_AndOffersNothingMore()
+    {
+        var installer = new Installer();
+        var window = Updatable(installer, file: name => name.EndsWith(".dmg", StringComparison.Ordinal) ? [9] : null);
+
+        Click(window, "UpdateButton");
+        await Until(() => Headline(window) == "PolyTerm couldn't be updated");
+
+        Detail(window).Should().Be("The download doesn't match its signed checksum. Nothing was installed.");
+        ButtonsShown(window).Should().Equal("CloseButton");
+        installer.Started.Should().BeNull();
+    }
+
+    [AvaloniaFact]
+    public async Task AnInstallerThatCantStart_SaysWhy_AndPolyTermStaysOpen()
+    {
+        var quits = 0;
+        var window = Updatable(new Installer { Failure = new IOException("The disk is full.") }, quit: () => quits++);
+
+        Click(window, "UpdateButton");
+        await Until(() => Headline(window) == "PolyTerm couldn't be updated");
+
+        Detail(window).Should().Be("The disk is full.");
+        ButtonsShown(window).Should().Equal("UpdateButton", "DownloadButton", "CloseButton");
+        Find<Button>(window, "CloseButton").IsEnabled.Should().BeTrue();
+        quits.Should().Be(0);
+        window.Close();
+        window.IsVisible.Should().BeFalse();
+    }
+
+    [AvaloniaFact]
+    public async Task Escape_CancelsTheDownload()
+    {
+        var never = new TaskCompletionSource();
+        var installer = new Installer();
+        var window = Updatable(installer, wait: never.Task);
+
+        Click(window, "UpdateButton");
+        await Until(() => _requests == 1);
+        Headline(window).Should().Be("Downloading PolyTerm 1.5.0…");
+        ButtonsShown(window).Should().Equal("CloseButton");
+
+        window.KeyPressQwerty(PhysicalKey.Escape, RawInputModifiers.None);
+        await Until(() => !window.IsVisible);
+        installer.Started.Should().BeNull();
+    }
+
+    [AvaloniaFact]
+    public async Task TheWindowCantBeClosed_WhileTheInstallerIsStarting()
+    {
+        var ready = new TaskCompletionSource();
+        var quits = 0;
+        var installer = new Installer { Wait = ready.Task };
+        var window = Updatable(installer, quit: () => quits++);
+
+        Click(window, "UpdateButton");
+        await Until(() => installer.Started is not null);
+        window.Close();
+        window.IsVisible.Should().BeTrue();
+        File.Exists(installer.Started!.FilePath).Should().BeTrue();
+
+        ready.SetResult();
+        await Until(() => quits > 0);
+        window.Close();
+        window.IsVisible.Should().BeFalse();
+        installer.Started.Dispose();
+    }
+
+    [AvaloniaFact]
+    public void WhereItCantUpdateItself_ItSaysWhy_AndOffersTheDownloadPage()
+    {
+        var window = Updatable(new Installer { Obstacle = "PolyTerm's folder can't be written to." });
+
+        Detail(window).Should().Be("You have version 1.4.0. PolyTerm's folder can't be written to.");
+        ButtonsShown(window).Should().Equal("DownloadButton", "SkipButton", "CloseButton");
+    }
+
+    [AvaloniaFact]
+    public void APackage_IsNeverUpdatedFromHere()
+    {
+        ButtonsShown(Updatable(new Installer(), package: new PackageInstall("AUR"))).Should().Equal("CloseButton");
+    }
+
+    private sealed class Installer : IUpdateInstaller
+    {
+        public string FileExtension => ".dmg";
+        public string? Obstacle { get; init; }
+        public Exception? Failure { get; init; }
+        public Task? Wait { get; init; }
+        public VerifiedUpdate? Started { get; private set; }
+
+        public async Task StartAsync(VerifiedUpdate update, CancellationToken cancel)
+        {
+            if (Failure is not null) throw Failure;
+            Started = update;
+            if (Wait is not null) await Wait;
+        }
+    }
+
     // The first launch, and the check at start-up.
 
     private static MainWindow ShowMain()
@@ -289,9 +473,9 @@ public sealed class UpdateWindowTests
         Open<UpdateWindow>(main).Should().NotBeNull();
     }
 
-    private sealed class Handler(Func<CancellationToken, Task<HttpResponseMessage>> answer) : HttpMessageHandler
+    private sealed class Handler(Func<HttpRequestMessage, CancellationToken, Task<HttpResponseMessage>> answer) : HttpMessageHandler
     {
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken) =>
-            answer(cancellationToken);
+            answer(request, cancellationToken);
     }
 }

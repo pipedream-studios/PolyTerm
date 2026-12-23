@@ -102,6 +102,12 @@ internal static class AppCompositionRoot
             () => DateTimeOffset.UtcNow,
             sp.GetRequiredService<ILogger<UpdateChecker>>()));
 
+        // Installing one (issue #690). A development build has none of a release's files to replace.
+        services.AddSingleton(sp => new Updater(
+            AppLogLevel.BuildDefault == LogLevel.Debug ? null : sp.GetService<IUpdateInstaller>(),
+            ReleaseVersion.Running, LatestRelease.RunningPlatform, SignedChecksums.TrustedKeys,
+            sp.GetRequiredService<ILogger<Updater>>()));
+
         // ViewModels
         services.AddTransient<MainViewModel>();
         services.AddTransient<ConnectionTreeViewModel>();

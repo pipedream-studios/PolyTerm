@@ -990,8 +990,16 @@ public sealed partial class MainWindow : Window
             return;
         }
         _checkedForUpdates = true;
-        await new UpdateWindow(updates).ShowDialog(this);
+        await MakeUpdateWindow(updates).ShowDialog(this);
     }
+
+    private static UpdateWindow MakeUpdateWindow(UpdateChecker updates, LatestRelease? found = null) =>
+        new(updates, found, App.Services?.GetService<Updater>())
+        {
+            // Detached sessions count too: they'd be dropped just the same.
+            OpenSessions = () => App.Services?.GetService<ISessionManager>()?.ActiveSessions.Count ?? 0,
+            Quit = ExitApp,
+        };
 
     private void ToggleAutomaticUpdateChecks()
     {
@@ -1032,7 +1040,8 @@ public sealed partial class MainWindow : Window
         if (_checkedForUpdates || cancel.IsCancellationRequested) return;
 
         // It comes up by itself, so it mustn't take the keys from someone typing in a session.
-        _foundUpdate = new UpdateWindow(updates, release) { ShowActivated = false };
+        _foundUpdate = MakeUpdateWindow(updates, release);
+        _foundUpdate.ShowActivated = false;
         _foundUpdate.Closed += (_, _) => _foundUpdate = null;
         _foundUpdate.Show(this);
     }

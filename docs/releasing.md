@@ -14,6 +14,9 @@ It goes public when you publish the draft (step 2), with its notes and files alr
 | macOS | `PolyTerm-<version>-osx-x64.tar.gz`, `-osx-arm64.tar.gz`, and a `.dmg` for each |
 | All | `SHA256SUMS` and its signature, `SHA256SUMS.sig`, added once an owner approves the signing |
 
+PolyTerm finds and checks an update by these names, so changing one stops the versions people already have from
+updating themselves. It also refuses a release that has no signed `SHA256SUMS`.
+
 ## 1. Before tagging
 
 1. **Bump the version.** Set `Version` and `InformationalVersion` in `Directory.Build.props`, and merge

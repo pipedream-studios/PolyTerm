@@ -15,6 +15,8 @@
       <TextBlock x:Name="HeadlineLabel" TextWrapping="Wrap" FontSize="16" FontWeight="SemiBold"
                  AutomationProperties.LiveSetting="Polite" />
       <ProgressBar x:Name="Progress" IsIndeterminate="True" AutomationProperties.Name="Checking for updates" />
+      <!-- Not a live region: a screen reader would read out every percent. -->
+      <TextBlock x:Name="ProgressLabel" FontSize="13" IsVisible="False" />
       <TextBlock x:Name="DetailLabel" TextWrapping="Wrap" FontSize="13" AutomationProperties.LiveSetting="Polite" />
     </StackPanel>
 
@@ -30,6 +32,7 @@
 
     <!-- No default button: this can open by itself while the user is typing somewhere else. -->
     <StackPanel Grid.Row="3" Orientation="Horizontal" HorizontalAlignment="Right" Spacing="8" Margin="0,16,0,0">
+      <Button x:Name="UpdateButton" Content="Update" Click="Update_Click" IsVisible="False" />
       <Button x:Name="DownloadButton" Content="Open Download Page" Click="Download_Click" IsVisible="False" />
       <Button x:Name="SkipButton" Content="Skip This Version" Click="Skip_Click" IsVisible="False" />
       <Button x:Name="CloseButton" Content="Close" Click="Close_Click" IsCancel="True" />
