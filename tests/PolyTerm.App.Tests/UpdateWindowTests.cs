@@ -373,6 +373,35 @@ public sealed class UpdateWindowTests
     }
 
     [AvaloniaFact]
+    public void WhatAnUpdateWillClose_IsSaidBeforeItsChosen()
+    {
+        var window = Updatable(new Installer { Notice = "AI tools will be disconnected." });
+
+        Detail(window).Should().Be("You have version 1.4.0. AI tools will be disconnected.");
+        ButtonsShown(window).Should().Equal("UpdateButton", "SkipButton", "CloseButton");
+    }
+
+    [AvaloniaFact]
+    public async Task AnUpdateThatWasntInstalled_IsSaidAtTheNextStart_BeforeAnythingElse()
+    {
+        var main = ShowMain();
+        var start = main.CheckForUpdatesAtStartUpAsync(Checker(Release("1.5.0")), Cancel, TimeSpan.Zero, "It was in use.");
+        await Until(() => Open<UpdateWindow>(main) is not null);
+
+        var window = Open<UpdateWindow>(main)!;
+        Headline(window).Should().Be("PolyTerm wasn't updated");
+        Detail(window).Should().StartWith("It was in use. ");
+        ButtonsShown(window).Should().Equal("CloseButton");
+        Find<ProgressBar>(window, "Progress").IsVisible.Should().BeFalse();
+        Open<UpdateQuestionDialog>(main).Should().BeNull();
+
+        window.Close();
+        await Until(() => Open<UpdateQuestionDialog>(main) is not null);
+        Open<UpdateQuestionDialog>(main)!.Close();
+        await start;
+    }
+
+    [AvaloniaFact]
     public void APackage_IsNeverUpdatedFromHere()
     {
         ButtonsShown(Updatable(new Installer(), package: new PackageInstall("AUR"))).Should().Equal("CloseButton");
@@ -382,6 +411,7 @@ public sealed class UpdateWindowTests
     {
         public string FileExtension => ".dmg";
         public string? Obstacle { get; init; }
+        public string? Notice { get; init; }
         public Exception? Failure { get; init; }
         public Task? Wait { get; init; }
         public VerifiedUpdate? Started { get; private set; }

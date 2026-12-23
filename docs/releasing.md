@@ -48,7 +48,8 @@ updating themselves. It also refuses a release that has no signed `SHA256SUMS`.
    step 4.
 4. **Check the draft's assets,** not just that the run was green. Confirm the Linux tarball in
    `release-check` contains `install.sh`, `MANIFEST.txt`, `share/applications/polyterm.desktop` and
-   `share/icons/hicolor/`, and that `cli/`, `mcp/` and `licenses/` are present. Check the file names and counts in the table above.
+   `share/icons/hicolor/`, and that `cli/`, `mcp/` and `licenses/` are present. Confirm the Windows zip has
+   `MANIFEST.txt`, or that version won't be able to update itself. Check the file names and counts in the table above.
 5. **Add the notes:** `gh release edit vX.Y.Z --notes-file <file>` (this doesn't trigger a build).
 6. **Publish it:** `gh release edit vX.Y.Z --draft=false`. Then check that `gh release view` (no tag, so the
    latest release) shows the new version.

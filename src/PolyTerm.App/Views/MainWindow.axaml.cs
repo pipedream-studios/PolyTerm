@@ -1012,12 +1012,16 @@ public sealed partial class MainWindow : Window
         _actions?.SetAutomaticUpdateChecks(Updates is { AutomaticChecksPossible: true } updates ? updates.ChecksAutomatically : null);
 
     /// <summary>Asks the first-launch question if it hasn't been answered, then makes the check at start-up (issue #687).</summary>
-    internal void StartUpdateChecks(UpdateChecker updates, CancellationToken cancel) =>
-        RunAction(() => CheckForUpdatesAtStartUpAsync(updates, cancel), "Checking for updates");
+    /// <param name="failure">Why the update PolyTerm closed for wasn't installed, to say so first (issue #691). Null otherwise.</param>
+    internal void StartUpdateChecks(UpdateChecker updates, string? failure, CancellationToken cancel) =>
+        RunAction(() => CheckForUpdatesAtStartUpAsync(updates, cancel, failure: failure), "Checking for updates");
 
     /// <param name="delay">Null for <see cref="UpdateChecker.StartUpDelay"/>.</param>
-    internal async Task CheckForUpdatesAtStartUpAsync(UpdateChecker updates, CancellationToken cancel, TimeSpan? delay = null)
+    internal async Task CheckForUpdatesAtStartUpAsync(
+        UpdateChecker updates, CancellationToken cancel, TimeSpan? delay = null, string? failure = null)
     {
+        if (failure is not null) await UpdateWindow.ForFailure(failure).ShowDialog(this);
+
         if (updates.ShouldAsk)
         {
             var question = new UpdateQuestionDialog();

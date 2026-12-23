@@ -15,6 +15,9 @@ internal interface IUpdateInstaller
     /// </summary>
     string? Obstacle { get; }
 
+    /// <summary>What the user should know before choosing to update, such as what else it will close. Null when there's nothing.</summary>
+    string? Notice => null;
+
     /// <summary>
     /// Gets everything ready and starts what will install the update once PolyTerm has closed, which the caller sees
     /// to. It owns <paramref name="update"/> from when it returns, and has to delete it. If it throws, nothing

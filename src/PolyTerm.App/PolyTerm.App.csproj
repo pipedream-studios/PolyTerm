@@ -26,6 +26,8 @@
     <!-- The keys an update has to be signed with (issue #690, docs/releasing.md). -->
     <EmbeddedResource Include="..\..\packaging\release-keys\main.pem" LogicalName="release-key-main.pem" />
     <EmbeddedResource Include="..\..\packaging\release-keys\spare.pem" LogicalName="release-key-spare.pem" />
+    <!-- What installs an update on Windows once PolyTerm has closed (issue #691). -->
+    <EmbeddedResource Include="Updates\windows-update.ps1" LogicalName="windows-update.ps1" />
   </ItemGroup>
 
   <ItemGroup>

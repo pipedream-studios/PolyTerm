@@ -102,6 +102,9 @@ internal static class AppCompositionRoot
             () => DateTimeOffset.UtcNow,
             sp.GetRequiredService<ILogger<UpdateChecker>>()));
 
+        if (OperatingSystem.IsWindows())
+            services.AddSingleton<IUpdateInstaller>(new WindowsUpdateInstaller(AppContext.BaseDirectory, WindowsUpdateInstaller.ReadMsiFolder()));
+
         // Installing one (issue #690). A development build has none of a release's files to replace.
         services.AddSingleton(sp => new Updater(
             AppLogLevel.BuildDefault == LogLevel.Debug ? null : sp.GetService<IUpdateInstaller>(),
