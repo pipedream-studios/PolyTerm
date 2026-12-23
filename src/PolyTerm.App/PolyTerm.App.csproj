@@ -28,6 +28,8 @@
     <EmbeddedResource Include="..\..\packaging\release-keys\spare.pem" LogicalName="release-key-spare.pem" />
     <!-- What installs an update on Windows once PolyTerm has closed (issue #691). -->
     <EmbeddedResource Include="Updates\windows-update.ps1" LogicalName="windows-update.ps1" />
+    <!-- The same on macOS (issue #692). -->
+    <EmbeddedResource Include="Updates\macos-update.sh" LogicalName="macos-update.sh" />
   </ItemGroup>
 
   <ItemGroup>

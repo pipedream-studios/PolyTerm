@@ -55,9 +55,11 @@ data-dir=/home/user/.local/share
 
 Packages shouldn't include it.
 
-## How PolyTerm knows its Windows install
+## How PolyTerm knows its Windows or macOS install
 
 - **MSI:** it writes its folder to `InstallFolder` in `HKLM\Software\PolyTerm`. A PolyTerm running from that folder
   updates itself with the new MSI. Any other copy counts as portable.
-- **Portable zip:** `MANIFEST.txt` lists every file in it. PolyTerm swaps the whole folder for the new version's, so
-  it only does that when the folder has nothing else in it. Without the list, it doesn't update itself.
+- **`PolyTerm.app`:** a PolyTerm running from `Contents/MacOS` in an app updates itself with the new `.dmg`. On macOS,
+  any other copy counts as portable.
+- **Portable zip or macOS tarball:** `MANIFEST.txt` lists every file in it. PolyTerm swaps the whole
+  folder for the new version's, so it only does that when the folder has nothing else in it. Without the list, it doesn't update itself.

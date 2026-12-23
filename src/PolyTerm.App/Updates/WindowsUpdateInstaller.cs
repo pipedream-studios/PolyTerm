@@ -32,7 +32,7 @@ internal sealed class WindowsUpdateInstaller(string folder, string? msiFolder) :
 
     public string? Obstacle => _isMsi ? null : PortableObstacle();
 
-    public string? Notice => Running("polyterm-mcp").Any(path => path is not null && IsInFolder(path))
+    public string? Notice => RunningPrograms.Paths("polyterm-mcp").Any(path => path is not null && IsInFolder(path))
         ? "AI tools using PolyTerm's MCP server will be disconnected, and may need restarting afterwards."
         : null;
 
@@ -79,7 +79,7 @@ internal sealed class WindowsUpdateInstaller(string folder, string? msiFolder) :
     {
         // Only this one closes. The MSI would end the others and their sessions, and the zip would be stopped by them.
         // One whose path can't be read is another user's.
-        if (Running("PolyTerm", exceptThis: true).Any(path => path is null || IsSame(path, Path.Combine(_folder, Exe))))
+        if (RunningPrograms.Paths("PolyTerm", exceptThis: true).Any(path => path is null || IsSame(path, Path.Combine(_folder, Exe))))
             throw new UpdateException(
                 "PolyTerm is also open in another window, or for another user of this computer. Close it there first.", canTryAgain: true);
 
@@ -175,30 +175,4 @@ internal sealed class WindowsUpdateInstaller(string folder, string? msiFolder) :
     private bool IsInFolder(string path) => path.StartsWith(_folder + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase);
 
     private static bool IsSame(string path, string other) => string.Equals(path, other, StringComparison.OrdinalIgnoreCase);
-
-    /// <summary>The paths of the running programs called <paramref name="name"/>. Null for one that can't be read.</summary>
-    private static List<string?> Running(string name, bool exceptThis = false)
-    {
-        var paths = new List<string?>();
-        foreach (var process in Process.GetProcessesByName(name))
-        {
-            using (process)
-            {
-                if (exceptThis && process.Id == Environment.ProcessId) continue;
-                try
-                {
-                    paths.Add(process.MainModule?.FileName);
-                }
-                catch (InvalidOperationException)
-                {
-                    // It has just ended.
-                }
-                catch (Win32Exception)
-                {
-                    paths.Add(null);
-                }
-            }
-        }
-        return paths;
-    }
 }
