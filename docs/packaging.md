@@ -36,8 +36,9 @@ about them, for managed machines.
 
 ## The Linux install record
 
-`install.sh` writes `install-record.txt` into the install folder, with the folders it used. An update can then
-run the new version's `install.sh` with the same ones. A plain extracted tarball has no record.
+`install.sh` writes `install-record.txt` into the install folder, with the folders it used. An update then runs the
+new version's `install.sh` with the same ones. A plain extracted tarball has no record, so PolyTerm swaps its whole
+folder for the new version's. It does neither when the folder has files in it that `MANIFEST.txt` doesn't list.
 
 ```
 # Written by install.sh. PolyTerm uses it to update with the same folders.
@@ -50,7 +51,7 @@ data-dir=/home/user/.local/share
 
 - **Values are taken literally** up to the end of the line, with no quoting or escapes.
 - **`install-dir` is where it was installed.** If that isn't the folder the record is in, the folder was moved
-  or copied, and the record no longer applies.
+  or copied, and the record no longer applies. PolyTerm then treats it as an extracted tarball.
 - `install.sh` adds the record to the installed `MANIFEST.txt`, so it doesn't count as an extra file.
 
 Packages shouldn't include it.

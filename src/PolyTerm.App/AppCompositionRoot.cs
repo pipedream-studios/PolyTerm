@@ -106,6 +106,8 @@ internal static class AppCompositionRoot
             services.AddSingleton<IUpdateInstaller>(new WindowsUpdateInstaller(AppContext.BaseDirectory, WindowsUpdateInstaller.ReadMsiFolder()));
         else if (OperatingSystem.IsMacOS())
             services.AddSingleton<IUpdateInstaller>(new MacUpdateInstaller(AppContext.BaseDirectory));
+        else if (OperatingSystem.IsLinux())
+            services.AddSingleton<IUpdateInstaller>(new LinuxUpdateInstaller(AppContext.BaseDirectory));
 
         // Installing one (issue #690). A development build has none of a release's files to replace.
         services.AddSingleton(sp => new Updater(

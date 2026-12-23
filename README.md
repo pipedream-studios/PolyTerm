@@ -203,7 +203,13 @@ one. **Skip This Version** stops it mentioning that one again.
     Page** instead. An update never asks for an administrator's password.
   - **Portable tarball:** the whole folder is replaced, as with the Windows zip.
   - **AI tools using PolyTerm's MCP server** should be restarted afterwards.
-- **On Linux** it doesn't download or install anything. **Open Download Page** opens the release in your browser.
+- **On Linux, Update does the same.** If it fails, the old version is put back and opened.
+  - **Installed with `install.sh`:** the new version is installed to the same folders, with its links, menu entry and
+    icons.
+  - **Unpacked tarball:** the whole folder is replaced, as with the Windows zip.
+  - **If your account can't change the folder,** as after `install.sh --system`, or there are other files in it, you
+    get **Open Download Page** instead. An update never uses `sudo`.
+  - **AI tools using PolyTerm's MCP server** should be restarted afterwards.
 
 - **Help > Check for Updates** checks at any time, whatever you answered. It's in the command palette too.
 - **Help > Check for Updates Automatically** changes your answer.
