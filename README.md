@@ -195,8 +195,15 @@ one. **Skip This Version** stops it mentioning that one again.
   - **Portable zip:** the whole folder is replaced, so PolyTerm has to be the only thing in it. If it isn't, or you
     can't change the folder, you get **Open Download Page** instead.
   - **AI tools using PolyTerm's MCP server** are disconnected, and may need restarting afterwards.
-- **On macOS and Linux** it doesn't download or install anything. **Open Download Page** opens the release in your
-  browser.
+- **On macOS, Update does the same,** for `PolyTerm.app` and the portable tarball. If it fails, the old version is
+  put back and opened.
+  - **Saved passwords:** macOS asks again before PolyTerm can use passwords it saved in your keychain, because each
+    version counts as a different app until PolyTerm has an Apple Developer ID. Choose **Always Allow**.
+  - **`PolyTerm.app`:** if your account can't change the app, or it's running from the `.dmg`, you get **Open Download
+    Page** instead. An update never asks for an administrator's password.
+  - **Portable tarball:** the whole folder is replaced, as with the Windows zip.
+  - **AI tools using PolyTerm's MCP server** should be restarted afterwards.
+- **On Linux** it doesn't download or install anything. **Open Download Page** opens the release in your browser.
 
 - **Help > Check for Updates** checks at any time, whatever you answered. It's in the command palette too.
 - **Help > Check for Updates Automatically** changes your answer.

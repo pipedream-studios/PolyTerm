@@ -132,6 +132,12 @@ if [[ "$SMOKE_TEST" -eq 1 ]]; then
   fi
 fi
 
+# PolyTerm only updates itself when its folder has nothing in it but these files (issue #692), because an update
+# replaces the whole folder. The same list as the Linux tarball's.
+echo "== Writing MANIFEST.txt =="
+(cd "$STAGE_DIR" && find . -type f -o -type l | sed 's|^\./||' | LC_ALL=C sort) > "$OUT_DIR/MANIFEST.txt"
+mv "$OUT_DIR/MANIFEST.txt" "$STAGE_DIR/MANIFEST.txt"
+
 TARBALL_PATH="$OUT_DIR/PolyTerm-$VERSION-$RID.tar.gz"
 rm -f "$TARBALL_PATH"
 echo "== Creating $TARBALL_PATH =="
