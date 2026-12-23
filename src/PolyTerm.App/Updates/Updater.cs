@@ -47,6 +47,9 @@ internal sealed class Updater(
     /// <summary>Why this copy can't update itself, if there's something to tell the user.</summary>
     public string? Obstacle => installer?.Obstacle;
 
+    /// <summary>What the user should know before choosing to update.</summary>
+    public string? Notice => installer?.Notice;
+
     private string PackageName(ReleaseVersion version, IUpdateInstaller with) => $"PolyTerm-{version}-{platform}{with.FileExtension}";
 
     /// <summary>

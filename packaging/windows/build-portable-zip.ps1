@@ -125,6 +125,12 @@ if ($SmokeTest) {
     }
 }
 
+# PolyTerm only updates itself when its folder has nothing in it but these files (issue #691), because an update
+# replaces the whole folder. The same list as the Linux tarball's.
+Write-Host "== Writing MANIFEST.txt =="
+$files = Get-ChildItem -Path $stageDir -Recurse -File | ForEach-Object { $_.FullName.Substring($stageDir.Length + 1).Replace('\', '/') }
+[IO.File]::WriteAllLines((Join-Path $stageDir "MANIFEST.txt"), [string[]]($files | Sort-Object))
+
 $zipPath = Join-Path $outDir "PolyTerm-$version-$RuntimeIdentifier.zip"
 if (Test-Path $zipPath) { Remove-Item $zipPath -Force }
 Write-Host "== Zipping to $zipPath =="

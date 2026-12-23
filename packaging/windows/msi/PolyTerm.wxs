@@ -34,6 +34,7 @@
 
     <Feature Id="MainFeature" Title="PolyTerm" Level="1">
       <ComponentGroupRef Id="AppFiles" />
+      <ComponentRef Id="InstallFolderRecord" />
       <ComponentRef Id="StartMenuShortcut" />
       <ComponentRef Id="DesktopShortcut" />
     </Feature>
@@ -51,6 +52,11 @@
     <ComponentGroup Id="AppFiles" Directory="INSTALLFOLDER">
       <Files Include="$(var.PublishDir)\**\*" />
     </ComponentGroup>
+
+    <!-- PolyTerm reads this to tell an MSI install from a portable copy, which it updates differently (issue #691). -->
+    <Component Id="InstallFolderRecord" Directory="INSTALLFOLDER" Guid="0EDF52F1-E966-4686-AB59-A1706AC2B306">
+      <RegistryValue Root="HKLM" Key="Software\PolyTerm" Name="InstallFolder" Type="string" Value="[INSTALLFOLDER]" KeyPath="yes" />
+    </Component>
 
     <Component Id="StartMenuShortcut" Directory="ProgramMenuPolyTerm" Guid="6C3E3B5B-4C9C-4E9B-9F2D-4C7C1D9F2A11">
       <Shortcut Id="StartMenuShortcutFile"

@@ -54,3 +54,10 @@ data-dir=/home/user/.local/share
 - `install.sh` adds the record to the installed `MANIFEST.txt`, so it doesn't count as an extra file.
 
 Packages shouldn't include it.
+
+## How PolyTerm knows its Windows install
+
+- **MSI:** it writes its folder to `InstallFolder` in `HKLM\Software\PolyTerm`. A PolyTerm running from that folder
+  updates itself with the new MSI. Any other copy counts as portable.
+- **Portable zip:** `MANIFEST.txt` lists every file in it. PolyTerm swaps the whole folder for the new version's, so
+  it only does that when the folder has nothing else in it. Without the list, it doesn't update itself.

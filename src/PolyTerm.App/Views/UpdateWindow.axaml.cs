@@ -62,6 +62,15 @@ public sealed partial class UpdateWindow : Window
         Opened += async (_, _) => await CheckAsync();
     }
 
+    /// <summary>Says that an update wasn't installed, after PolyTerm closed for it and started again (issue #691).</summary>
+    internal static UpdateWindow ForFailure(string reason)
+    {
+        var window = new UpdateWindow();
+        window.Progress.IsVisible = false;
+        window.Say("PolyTerm wasn't updated", $"{reason} Nothing was changed. To try again, choose Help > Check for Updates.");
+        return window;
+    }
+
     private async Task CheckAsync()
     {
         UpdateCheckResult result;
@@ -112,9 +121,10 @@ public sealed partial class UpdateWindow : Window
         {
             case UpdateCheckResult.Available { Release: var release }:
                 var package = _checker!.Package;
-                ShowRelease(release, $"PolyTerm {release.Version} is available", package?.Advice ?? _updater?.Obstacle);
                 // A package's files come from its package manager, not from us or the download page.
                 UpdateButton.IsVisible = package is null && _updater?.CanInstall(release) == true;
+                ShowRelease(release, $"PolyTerm {release.Version} is available",
+                    package?.Advice ?? (UpdateButton.IsVisible ? _updater!.Notice : _updater?.Obstacle));
                 DownloadButton.IsVisible = package is null && !UpdateButton.IsVisible;
                 // Skipping only affects the check PolyTerm makes by itself.
                 SkipButton.IsVisible = _checker.AutomaticChecksPossible;

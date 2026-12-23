@@ -186,13 +186,22 @@ again in later sessions. Don't leave its password blank: GNOME then stores the k
 
 The first time it starts, PolyTerm asks whether it may check for updates by itself. If you say yes, it asks
 GitHub for the latest release when it starts, at most once a day, and shows the highlights if there's a newer
-one. It doesn't download or install anything: **Open Download Page** opens the release in your browser, and
-**Skip This Version** stops it mentioning that one again.
+one. **Skip This Version** stops it mentioning that one again.
+
+- **On Windows, Update installs it:** PolyTerm downloads the new version, checks that it's signed by this project,
+  closes, installs it and starts again. It asks first if sessions are open.
+  - **MSI:** Windows asks for permission, and needs an administrator's password if you aren't one. It says
+    "Unknown publisher", because the MSI isn't code signed yet.
+  - **Portable zip:** the whole folder is replaced, so PolyTerm has to be the only thing in it. If it isn't, or you
+    can't change the folder, you get **Open Download Page** instead.
+  - **AI tools using PolyTerm's MCP server** are disconnected, and may need restarting afterwards.
+- **On macOS and Linux** it doesn't download or install anything. **Open Download Page** opens the release in your
+  browser.
 
 - **Help > Check for Updates** checks at any time, whatever you answered. It's in the command palette too.
 - **Help > Check for Updates Automatically** changes your answer.
-- **What's sent:** a request to `api.github.com` that says only that it's from PolyTerm. It has no version,
-  system details or identifier. GitHub sees your IP address, as any website does.
+- **What's sent:** a check is a request to `api.github.com` that says only that it's from PolyTerm. It has no
+  version, system details or identifier. GitHub sees your IP address, as any website does.
 - **Managed machines:** `POLYTERM_NO_UPDATE_CHECK=1` turns off automatic checks and the question. A PolyTerm
   from a package manager never checks by itself (see [`docs/packaging.md`](docs/packaging.md)).
 
@@ -299,7 +308,7 @@ notarized, so the first launch needs System Settings → Privacy & Security → 
 | [`docs/toolbars.md`](docs/toolbars.md) | The saved toolbar layout format and its rules |
 | [`docs/status-bar.md`](docs/status-bar.md) | What the status bar shows, and the credential vault item |
 | [`docs/testing.md`](docs/testing.md) | Testing strategy and what's verified vs. still open |
-| [`docs/packaging.md`](docs/packaging.md) | For packagers: the marker file that leaves updates to the package manager |
+| [`docs/packaging.md`](docs/packaging.md) | For packagers: the marker file that leaves updates to the package manager, and how PolyTerm knows how it was installed |
 | [`docs/releasing.md`](docs/releasing.md) | The steps for cutting a release, including the (not yet used) AUR update |
 
 ## Contributing
