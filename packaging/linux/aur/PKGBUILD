@@ -9,7 +9,7 @@
 # always a placeholder here, because the real hash is only known once the release is published.
 
 pkgname=polyterm-bin
-pkgver=1.4.0
+pkgver=1.5.0
 pkgrel=1
 pkgdesc='Cross-protocol remote connections manager (SSH, RDP, VNC, Telnet, Serial, HTTP/S) with MCP server'
 arch=('x86_64')
