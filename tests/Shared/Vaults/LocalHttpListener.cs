@@ -4,9 +4,12 @@ using System.Net.Sockets;
 namespace PolyTerm.TestSupport;
 
 /// <summary>
-/// Starts an <see cref="HttpListener"/> on a free loopback port, retrying if another process or
-/// parallel test grabs the chosen port between the probe and <see cref="HttpListener.Start"/>
-/// (issue #702).
+/// Starts an <see cref="HttpListener"/> on a free loopback port, retrying if the port turns out
+/// to be taken (issue #702). That can happen either because another process or parallel test grabs
+/// the port between <see cref="GetFreeTcpPort"/> and <see cref="HttpListener.Start"/>, or because
+/// on Linux and macOS the <c>127.0.0.1</c> TCP probe can still bind a port that another
+/// <see cref="HttpListener"/> in the same test run already registered, causing
+/// <see cref="HttpListener.Start"/> to fail with a prefix conflict.
 /// </summary>
 internal static class LocalHttpListener
 {

@@ -1,4 +1,3 @@
-using System.Net;
 using Avalonia.Controls;
 using Avalonia.Headless.XUnit;
 using Avalonia.Interactivity;
@@ -93,7 +92,7 @@ public sealed class KeePassPairingDialogTests
         owner.Show();
         // Port 0 with nothing listening - Cancel must work even if the handshake never got anywhere.
         var pairingStore = new KeePassPairingStore(TempDbPath(), NullLogger<KeePassPairingStore>.Instance);
-        var dialog = new KeePassPairingDialog(GetFreeTcpPort(), pairingStore, NullLogger<KeePassRpcClient>.Instance);
+        var dialog = new KeePassPairingDialog(LocalHttpListener.GetFreeTcpPort(), pairingStore, NullLogger<KeePassRpcClient>.Instance);
         var resultTask = dialog.ShowDialog<bool>(owner);
 
         dialog.FindControl<Button>("CancelButton")!.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
@@ -145,7 +144,7 @@ public sealed class KeePassPairingDialogTests
         var pairingStore = new KeePassPairingStore(TempDbPath(), NullLogger<KeePassPairingStore>.Instance);
         var owner = new Window();
         owner.Show();
-        var port = GetFreeTcpPort();
+        var port = LocalHttpListener.GetFreeTcpPort();
         var dialog = new KeePassPairingDialog(port, pairingStore, NullLogger<KeePassRpcClient>.Instance);
         _ = dialog.ShowDialog<bool>(owner);
 
@@ -187,13 +186,4 @@ public sealed class KeePassPairingDialogTests
     }
 
     private static string TempDbPath() => Path.Combine(Path.GetTempPath(), $"polyterm-test-{Guid.NewGuid():N}.db");
-
-    private static int GetFreeTcpPort()
-    {
-        var listener = new System.Net.Sockets.TcpListener(IPAddress.Loopback, 0);
-        listener.Start();
-        var port = ((IPEndPoint)listener.LocalEndpoint).Port;
-        listener.Stop();
-        return port;
-    }
 }
