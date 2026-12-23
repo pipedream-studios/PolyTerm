@@ -21,6 +21,7 @@ internal sealed class FakeVaultwardenServer : IDisposable
     private readonly CancellationTokenSource _cts = new();
     private readonly Task _acceptLoop;
 
+    public int Port { get; }
     public string BaseUrl { get; }
     public int TokenStatusCode { get; set; } = 200;
     public string TokenResponseBody { get; set; } = """{"access_token":"unused","refresh_token":"unused"}""";
@@ -68,13 +69,11 @@ internal sealed class FakeVaultwardenServer : IDisposable
     /// <summary>Completes once a sync request has arrived.</summary>
     public Task SyncRequested => _syncRequested.Task;
 
-    public FakeVaultwardenServer()
+    public FakeVaultwardenServer(Func<int>? pickPort = null)
     {
-        var port = GetFreeTcpPort();
+        _listener = LocalHttpListener.Start(out var port, pickPort);
+        Port = port;
         BaseUrl = $"http://localhost:{port}";
-        _listener = new HttpListener();
-        _listener.Prefixes.Add(BaseUrl + "/");
-        _listener.Start();
         _acceptLoop = Task.Run(AcceptLoopAsync);
     }
 
@@ -276,15 +275,6 @@ internal sealed class FakeVaultwardenServer : IDisposable
                 return Uri.UnescapeDataString(pair[(idx + 1)..].Replace('+', ' '));
         }
         return null;
-    }
-
-    private static int GetFreeTcpPort()
-    {
-        var listener = new System.Net.Sockets.TcpListener(IPAddress.Loopback, 0);
-        listener.Start();
-        var port = ((IPEndPoint)listener.LocalEndpoint).Port;
-        listener.Stop();
-        return port;
     }
 
     private bool _disposed;

@@ -39,13 +39,11 @@ internal sealed class FakeKeePassRpcServer : IDisposable
     /// <summary>What <c>GetDatabaseName</c> answers: "" is how KeePassRPC says no database is open, or it's locked.</summary>
     public string DatabaseName { get; set; } = "Passwords";
 
-    public FakeKeePassRpcServer(string pairingCode)
+    public FakeKeePassRpcServer(string pairingCode, Func<int>? pickPort = null)
     {
         _pairingCode = pairingCode;
-        Port = GetFreeTcpPort();
-        _listener = new HttpListener();
-        _listener.Prefixes.Add($"http://localhost:{Port}/");
-        _listener.Start();
+        _listener = LocalHttpListener.Start(out var port, pickPort);
+        Port = port;
         _acceptLoop = Task.Run(AcceptLoopAsync);
     }
 
@@ -320,15 +318,6 @@ internal sealed class FakeKeePassRpcServer : IDisposable
         } while (!result.EndOfMessage);
 
         return Encoding.UTF8.GetString(ms.ToArray());
-    }
-
-    private static int GetFreeTcpPort()
-    {
-        var listener = new System.Net.Sockets.TcpListener(IPAddress.Loopback, 0);
-        listener.Start();
-        var port = ((IPEndPoint)listener.LocalEndpoint).Port;
-        listener.Stop();
-        return port;
     }
 
     /// <summary>KeePass quits. Safe to call twice, so a test can take it away part-way through.</summary>

@@ -13,6 +13,7 @@ using Microsoft.Extensions.Logging.Abstractions;
 using PolyTerm.App.Vault;
 using PolyTerm.App.Views;
 using PolyTerm.Engine.Credentials;
+using PolyTerm.TestSupport;
 using Xunit;
 
 namespace PolyTerm.App.Tests;
@@ -362,10 +363,7 @@ public sealed class VaultSettingsWindowTests
     /// </summary>
     private static async Task<string> TestConnectionAgainstFakeServerAsync(int statusCode, string body)
     {
-        using var listener = new System.Net.HttpListener();
-        var port = GetFreeTcpPort();
-        listener.Prefixes.Add($"http://localhost:{port}/");
-        listener.Start();
+        using var listener = LocalHttpListener.Start(out var port);
         var serveTask = Task.Run(async () =>
         {
             var ctx = await listener.GetContextAsync();
@@ -388,15 +386,6 @@ public sealed class VaultSettingsWindowTests
         await serveTask;
         listener.Stop();
         return result;
-    }
-
-    private static int GetFreeTcpPort()
-    {
-        var listener = new System.Net.Sockets.TcpListener(System.Net.IPAddress.Loopback, 0);
-        listener.Start();
-        var port = ((System.Net.IPEndPoint)listener.LocalEndpoint).Port;
-        listener.Stop();
-        return port;
     }
 
     /// <summary>
@@ -430,7 +419,7 @@ public sealed class VaultSettingsWindowTests
         // 127.0.0.1, not localhost: GetFreeTcpPort only proves the port is free on IPv4 loopback, and
         // "localhost" makes HttpClient try ::1 first and then 127.0.0.1. On Windows a refused loopback
         // connect isn't instant (the stack retries the SYN), so two attempts ate most of the budget (#312).
-        var unusedPort = GetFreeTcpPort(); // freed immediately — guaranteed nothing is listening there
+        var unusedPort = LocalHttpListener.GetFreeTcpPort(); // freed immediately — guaranteed nothing is listening there
         var window = NewWindow();
         window.FindControl<ComboBox>("ProviderCombo")!.SelectedIndex = 3;
         Named<TextBox>(window, "bitwarden.baseUrl").Text = $"http://127.0.0.1:{unusedPort}";
@@ -508,12 +497,9 @@ public sealed class VaultSettingsWindowTests
         cipher.CopyTo(macInput, aes.IV.Length);
         var keyEnc = $"2.{Convert.ToBase64String(aes.IV)}|{Convert.ToBase64String(cipher)}|{Convert.ToBase64String(HMACSHA256.HashData(stretchedKey[32..], macInput))}";
 
-        var port = GetFreeTcpPort();
         var revisionStatus = 200;
         var refreshStatus = 400;
-        using var listener = new HttpListener();
-        listener.Prefixes.Add($"http://localhost:{port}/");
-        listener.Start();
+        using var listener = LocalHttpListener.Start(out var port);
         using var cts = CancellationTokenSource.CreateLinkedTokenSource(TestContext.Current.CancellationToken);
         var serve = Task.Run(async () =>
         {

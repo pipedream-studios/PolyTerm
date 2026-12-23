@@ -1,4 +1,3 @@
-using System.Net;
 using System.Net.WebSockets;
 using System.Numerics;
 using System.Security.Cryptography;
@@ -185,7 +184,7 @@ public sealed class KeePassRpcClientTests
     [Fact]
     public async Task ConnectAsync_Throws_WhenNothingIsListening()
     {
-        await using var client = new KeePassRpcClient(GetFreeTcpPort(), NullLogger<KeePassRpcClient>.Instance);
+        await using var client = new KeePassRpcClient(LocalHttpListener.GetFreeTcpPort(), NullLogger<KeePassRpcClient>.Instance);
 
         var act = async () => await client.ConnectAsync(TestContext.Current.CancellationToken);
 
@@ -203,15 +202,6 @@ public sealed class KeePassRpcClientTests
         value.Should().Be("resource://gre-resources,ms-browser-extension://,safari-web-extension://,moz-extension://,chrome-extension://,polyterm://",
             "KeePassRPC splits the value on commas without trimming, and setting it replaces its browser defaults");
         KeePassRpcClient.OriginHeaderValue.Should().StartWith(KeePassRpcClient.PermittedOriginPrefix, "KeePassRPC matches origins by prefix");
-    }
-
-    private static int GetFreeTcpPort()
-    {
-        var listener = new System.Net.Sockets.TcpListener(IPAddress.Loopback, 0);
-        listener.Start();
-        var port = ((IPEndPoint)listener.LocalEndpoint).Port;
-        listener.Stop();
-        return port;
     }
 }
 
@@ -253,7 +243,7 @@ public sealed class KeePassStatusCheckerTests : IDisposable
     [Fact]
     public async Task NotPaired_WhenNoPairingIsSaved_WithoutConnecting()
     {
-        var status = await _checker.CheckAsync(FreeTcpPort(), TestContext.Current.CancellationToken);
+        var status = await _checker.CheckAsync(LocalHttpListener.GetFreeTcpPort(), TestContext.Current.CancellationToken);
 
         status.State.Should().Be(KeePassConnectionState.NotPaired);
     }
@@ -262,7 +252,7 @@ public sealed class KeePassStatusCheckerTests : IDisposable
     public async Task NotRunning_WhenNothingListensOnThePort()
     {
         await _store.SaveAsync(new KeePassPairingRecord("PolyTerm", "00", DateTimeOffset.UtcNow), TestContext.Current.CancellationToken);
-        var port = FreeTcpPort();
+        var port = LocalHttpListener.GetFreeTcpPort();
 
         var status = await _checker.CheckAsync(port, TestContext.Current.CancellationToken);
 
@@ -304,15 +294,6 @@ public sealed class KeePassStatusCheckerTests : IDisposable
 
         status.Should().Be(new KeePassStatus(KeePassConnectionState.Connected, server.Port, "Work"));
     }
-
-    internal static int FreeTcpPort()
-    {
-        var listener = new System.Net.Sockets.TcpListener(IPAddress.Loopback, 0);
-        listener.Start();
-        var port = ((IPEndPoint)listener.LocalEndpoint).Port;
-        listener.Stop();
-        return port;
-    }
 }
 
 /// <summary>
@@ -346,7 +327,7 @@ public sealed class KeePassProviderResolveTests : IDisposable
     [Fact]
     public async Task NotPaired_WhenNoPairingIsSaved()
     {
-        var ex = await ResolveFailsAsync(KeePassStatusCheckerTests.FreeTcpPort());
+        var ex = await ResolveFailsAsync(LocalHttpListener.GetFreeTcpPort());
 
         ex.Problem.Should().Be(VaultProblem.NotPaired);
         ex.Message.Should().Be("KeePass is not paired — pair with KeePass in Vault Settings first.", "the message is unchanged");
@@ -356,7 +337,7 @@ public sealed class KeePassProviderResolveTests : IDisposable
     public async Task NotRunning_WhenNothingListensOnThePort_NamingThePort()
     {
         await _store.SaveAsync(new KeePassPairingRecord("PolyTerm", "00", DateTimeOffset.UtcNow), TestContext.Current.CancellationToken);
-        var port = KeePassStatusCheckerTests.FreeTcpPort();
+        var port = LocalHttpListener.GetFreeTcpPort();
 
         var ex = await ResolveFailsAsync(port);
 
