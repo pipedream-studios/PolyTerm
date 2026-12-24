@@ -190,6 +190,10 @@
         <TabControl.Styles>
           <Style Selector="TabItem" x:DataType="vm:SessionTabViewModel">
             <Setter Property="AutomationProperties.Name" Value="{Binding AccessibleName}" />
+            <!-- The tab group's line (issue #723), under the selected tab's own marker. Every tab has room for it,
+                 so grouping a tab doesn't shift anything. -->
+            <Setter Property="BorderThickness" Value="0,0,0,2" />
+            <Setter Property="views:ThemeResource.BorderBrushKey" Value="{Binding Group.ColorKey, FallbackValue={x:Null}}" />
           </Style>
         </TabControl.Styles>
 
@@ -198,6 +202,18 @@
             <StackPanel Orientation="Horizontal" Spacing="6" Background="Transparent"
                         ToolTip.Tip="{Binding LastErrorMessage}"
                         Loaded="TabHeader_Loaded" DoubleTapped="TabHeader_DoubleTapped">
+              <!-- The tab group's name, on its first tab only (issue #723). -->
+              <views:TabGroupChip IsVisible="{Binding IsFirstInGroup}" CornerRadius="3" Padding="6,1"
+                                  VerticalAlignment="Center"
+                                  views:ThemeResource.BackgroundKey="{Binding Group.ColorKey, FallbackValue={x:Null}}"
+                                  WindowBrush="{DynamicResource SystemRegionBrush}"
+                                  TextBrush="{DynamicResource SystemControlForegroundBaseHighBrush}"
+                                  ToolTip.Tip="{Binding Group.Name, FallbackValue={x:Null}}"
+                                  AutomationProperties.AutomationId="TabGroupChip"
+                                  Loaded="TabGroup_Loaded" DoubleTapped="TabGroup_DoubleTapped">
+                <TextBlock Text="{Binding Group.Name, FallbackValue={x:Null}}" FontSize="12"
+                           MaxWidth="160" TextTrimming="CharacterEllipsis" />
+              </views:TabGroupChip>
               <Ellipse Width="7" Height="7" Fill="{DynamicResource PolyTerm.Recording.Active}"
                        IsVisible="{Binding IsRecordingActive}"
                        VerticalAlignment="Center"
