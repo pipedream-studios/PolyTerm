@@ -115,12 +115,16 @@ $workDir = "$stageDir-work"
 if (Test-Path $workDir) { Remove-Item $workDir -Recurse -Force }
 New-Item -ItemType Directory -Path $workDir -Force | Out-Null
 Add-Type -AssemblyName System.Drawing
+# The icon's largest image, 256 pixels wide, which its last directory entry points at. Every image in it is a PNG.
+# Icon.ToBitmap can't read those in Windows PowerShell.
+$icon = [IO.File]::ReadAllBytes($iconPath)
+$entry = 6 + 16 * ([BitConverter]::ToUInt16($icon, 4) - 1)
+$png = New-Object IO.MemoryStream $icon, ([BitConverter]::ToInt32($icon, $entry + 12)), ([BitConverter]::ToInt32($icon, $entry + 8))
 # The sizes are WiX's. The text goes on the white part, in black.
 function New-Artwork([string]$Name, [int]$Width, [int]$Height, [int]$BandWidth, [int]$IconX, [int]$IconY, [int]$IconSize) {
     $bitmap = New-Object System.Drawing.Bitmap $Width, $Height, ([System.Drawing.Imaging.PixelFormat]::Format24bppRgb)
     $graphics = [System.Drawing.Graphics]::FromImage($bitmap)
-    $icon = New-Object System.Drawing.Icon $iconPath, 128, 128
-    $image = $icon.ToBitmap()
+    $image = [System.Drawing.Image]::FromStream($png)
     $band = New-Object System.Drawing.SolidBrush ([System.Drawing.Color]::FromArgb(0xE9, 0xEC, 0xF0))
     try {
         $graphics.InterpolationMode = [System.Drawing.Drawing2D.InterpolationMode]::HighQualityBicubic
@@ -129,7 +133,7 @@ function New-Artwork([string]$Name, [int]$Width, [int]$Height, [int]$BandWidth, 
         $graphics.DrawImage($image, $IconX, $IconY, $IconSize, $IconSize)
         $bitmap.Save((Join-Path $workDir $Name), [System.Drawing.Imaging.ImageFormat]::Bmp)
     }
-    finally { $band, $image, $icon, $graphics, $bitmap | ForEach-Object { $_.Dispose() } }
+    finally { $band, $image, $graphics, $bitmap | ForEach-Object { $_.Dispose() } }
 }
 New-Artwork "banner.bmp" -Width 493 -Height 58 -BandWidth 0 -IconX 440 -IconY 8 -IconSize 42
 New-Artwork "dialog.bmp" -Width 493 -Height 312 -BandWidth 164 -IconX 34 -IconY 40 -IconSize 96

@@ -39,6 +39,22 @@
       <DialogRef Id="UserExit" />
       <Publish Dialog="ExitDialog" Control="Finish" Event="EndDialog" Value="Return" Order="999" />
 
+      <!-- Without these, the progress screen shows Windows' own text with its placeholders, such as "File: [1]". -->
+      <ProgressText Action="InstallValidate" Message="Checking" />
+      <ProgressText Action="RemoveExistingProducts" Message="Removing the old version" />
+      <ProgressText Action="ProcessComponents" Message="Preparing" />
+      <ProgressText Action="GenerateScript" Message="Preparing" />
+      <ProgressText Action="InstallFiles" Message="Copying files" />
+      <ProgressText Action="RemoveFiles" Message="Removing files" />
+      <ProgressText Action="CreateShortcuts" Message="Creating shortcuts" />
+      <ProgressText Action="RemoveShortcuts" Message="Removing shortcuts" />
+      <ProgressText Action="WriteRegistryValues" Message="Finishing" />
+      <ProgressText Action="RegisterProduct" Message="Finishing" />
+      <ProgressText Action="PublishFeatures" Message="Finishing" />
+      <ProgressText Action="PublishProduct" Message="Finishing" />
+      <ProgressText Action="RollbackCleanup" Message="Cleaning up" />
+      <ProgressText Action="Rollback" Message="Undoing the changes" />
+
       <!-- The same size and layout as WiX's. -->
       <Dialog Id="ScopeDlg" Width="370" Height="270" Title="[ProductName] Setup">
         <Control Id="BannerBitmap" Type="Bitmap" X="0" Y="0" Width="370" Height="44" TabSkip="no" Text="WixUI_Bmp_Banner" />

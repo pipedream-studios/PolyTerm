@@ -31,20 +31,23 @@ $ErrorActionPreference = "Stop"
 
 $kinds = @(
     @{
-        Name = "everyone"; Hive = "HKLM"; Options = ""
+        Name = "everyone"; Hive = "HKLM"; Products = "HKLM:\Software\Classes\Installer\Products"; Options = ""
         Folder = "$env:ProgramFiles\PolyTerm"
         Shortcuts = "$env:ProgramData\Microsoft\Windows\Start Menu\Programs\PolyTerm\PolyTerm.lnk", "$env:PUBLIC\Desktop\PolyTerm.lnk"
     },
     @{
-        Name = "just me"; Hive = "HKCU"; Options = " MSIINSTALLPERUSER=1"
+        Name = "just me"; Hive = "HKCU"; Products = "HKCU:\Software\Microsoft\Installer\Products"; Options = " MSIINSTALLPERUSER=1"
         Folder = "$env:LOCALAPPDATA\Programs\PolyTerm"
         Shortcuts = "$([Environment]::GetFolderPath('Programs'))\PolyTerm\PolyTerm.lnk", "$([Environment]::GetFolderPath('Desktop'))\PolyTerm.lnk"
     }
 )
 
+# The versions of PolyTerm installed for these people. From Windows Installer's own records, because the list of
+# installed apps has both kinds under HKLM.
 function Get-Installed([hashtable]$Kind) {
-    @(Get-ItemProperty "$($Kind.Hive):\Software\Microsoft\Windows\CurrentVersion\Uninstall\*" -ErrorAction SilentlyContinue |
-        Where-Object { $_.PSObject.Properties["DisplayName"] -and $_.DisplayName -eq "PolyTerm" })
+    Get-ItemProperty "$($Kind.Products)\*" -ErrorAction SilentlyContinue |
+        Where-Object { $_.PSObject.Properties["ProductName"] -and $_.ProductName -eq "PolyTerm" } |
+        ForEach-Object { "$($_.Version -shr 24).$(($_.Version -shr 16) -band 0xFF).$($_.Version -band 0xFFFF)" }
 }
 
 function Invoke-Msiexec([string]$Arguments) {
@@ -59,8 +62,8 @@ function Invoke-Msiexec([string]$Arguments) {
 
 function Assert-Installed([hashtable]$Kind, [string]$ExpectedVersion) {
     $installed = @(Get-Installed $Kind)
-    if ($installed.Count -ne 1 -or $installed[0].DisplayVersion -ne $ExpectedVersion) {
-        throw "Expected one PolyTerm $ExpectedVersion for $($Kind.Name), found: $($installed.DisplayVersion -join ', ')"
+    if ($installed.Count -ne 1 -or $installed[0] -ne $ExpectedVersion) {
+        throw "Expected one PolyTerm $ExpectedVersion for $($Kind.Name), found: $($installed -join ', ')"
     }
     $record = (Get-ItemProperty "$($Kind.Hive):\Software\PolyTerm" -ErrorAction SilentlyContinue).InstallFolder
     if ($record -ne "$($Kind.Folder)\") { throw "The recorded folder for $($Kind.Name) is '$record'." }
@@ -79,8 +82,6 @@ function Assert-NotInstalled([hashtable]$Kind) {
     }
     Write-Host "   not installed for $($Kind.Name)" -ForegroundColor Green
 }
-
-function Uninstall([hashtable]$Kind) { Invoke-Msiexec "/x $(@(Get-Installed $Kind)[0].PSChildName) /quiet /norestart" }
 
 # The updater's own options (WindowsUpdateInstaller.MsiValues), with nothing on the screen.
 function Update([hashtable]$Kind) {
@@ -101,7 +102,7 @@ foreach ($i in 0, 1) {
     Update $kind
     Assert-Installed $kind $Version
     Assert-NotInstalled $other
-    Uninstall $kind
+    Invoke-Msiexec "/x `"$Msi`" /quiet /norestart"
     Assert-NotInstalled $kind
 }
 
@@ -111,9 +112,9 @@ Invoke-Msiexec "/i `"$OlderMsi`" /quiet /norestart"
 Update $me
 Assert-Installed $everyone "0.0.1"
 Assert-Installed $me $Version
-Uninstall $everyone
+Invoke-Msiexec "/x `"$OlderMsi`" /quiet /norestart"
 Assert-NotInstalled $everyone
 Assert-Installed $me $Version
-Uninstall $me
+Invoke-Msiexec "/x `"$Msi`" /quiet /norestart"
 Assert-NotInstalled $me
 Write-Host "== The MSI installs, upgrades and uninstalls =="
