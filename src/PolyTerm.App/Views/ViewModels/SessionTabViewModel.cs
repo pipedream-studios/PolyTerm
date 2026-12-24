@@ -178,6 +178,10 @@ public sealed partial class SessionTabViewModel : ViewModelBase, IDisposable
     [NotifyPropertyChangedFor(nameof(HasTabColor))]
     private string? _tabColor;
 
+    // SPIKE (#606)
+    [ObservableProperty] private TabGroup? _group;
+    [ObservableProperty] private bool _isFirstInGroup;
+
     /// <summary>The colour token for <see cref="TabColor"/>, or null for the theme default.</summary>
     public string? TabColorKey => TabColors.ResourceKey(TabColor);
 

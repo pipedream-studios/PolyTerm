@@ -190,6 +190,8 @@
         <TabControl.Styles>
           <Style Selector="TabItem" x:DataType="vm:SessionTabViewModel">
             <Setter Property="AutomationProperties.Name" Value="{Binding AccessibleName}" />
+            <Setter Property="BorderThickness" Value="0,0,0,2" />
+            <Setter Property="views:BorderKey.Key" Value="{Binding Group.ColorKey, FallbackValue={x:Null}}" />
           </Style>
         </TabControl.Styles>
 
@@ -198,6 +200,11 @@
             <StackPanel Orientation="Horizontal" Spacing="6" Background="Transparent"
                         ToolTip.Tip="{Binding LastErrorMessage}"
                         Loaded="TabHeader_Loaded" DoubleTapped="TabHeader_DoubleTapped">
+              <Border x:Name="GroupChip" IsVisible="{Binding IsFirstInGroup}" CornerRadius="3" Padding="6,1"
+                      VerticalAlignment="Center" views:BorderKey.Key="{Binding Group.ColorKey, FallbackValue={x:Null}}">
+                <TextBlock Text="{Binding Group.Name, FallbackValue=''}" FontSize="12" MaxWidth="120" TextTrimming="CharacterEllipsis"
+                           Foreground="{DynamicResource SystemControlBackgroundAltHighBrush}" />
+              </Border>
               <Ellipse Width="7" Height="7" Fill="{DynamicResource PolyTerm.Recording.Active}"
                        IsVisible="{Binding IsRecordingActive}"
                        VerticalAlignment="Center"

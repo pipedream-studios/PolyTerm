@@ -345,6 +345,23 @@ public sealed partial class MainViewModel : ViewModelBase
         ActiveTab = tab;
     }
 
+    // SPIKE (#606): puts the tab after its group's last member, or at the end when leaving a group.
+    internal void SetGroup(SessionTabViewModel tab, TabGroup? group)
+    {
+        var from = Tabs.IndexOf(tab);
+        tab.Group = null;
+        var last = group is null ? -1 : Tabs.ToList().FindLastIndex(t => t.Group == group);
+        var to = last < 0 ? (group is null ? Tabs.Count - 1 : from) : last < from ? last + 1 : last;
+        tab.Group = group;
+        // Moving the active tab makes the TabControl drop the selection and rebuild its terminal, so move the
+        // tabs it passes to its other side instead.
+        if (tab != ActiveTab || Environment.GetEnvironmentVariable("SPIKE_PLAIN_MOVE") == "1") { if (to != from) Tabs.Move(from, to); }
+        else if (to > from) for (var i = from; i < to; i++) Tabs.Move(i + 1, i);
+        else for (var i = from; i > to; i--) Tabs.Move(i - 1, i);
+        for (var i = 0; i < Tabs.Count; i++)
+            Tabs[i].IsFirstInGroup = Tabs[i].Group is { } g && (i == 0 || Tabs[i - 1].Group != g);
+    }
+
     [RelayCommand]
     private void DismissError() => ConnectionError = null;
 
