@@ -153,7 +153,8 @@ public sealed partial class SessionTabViewModel : ViewModelBase, IDisposable
     {
         get
         {
-            var parts = new List<string>(3) { Title };
+            var parts = new List<string>(4) { Title };
+            if (Group is { } group) parts.Add($"group {group.Name}");
             if (IsRecordingActive) parts.Add("recording");
             else if (IsRecordingPaused) parts.Add("recording paused");
             if (!string.IsNullOrWhiteSpace(LastErrorMessage)) parts.Add(LastErrorMessage);
@@ -186,6 +187,31 @@ public sealed partial class SessionTabViewModel : ViewModelBase, IDisposable
     /// <summary>Sets <see cref="TabColor"/>; an unknown name or null resets to the theme default.</summary>
     [RelayCommand]
     private void SetTabColor(string? name) => TabColor = TabColors.Normalize(name);
+
+    private TabGroup? _group;
+
+    /// <summary>The tab group this tab is in, or null (issue #723). Set by <see cref="TabGroups"/>, which keeps a group's tabs together.</summary>
+    public TabGroup? Group
+    {
+        get => _group;
+        internal set
+        {
+            if (_group == value) return;
+            if (_group is not null) _group.PropertyChanged -= OnGroupPropertyChanged;
+            _group = value;
+            if (_group is not null) _group.PropertyChanged += OnGroupPropertyChanged;
+            OnPropertyChanged();
+            OnPropertyChanged(nameof(AccessibleName));
+        }
+    }
+
+    /// <summary>True on the first of its group's tabs, which shows the group's name. Kept by <see cref="TabGroups"/>.</summary>
+    [ObservableProperty] private bool _isFirstInGroup;
+
+    private void OnGroupPropertyChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs e)
+    {
+        if (e.PropertyName == nameof(TabGroup.Name)) OnPropertyChanged(nameof(AccessibleName));
+    }
 
     private SftpBrowserViewModel? _sftpBrowser;
     public SftpBrowserViewModel? SftpBrowser => _sftpBrowser;
@@ -440,6 +466,7 @@ public sealed partial class SessionTabViewModel : ViewModelBase, IDisposable
     public void Dispose()
     {
         StopRecording();
+        if (_group is not null) _group.PropertyChanged -= OnGroupPropertyChanged;
         ClipboardSync?.Dispose();
         _sftpBrowser?.Dispose();
         _session.StateChanged  -= OnStateChanged;

@@ -934,13 +934,50 @@ public sealed partial class MainWindow : Window
         }
     }
 
-    /// <summary>Gives each session tab header its right-click menu (Rename, Tab Colour, Copy Error, Close).</summary>
+    /// <summary>Gives each session tab header its right-click menu (Rename, Tab Colour, groups, Copy Error, Close).</summary>
     private void TabHeader_Loaded(object? sender, RoutedEventArgs e)
     {
-        if (sender is Control { DataContext: SessionTabViewModel tab } header)
-            header.ContextMenu = TabHeaderMenu.Build(tab,
+        if (sender is Control { DataContext: SessionTabViewModel tab } header && ViewModelOf(header) is { } vm)
+            header.ContextMenu = TabHeaderMenu.Build(tab, vm.Groups,
                 t => RunAction(() => RenameTabAsync(t), "Rename Tab"),
+                t => RunAction(() => NewGroupAsync(vm, t), "New Group"),
                 t => RunAction(() => CopyTabErrorAsync(t), "Copy Error"));
+    }
+
+    /// <summary>Gives a tab group's name its right-click menu (issue #723).</summary>
+    private void TabGroup_Loaded(object? sender, RoutedEventArgs e)
+    {
+        if (sender is Control { DataContext: SessionTabViewModel tab } name && ViewModelOf(name) is { } vm)
+            name.ContextMenu = TabGroupMenu.Build(tab,
+                g => RunAction(() => RenameGroupAsync(vm, g), "Rename Group"),
+                vm.Groups.Ungroup,
+                g => RunAction(() => vm.CloseGroupAsync(g), "Close All Tabs"));
+    }
+
+    /// <summary>Double-clicking the group's name renames the group, not the tab it is on.</summary>
+    private void TabGroup_DoubleTapped(object? sender, TappedEventArgs e)
+    {
+        e.Handled = true;
+        if (sender is Control { DataContext: SessionTabViewModel { Group: { } group } } name && ViewModelOf(name) is { } vm)
+            RunAction(() => RenameGroupAsync(vm, group), "Rename Group");
+    }
+
+    /// <summary>The main view model, from the tab strip that <paramref name="inTabStrip"/> is in.</summary>
+    private static MainViewModel? ViewModelOf(Control inTabStrip) =>
+        inTabStrip.FindAncestorOfType<TabControl>()?.DataContext as MainViewModel;
+
+    /// <summary>Asks for a name and puts the tab in that group, which may be one that exists already.</summary>
+    private async Task NewGroupAsync(MainViewModel vm, SessionTabViewModel tab)
+    {
+        var name = await new InputDialog("New Group", "").ShowDialog<string?>(this);
+        if (!string.IsNullOrWhiteSpace(name) && vm.Tabs.Contains(tab)) vm.Groups.SetGroup(tab, vm.Groups.GetOrCreate(name));
+    }
+
+    private async Task RenameGroupAsync(MainViewModel vm, TabGroup group)
+    {
+        var name = await new InputDialog("Rename Group", group.Name).ShowDialog<string?>(this);
+        // The group may have been ungrouped, or joined to another, while the question was open.
+        if (!string.IsNullOrWhiteSpace(name) && vm.Groups.All.Contains(group)) vm.Groups.Rename(group, name);
     }
 
     private async Task CopyTabErrorAsync(SessionTabViewModel tab)

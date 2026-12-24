@@ -12,6 +12,9 @@ public enum CloseSessionChoice { Close, Detach, Cancel }
 /// <summary>A detached-but-still-live session, shown in the reattach picker (issue #77 Phase 1).</summary>
 public sealed record DetachedSessionItem(Guid SessionId, string DisplayName)
 {
+    /// <summary>The tab group its tab was in, which it goes back to (issue #723).</summary>
+    internal TabGroup? Group { get; init; }
+
     public override string ToString() => DisplayName;
 }
 
@@ -212,6 +215,9 @@ public sealed partial class MainViewModel : ViewModelBase
 
     public ConnectionTreeViewModel ConnectionTree { get; }
 
+    /// <summary>The tab groups (issue #723). Every tab is added, and put in or out of a group, through here.</summary>
+    public TabGroups Groups { get; }
+
     /// <summary>The status bar's vault item (issue #487); null where nothing provides one, such as most tests.</summary>
     public Vault.VaultStatusMonitor? Vault { get; }
 
@@ -233,6 +239,7 @@ public sealed partial class MainViewModel : ViewModelBase
 
         _sessions      = sessions;
         ConnectionTree = tree;
+        Groups         = new TabGroups(Tabs, () => ActiveTab);
 
         _sessions.SessionOpened += OnSessionOpened;
         _sessions.SessionClosed += OnSessionClosed;
@@ -269,13 +276,30 @@ public sealed partial class MainViewModel : ViewModelBase
     /// <see cref="ConfirmCloseAsync"/>'s dialog first and acts on the result (Cancel does nothing).
     /// </summary>
     [RelayCommand]
-    private async Task CloseTabAsync(SessionTabViewModel tab)
+    private Task CloseTabAsync(SessionTabViewModel tab) => TryCloseTabAsync(tab);
+
+    /// <summary>
+    /// Closes every tab in <paramref name="group"/> in turn, each by its own "On Close" setting. Cancelling one of the
+    /// questions stops there and leaves the rest open. UI thread.
+    /// </summary>
+    public async Task CloseGroupAsync(TabGroup group)
+    {
+        foreach (var tab in Groups.TabsIn(group))
+        {
+            // It may have closed, or left the group, while an earlier one was asking or disconnecting.
+            if (!Tabs.Contains(tab) || tab.Group != group) continue;
+            if (!await TryCloseTabAsync(tab).ConfigureAwait(true)) return;
+        }
+    }
+
+    /// <summary>What <see cref="CloseTabAsync"/> does. False if the user cancelled.</summary>
+    private async Task<bool> TryCloseTabAsync(SessionTabViewModel tab)
     {
         // An ended tab has no session left to close or detach: ask nothing, just let it go.
         if (tab.IsEnded)
         {
             RemoveTab(tab);
-            return;
+            return true;
         }
 
         var onClose = GetSetting(tab.Profile.Settings, "onClose") ?? "Ask";
@@ -297,16 +321,16 @@ public sealed partial class MainViewModel : ViewModelBase
         switch (onClose)
         {
             case "Cancel":
-                return;
+                return false;
             case "Detach":
                 DetachTab(tab);
-                return;
+                return true;
             default:
                 // Not tab.CloseAsync() - that routes back through OnCloseRequested into this same
                 // method, which would recurse. Go straight to the session manager instead; tab
                 // removal still happens via the SessionClosed event this triggers, unchanged.
                 await _sessions.CloseAsync(tab.SessionId).ConfigureAwait(false);
-                return;
+                return true;
         }
     }
 
@@ -324,7 +348,7 @@ public sealed partial class MainViewModel : ViewModelBase
         Tabs.Remove(tab);
         tab.Dispose();
         ActiveTab = Tabs.LastOrDefault();
-        DetachedSessions.Add(new DetachedSessionItem(sessionId, displayName));
+        DetachedSessions.Add(new DetachedSessionItem(sessionId, displayName) { Group = tab.Group });
     }
 
     /// <summary>Opens the reattach picker over <see cref="DetachedSessions"/> and, if one was chosen, wraps its still-live <see cref="IProtocolSession"/> in a brand-new tab - reusing the existing session object, not opening a new connection.</summary>
@@ -341,7 +365,7 @@ public sealed partial class MainViewModel : ViewModelBase
         if (session is null) return; // it disconnected on its own between listing and picking - OnSessionClosed already cleaned it up
 
         var tab = MakeTab(session);
-        Tabs.Add(tab);
+        Groups.Add(tab, picked.Group is { } group ? Groups.Restore(group) : null);
         ActiveTab = tab;
     }
 
@@ -408,8 +432,7 @@ public sealed partial class MainViewModel : ViewModelBase
     /// </summary>
     private async Task ReconnectTabAsync(SessionTabViewModel tab)
     {
-        var index = Tabs.IndexOf(tab);
-        if (index < 0) return;
+        if (!Tabs.Contains(tab)) return;
 
         var known = Tabs.Select(t => t.SessionId).ToHashSet();
         try
@@ -428,10 +451,9 @@ public sealed partial class MainViewModel : ViewModelBase
             var fresh = Tabs.FirstOrDefault(t => !known.Contains(t.SessionId) && t.Profile.Id == tab.Profile.Id);
             if (fresh is null || !Tabs.Contains(tab)) return;
 
-            Tabs.Remove(tab);
+            Groups.Replace(tab, fresh);
             _sessionIsSaved.TryRemove(tab.SessionId, out _);
             tab.Dispose();
-            Tabs.Move(Tabs.IndexOf(fresh), Math.Min(index, Tabs.Count - 1));
             ActiveTab = fresh;
         });
     }
@@ -460,7 +482,7 @@ public sealed partial class MainViewModel : ViewModelBase
         Avalonia.Threading.Dispatcher.UIThread.Post(() =>
         {
             if (!_keepConnectionError) ConnectionError = null;
-            Tabs.Add(tab);
+            Groups.Add(tab);
             ActiveTab = tab;
         });
     }

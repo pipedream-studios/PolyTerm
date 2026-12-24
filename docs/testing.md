@@ -82,6 +82,8 @@ they describe what each suite covers rather than the current totals.
   indicator, driven against a fake `INativeHostChannel`) — and `CommandPaletteFilterTests`/
   `CommandPaletteViewModelTests` (M4's command palette: pure fuzzy-match ranking, and the
   search/selection/confirm state machine).
+  `TabGroupsTests` (issue #723) covers tab groups, including a long random mix of changes that must keep
+  each group together, and the real tab strip keeping the active tab and keyboard focus.
 - **`tests/PolyTerm.Protocols.Vnc.Tests`** (1 test at that snapshot; closing and failure handling were
   added for issue #374, see §2) — `VncPixelFormatTests`: end-to-end against a
   hand-rolled fake RFB server, decoding real pixel bytes through the real `MarcusW.VncClient` library,

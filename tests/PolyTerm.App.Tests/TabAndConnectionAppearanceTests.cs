@@ -66,6 +66,8 @@ public sealed class TabAndConnectionAppearanceTests
     private static SessionTabViewModel Tab(ConnectionProfile? profile = null) =>
         new(new FakeProtocolSession(profile ?? Profile()));
 
+    private static TabGroups NoGroups() => new([], () => null);
+
     // ─── Tab title / colour ────────────────────────────────────────────────
 
     [AvaloniaFact]
@@ -109,10 +111,10 @@ public sealed class TabAndConnectionAppearanceTests
         var tab = Tab(Profile(("tabColor", "Green")));
         SessionTabViewModel? renamed = null;
 
-        var menu = TabHeaderMenu.Build(tab, t => renamed = t, _ => { });
+        var menu = TabHeaderMenu.Build(tab, NoGroups(), t => renamed = t, _ => { }, _ => { });
         var items = menu.Items.OfType<MenuItem>().ToList();
 
-        items.Where(i => i.IsVisible).Select(i => i.Header).Should().Equal("Rename…", "Tab Colour", "Close");
+        items.Where(i => i.IsVisible).Select(i => i.Header).Should().Equal("Rename…", "Tab Colour", "Add to Group", "Close");
 
         var colours = items[1].Items.OfType<MenuItem>().ToList();
         colours.Select(i => i.Header).Should().Equal(["Default", .. TabColors.All]);
@@ -130,7 +132,7 @@ public sealed class TabAndConnectionAppearanceTests
     {
         var tab = Tab(Profile());
         SessionTabViewModel? copied = null;
-        var menu = TabHeaderMenu.Build(tab, _ => { }, t => copied = t);
+        var menu = TabHeaderMenu.Build(tab, NoGroups(), _ => { }, _ => { }, t => copied = t);
         var copyError = menu.Items.OfType<MenuItem>().Single(i => (string)i.Header! == "Copy Error");
         var header = new Avalonia.Controls.Border { ContextMenu = menu };
         var window = new Avalonia.Controls.Window { Content = header };
