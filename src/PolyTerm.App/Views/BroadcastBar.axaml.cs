@@ -21,9 +21,6 @@ public partial class BroadcastBar : UserControl
     /// <summary>The last thing focused in the window was in this bar. A menu or dialog open over it doesn't change that.</summary>
     private bool _hadFocus;
 
-    /// <summary>Surfaces may not take the focus by themselves.</summary>
-    private bool _guarding;
-
     /// <summary>Tab does nothing: it would focus a button, for the rest of the typing to press. Escape gives it back.</summary>
     private bool _holdingTab;
 
@@ -41,7 +38,14 @@ public partial class BroadcastBar : UserControl
     /// </summary>
     internal void UserActed()
     {
-        if (!IsVisible) _guarding = _holdingTab = false;
+        if (!IsVisible) Guard(false);
+    }
+
+    /// <summary>Says whether sessions may have the keyboard without the user asking for it.</summary>
+    private void Guard(bool on, bool holdTab = false)
+    {
+        if (_window is not null) SurfaceFocus.SetHeldBack(_window, on);
+        _holdingTab = holdTab;
     }
 
     // Clicking Send moves focus to the button; put it back so the next command can be typed straight away.
@@ -54,7 +58,6 @@ public partial class BroadcastBar : UserControl
         _window?.AddHandler(GotFocusEvent, OnWindowGotFocus, RoutingStrategies.Bubble, handledEventsToo: true);
         _window?.AddHandler(PointerPressedEvent, OnWindowPointerPressed, RoutingStrategies.Tunnel, handledEventsToo: true);
         _window?.AddHandler(KeyDownEvent, OnWindowKeyDown, RoutingStrategies.Tunnel, handledEventsToo: true);
-        _window?.AddHandler(SurfaceFocus.TakingFocusEvent, OnSurfaceTakingFocus);
     }
 
     protected override void OnDetachedFromVisualTree(VisualTreeAttachmentEventArgs e)
@@ -63,7 +66,8 @@ public partial class BroadcastBar : UserControl
         _window?.RemoveHandler(GotFocusEvent, OnWindowGotFocus);
         _window?.RemoveHandler(PointerPressedEvent, OnWindowPointerPressed);
         _window?.RemoveHandler(KeyDownEvent, OnWindowKeyDown);
-        _window?.RemoveHandler(SurfaceFocus.TakingFocusEvent, OnSurfaceTakingFocus);
+        Guard(false);
+        _hadFocus = false;
         _window = null;
     }
 
@@ -72,16 +76,17 @@ public partial class BroadcastBar : UserControl
         base.OnPropertyChanged(change);
         if (change.Property != IsVisibleProperty) return;
         // Turned off by the user, the bar has nothing more to say about the focus. Having lost its target, it does.
-        _guarding = _holdingTab = !IsVisible && _hadFocus && DataContext is MainViewModel { BroadcastLostTarget: true };
+        var lost = !IsVisible && _hadFocus && DataContext is MainViewModel { BroadcastLostTarget: true };
+        Guard(lost, holdTab: lost);
         _hadFocus = false;
     }
 
-    private void OnSurfaceTakingFocus(object? sender, RoutedEventArgs e) => e.Handled |= _guarding;
-
     private void OnWindowGotFocus(object? sender, FocusChangedEventArgs e)
     {
-        if (IsInBar(e.Source)) _hadFocus = _guarding = true;
-        else if (e.Source is not (MenuItem or MenuBase) && e.Source != _window) _hadFocus = _guarding = _holdingTab = false;
+        var inBar = IsInBar(e.Source);
+        if (!inBar && (e.Source is MenuItem or MenuBase || e.Source == _window)) return;
+        _hadFocus = inBar;
+        Guard(inBar);
     }
 
     private void OnWindowPointerPressed(object? sender, PointerPressedEventArgs e) => UserActed();

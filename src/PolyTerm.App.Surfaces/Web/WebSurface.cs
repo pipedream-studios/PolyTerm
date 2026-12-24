@@ -2,6 +2,8 @@ using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Automation.Peers;
 using Avalonia.Controls;
+using Avalonia.Input;
+using Avalonia.Rendering;
 using PolyTerm.Engine;
 
 namespace PolyTerm.App.Surfaces.Web;
@@ -14,7 +16,7 @@ namespace PolyTerm.App.Surfaces.Web;
 /// actually attached to the visual tree — see <see cref="IWebChannel"/>'s own doc comment for why
 /// that handshake exists.
 /// </summary>
-public sealed class WebSurface : Decorator, IWebViewHost
+public sealed class WebSurface : Decorator, IWebViewHost, ICustomHitTest
 {
     public static readonly StyledProperty<IWebChannel?> ChannelProperty =
         AvaloniaProperty.Register<WebSurface, IWebChannel?>(nameof(Channel));
@@ -42,6 +44,7 @@ public sealed class WebSurface : Decorator, IWebViewHost
     {
         _webView = new NativeWebView();
         _webView.NavigationCompleted += OnNavigationCompleted;
+        _webView.AdapterCreated += (_, _) => PassInputThroughIfHeldBack();
         Child = _webView;
         AutomationProperties.SetAutomationId(this, "WebSurface");
     }
@@ -69,6 +72,22 @@ public sealed class WebSurface : Decorator, IWebViewHost
         base.OnPropertyChanged(change);
         if (change.Property == ChannelProperty)
             Reattach(change.NewValue as IWebChannel);
+        else if (change.Property == SurfaceFocus.HeldBackProperty)
+            PassInputThroughIfHeldBack();
+    }
+
+    /// <summary>On X11 the page would otherwise get the keys whenever the mouse is over it (see <see cref="X11InputShape"/>).</summary>
+    private void PassInputThroughIfHeldBack() =>
+        X11InputShape.SetTransparent(_webView.TryGetPlatformHandle(), SurfaceFocus.GetHeldBack(this));
+
+    /// <summary>Nothing is drawn here for a click to hit when the page lets input through.</summary>
+    bool ICustomHitTest.HitTest(Point point) => new Rect(Bounds.Size).Contains(point);
+
+    /// <summary>A click the page let through gives it the keyboard, and with that its input back.</summary>
+    protected override void OnPointerPressed(PointerPressedEventArgs e)
+    {
+        base.OnPointerPressed(e);
+        _webView.Focus();
     }
 
     private void Reattach(IWebChannel? channel)

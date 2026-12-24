@@ -16,8 +16,10 @@ using Moq;
 using PolyTerm.App.Actions;
 using PolyTerm.App.Macros;
 using PolyTerm.App.Serial;
+using PolyTerm.App.Surfaces;
 using PolyTerm.App.Surfaces.Framebuffer;
 using PolyTerm.App.Surfaces.Terminal;
+using PolyTerm.App.Surfaces.Web;
 using PolyTerm.App.ViewModels;
 using PolyTerm.App.Views;
 using PolyTerm.Engine;
@@ -698,6 +700,38 @@ public sealed class BroadcastTargetTests
         {
             window.Close();
         }
+    }
+
+    /// <summary>
+    /// On X11 a web page gets the keys while the mouse is over it, whatever has the focus, so it must know when to let them
+    /// through. What the page's own window does with that is only visible on a real desktop.
+    /// </summary>
+    [AvaloniaFact]
+    public void AWebPage_KnowsWhenTheKeyboardIsNotForIt_AndGetsItBackWhenClicked()
+    {
+        ThemeTestHost.FluentApp();
+        var rig = new Rig("a b");
+        var prod = rig.Group("prod", "a");
+        rig.TurnOn("a");
+        var bar = new BroadcastBar { DataContext = rig.Vm };
+        bar.Bind(Visual.IsVisibleProperty, new Avalonia.Data.Binding(nameof(MainViewModel.BroadcastEnabled)));
+        var page = new WebSurface { Height = 100, Margin = new Thickness(0, 120, 0, 0) };
+        var window = new Window { Width = 800, Height = 300, Content = new StackPanel { Children = { page, bar } } };
+        window.Show();
+        Settle(window);
+        SurfaceFocus.GetHeldBack(page).Should().BeFalse();
+
+        bar.FindControl<TextBox>("BroadcastInput")!.Focus();
+        SurfaceFocus.GetHeldBack(page).Should().BeTrue("the text is for the broadcast");
+        rig.Vm.Groups.Ungroup(prod);
+        Settle(window);
+        SurfaceFocus.GetHeldBack(page).Should().BeTrue("the user may still be typing");
+
+        window.MouseDown(new Point(50, 210), MouseButton.Left);
+        window.MouseUp(new Point(50, 210), MouseButton.Left);
+        SurfaceFocus.GetHeldBack(page).Should().BeFalse();
+        page.IsKeyboardFocusWithin.Should().BeTrue();
+        window.Close();
     }
 
     [AvaloniaTheory]
