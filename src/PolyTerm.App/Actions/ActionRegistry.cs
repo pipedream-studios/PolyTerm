@@ -29,7 +29,7 @@ public sealed class ActionRegistry
     private readonly List<BoundEntry> _bound = [];
     private readonly UiAction _sftp, _recordStart, _recordPause, _recordResume, _recordStop, _recordToggle,
         _broadcast, _tree, _ctrlAltDelete, _themeDark, _themeLight, _themeSystem,
-        _sftpCustomiseToolbar, _copyOnSelect, _keepEndedTabs, _askBeforeQuitting, _vaultLogIn, _automaticUpdateChecks;
+        _sftpCustomiseToolbar, _copyOnSelect, _keepEndedTabs, _askBeforeQuitting, _vaultLogIn, _automaticUpdateChecks, _removeEveryoneCopy;
     private readonly UiAction _sftpUp, _sftpRefresh, _sftpNewFolder, _sftpEdit, _sftpRename, _sftpPermissions,
         _sftpDelete, _sftpDownload, _sftpUpload;
     private SessionTabViewModel? _tab;
@@ -126,6 +126,13 @@ public sealed class ActionRegistry
             handlers.ToggleAutomaticUpdateChecks)
         {
             MenuHeader = "Check for Updates Au_tomatically", ShowToolTipInMenu = true, IsVisible = false, OfferedOnToolbar = false,
+        };
+        // Hidden until SetEveryoneCopy says there's one to remove.
+        _removeEveryoneCopy = new("action.help.removeEveryoneCopy", "Remove Copy",
+            "Uninstall the other PolyTerm on this computer, which is installed for everyone.", "🗑️",
+            handlers.RemoveEveryoneCopy)
+        {
+            MenuHeader = "_Remove the Copy for Everyone…", ShowToolTipInMenu = true, IsVisible = false, OfferedOnToolbar = false,
         };
         // Hidden until SetVaultLogIn names a vault. The ID names Bitwarden, the first vault with a log-in: IDs are a
         // public contract and aren't renamed.
@@ -315,6 +322,7 @@ public sealed class ActionRegistry
                 MenuHeader = "Check for _Updates…", PaletteTitle = "Check for Updates…", Category = "Help", OfferedOnToolbar = false,
             },
             _automaticUpdateChecks,
+            _removeEveryoneCopy,
             new("action.help.about", "About", "About PolyTerm", "ℹ️", handlers.About)
             {
                 MenuHeader = "_About PolyTerm", OfferedOnToolbar = false,
@@ -483,6 +491,9 @@ public sealed class ActionRegistry
         _automaticUpdateChecks.IsVisible = enabled is not null;
         _automaticUpdateChecks.IsChecked = enabled == true;
     }
+
+    /// <summary>Shows the action that removes the PolyTerm installed for everyone, or hides it when there's none (issue #717).</summary>
+    public void SetEveryoneCopy(bool installed) => _removeEveryoneCopy.IsVisible = installed;
 
     /// <summary>
     /// Shows the login action for the vault this run uses, named after it, or hides it: null when that vault has no

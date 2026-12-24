@@ -121,6 +121,7 @@ public static class MenuBarLayout
             Sep,
             new MenuActionEntry("action.help.checkForUpdates"),
             new MenuActionEntry("action.help.automaticUpdateChecks", Checkable: true),
+            new MenuActionEntry("action.help.removeEveryoneCopy"),
             Sep,
             new MenuActionEntry("action.help.about"),
         ]),

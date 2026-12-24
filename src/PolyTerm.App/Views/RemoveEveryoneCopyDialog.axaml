@@ -1,0 +1,33 @@
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        x:Class="PolyTerm.App.Views.RemoveEveryoneCopyDialog"
+        Title="Two Copies of PolyTerm"
+        Width="520" SizeToContent="Height"
+        CanResize="False"
+        ShowInTaskbar="False"
+        WindowStartupLocation="CenterOwner">
+  <StackPanel Margin="16" Spacing="12">
+    <TextBlock x:Name="HeadlineLabel" TextWrapping="Wrap" FontSize="16" FontWeight="SemiBold"
+               AutomationProperties.LiveSetting="Polite"
+               Text="Remove the PolyTerm that's installed for everyone?" />
+    <TextBlock x:Name="DetailLabel" TextWrapping="Wrap" FontSize="13" AutomationProperties.LiveSetting="Polite" />
+    <TextBlock x:Name="OthersLabel" TextWrapping="Wrap" FontSize="13" FontWeight="SemiBold"
+               Text="Anyone else who uses this computer would lose PolyTerm too." />
+    <ProgressBar x:Name="Progress" IsIndeterminate="True" IsVisible="False" AutomationProperties.Name="Removing the other copy" />
+    <StackPanel Spacing="6">
+      <TextBlock x:Name="McpLabel" TextWrapping="Wrap" FontSize="13" />
+      <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
+        <TextBox x:Name="McpServerBox" IsReadOnly="True" TextWrapping="Wrap" FontSize="12"
+                 FontFamily="{DynamicResource TerminalFontFamily}" AutomationProperties.Name="Path of this copy's MCP server" />
+        <Button x:Name="CopyButton" Grid.Column="1" Content="Copy" VerticalAlignment="Top" Click="Copy_Click" />
+      </Grid>
+    </StackPanel>
+    <TextBlock x:Name="LaterLabel" TextWrapping="Wrap" FontSize="13"
+               Text="You can also do this later: choose Help > Remove the Copy for Everyone." />
+    <!-- No default button: this can open by itself. -->
+    <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Spacing="8" Margin="0,4,0,0">
+      <Button x:Name="RemoveButton" Content="Remove" Click="Remove_Click" />
+      <Button x:Name="CloseButton" Content="Not Now" Click="Close_Click" IsCancel="True" />
+    </StackPanel>
+  </StackPanel>
+</Window>

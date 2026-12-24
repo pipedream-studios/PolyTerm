@@ -44,6 +44,7 @@
     "action.help.logFolder":        { "glyph": "📂" },
     "action.help.checkForUpdates":  { "glyph": "⬇️" },
     "action.help.automaticUpdateChecks": { "glyph": "🔄" },
+    "action.help.removeEveryoneCopy": { "glyph": "🗑️" },
     "action.help.about":            { "glyph": "ℹ️" },
     "action.app.exit":              { "glyph": "🚪" },
 

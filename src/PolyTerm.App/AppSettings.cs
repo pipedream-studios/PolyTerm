@@ -116,6 +116,11 @@ internal sealed class AppSettings : IJsonOnDeserialized, IJsonOnSerializing
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? SkippedUpdateVersion { get; set; }
 
+    /// <summary>The offer to remove the PolyTerm installed for everyone has been made (issue #717). It's only made once.</summary>
+    [JsonPropertyName("offeredToRemoveEveryoneCopy")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool OfferedToRemoveEveryoneCopy { get; set; }
+
     /// <summary>When a check for updates last got an answer.</summary>
     [JsonPropertyName("lastUpdateCheck")]
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]

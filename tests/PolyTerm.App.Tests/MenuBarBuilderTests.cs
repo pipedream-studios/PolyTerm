@@ -93,7 +93,8 @@ public sealed class MenuBarBuilderTests : IDisposable
             "C_opy on Select", "_Keep Ended Sessions Open", "Ask _Before Quitting", "_Vault Provider…", "Vault _Login…");
 
         Describe(TopMenu(menu, "_Help").Items).Should().Equal(
-            "Open _Log Folder", "---", "Check for _Updates…", "Check for Updates Au_tomatically", "---", "_About PolyTerm");
+            "Open _Log Folder", "---", "Check for _Updates…", "Check for Updates Au_tomatically",
+            "_Remove the Copy for Everyone…", "---", "_About PolyTerm");
     }
 
     [AvaloniaFact]
@@ -310,7 +311,7 @@ public sealed class MenuBarBuilderTests : IDisposable
 
         var helpItems = native.Items.OfType<NativeMenuItem>().Single(i => i.Header == "Help").Menu!.Items;
         helpItems.Where(i => i is not NativeMenuItemSeparator).OfType<NativeMenuItem>().Select(i => i.Header).Should().Equal(
-            "Open Log Folder", "Check for Updates…", "Check for Updates Automatically");
+            "Open Log Folder", "Check for Updates…", "Check for Updates Automatically", "Remove the Copy for Everyone…");
         helpItems[^1].Should().NotBeOfType<NativeMenuItemSeparator>("trailing separator before excluded About is dropped");
     }
 

@@ -155,8 +155,12 @@ The MSI asks who PolyTerm is for:
   work there.
 - **Any program you run can change a "Just me" install,** as with the portable zip. Changing one for everyone takes an
   administrator.
-- **To move from one kind to the other,** install the new one, then uninstall the old one in Windows Settings. If AI
-  tools use PolyTerm's MCP server, give them [its new path](#features). Your connections and settings stay.
+- **To move from "Everyone" to "Just me",** install "Just me" and start it. It offers once to remove the copy for
+  everyone, which takes an administrator, and **Help > Remove the Copy for Everyone** does it later. Anyone else who
+  uses the computer loses PolyTerm too.
+- **To move from "Just me" to "Everyone",** install "Everyone", then uninstall the old one in Windows Settings.
+- **Either way,** your connections and settings stay. If AI tools use PolyTerm's MCP server, give them
+  [its new path](#features).
 
 To install it without any questions, for example with a deployment tool:
 

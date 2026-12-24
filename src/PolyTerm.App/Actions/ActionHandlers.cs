@@ -41,6 +41,7 @@ public sealed record ActionHandlers
     public required Action ToggleAskBeforeQuitting { get; init; }
     public required Action CheckForUpdates { get; init; }
     public required Action ToggleAutomaticUpdateChecks { get; init; }
+    public required Action RemoveEveryoneCopy { get; init; }
     public required Action VaultSettings { get; init; }
     public required Action VaultLogIn { get; init; }
     public required Action OpenLogFolder { get; init; }

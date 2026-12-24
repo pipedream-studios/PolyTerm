@@ -442,6 +442,7 @@ public sealed partial class MainWindow : Window
         OpenLogFolder        = () => RunAction(OpenLogFolderAsync, "Open Log Folder"),
         CheckForUpdates      = () => RunAction(CheckForUpdatesAsync, "Check for Updates"),
         ToggleAutomaticUpdateChecks = ToggleAutomaticUpdateChecks,
+        RemoveEveryoneCopy   = () => RunAction(RemoveEveryoneCopyAsync, "Remove the Copy for Everyone"),
         About                = () => RunAction(() => new AboutWindow().ShowDialog(this), "About PolyTerm"),
         Exit                 = () => TryQuit(),
         ConnectSaved         = node => RunAction(() => node.ConnectCommand.ExecuteAsync(null), "Connect"),
@@ -1043,6 +1044,8 @@ public sealed partial class MainWindow : Window
             ShowAutomaticUpdateChecks();
         }
 
+        await OfferToRemoveEveryoneCopyAsync(App.Settings, App.Settings.Save);
+
         if (await updates.CheckAtStartUpAsync(cancel, delay) is not { } release) return;
 
         // Not on top of a dialog the user is in the middle of.
@@ -1060,6 +1063,33 @@ public sealed partial class MainWindow : Window
         _foundUpdate.ShowActivated = false;
         _foundUpdate.Closed += (_, _) => _foundUpdate = null;
         _foundUpdate.Show(this);
+    }
+
+    /// <summary>The PolyTerm that's installed for everyone, beside this one. Null when there can't be one. Tests replace it.</summary>
+    internal IEveryoneCopy? EveryoneCopy { get; set; } = App.Services?.GetService<IEveryoneCopy>();
+
+    /// <summary>Offers, once, to remove the PolyTerm that's installed for everyone (issue #717). After that it's in the Help menu.</summary>
+    internal async Task OfferToRemoveEveryoneCopyAsync(AppSettings settings, Action save)
+    {
+        if (EveryoneCopy is not { } copy || !await Task.Run(copy.IsInstalled)) return;
+        _actions?.SetEveryoneCopy(true);
+        if (settings.OfferedToRemoveEveryoneCopy) return;
+
+        if (!await ShowRemoveEveryoneCopyAsync(copy)) return;
+        settings.OfferedToRemoveEveryoneCopy = true;
+        save();
+    }
+
+    /// <summary>Help → Remove the Copy for Everyone.</summary>
+    private Task RemoveEveryoneCopyAsync() => EveryoneCopy is { } copy ? ShowRemoveEveryoneCopyAsync(copy) : Task.CompletedTask;
+
+    /// <summary>False if PolyTerm quit with the dialog still open.</summary>
+    private async Task<bool> ShowRemoveEveryoneCopyAsync(IEveryoneCopy copy)
+    {
+        var dialog = new RemoveEveryoneCopyDialog(copy);
+        await dialog.ShowDialog(this);
+        if (dialog.Removed) _actions?.SetEveryoneCopy(false);
+        return dialog.Answered;
     }
 
     private async void VaultStatus_ActionRequested(object? sender, VaultAction action) => await RunVaultActionAsync(action);

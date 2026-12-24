@@ -40,6 +40,7 @@
     "action.help.logFolder": "folder-open",
     "action.help.checkForUpdates": "cloud-download",
     "action.help.automaticUpdateChecks": "refresh-cw",
+    "action.help.removeEveryoneCopy": "trash",
     "action.help.about": "info",
     "action.app.exit": "log-out",
 

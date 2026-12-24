@@ -48,6 +48,7 @@ internal sealed class ActionTestHost : IDisposable
         ToggleAskBeforeQuitting = Note(nameof(ActionHandlers.ToggleAskBeforeQuitting)),
         CheckForUpdates = Note(nameof(ActionHandlers.CheckForUpdates)),
         ToggleAutomaticUpdateChecks = Note(nameof(ActionHandlers.ToggleAutomaticUpdateChecks)),
+        RemoveEveryoneCopy = Note(nameof(ActionHandlers.RemoveEveryoneCopy)),
         VaultSettings = Note(nameof(ActionHandlers.VaultSettings)),
         VaultLogIn = Note(nameof(ActionHandlers.VaultLogIn)),
         OpenLogFolder = Note(nameof(ActionHandlers.OpenLogFolder)),

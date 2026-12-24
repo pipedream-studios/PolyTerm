@@ -74,7 +74,7 @@
         <!-- Neither kind of install replaces the other. -->
         <Control Id="SecondCopyOfAll" Type="Text" X="20" Y="175" Width="330" Height="40" Hidden="yes" NoPrefix="yes"
                  ShowCondition="FOUNDFORALL AND SCOPECHOICE = &quot;user&quot;" HideCondition="NOT (FOUNDFORALL AND SCOPECHOICE = &quot;user&quot;)"
-                 Text="[ProductName] is already installed for everyone. That copy stays until you uninstall it in Windows Settings." />
+                 Text="[ProductName] is already installed for everyone. That copy stays until you remove it, in PolyTerm's Help menu or Windows Settings." />
         <Control Id="SecondCopyOfUser" Type="Text" X="20" Y="175" Width="330" Height="40" Hidden="yes" NoPrefix="yes"
                  ShowCondition="FOUNDFORUSER AND SCOPECHOICE = &quot;all&quot;" HideCondition="NOT (FOUNDFORUSER AND SCOPECHOICE = &quot;all&quot;)"
                  Text="[ProductName] is already installed for just you. That copy stays until you uninstall it in Windows Settings." />
