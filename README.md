@@ -347,6 +347,7 @@ notarized, so the first launch needs System Settings → Privacy & Security → 
 | [`docs/vault-clients.md`](docs/vault-clients.md) | How to add a new vault app |
 | [`docs/icon-sets.md`](docs/icon-sets.md) | The icon set format, its limits, and updating the Lucide set |
 | [`docs/toolbars.md`](docs/toolbars.md) | The saved toolbar layout format and its rules |
+| [`docs/tab-groups.md`](docs/tab-groups.md) | Grouping tabs under a name and a colour |
 | [`docs/status-bar.md`](docs/status-bar.md) | What the status bar shows, and the credential vault item |
 | [`docs/testing.md`](docs/testing.md) | Testing strategy and what's verified vs. still open |
 | [`docs/packaging.md`](docs/packaging.md) | For packagers: the marker file that leaves updates to the package manager, and how PolyTerm knows how it was installed |
