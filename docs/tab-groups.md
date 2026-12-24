@@ -56,8 +56,8 @@ terminals**, or one group. Next to it is how many sessions that reaches now.
   broadcast turns off, the box is emptied and the status bar says so. It never moves to other sessions by itself.
 - **While you type in the box,** the keyboard stays there when tabs open or close. If broadcast then turns off
   because the group went, the rest of what you type goes nowhere until you click a terminal or tab, or run a
-  command. Without a mouse, press Escape, then Tab. On Linux, the first click on a web page only gives it the
-  keyboard.
+  command. Without a mouse, press Escape, then Tab. On Linux, a web page doesn't react to the
+  mouse meanwhile, scrolling included, and the first click on it only gives it the keyboard.
 - **Macros** go to the same place while broadcast is on.
 - **Left out, in a group too:** serial consoles, remote desktops, web pages, and sessions that have ended or
   are reconnecting. A session that reconnects doesn't get what it missed.

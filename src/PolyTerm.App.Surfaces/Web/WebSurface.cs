@@ -4,6 +4,7 @@ using Avalonia.Automation.Peers;
 using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Rendering;
+using Avalonia.VisualTree;
 using PolyTerm.Engine;
 
 namespace PolyTerm.App.Surfaces.Web;
@@ -59,6 +60,7 @@ public sealed class WebSurface : Decorator, IWebViewHost, ICustomHitTest
     {
         base.OnAttachedToVisualTree(e);
         Reattach(Channel);
+        PassInputThroughIfHeldBack(); // It may have changed while this was off screen.
     }
 
     protected override void OnDetachedFromVisualTree(VisualTreeAttachmentEventArgs e)
@@ -77,8 +79,12 @@ public sealed class WebSurface : Decorator, IWebViewHost, ICustomHitTest
     }
 
     /// <summary>On X11 the page would otherwise get the keys whenever the mouse is over it (see <see cref="X11InputShape"/>).</summary>
-    private void PassInputThroughIfHeldBack() =>
-        X11InputShape.SetTransparent(_webView.TryGetPlatformHandle(), SurfaceFocus.GetHeldBack(this));
+    private void PassInputThroughIfHeldBack()
+    {
+        // Off screen there is no input to let through, and the page's window may be going.
+        if (this.IsAttachedToVisualTree())
+            X11InputShape.SetTransparent(_webView.TryGetPlatformHandle(), SurfaceFocus.GetHeldBack(this));
+    }
 
     /// <summary>Nothing is drawn here for a click to hit when the page lets input through.</summary>
     bool ICustomHitTest.HitTest(Point point) => new Rect(Bounds.Size).Contains(point);
