@@ -44,12 +44,39 @@ connection's tabs then open in that group, next to any that are there, however t
 | Its last tab closes | Leaves the strip, but stays in **Add to Group** with its colour |
 | PolyTerm starts again | Groups that saved connections use are still there, with their colours. The rest are dropped |
 
+## Broadcasting to a group
+
+The broadcast bar (**Broadcast** on the toolbar) sends what you type to the sessions its picker shows: **All
+terminals**, or one group. Next to it is how many sessions that reaches now.
+
+- **Where it starts:** the active tab's group, or all terminals if that tab has none.
+- **It stays there** when you switch, open or close tabs. Tabs that join or leave the group start or stop
+  getting the text straight away.
+- **If the group goes,** because its last tab closed, or it was ungrouped or joined to another group,
+  broadcast turns off, the box is emptied and the status bar says so. It never moves to other sessions by itself.
+- **While you type in the box,** the keyboard stays there when tabs open or close. If broadcast then turns off
+  because the group went, the rest of what you type goes nowhere until you click a terminal or tab, or run a
+  command. Without a mouse, press Escape, then Tab. On Linux, a web page doesn't react to the
+  mouse meanwhile, scrolling included, and the first click on it only gives it the keyboard.
+- **Macros** go to the same place while broadcast is on.
+- **Left out, in a group too:** serial consoles, remote desktops, web pages, and sessions that have ended or
+  are reconnecting. A session that reconnects doesn't get what it missed.
+
 ## In the code
 
 `TabGroups` (`Views/ViewModels/TabGroups.cs`, `MainViewModel.Groups`) owns the groups and decides where
 grouped tabs go. Add tabs with its `Add`, not `Tabs.Add`, and don't move the active tab with `Tabs.Move`:
 the `TabControl` drops its selection. `MembersChanged` and `Closed` tell of changes once they are complete.
 
+While someone types in the box, `BroadcastBar` sets `SurfaceFocus.HeldBack` on the window, so that a tab closing doesn't
+send the rest of a broadcast to one session. A surface that focuses itself when shown must check it. A web page on X11
+must also let input through to the window behind it (`X11InputShape`), as X11 gives the keys to a page that the mouse
+is over, whatever has the focus.
+
 A connection stores its group's name (`tabGroup` in its settings). The names and colours are one list in
 `settings.json`, `tabGroups`: `[{"name": "prod", "color": "Red"}]`. A name that isn't in the list still works, and
 gets a colour when it is first opened. `SavedTabGroups` keeps both in step with `TabGroups`.
+
+`BroadcastTarget` (`Views/ViewModels/BroadcastTarget.cs`) is where broadcasts go. It works out the sessions at the
+moment of sending, and `ISessionManager.AcceptsBroadcast` is the one rule for which take input, so the count shown
+and what is sent can't differ.

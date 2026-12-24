@@ -380,6 +380,7 @@ public sealed class ActionRegistry
         _byId = Actions.ToDictionary(a => a.Id, StringComparer.Ordinal);
 
         _viewModel.PropertyChanged += OnViewModelPropertyChanged;
+        _viewModel.BroadcastTarget.PropertyChanged += OnBroadcastTargetChanged;
         _viewModel.ConnectionTree.PropertyChanged += OnConnectionTreePropertyChanged;
         MacroStore.Changed += OnMacrosChanged;
         WatchActiveTab();
@@ -514,6 +515,7 @@ public sealed class ActionRegistry
     public void Detach()
     {
         _viewModel.PropertyChanged -= OnViewModelPropertyChanged;
+        _viewModel.BroadcastTarget.PropertyChanged -= OnBroadcastTargetChanged;
         _viewModel.ConnectionTree.PropertyChanged -= OnConnectionTreePropertyChanged;
         MacroStore.Changed -= OnMacrosChanged;
         if (_tab is not null) _tab.PropertyChanged -= OnTabPropertyChanged;
@@ -583,9 +585,15 @@ public sealed class ActionRegistry
         Label: macro.Name,
         ToolTip: $"Run macro: {macro.Name}");
 
-    private bool CanRunMacro() =>
-        _tab is { IsEnded: false, Terminal: not null }
-        || (_viewModel.BroadcastEnabled && _viewModel.Tabs.Any(t => !t.IsEnded && t.Terminal is not null));
+    /// <summary>While broadcast is on a macro goes to its target (issue #725), not to the active tab.</summary>
+    private bool CanRunMacro() => _viewModel.BroadcastEnabled
+        ? _viewModel.BroadcastTarget.Sessions().Count > 0
+        : _tab is { IsEnded: false, Terminal: not null };
+
+    private void OnBroadcastTargetChanged(object? sender, PropertyChangedEventArgs e)
+    {
+        if (e.PropertyName == nameof(BroadcastTarget.Count)) RefreshParameterised();
+    }
 
     private static void UpdateBound(BoundEntry entry)
     {

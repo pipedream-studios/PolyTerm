@@ -262,30 +262,40 @@ internal sealed class SessionManager : ISessionManager
     }
 
     /// <summary>
-    /// Sends the same input bytes, concurrently, to every listed session that has a
+    /// Sends the same input bytes, concurrently, to every listed session that is connected, has a
     /// <see cref="IProtocolSession.Terminal"/> and whose protocol declares
-    /// <see cref="ProtocolCapabilities.InputBroadcast"/>. Unknown session ids and all other sessions are
+    /// <see cref="ProtocolCapabilities.InputBroadcast"/>. A session that is reconnecting misses it. Unknown session ids and all other sessions are
     /// silently skipped. Filtering here means no caller can broadcast into a protocol that opted out.
     /// </summary>
     public async Task BroadcastInputAsync(ReadOnlyMemory<byte> data, IEnumerable<Guid> sessionIds, CancellationToken ct = default)
     {
-        IProtocolSession[] targets;
+        ITerminalChannel[] targets;
         lock (_lock)
         {
             targets = sessionIds
                 .Select(id => _sessions.TryGetValue(id, out var s) ? s : null)
-                .OfType<IProtocolSession>()
-                .Where(s => s.Terminal is not null && AcceptsBroadcast(s))
+                .Select(BroadcastTerminal)
+                .OfType<ITerminalChannel>()
                 .ToArray();
         }
 
-        var tasks = targets.Select(s => s.Terminal!.SendInputAsync(data, ct).AsTask());
+        var tasks = targets.Select(t => t.SendInputAsync(data, ct).AsTask());
         await Task.WhenAll(tasks).ConfigureAwait(false);
     }
 
-    private bool AcceptsBroadcast(IProtocolSession session) =>
-        _registry.Find(session.Profile.ProtocolId) is { } descriptor
-        && descriptor.Capabilities.HasFlag(ProtocolCapabilities.InputBroadcast);
+    /// <inheritdoc/>
+    public bool AcceptsBroadcast(Guid sessionId)
+    {
+        lock (_lock) return _sessions.TryGetValue(sessionId, out var session) && BroadcastTerminal(session) is not null;
+    }
+
+    /// <summary>The terminal broadcast input to this session goes to, or null if it takes none.</summary>
+    private ITerminalChannel? BroadcastTerminal(IProtocolSession? session) =>
+        session is { State: SessionState.Connected }
+        && _registry.Find(session.Profile.ProtocolId) is { } descriptor
+        && descriptor.Capabilities.HasFlag(ProtocolCapabilities.InputBroadcast)
+            ? session.Terminal
+            : null;
 
     private void OnSessionStateChanged(object? sender, SessionStateChangedEventArgs e)
     {

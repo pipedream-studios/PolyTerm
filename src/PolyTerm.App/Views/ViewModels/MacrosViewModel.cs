@@ -22,7 +22,7 @@ public sealed partial class MacrosViewModel : ViewModelBase
     /// <summary>Expands and sends the macro to the active session only. Returns false if there's no active session with a terminal.</summary>
     public Func<MacroDefinition, Task<bool>>? SendToActiveSessionAsync { get; set; }
 
-    /// <summary>Expands and broadcasts the macro to all sessions. Returns false if broadcast mode isn't armed in the main window.</summary>
+    /// <summary>Expands and broadcasts the macro to the main window's broadcast target. Returns false if broadcast is off or its target has no session to send to.</summary>
     public Func<MacroDefinition, Task<bool>>? BroadcastAsync { get; set; }
 
     /// <summary>
@@ -78,7 +78,7 @@ public sealed partial class MacrosViewModel : ViewModelBase
     {
         Error = null;
         if (BroadcastAsync is null || !await BroadcastAsync(macro).ConfigureAwait(true))
-            Error = "Enable broadcast mode in the main window first.";
+            Error = "Broadcast is off in the main window, or it has no session to send to.";
     }
 
     private void Persist() => _save(Macros.ToList());

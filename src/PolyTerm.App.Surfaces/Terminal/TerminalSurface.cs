@@ -182,7 +182,7 @@ public sealed class TerminalSurface : Control
         base.OnAttachedToVisualTree(e);
         _renderTimer.Start();
         if (_state is null && Channel is { } channel) Reattach(channel);
-        Dispatcher.UIThread.Post(() => Focus(), DispatcherPriority.Loaded);
+        SurfaceFocus.TakeWhenLoaded(this);
     }
 
     /// <summary>Stops the render timer and unsubscribes from the attached channel, if any, to avoid leaking the event handler.</summary>

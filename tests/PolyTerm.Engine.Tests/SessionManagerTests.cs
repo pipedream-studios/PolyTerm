@@ -138,6 +138,29 @@ public sealed class SessionManagerTests
             t => t.SendInputAsync(It.IsAny<ReadOnlyMemory<byte>>(), It.IsAny<CancellationToken>()), Times.Never);
     }
 
+    /// <summary>What <c>AcceptsBroadcast</c> says is what a broadcast does, so the app can say how many it reaches (issue #725).</summary>
+    [Theory]
+    [InlineData(SessionState.Connected, true)]
+    [InlineData(SessionState.Reconnecting, false)]
+    [InlineData(SessionState.Closing, false)]
+    public async Task BroadcastInputAsync_ReachesASession_OnlyWhileItIsConnected(SessionState state, bool reached)
+    {
+        var registry = new Mock<IProtocolRegistry>();
+        var terminal = RegisterTerminalProtocol(registry, "ssh", ProtocolCapabilities.Terminal | ProtocolCapabilities.InputBroadcast);
+        var manager = new SessionManager(registry.Object, Mock.Of<IProfileStore>(), [], Mock.Of<IHostKeyPolicy>(),
+            NullLogger<SessionManager>.Instance);
+        var ct = TestContext.Current.CancellationToken;
+        var session = await manager.OpenDirectAsync(new ConnectionProfile { Name = "Host", ProtocolId = "ssh" }, ct);
+        Mock.Get(session).Setup(s => s.State).Returns(state);
+
+        await manager.BroadcastInputAsync("id\r"u8.ToArray(), [session.SessionId], ct);
+
+        manager.AcceptsBroadcast(session.SessionId).Should().Be(reached);
+        manager.AcceptsBroadcast(Guid.NewGuid()).Should().BeFalse("there is no such session");
+        terminal.Verify(t => t.SendInputAsync(It.IsAny<ReadOnlyMemory<byte>>(), It.IsAny<CancellationToken>()),
+            reached ? Times.Once : Times.Never);
+    }
+
     /// <summary>
     /// The profile's own username setting wins over a credential's username, so a typed login has to replace
     /// the settings as well as the credential (issue #412).
@@ -361,6 +384,7 @@ public sealed class SessionManagerTests
             .Returns((SessionContext ctx) =>
                 Mock.Of<IProtocolSession>(s => s.SessionId == ctx.SessionId
                     && s.Profile == ctx.Profile
+                    && s.State == SessionState.Connected
                     && s.Terminal == terminal.Object));
 
         registry.Setup(r => r.Find(protocolId)).Returns(descriptor.Object);

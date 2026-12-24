@@ -63,7 +63,7 @@ they describe what each suite covers rather than the current totals.
   safe). `ProfileInheritanceTests.cs`: the shared in-memory resolver (source folders, cycles, and
   `Resolve` not mutating its input).
   `SessionManagerTests.cs`: jump-host cycle detection via the public `OpenAsync` contract, and broadcast
-  input reaching only protocols that declare `InputBroadcast`.
+  input reaching only connected sessions whose protocol declares `InputBroadcast`.
 - **`tests/PolyTerm.Terminal.Tests`** (13 tests) — unchanged: the VT state machine and cell grid.
 - **`tests/PolyTerm.App.Tests`** (164 tests) — macro expansion, both importers (MobaXterm/mRemoteNG,
   the latter now including real password-decryption coverage), MCP name resolution, approval-gate
@@ -86,6 +86,8 @@ they describe what each suite covers rather than the current totals.
   each group together, and the real tab strip keeping the active tab and keyboard focus.
   `SavedTabGroupsTests` (issue #724) covers a connection's default group: the saved list of groups, renaming
   one across saved connections (with some that can't be saved), and the connection dialog.
+  `BroadcastTargetTests` (issue #725) checks, on a real `SessionManager`, that broadcast input reaches the target's
+  sessions and no others.
 - **`tests/PolyTerm.Protocols.Vnc.Tests`** (1 test at that snapshot; closing and failure handling were
   added for issue #374, see §2) — `VncPixelFormatTests`: end-to-end against a
   hand-rolled fake RFB server, decoding real pixel bytes through the real `MarcusW.VncClient` library,

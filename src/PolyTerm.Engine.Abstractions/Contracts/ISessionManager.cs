@@ -42,6 +42,12 @@ public interface ISessionManager
     /// <summary>Gracefully disconnects the session with the given id, if still tracked.</summary>
     Task CloseAsync(Guid sessionId, CancellationToken ct = default);
 
-    /// <summary>Sends the same input bytes to every listed session that has a <see cref="IProtocolSession.Terminal"/> and whose protocol declares <see cref="ProtocolCapabilities.InputBroadcast"/>, skipping the rest — the multi-exec/broadcast primitive.</summary>
+    /// <summary>
+    /// Whether <see cref="BroadcastInputAsync"/> would send to this session now: it is open and connected, has a
+    /// <see cref="IProtocolSession.Terminal"/>, and its protocol declares <see cref="ProtocolCapabilities.InputBroadcast"/>.
+    /// </summary>
+    bool AcceptsBroadcast(Guid sessionId);
+
+    /// <summary>Sends the same input bytes to every listed session that <see cref="AcceptsBroadcast"/>, skipping the rest — the multi-exec/broadcast primitive.</summary>
     Task BroadcastInputAsync(ReadOnlyMemory<byte> data, IEnumerable<Guid> sessionIds, CancellationToken ct = default);
 }

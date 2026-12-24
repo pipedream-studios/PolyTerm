@@ -137,7 +137,8 @@ table or the UI's tab-close logic work. `SessionClosed` carries `EndedByRequest`
 ended terminal tab open, read-only, when View → Keep Ended Sessions Open is enabled (issue #351).
 
 `MainViewModel` keeps the open tabs, but adds, groups and replaces them through `TabGroups`, which keeps
-each [tab group](tab-groups.md)'s tabs together (issue #723). The engine knows nothing of groups.
+each [tab group](tab-groups.md)'s tabs together (issue #723). The engine knows nothing of groups: `BroadcastTarget` turns the group picked in the broadcast bar into
+session IDs for `BroadcastInputAsync` as it sends (issue #725).
 
 Quitting ends every session. `MainWindow.OnClosing` is where every way to quit meets, so it asks there first when
 sessions are open (issue #701), unless View → Ask Before Quitting is off, an update has already asked, or the computer

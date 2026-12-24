@@ -41,7 +41,11 @@ public sealed class BroadcastBarTests
         var registry = new Mock<IProtocolRegistry>();
         registry.Setup(r => r.Find(It.IsAny<string>())).Returns((IProtocolDescriptor?)null);
         var tree = new ConnectionTreeViewModel(store.Object, sessions.Object, registry.Object, new FakeComPortWatcher());
-        return (new MainViewModel(sessions.Object, tree) { BroadcastEnabled = true }, sent, sessions);
+        sessions.Setup(s => s.AcceptsBroadcast(It.IsAny<Guid>())).Returns(true);
+        var vm = new MainViewModel(sessions.Object, tree);
+        vm.Groups.Add(ActionTestHost.MakeTab()); // Somewhere to send to: with no session, the bar sends nothing.
+        vm.BroadcastEnabled = true;
+        return (vm, sent, sessions);
     }
 
     private static (Window Window, BroadcastBar Bar, TextBox Input) ShowBar(MainViewModel vm)
