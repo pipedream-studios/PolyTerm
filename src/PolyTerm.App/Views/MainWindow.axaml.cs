@@ -812,7 +812,7 @@ public sealed partial class MainWindow : Window
         var dialog = new NewConnectionWindow
         {
             DataContext = new NewConnectionViewModel(store, vm.ConnectionTree, registry, credWriter: credWriter,
-                initialProtocolId: protocolId, credentialProviders: credProviders, bundledX11Server: bundledX11Server),
+                initialProtocolId: protocolId, credentialProviders: credProviders, bundledX11Server: bundledX11Server, tabGroups: vm.Groups),
             PickerVault = PickerVault(),
         };
         await dialog.ShowDialog(this);
@@ -843,7 +843,7 @@ public sealed partial class MainWindow : Window
         var dialog = new NewConnectionWindow
         {
             DataContext = new NewConnectionViewModel(store, vm.ConnectionTree, registry, profile, credWriter,
-                credentialProviders: credProviders, bundledX11Server: bundledX11Server),
+                credentialProviders: credProviders, bundledX11Server: bundledX11Server, tabGroups: vm.Groups),
             PickerVault = PickerVault(),
         };
         await dialog.ShowDialog(this);

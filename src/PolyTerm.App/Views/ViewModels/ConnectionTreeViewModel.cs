@@ -414,6 +414,76 @@ public sealed partial class ConnectionTreeViewModel : ViewModelBase
         await LoadAsync().ConfigureAwait(false);
     }
 
+    // ── Tab groups (issue #724) ──────────────────────────────────────────────
+
+    /// <summary>Whether a connection in the tree has this tab group. UI thread.</summary>
+    internal bool UsesTabGroup(string name) => Flatten(RootNodes).Any(n => n.Profile.IsInTabGroup(name));
+
+    /// <summary>The tab groups the saved connections have, compared without case, or null if they can't be read.</summary>
+    internal async Task<IReadOnlySet<string>?> TabGroupsInUseAsync()
+    {
+        try
+        {
+            var all = await _store.GetAllAsync().ConfigureAwait(false);
+            return all.Where(p => !p.IsFolder).Select(p => p.Settings.GetTabGroup()).OfType<string>()
+                .ToHashSet(StringComparer.OrdinalIgnoreCase);
+        }
+        catch (Exception)
+        {
+            return null;
+        }
+    }
+
+    /// <summary>Renames a tab group in the tree's own copies of the connections, without saving. UI thread.</summary>
+    internal void RenameTabGroupInNodes(string from, string to)
+    {
+        foreach (var node in Flatten(RootNodes).Where(n => n.Profile.IsInTabGroup(from)))
+            node.Profile.Settings.SetTabGroup(to);
+    }
+
+    /// <summary>
+    /// Renames a tab group in every saved connection that has it, then reloads the tree. One that can't be saved keeps
+    /// the old name and doesn't stop the rest: the error banner names it. Never throws.
+    /// </summary>
+    /// <returns>False if a connection may still have the old name.</returns>
+    internal async Task<bool> RenameTabGroupAsync(string from, string to)
+    {
+        var failed = new List<string>();
+        var done = false;
+        try
+        {
+            var affected = (await _store.GetAllAsync().ConfigureAwait(false)).Where(p => p.IsInTabGroup(from)).ToList();
+            if (affected.Count == 0) return true;
+
+            string? reason = null;
+            foreach (var listed in affected)
+            {
+                try
+                {
+                    // Read again just before saving, so that an edit made meanwhile is kept.
+                    if (await _store.GetByIdAsync(listed.Id).ConfigureAwait(false) is not { } profile || !profile.IsInTabGroup(from)) continue;
+                    profile.Settings.SetTabGroup(to);
+                    await _store.SaveAsync(profile).ConfigureAwait(false);
+                }
+                catch (Exception ex)
+                {
+                    failed.Add(listed.Name);
+                    reason ??= ex.Message;
+                }
+            }
+            done = failed.Count == 0;
+            if (!done)
+                NotifyError($"The tab group is now called {to}, but these connections still have {from}: {string.Join(", ", failed)}. {reason}");
+
+            await LoadAsync().ConfigureAwait(false);
+        }
+        catch (Exception ex)
+        {
+            NotifyError($"The tab group is now called {to}, but its saved connections couldn't be updated: {ex.Message}");
+        }
+        return done;
+    }
+
     internal void RequestEdit(ConnectionProfile profile) =>
         EditRequested?.Invoke(this, profile);
 

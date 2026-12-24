@@ -385,6 +385,22 @@
                     HorizontalAlignment="Stretch"
                     Margin="0,2,0,12" />
 
+          <TextBlock Text="Tab Group" FontSize="12"
+                      ToolTip.Tip="Opens this connection's tabs in a tab group. Each open tab can still be moved to another group by right-clicking it." />
+          <ComboBox ItemsSource="{Binding TabGroupOptions}"
+                    SelectedItem="{Binding SelectedTabGroup}"
+                    HorizontalAlignment="Stretch"
+                    Margin="0,2,0,12"
+                    AutomationProperties.Name="Tab Group"
+                    AutomationProperties.AutomationId="TabGroupComboBox" />
+          <TextBox Text="{Binding NewTabGroupName}"
+                   IsVisible="{Binding IsNewTabGroup}"
+                   PlaceholderText="Name of the new group"
+                   HorizontalAlignment="Stretch"
+                   Margin="0,-6,0,12"
+                   AutomationProperties.Name="New tab group name"
+                   AutomationProperties.AutomationId="NewTabGroupNameTextBox" />
+
           <StackPanel IsVisible="{Binding IsSshSelected}">
             <TextBlock Text="Jump Host" FontSize="12" />
             <ComboBox x:Name="JumpHostCombo"
