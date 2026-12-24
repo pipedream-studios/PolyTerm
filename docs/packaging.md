@@ -61,6 +61,9 @@ Packages shouldn't include it.
 - **MSI:** it writes its folder to `InstallFolder` in `Software\PolyTerm`, under `HKLM` when it's installed for
   everyone and `HKCU` when it's for just one user. A PolyTerm running from either folder updates itself with the new
   MSI, for the same people. Any other copy counts as portable.
+  One that's for just one user also asks Windows Installer for a PolyTerm that's installed for everyone, by the MSI's
+  `UpgradeCode`, and offers to uninstall it (`EveryoneCopy.cs`). The registry record can't tell it, because PolyTerm 1.4
+  and older didn't write one.
 - **`PolyTerm.app`:** a PolyTerm running from `Contents/MacOS` in an app updates itself with the new `.dmg`. On macOS,
   any other copy counts as portable.
 - **Portable zip or macOS tarball:** `MANIFEST.txt` lists every file in it. PolyTerm swaps the whole

@@ -86,7 +86,7 @@ internal sealed partial class EveryoneCopy(
         var app = running("PolyTerm").Concat(running("vcxsrv")).ToList();
         if (app.Any(IsInIt)) return "It's open. Close it first.";
         if (running("polyterm-mcp").Any(IsInIt))
-            return "An AI tool is using its MCP server. Give the tool the path below, and restart it first.";
+            return "An AI tool is using its MCP server. Give the tool the path below and restart it, then try again.";
         // One whose path can't be read is another user's, and could be either copy.
         return app.Contains(null) ? "PolyTerm is open for another user of this computer. It has to be closed there first." : null;
     }

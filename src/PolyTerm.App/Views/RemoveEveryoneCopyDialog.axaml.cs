@@ -23,7 +23,9 @@ public sealed partial class RemoveEveryoneCopyDialog : Window
     {
         _copy = copy;
         DetailLabel.Text = $"This computer has two copies of PolyTerm: this one, which is just for you, and one in {copy.Folder}. "
-            + "You only need this one, and your connections and settings stay. Windows will ask for an administrator's permission.";
+            + "You only need this one, and your connections and settings stay.\n\n"
+            // Its prompt has only the name of the copy of the MSI that Windows keeps.
+            + "Windows will ask for an administrator's permission. It shows a file in C:\\WINDOWS\\Installer, and not PolyTerm's name.";
         McpLabel.Text = "AI tools that use the other copy's MCP server will stop working. Give them this path:";
         McpServerBox.Text = copy.McpServer;
     }
