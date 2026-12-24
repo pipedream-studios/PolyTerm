@@ -113,7 +113,7 @@ public sealed class FramebufferSurface : Control, IDisposable
         }
         ConnectClipboard();
         _clipboardTimer.Start();
-        Dispatcher.UIThread.Post(() => Focus(), DispatcherPriority.Loaded);
+        SurfaceFocus.TakeWhenLoaded(this);
     }
 
     protected override void OnDetachedFromVisualTree(VisualTreeAttachmentEventArgs e)

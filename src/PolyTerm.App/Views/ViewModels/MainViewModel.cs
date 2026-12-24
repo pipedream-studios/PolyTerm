@@ -76,16 +76,25 @@ public sealed partial class MainViewModel : ViewModelBase
 
     partial void OnBroadcastEnabledChanged(bool value)
     {
-        if (value) BroadcastTarget.Start(ActiveTab?.Group);
-        else BroadcastTarget.Stop();
+        if (!value)
+        {
+            BroadcastTarget.Stop();
+            return;
+        }
+        BroadcastLostTarget = false;
+        BroadcastTarget.Start(ActiveTab?.Group);
     }
+
+    /// <summary>Broadcast is off because its target group went, not because the user turned it off.</summary>
+    internal bool BroadcastLostTarget { get; private set; }
 
     // Broadcast never moves to other sessions by itself. What was being typed was meant for the group, so it goes too:
     // left in the box, it would be sent to whatever is picked next.
     private void OnBroadcastTargetLost(object? sender, TabGroup group)
     {
-        BroadcastText    = "";
-        BroadcastEnabled = false;
+        BroadcastText       = "";
+        BroadcastLostTarget = true;
+        BroadcastEnabled    = false;
         ShowStatusNotice($"Broadcast turned off: group {group.Name} is no longer open");
     }
 

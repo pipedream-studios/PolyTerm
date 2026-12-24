@@ -7,6 +7,7 @@ using Avalonia.Controls;
 using Avalonia.Headless;
 using Avalonia.Headless.XUnit;
 using Avalonia.Input;
+using Avalonia.LogicalTree;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
 using AwesomeAssertions;
@@ -15,6 +16,8 @@ using Moq;
 using PolyTerm.App.Actions;
 using PolyTerm.App.Macros;
 using PolyTerm.App.Serial;
+using PolyTerm.App.Surfaces.Framebuffer;
+using PolyTerm.App.Surfaces.Terminal;
 using PolyTerm.App.ViewModels;
 using PolyTerm.App.Views;
 using PolyTerm.Engine;
@@ -525,5 +528,204 @@ public sealed class BroadcastTargetTests
         Dispatcher.UIThread.RunJobs();
         rig.Vm.BroadcastText.Should().BeNullOrEmpty();
         window.Close();
+    }
+
+    // ─── Who has the keyboard when a tab closes ────────────────────────────
+
+    /// <summary>The real window with the broadcast box focused, a1 and a2 in the target group and b1 in another.</summary>
+    private static (Rig Rig, MainWindow Window, BroadcastBar Bar) Typing(string activeTab)
+    {
+        ThemeTestHost.FluentApp();
+        var rig = new Rig("a1 a2 b1");
+        rig.Group("prod", "a1 a2");
+        rig.Group("dr", "b1");
+        var window = new MainWindow { Width = 1200, Height = 500, OpenSessions = () => 0 };
+        // Not the window's own DataContext, as its menu bar needs the app's themes.
+        window.FindControl<Grid>("MainContentGrid")!.DataContext = rig.Vm;
+        var bar = window.FindControl<BroadcastBar>("Broadcast")!;
+        bar.DataContext = rig.Vm;
+        window.Show();
+        rig.TurnOn("a1");
+        rig.Vm.ActiveTab = rig.Tab(activeTab);
+        Settle(window);
+        bar.FindControl<TextBox>("BroadcastInput")!.Focus();
+        window.KeyTextInput("rebo");
+        rig.Vm.BroadcastText.Should().Be("rebo");
+        return (rig, window, bar);
+    }
+
+    /// <summary>Lays out and runs what was posted, more than once, as a new surface asks for the focus after it loads.</summary>
+    private static void Settle(Window window)
+    {
+        for (var i = 0; i < 3; i++)
+        {
+            window.UpdateLayout();
+            Dispatcher.UIThread.RunJobs();
+        }
+    }
+
+    private static void TypeTheRest(Window window)
+    {
+        window.KeyTextInput("ot");
+        Press(window, PhysicalKey.Tab);
+        Press(window, PhysicalKey.Space);
+        Press(window, PhysicalKey.Enter);
+        Settle(window);
+    }
+
+    private static TerminalSurface Terminal(Window window) =>
+        window.GetVisualDescendants().OfType<TerminalSurface>().Single(t => t.IsEffectivelyVisible);
+
+    private static void NobodyGotAnything(Rig rig) =>
+        (rig.Session("a1").Received.Got.Length + rig.Session("a2").Received.Got.Length + rig.Session("b1").Received.Got.Length)
+            .Should().Be(0);
+
+    [AvaloniaTheory]
+    [InlineData("b1", "exit")] // The active tab isn't in the group.
+    [InlineData("a1", "exit")]
+    [InlineData("a2", "exit")]
+    [InlineData("b1", "ungroup")]
+    [InlineData("a1", "ungroup")]
+    [InlineData("a1", "close all")]
+    [InlineData("a1", "merge")]
+    public void WhenTheTargetGoes_WhileTyping_NoSessionGetsTheRest_UntilTheUserClicks(string activeTab, string how)
+    {
+        var (rig, window, _) = Typing(activeTab);
+        try
+        {
+            var prod = rig.Vm.Groups.Find("prod")!;
+            if (how == "ungroup") rig.Vm.Groups.Ungroup(prod);
+            else if (how == "merge")
+                foreach (var name in new[] { "a1", "a2" }) rig.Vm.Groups.SetGroup(rig.Tab(name), rig.Vm.Groups.Find("dr"));
+            else
+                foreach (var name in new[] { "a1", "a2" })
+                {
+                    if (how == "exit") rig.Session(name).Become(SessionState.Closed);
+                    else rig.Close(name);
+                    Settle(window);
+                }
+            Settle(window);
+            rig.Vm.BroadcastEnabled.Should().BeFalse();
+
+            TypeTheRest(window);
+            NobodyGotAnything(rig);
+            window.FocusManager!.GetFocusedElement().Should().Match(e => e == null || e == window, "nothing may be pressed either");
+
+            // Escape gives Tab back, for anyone without a mouse, and a click gives the keyboard back.
+            Press(window, PhysicalKey.Escape);
+            Press(window, PhysicalKey.Tab);
+            window.FocusManager.GetFocusedElement().Should().NotBeNull().And.NotBe(window);
+            window.MouseDown(Terminal(window).TranslatePoint(new Point(50, 50), window)!.Value, MouseButton.Left);
+            window.MouseUp(Terminal(window).TranslatePoint(new Point(50, 50), window)!.Value, MouseButton.Left);
+            window.KeyTextInput("x");
+            Settle(window);
+            rig.Session(rig.Vm.ActiveTab!.Profile.Name).Received.Got.ToString().Should().Be("x");
+        }
+        finally
+        {
+            window.Close();
+        }
+    }
+
+    [AvaloniaTheory]
+    [InlineData("b1")]
+    [InlineData("a1")]
+    public void UngroupingFromTheMenu_WhileTyping_LeavesNobodyWithTheKeyboard(string activeTab)
+    {
+        var (rig, window, bar) = Typing(activeTab);
+        try
+        {
+            var name = window.GetVisualDescendants().OfType<TabGroupChip>().First(c => c.IsEffectivelyVisible);
+            var at = name.TranslatePoint(new Point(4, 4), window)!.Value;
+            window.MouseDown(at, MouseButton.Right);
+            window.MouseUp(at, MouseButton.Right);
+            Settle(window);
+            name.ContextMenu!.IsOpen.Should().BeTrue();
+            var ungroup = name.ContextMenu.GetLogicalDescendants().OfType<MenuItem>().Single(i => i.Header is "Ungroup");
+            ungroup.Focus();
+            ungroup.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.Enter, Source = ungroup });
+            Settle(window);
+            rig.Vm.BroadcastEnabled.Should().BeFalse();
+            bar.IsVisible.Should().BeFalse();
+
+            rig.Session("a1").Become(SessionState.Closed); // The strip changes again, with nobody having clicked.
+            TypeTheRest(window);
+
+            NobodyGotAnything(rig);
+        }
+        finally
+        {
+            window.Close();
+        }
+    }
+
+    [AvaloniaFact]
+    public void WhenTheTargetGoes_WhileTyping_ARemoteDesktopDoesntTakeTheFocusEither()
+    {
+        var (rig, window, _) = Typing("a1");
+        try
+        {
+            rig.Open("rdp-1"); // Closing the active tab shows the last one.
+            foreach (var name in new[] { "a1", "a2" }) rig.Session(name).Become(SessionState.Closed);
+            rig.Vm.ActiveTab = rig.Tab("rdp-1");
+            Settle(window);
+
+            window.GetVisualDescendants().OfType<FramebufferSurface>().Single().IsFocused.Should().BeFalse();
+        }
+        finally
+        {
+            window.Close();
+        }
+    }
+
+    [AvaloniaFact]
+    public void WhenOneTargetTabCloses_WhileTyping_TheRestStillGoesToTheOthers()
+    {
+        var (rig, window, bar) = Typing("b1");
+        try
+        {
+            rig.Session("a1").Become(SessionState.Closed);
+            Settle(window);
+            bar.FindControl<TextBox>("BroadcastInput")!.IsFocused.Should().BeTrue();
+
+            window.KeyTextInput("ot");
+            Press(window, PhysicalKey.Enter);
+
+            rig.Session("a2").Received.Got.ToString().Should().Be("reboot\r");
+            rig.Session("b1").Received.Got.Length.Should().Be(0);
+        }
+        finally
+        {
+            window.Close();
+        }
+    }
+
+    [AvaloniaTheory]
+    [InlineData("the user turned broadcast off")]
+    [InlineData("the box didn't have the focus")]
+    [InlineData("the user ran a command afterwards")]
+    public void OtherwiseATabShown_TakesTheFocusAsUsual(string because)
+    {
+        var (rig, window, bar) = Typing("a1");
+        try
+        {
+            if (because == "the user turned broadcast off") rig.Vm.BroadcastEnabled = false;
+            if (because == "the box didn't have the focus") Terminal(window).Focus();
+            foreach (var name in new[] { "a1", "a2" }) rig.Session(name).Become(SessionState.Closed);
+            Settle(window);
+            if (because == "the user ran a command afterwards")
+            {
+                bar.UserActed();
+                rig.Open("c1");
+                rig.Vm.ActiveTab = rig.Tab("c1");
+                Settle(window);
+            }
+
+            Terminal(window).IsFocused.Should().BeTrue();
+        }
+        finally
+        {
+            window.Close();
+        }
     }
 }

@@ -106,7 +106,7 @@
     </Border>
 
     <!-- Broadcast bar (shown when active) -->
-    <views:BroadcastBar DockPanel.Dock="Bottom" IsVisible="{Binding BroadcastEnabled}" />
+    <views:BroadcastBar x:Name="Broadcast" DockPanel.Dock="Bottom" IsVisible="{Binding BroadcastEnabled}" />
 
     <!-- Main content: sidebar + tab area -->
     <!-- Column 0's width/MinWidth are driven from code (CollapsibleColumn): a real pixel width that the

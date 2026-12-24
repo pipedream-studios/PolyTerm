@@ -353,9 +353,12 @@ public sealed partial class MainWindow : Window
     /// Runs an async UI action from a synchronous handler (menu, toolbar or shortcut) and observes any
     /// unexpected failure immediately instead of letting it wait for GC as an unobserved task (issue #581).
     /// </summary>
-    private void RunAction(Func<Task> action, string actionName) =>
+    private void RunAction(Func<Task> action, string actionName)
+    {
+        Broadcast.UserActed();
         _ = ObserveActionAsync(action, actionName, DataContext as MainViewModel,
             App.Services?.GetService<ILogger<MainWindow>>());
+    }
 
     /// <summary>
     /// Awaits <paramref name="action"/>, logging any unexpected failure immediately and showing it in
@@ -422,6 +425,7 @@ public sealed partial class MainWindow : Window
         ToggleConnectionTree = () => vm.ConnectionTreeVisible = !vm.ConnectionTreeVisible,
         CloseActiveTab       = () =>
         {
+            Broadcast.UserActed();
             if (vm.ActiveTab is { } tab) vm.CloseTabCommand.Execute(tab);
         },
         SendCtrlAltDelete    = () =>
@@ -429,7 +433,11 @@ public sealed partial class MainWindow : Window
             if (vm.ActiveTab is { CanSendCtrlAltDelete: true } tab)
                 RunAction(tab.SendCtrlAltDeleteAsync, "Send Ctrl+Alt+Delete");
         },
-        DetachedSessions     = () => vm.ReattachCommand.Execute(null),
+        DetachedSessions     = () =>
+        {
+            Broadcast.UserActed();
+            vm.ReattachCommand.Execute(null);
+        },
         CommandPalette       = () => RunAction(ShowCommandPaletteAsync, "Command Palette"),
         TerminalAppearance   = () => RunAction(() => new TerminalAppearanceWindow().ShowDialog(this), "Terminal Appearance"),
         CustomiseToolbar     = CustomiseToolbar,
