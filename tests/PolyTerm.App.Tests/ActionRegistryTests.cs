@@ -58,7 +58,7 @@ public sealed class ActionRegistryTests : IDisposable
         [
             "action.app.askBeforeQuitting", "action.app.exit", "action.broadcast.toggle", "action.connection.connect", "action.connection.new",
             "action.connection.quick", "action.folder.new", "action.help.about", "action.help.automaticUpdateChecks",
-            "action.help.checkForUpdates", "action.help.logFolder",
+            "action.help.checkForUpdates", "action.help.logFolder", "action.help.removeEveryoneCopy",
             "action.import.mobaxterm", "action.import.mremoteng", "action.macros.manage", "action.macros.run",
             "action.mcp.policyAllow", "action.mcp.policyDeny",
             "action.mcp.policyPrompt", "action.mcp.rateLimit", "action.palette.open", "action.recording.pause",
@@ -134,6 +134,7 @@ public sealed class ActionRegistryTests : IDisposable
     [InlineData("action.help.logFolder", "OpenLogFolder")]
     [InlineData("action.help.checkForUpdates", "CheckForUpdates")]
     [InlineData("action.help.automaticUpdateChecks", "ToggleAutomaticUpdateChecks")]
+    [InlineData("action.help.removeEveryoneCopy", "RemoveEveryoneCopy")]
     [InlineData("action.help.about", "About")]
     [InlineData("action.app.exit", "Exit")]
     public void Command_RunsTheActionsHandler(string id, string handler)
@@ -425,6 +426,17 @@ public sealed class ActionRegistryTests : IDisposable
         (automatic.IsVisible, automatic.IsChecked).Should().Be((true, false));
         _registry.SetAutomaticUpdateChecks(null);
         automatic.IsVisible.Should().BeFalse();
+    }
+
+    [Fact]
+    public void RemovingTheCopyForEveryone_IsHiddenUntilThereIsOne()
+    {
+        var remove = Action("action.help.removeEveryoneCopy");
+        remove.IsVisible.Should().BeFalse();
+        _registry.SetEveryoneCopy(true);
+        remove.IsVisible.Should().BeTrue();
+        _registry.SetEveryoneCopy(false);
+        remove.IsVisible.Should().BeFalse();
     }
 
     [Fact]

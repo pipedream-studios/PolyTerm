@@ -103,10 +103,13 @@ internal static class AppCompositionRoot
             sp.GetRequiredService<ILogger<UpdateChecker>>()));
 
         if (OperatingSystem.IsWindows())
-            services.AddSingleton<IUpdateInstaller>(new WindowsUpdateInstaller(
-                AppContext.BaseDirectory,
-                WindowsUpdateInstaller.ReadMsiFolder(Microsoft.Win32.RegistryHive.LocalMachine),
-                WindowsUpdateInstaller.ReadMsiFolder(Microsoft.Win32.RegistryHive.CurrentUser)));
+        {
+            var everyoneFolder = WindowsUpdateInstaller.ReadMsiFolder(Microsoft.Win32.RegistryHive.LocalMachine);
+            var userFolder = WindowsUpdateInstaller.ReadMsiFolder(Microsoft.Win32.RegistryHive.CurrentUser);
+            services.AddSingleton<IUpdateInstaller>(new WindowsUpdateInstaller(AppContext.BaseDirectory, everyoneFolder, userFolder));
+            if (EveryoneCopy.For(AppContext.BaseDirectory, everyoneFolder, userFolder) is { } copy)
+                services.AddSingleton<IEveryoneCopy>(copy);
+        }
         else if (OperatingSystem.IsMacOS())
             services.AddSingleton<IUpdateInstaller>(new MacUpdateInstaller(AppContext.BaseDirectory));
         else if (OperatingSystem.IsLinux())

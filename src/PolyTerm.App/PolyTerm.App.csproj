@@ -7,6 +7,8 @@
          this project's dependency graph needs Windows-only APIs. -->
     <OutputType>WinExe</OutputType>
     <AssemblyName>PolyTerm</AssemblyName>
+    <!-- LibraryImport's source-generated marshalling (EveryoneCopy) needs this. -->
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
     <RootNamespace>PolyTerm.App</RootNamespace>
     <UseAvalonia>true</UseAvalonia>
     <!-- Avalonia XAML compiler requires this -->
