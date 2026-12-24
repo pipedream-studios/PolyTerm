@@ -44,6 +44,20 @@ connection's tabs then open in that group, next to any that are there, however t
 | Its last tab closes | Leaves the strip, but stays in **Add to Group** with its colour |
 | PolyTerm starts again | Groups that saved connections use are still there, with their colours. The rest are dropped |
 
+## Broadcasting to a group
+
+The broadcast bar (**Broadcast** on the toolbar) sends what you type to the sessions its picker shows: **All
+terminals**, or one group. Next to it is how many sessions that reaches now.
+
+- **Where it starts:** the active tab's group, or all terminals if that tab has none.
+- **It stays there** when you switch, open or close tabs. Tabs that join or leave the group start or stop
+  getting the text straight away.
+- **If the group goes,** because its last tab closed, or it was ungrouped or joined to another group,
+  broadcast turns off, the box is emptied and the status bar says so. It never moves to other sessions by itself.
+- **Macros** go to the same place while broadcast is on.
+- **Left out, in a group too:** serial consoles, remote desktops, web pages, and sessions that have ended or
+  are reconnecting. A session that reconnects doesn't get what it missed.
+
 ## In the code
 
 `TabGroups` (`Views/ViewModels/TabGroups.cs`, `MainViewModel.Groups`) owns the groups and decides where
@@ -53,3 +67,7 @@ the `TabControl` drops its selection. `MembersChanged` and `Closed` tell of chan
 A connection stores its group's name (`tabGroup` in its settings). The names and colours are one list in
 `settings.json`, `tabGroups`: `[{"name": "prod", "color": "Red"}]`. A name that isn't in the list still works, and
 gets a colour when it is first opened. `SavedTabGroups` keeps both in step with `TabGroups`.
+
+`BroadcastTarget` (`Views/ViewModels/BroadcastTarget.cs`) is where broadcasts go. It works out the sessions at the
+moment of sending, and `ISessionManager.AcceptsBroadcast` is the one rule for which take input, so the count shown
+and what is sent can't differ.

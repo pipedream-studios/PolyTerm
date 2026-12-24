@@ -68,8 +68,26 @@ public sealed partial class MainViewModel : ViewModelBase
     // Whether each open session came from a saved profile, so a tab can reconnect the right way (issue #351).
     private readonly System.Collections.Concurrent.ConcurrentDictionary<Guid, bool> _sessionIsSaved = new();
 
-    /// <summary>When true, the broadcast bar is shown and <see cref="BroadcastAsync"/> sends the submitted text to every open tab that accepts broadcast input.</summary>
+    /// <summary>When true, the broadcast bar is shown and <see cref="BroadcastAsync"/> sends the submitted text to <see cref="BroadcastTarget"/>.</summary>
     [ObservableProperty] private bool _broadcastEnabled;
+
+    /// <summary>Where broadcasts go (issue #725): starts as the active tab's group, or every terminal if it has none.</summary>
+    public BroadcastTarget BroadcastTarget { get; }
+
+    partial void OnBroadcastEnabledChanged(bool value)
+    {
+        if (value) BroadcastTarget.Start(ActiveTab?.Group);
+        else BroadcastTarget.Stop();
+    }
+
+    // Broadcast never moves to other sessions by itself. What was being typed was meant for the group, so it goes too:
+    // left in the box, it would be sent to whatever is picked next.
+    private void OnBroadcastTargetLost(object? sender, TabGroup group)
+    {
+        BroadcastText    = "";
+        BroadcastEnabled = false;
+        ShowStatusNotice($"Broadcast turned off: group {group.Name} is no longer open");
+    }
 
     /// <summary>The broadcast bar's command box.</summary>
     [ObservableProperty] private string? _broadcastText;
@@ -244,6 +262,8 @@ public sealed partial class MainViewModel : ViewModelBase
         ConnectionTree = tree;
         Groups         = new TabGroups(Tabs, () => ActiveTab);
         SavedGroups    = new SavedTabGroups(Groups, tree, groupStore);
+        BroadcastTarget = new BroadcastTarget(Tabs, Groups, sessions);
+        BroadcastTarget.Lost += OnBroadcastTargetLost;
 
         _sessions.SessionOpened += OnSessionOpened;
         _sessions.SessionClosed += OnSessionClosed;
@@ -382,14 +402,13 @@ public sealed partial class MainViewModel : ViewModelBase
     [RelayCommand]
     private void ToggleBroadcast() => BroadcastEnabled = !BroadcastEnabled;
 
-    /// <summary>Sends <paramref name="text"/> to every open tab that has a terminal, when <see cref="BroadcastEnabled"/> is on; otherwise a no-op. <see cref="ISessionManager.BroadcastInputAsync"/> then skips protocols that don't accept broadcast input, such as serial.</summary>
+    /// <summary>Sends <paramref name="text"/> to the sessions <see cref="BroadcastTarget"/> covers at this moment, when <see cref="BroadcastEnabled"/> is on; otherwise a no-op. UI thread.</summary>
     [RelayCommand]
     private async Task BroadcastAsync(string text)
     {
         if (!BroadcastEnabled) return;
-        var targets = Tabs
-            .Where(t => t.Terminal is not null)
-            .Select(t => t.SessionId);
+        var targets = BroadcastTarget.Sessions();
+        if (targets.Count == 0) return;
         var data = System.Text.Encoding.UTF8.GetBytes(text);
         await _sessions.BroadcastInputAsync(data, targets).ConfigureAwait(false);
     }
@@ -397,14 +416,14 @@ public sealed partial class MainViewModel : ViewModelBase
     /// <summary>
     /// The broadcast bar's Send: broadcasts <see cref="BroadcastText"/>, with Enter if
     /// <see cref="BroadcastAppendEnter"/>, then clears the box. An empty box sends nothing, so a second Enter
-    /// can't answer a prompt in every session by accident. The Enter is added here rather than in
+    /// can't answer a prompt in every session by accident, and with no session to send to the text stays. The Enter is added here rather than in
     /// <see cref="BroadcastAsync"/> because macros come through that too and add their own.
     /// </summary>
     [RelayCommand]
     private async Task SendBroadcastTextAsync()
     {
         var text = BroadcastText;
-        if (!BroadcastEnabled || string.IsNullOrEmpty(text)) return;
+        if (!BroadcastEnabled || string.IsNullOrEmpty(text) || BroadcastTarget.Sessions().Count == 0) return;
 
         await BroadcastAsync(BroadcastAppendEnter ? text + "\r" : text).ConfigureAwait(true);
 

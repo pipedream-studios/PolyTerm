@@ -486,7 +486,7 @@ public sealed partial class MainWindow : Window
 
     private static async Task<bool> BroadcastMacroAsync(MainViewModel vm, MacroDefinition macro)
     {
-        if (!vm.BroadcastEnabled) return false;
+        if (!vm.BroadcastEnabled || vm.BroadcastTarget.Sessions().Count == 0) return false;
         var text = ExpandMacroText(vm, macro);
         await vm.BroadcastCommand.ExecuteAsync(text);
         return true;

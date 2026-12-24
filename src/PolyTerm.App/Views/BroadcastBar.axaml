@@ -1,27 +1,58 @@
 <UserControl xmlns="https://github.com/avaloniaui"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:vm="using:PolyTerm.App.ViewModels"
+             xmlns:views="using:PolyTerm.App.Views"
              x:Class="PolyTerm.App.Views.BroadcastBar"
              x:DataType="vm:MainViewModel">
 
   <!-- The main window's broadcast bar. Enter in the box does the same as Send. -->
   <Border Background="{DynamicResource PolyTerm.Broadcast.Background}" Padding="6,3">
-    <StackPanel Orientation="Horizontal" Spacing="8">
+    <Grid ColumnDefinitions="Auto,Auto,Auto,*,Auto,Auto,Auto" ColumnSpacing="8">
       <TextBlock Text="Broadcast" VerticalAlignment="Center"
                  Foreground="{DynamicResource PolyTerm.Broadcast.Label}"/>
-      <TextBox x:Name="BroadcastInput" Text="{Binding BroadcastText}" Width="400"
-               PlaceholderText="Type to broadcast to all terminals except serial…">
+      <!-- Who it goes to: all terminals, or one tab group (issue #725). Typing letters mustn't change it, for someone
+           who thinks they are in the command box; the arrow keys do. -->
+      <ComboBox x:Name="TargetPicker" Grid.Column="1" MinWidth="130" MaxWidth="220" VerticalAlignment="Center"
+                ItemsSource="{Binding BroadcastTarget.Choices}"
+                SelectedItem="{Binding BroadcastTarget.Selected, Mode=TwoWay}"
+                IsTextSearchEnabled="False"
+                ToolTip.Tip="Where the text goes: all terminals, or one tab group"
+                AutomationProperties.Name="Broadcast to"
+                AutomationProperties.AutomationId="BroadcastTargetPicker">
+        <ComboBox.Styles>
+          <Style Selector="ComboBoxItem" x:DataType="vm:BroadcastChoice">
+            <Setter Property="AutomationProperties.Name"
+                    Value="{Binding Group.Name, StringFormat='Group {0}', FallbackValue='All terminals'}" />
+          </Style>
+        </ComboBox.Styles>
+        <ComboBox.ItemTemplate>
+          <DataTemplate x:DataType="vm:BroadcastChoice">
+            <StackPanel Orientation="Horizontal" Spacing="6">
+              <Border Width="10" Height="10" CornerRadius="5" VerticalAlignment="Center"
+                      IsVisible="{Binding Group, Converter={x:Static ObjectConverters.IsNotNull}}"
+                      views:ThemeResource.BackgroundKey="{Binding Group.ColorKey, FallbackValue={x:Null}}" />
+              <TextBlock Text="{Binding Group.Name, FallbackValue='All terminals'}" MaxWidth="160"
+                         TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
+            </StackPanel>
+          </DataTemplate>
+        </ComboBox.ItemTemplate>
+      </ComboBox>
+      <TextBlock x:Name="TargetCount" Grid.Column="2" Text="{Binding BroadcastTarget.CountText}" VerticalAlignment="Center"
+                 ToolTip.Tip="How many sessions the text reaches now. Serial, remote desktop and web sessions don't take broadcasts, nor do any that have ended or are reconnecting."
+                 AutomationProperties.LiveSetting="Polite" />
+      <TextBox x:Name="BroadcastInput" Grid.Column="3" Text="{Binding BroadcastText}"
+               PlaceholderText="{Binding BroadcastTarget.Hint}">
         <TextBox.KeyBindings>
           <KeyBinding Gesture="Enter" Command="{Binding SendBroadcastTextCommand}" />
         </TextBox.KeyBindings>
       </TextBox>
-      <Button x:Name="SendButton" Content="Send" Command="{Binding SendBroadcastTextCommand}"
+      <Button x:Name="SendButton" Grid.Column="4" Content="Send" Command="{Binding SendBroadcastTextCommand}"
               Click="Send_Click" />
-      <CheckBox x:Name="AppendEnterCheckBox" Content="Append Enter"
+      <CheckBox x:Name="AppendEnterCheckBox" Grid.Column="5" Content="Append Enter"
                 IsChecked="{Binding BroadcastAppendEnter}"
                 ToolTip.Tip="Press Enter after the text, so each session runs it as a command" />
-      <Button Content="Disable" Command="{Binding ToggleBroadcastCommand}" />
-    </StackPanel>
+      <Button Grid.Column="6" Content="Disable" Command="{Binding ToggleBroadcastCommand}" />
+    </Grid>
   </Border>
 
 </UserControl>
