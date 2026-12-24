@@ -187,6 +187,12 @@
                   SelectedItem="{Binding ActiveTab, Mode=TwoWay}"
                   AutomationProperties.AutomationId="SessionTabControl">
 
+        <TabControl.ItemsPanel>
+          <ItemsPanelTemplate>
+            <views:TabStripPanel />
+          </ItemsPanelTemplate>
+        </TabControl.ItemsPanel>
+
         <TabControl.Styles>
           <Style Selector="TabItem" x:DataType="vm:SessionTabViewModel">
             <Setter Property="AutomationProperties.Name" Value="{Binding AccessibleName}" />

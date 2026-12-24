@@ -457,6 +457,51 @@ public sealed class BroadcastTargetTests
         window.Close();
     }
 
+    /// <summary>
+    /// The group's name and the broadcast bar go in the same layout pass, and the first tab kept the name's width
+    /// (see <see cref="TabStripPanel"/>). A tab's title changing as the bar goes did the same without any groups.
+    /// </summary>
+    [AvaloniaTheory]
+    [InlineData("ungroup")]
+    [InlineData("leave")]
+    [InlineData("rename tab")]
+    public void WhenTheBarGoes_AsATabChangesWidth_TheTabsArePlacedAgain(string how)
+    {
+        ThemeTestHost.FluentApp();
+        var rig = new Rig("a b c");
+        var window = new MainWindow { Width = 1200, Height = 500, OpenSessions = () => 0 };
+        // Not the window's own DataContext, as its menu bar needs the app's themes.
+        window.FindControl<Grid>("MainContentGrid")!.DataContext = rig.Vm;
+        window.Show();
+        window.GetVisualDescendants().OfType<BroadcastBar>().Single().DataContext = rig.Vm;
+        try
+        {
+            var prod = rig.Group("prod", how == "leave" ? "a" : "a b");
+            rig.TurnOn("b");
+            rig.Pick("prod");
+            Dispatcher.UIThread.RunJobs();
+            var before = Item("a").Bounds.Width;
+
+            if (how == "ungroup") rig.Vm.Groups.Ungroup(prod);
+            else if (how == "leave") rig.Vm.Groups.SetGroup(rig.Tab("a"), null);
+            else
+            {
+                rig.Tab("a").CustomTitle = "a much longer name";
+                rig.Vm.BroadcastEnabled = false;
+            }
+            Dispatcher.UIThread.RunJobs();
+
+            Item("a").Bounds.Width.Should().NotBe(before).And.Be(Item("a").DesiredSize.Width);
+            Item("b").Bounds.X.Should().Be(Item("a").Bounds.Right);
+        }
+        finally
+        {
+            window.Close();
+        }
+
+        TabItem Item(string name) => window.GetVisualDescendants().OfType<TabItem>().Single(i => i.DataContext == rig.Tab(name));
+    }
+
     [AvaloniaFact]
     public void WhenTheTargetGroupGoes_WhileTyping_TheRestOfTheTypingGoesNowhere()
     {
