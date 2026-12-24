@@ -1,0 +1,111 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  The MSI's screens (issue #715). ScopeDlg asks who PolyTerm is for, and the rest are WiX's own. They're only seen when
+  a person opens the MSI: /passive and /quiet skip InstallUISequence.
+-->
+<Wix xmlns="http://wixtoolset.org/schemas/v4/wxs">
+  <Fragment>
+    <!-- build-msi.ps1 draws these. Without them, the screens have WiX's artwork. -->
+    <WixVariable Id="WixUIBannerBmp" Value="$(var.ArtDir)\banner.bmp" />
+    <WixVariable Id="WixUIDialogBmp" Value="$(var.ArtDir)\dialog.bmp" />
+
+    <!-- Where each kind is installed already, if it is. PolyTerm 1.4 and older left no record, so look for the program too. -->
+    <Property Id="FOUNDFORUSER">
+      <RegistrySearch Id="FindForUser" Root="HKCU" Key="Software\PolyTerm" Name="InstallFolder" Type="raw" />
+    </Property>
+    <Property Id="FOUNDFORALL">
+      <RegistrySearch Id="FindForAll" Root="HKLM" Key="Software\PolyTerm" Name="InstallFolder" Type="raw" Bitness="always64" />
+      <DirectorySearch Id="FindForAllFolder" Path="[ProgramFiles64Folder]PolyTerm" Depth="0">
+        <FileSearch Id="FindForAllProgram" Name="PolyTerm.exe" />
+      </DirectorySearch>
+    </Property>
+
+    <Property Id="SCOPECHOICE" Value="user" />
+    <CustomAction Id="ChooseEveryone" Property="SCOPECHOICE" Value="all" />
+
+    <UI Id="PolyTermUI">
+      <TextStyle Id="WixUI_Font_Normal" FaceName="Tahoma" Size="8" />
+      <TextStyle Id="WixUI_Font_Bigger" FaceName="Tahoma" Size="12" />
+      <TextStyle Id="WixUI_Font_Title" FaceName="Tahoma" Size="9" Bold="yes" />
+      <Property Id="DefaultUIFont" Value="WixUI_Font_Normal" />
+
+      <DialogRef Id="CancelDlg" />
+      <DialogRef Id="ErrorDlg" />
+      <DialogRef Id="ExitDialog" />
+      <DialogRef Id="FatalError" />
+      <DialogRef Id="FilesInUse" />
+      <DialogRef Id="MsiRMFilesInUse" />
+      <DialogRef Id="ProgressDlg" />
+      <DialogRef Id="UserExit" />
+      <Publish Dialog="ExitDialog" Control="Finish" Event="EndDialog" Value="Return" Order="999" />
+
+      <!-- The same size and layout as WiX's. -->
+      <Dialog Id="ScopeDlg" Width="370" Height="270" Title="[ProductName] Setup">
+        <Control Id="BannerBitmap" Type="Bitmap" X="0" Y="0" Width="370" Height="44" TabSkip="no" Text="WixUI_Bmp_Banner" />
+        <Control Id="Title" Type="Text" X="15" Y="6" Width="280" Height="15" Transparent="yes" NoPrefix="yes" Text="{\WixUI_Font_Title}Install [ProductName] [ProductVersion]" />
+        <Control Id="Description" Type="Text" X="25" Y="23" Width="280" Height="15" Transparent="yes" NoPrefix="yes" Text="Who is it for?" />
+        <Control Id="BannerLine" Type="Line" X="0" Y="44" Width="373" Height="0" />
+
+        <Control Id="Scope" Type="RadioButtonGroup" X="20" Y="60" Width="330" Height="80" Property="SCOPECHOICE">
+          <RadioButtonGroup Property="SCOPECHOICE">
+            <RadioButton Value="user" X="0" Y="0" Width="330" Height="16" Text="&amp;Just me" />
+            <RadioButton Value="all" X="0" Y="50" Width="330" Height="16" Text="&amp;Everyone who uses this computer" />
+          </RadioButtonGroup>
+        </Control>
+        <Control Id="UserDescription" Type="Text" X="33" Y="77" Width="315" Height="28" NoPrefix="yes" Text="Doesn't need an administrator, now or for updates." />
+        <Control Id="AllDescription" Type="Text" X="33" Y="127" Width="315" Height="28" NoPrefix="yes" Text="Needs an administrator, now and for every update." />
+
+        <!-- Neither kind of install replaces the other. -->
+        <Control Id="SecondCopyOfAll" Type="Text" X="20" Y="175" Width="330" Height="40" Hidden="yes" NoPrefix="yes"
+                 ShowCondition="FOUNDFORALL AND SCOPECHOICE = &quot;user&quot;" HideCondition="NOT (FOUNDFORALL AND SCOPECHOICE = &quot;user&quot;)"
+                 Text="[ProductName] is already installed for everyone. That copy stays until you uninstall it in Windows Settings." />
+        <Control Id="SecondCopyOfUser" Type="Text" X="20" Y="175" Width="330" Height="40" Hidden="yes" NoPrefix="yes"
+                 ShowCondition="FOUNDFORUSER AND SCOPECHOICE = &quot;all&quot;" HideCondition="NOT (FOUNDFORUSER AND SCOPECHOICE = &quot;all&quot;)"
+                 Text="[ProductName] is already installed for just you. That copy stays until you uninstall it in Windows Settings." />
+
+        <Control Id="BottomLine" Type="Line" X="0" Y="234" Width="373" Height="0" />
+        <Control Id="Install" Type="PushButton" X="236" Y="243" Width="56" Height="17" Default="yes" Text="&amp;Install">
+          <!-- ALLUSERS has to be empty for one user. The package's own value, 2, makes Windows ask for an administrator,
+               or look for an older version of the wrong kind. -->
+          <Publish Property="MSIINSTALLPERUSER" Value="1" Condition="SCOPECHOICE = &quot;user&quot;" Order="1" />
+          <Publish Property="ALLUSERS" Value="{}" Condition="SCOPECHOICE = &quot;user&quot;" Order="2" />
+          <Publish Property="INSTALLFOLDER" Value="[LocalAppDataFolder]Programs\PolyTerm\" Condition="SCOPECHOICE = &quot;user&quot; AND NOT INSTALLFOLDER" Order="3" />
+          <Publish Property="MSIINSTALLPERUSER" Value="{}" Condition="SCOPECHOICE = &quot;all&quot;" Order="4" />
+          <Publish Property="ALLUSERS" Value="1" Condition="SCOPECHOICE = &quot;all&quot;" Order="5" />
+          <Publish Event="EndDialog" Value="Return" Order="6" />
+        </Control>
+        <Control Id="Cancel" Type="PushButton" X="304" Y="243" Width="56" Height="17" Cancel="yes" Text="Cancel">
+          <Publish Event="SpawnDialog" Value="CancelDlg" />
+        </Control>
+      </Dialog>
+
+      <!-- Opening the MSI of the version that's installed already. -->
+      <Dialog Id="InstalledDlg" Width="370" Height="270" Title="[ProductName] Setup">
+        <Control Id="BannerBitmap" Type="Bitmap" X="0" Y="0" Width="370" Height="44" TabSkip="no" Text="WixUI_Bmp_Banner" />
+        <Control Id="Title" Type="Text" X="15" Y="15" Width="280" Height="15" Transparent="yes" NoPrefix="yes" Text="{\WixUI_Font_Title}[ProductName] [ProductVersion] is already installed" />
+        <Control Id="BannerLine" Type="Line" X="0" Y="44" Width="373" Height="0" />
+        <Control Id="Text" Type="Text" X="20" Y="60" Width="330" Height="60" NoPrefix="yes" Text="Repair puts back any files and shortcuts that are missing.&#13;&#10;&#13;&#10;To change who it's for, uninstall it in Windows Settings first, then open this installer again." />
+        <Control Id="BottomLine" Type="Line" X="0" Y="234" Width="373" Height="0" />
+        <Control Id="Repair" Type="PushButton" X="236" Y="243" Width="56" Height="17" Text="&amp;Repair">
+          <Publish Property="WixUI_InstallMode" Value="Repair" Order="1" />
+          <Publish Event="ReinstallMode" Value="ecmus" Order="2" />
+          <Publish Event="Reinstall" Value="ALL" Order="3" />
+          <Publish Event="EndDialog" Value="Return" Order="4" />
+        </Control>
+        <Control Id="Close" Type="PushButton" X="304" Y="243" Width="56" Height="17" Default="yes" Cancel="yes" Text="Close">
+          <Publish Event="EndDialog" Value="Exit" />
+        </Control>
+      </Dialog>
+
+      <InstallUISequence>
+        <!-- First of all, because Windows then looks for an older version (FindRelatedProducts), and only of the kind that
+             has been chosen. -->
+        <AppSearch Sequence="10" />
+        <Custom Action="ChooseEveryone" Sequence="11" Condition="FOUNDFORALL AND NOT FOUNDFORUSER" />
+        <Show Dialog="ScopeDlg" Sequence="12" Condition="NOT Installed" />
+        <Show Dialog="InstalledDlg" Before="ProgressDlg" Condition="Installed AND NOT Preselected AND NOT RESUME" />
+      </InstallUISequence>
+    </UI>
+    <UIRef Id="WixUI_Common" />
+  </Fragment>
+</Wix>

@@ -75,7 +75,8 @@ Every package ships the server in an `mcp/` folder next to the app:
 
 | Platform | Package | `polyterm-mcp` path |
 |---|---|---|
-| Windows | MSI | `C:\Program Files\PolyTerm\mcp\polyterm-mcp.exe` |
+| Windows | MSI, "Just me" | `%LocalAppData%\Programs\PolyTerm\mcp\polyterm-mcp.exe` |
+| Windows | MSI, "Everyone" | `C:\Program Files\PolyTerm\mcp\polyterm-mcp.exe` |
 | Windows | Portable zip | `<unzip dir>\mcp\polyterm-mcp.exe` |
 | Linux | Tarball | `<extract dir>/mcp/polyterm-mcp` (or `~/.local/bin/polyterm-mcp` / `/usr/local/bin/polyterm-mcp` after `install.sh`) |
 | macOS | `.dmg` | `/Applications/PolyTerm.app/Contents/MacOS/mcp/polyterm-mcp` |
@@ -84,8 +85,8 @@ Every package ships the server in an `mcp/` folder next to the app:
 For Claude Code, register that path:
 
 ```bash
-# Windows
-claude mcp add polyterm -- "C:\Program Files\PolyTerm\mcp\polyterm-mcp.exe"
+# Windows, in PowerShell ("Just me"; for "Everyone", use the path above)
+claude mcp add polyterm -- "$env:LOCALAPPDATA\Programs\PolyTerm\mcp\polyterm-mcp.exe"
 # Linux (after running install.sh; or <extract dir>/mcp/polyterm-mcp if run portably)
 claude mcp add polyterm -- ~/.local/bin/polyterm-mcp
 # macOS
@@ -93,12 +94,12 @@ claude mcp add polyterm -- /Applications/PolyTerm.app/Contents/MacOS/mcp/polyter
 ```
 
 For Claude Desktop, add the same path to `claude_desktop_config.json` (Settings → Developer → Edit
-Config), then restart Claude Desktop:
+Config), then restart Claude Desktop. Write the path out in full, without `%LocalAppData%`:
 
 ```json
 {
   "mcpServers": {
-    "polyterm": { "command": "C:\\Program Files\\PolyTerm\\mcp\\polyterm-mcp.exe" }
+    "polyterm": { "command": "C:\\Users\\<you>\\AppData\\Local\\Programs\\PolyTerm\\mcp\\polyterm-mcp.exe" }
   }
 }
 ```
@@ -139,6 +140,32 @@ RDP uses a small native FreeRDP shim (`native/PolyTerm-rdp-shim`), built with CM
 it links the system FreeRDP 3 (`apt install freerdp3-dev`). On Windows and macOS FreeRDP comes from
 vcpkg; on macOS, `packaging/macos/build-native-shims.sh` builds it together with the PTY shim that
 local-shell resize needs, both as universal binaries.
+
+### Installing on Windows
+
+The MSI asks who PolyTerm is for:
+
+| | Just me | Everyone |
+|---|---|---|
+| **Folder** | `%LocalAppData%\Programs\PolyTerm` | `C:\Program Files\PolyTerm` |
+| **Administrator** | Not needed, now or for updates | Needed, now and for every update |
+| **Choose it for** | Your own computer | A shared or managed computer |
+
+- **Some managed computers block programs in a user's own folders,** as AppLocker's default rules do. "Just me" doesn't
+  work there.
+- **Any program you run can change a "Just me" install,** as with the portable zip. Changing one for everyone takes an
+  administrator.
+- **To move from one kind to the other,** install the new one, then uninstall the old one in Windows Settings. If AI
+  tools use PolyTerm's MCP server, give them [its new path](#features). Your connections and settings stay.
+
+To install it without any questions, for example with a deployment tool:
+
+```powershell
+# For everyone, as an administrator
+msiexec /i PolyTerm-<version>-win-x64.msi /quiet
+# For just the current user, as that user
+msiexec /i PolyTerm-<version>-win-x64.msi /quiet MSIINSTALLPERUSER=1
+```
 
 ### Installing on Linux
 
@@ -190,7 +217,8 @@ one. **Skip This Version** stops it mentioning that one again.
 
 - **On Windows, Update installs it:** PolyTerm downloads the new version, checks that it's signed by this project,
   closes, installs it and starts again. It asks first if sessions are open.
-  - **MSI:** Windows asks for permission, and needs an administrator's password if you aren't one. It says
+  - **MSI, "Just me":** Windows doesn't ask for anything.
+  - **MSI, "Everyone":** Windows asks for permission, and needs an administrator's password if you aren't one. It says
     "Unknown publisher", because the MSI isn't code signed yet.
   - **Portable zip:** the whole folder is replaced, so PolyTerm has to be the only thing in it. If it isn't, or you
     can't change the folder, you get **Open Download Page** instead.
