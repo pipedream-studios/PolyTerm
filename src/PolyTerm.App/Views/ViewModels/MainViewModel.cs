@@ -218,6 +218,9 @@ public sealed partial class MainViewModel : ViewModelBase
     /// <summary>The tab groups (issue #723). Every tab is added, and put in or out of a group, through here.</summary>
     public TabGroups Groups { get; }
 
+    /// <summary>Keeps <see cref="Groups"/> in settings and in the saved connections (issue #724).</summary>
+    internal SavedTabGroups SavedGroups { get; }
+
     /// <summary>The status bar's vault item (issue #487); null where nothing provides one, such as most tests.</summary>
     public Vault.VaultStatusMonitor? Vault { get; }
 
@@ -225,7 +228,7 @@ public sealed partial class MainViewModel : ViewModelBase
     public Vault.KeyringStatusMonitor? Keyring { get; }
 
     public MainViewModel(ISessionManager sessions, ConnectionTreeViewModel tree, McpBridge.McpConnectionReporter? mcp = null,
-        Vault.VaultStatusMonitor? vault = null, Vault.KeyringStatusMonitor? keyring = null)
+        Vault.VaultStatusMonitor? vault = null, Vault.KeyringStatusMonitor? keyring = null, TabGroupStore? groupStore = null)
     {
         Vault = vault;
         Keyring = keyring;
@@ -240,6 +243,7 @@ public sealed partial class MainViewModel : ViewModelBase
         _sessions      = sessions;
         ConnectionTree = tree;
         Groups         = new TabGroups(Tabs, () => ActiveTab);
+        SavedGroups    = new SavedTabGroups(Groups, tree, groupStore);
 
         _sessions.SessionOpened += OnSessionOpened;
         _sessions.SessionClosed += OnSessionClosed;
@@ -482,7 +486,7 @@ public sealed partial class MainViewModel : ViewModelBase
         Avalonia.Threading.Dispatcher.UIThread.Post(() =>
         {
             if (!_keepConnectionError) ConnectionError = null;
-            Groups.Add(tab);
+            Groups.Add(tab, Groups.ForConnection(e.Session.Profile.Settings.GetTabGroup()));
             ActiveTab = tab;
         });
     }

@@ -74,6 +74,15 @@ public sealed partial class RdpDriveShareItem : ObservableObject
     private void Remove() => _remove(this);
 }
 
+/// <summary>An entry in the connection dialog's Tab Group list. <paramref name="Name"/> is the group's, or null for the fixed entries.</summary>
+public sealed record TabGroupChoice(string Label, string? Name)
+{
+    public static TabGroupChoice None { get; } = new("None", null);
+    public static TabGroupChoice New { get; } = new("New Group…", null);
+    public static TabGroupChoice Named(string name) => new(name, name);
+    public override string ToString() => Label;
+}
+
 /// <summary>Backs the New/Edit Connection dialog: edits a <see cref="ConnectionProfile"/>'s fields and persists it via <see cref="IProfileStore"/>. Field visibility and <see cref="SaveAsync"/>'s settings branch on <see cref="SelectedProtocol"/>.</summary>
 public sealed partial class NewConnectionViewModel : ViewModelBase
 {
@@ -314,6 +323,20 @@ public sealed partial class NewConnectionViewModel : ViewModelBase
     [ObservableProperty] private string _selectedTabColor = "None";
     public IReadOnlyList<string> TabColorOptions { get; } = ["None", .. TabColors.All];
 
+    /// <summary>The tab group this connection's tabs open in (issue #724): none, a known group, or a new one.</summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(IsNewTabGroup))]
+    private TabGroupChoice _selectedTabGroup = TabGroupChoice.None;
+
+    public IReadOnlyList<TabGroupChoice> TabGroupOptions { get; }
+
+    public bool IsNewTabGroup => SelectedTabGroup == TabGroupChoice.New;
+
+    /// <summary>The new group's name. Left empty, the connection gets no group.</summary>
+    [ObservableProperty] private string _newTabGroupName = "";
+
+    private readonly TabGroups? _tabGroups;
+
     [ObservableProperty] private IReadOnlyList<FolderItem> _folders = [];
     [ObservableProperty] private FolderItem? _selectedFolder;
 
@@ -539,12 +562,15 @@ public sealed partial class NewConnectionViewModel : ViewModelBase
     /// <param name="initialProtocolId">Pre-selects this protocol for a brand-new connection (e.g. from File &gt; New Connection &gt; RDP); ignored when <paramref name="existing"/> is set, and falls back to the default "ssh" selection if the id doesn't match any registered protocol.</param>
     /// <param name="credentialProviders">Providers available to the "Browse Vault…" picker (issue #73) — the OS keychain, plus KeePass/Bitwarden if enabled. Defaults to none.</param>
     /// <param name="bundledX11Server">PolyTerm's own vendored fallback X server (issue #76, Windows only). Defaults to the no-op used everywhere else if not supplied.</param>
+    /// <param name="tabGroups">The tab groups to offer. A new one named here is added to them on saving.</param>
     public NewConnectionViewModel(IProfileStore store, ConnectionTreeViewModel tree, IProtocolRegistry registry,
                                    ConnectionProfile? existing = null, ICredentialWriter? credWriter = null,
                                    string? initialProtocolId = null,
                                    IReadOnlyList<ICredentialProvider>? credentialProviders = null,
-                                   IBundledX11ServerProvider? bundledX11Server = null)
+                                   IBundledX11ServerProvider? bundledX11Server = null,
+                                   TabGroups? tabGroups = null)
     {
+        _tabGroups  = tabGroups;
         _store      = store;
         _tree       = tree;
         _existing   = existing;
@@ -560,6 +586,16 @@ public sealed partial class NewConnectionViewModel : ViewModelBase
             .OrderBy(d => d.DisplayName, StringComparer.OrdinalIgnoreCase)
             .Select(d => new ProtocolItem(d.Id, d.DisplayName, d.DefaultPort, d.IsAvailable(out var reason), reason))
             .ToList();
+
+        var groupNames = tabGroups?.All.Select(g => g.Name).ToList() ?? [];
+        if (existing?.Settings.GetTabGroup() is { } groupName)
+        {
+            groupName = tabGroups?.FindByAnyName(groupName)?.Name ?? groupName;
+            if (!groupNames.Contains(groupName)) groupNames.Add(groupName);
+            _selectedTabGroup = TabGroupChoice.Named(groupName);
+        }
+        TabGroupOptions = [TabGroupChoice.None,
+            .. groupNames.Order(StringComparer.CurrentCultureIgnoreCase).Select(TabGroupChoice.Named), TabGroupChoice.New];
 
         if (existing is not null)
         {
@@ -1062,6 +1098,10 @@ public sealed partial class NewConnectionViewModel : ViewModelBase
                 _missingColorScheme is not null && SelectedColorScheme == MissingColorSchemeLabel ? _missingColorScheme : SelectedColorScheme);
         if (SelectedTabColor != "None")
             settings["tabColor"] = JsonSerializer.SerializeToElement(SelectedTabColor);
+        settings.SetTabGroup(!IsNewTabGroup ? SelectedTabGroup.Name
+            : string.IsNullOrWhiteSpace(NewTabGroupName) ? null
+            // Named like a group there is already, it is that group.
+            : _tabGroups?.Find(NewTabGroupName)?.Name ?? NewTabGroupName);
 
         var inherit = InheritanceMask.None;
         if (IsHostInherited)       inherit |= InheritanceMask.Host;
@@ -1138,6 +1178,7 @@ public sealed partial class NewConnectionViewModel : ViewModelBase
         // and never actually left the UI thread, so the gap was latent until then.
         await Avalonia.Threading.Dispatcher.UIThread.InvokeAsync(async () =>
         {
+            if (settings.GetTabGroup() is { } group) _tabGroups?.GetOrCreate(group);
             await _tree.LoadCommand.ExecuteAsync(null);
             Saved = true;
             RequestClose?.Invoke(this, EventArgs.Empty);

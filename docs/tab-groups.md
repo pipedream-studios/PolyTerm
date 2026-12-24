@@ -20,22 +20,36 @@ Right-click the **group's name**:
 - **Rename Group…**, which double-clicking the name also does. Giving it another group's name joins the two.
 - **Group Colour:** one of the tab colours. A new group starts with one that no other group uses, while
   there is one.
-- **Ungroup:** the tabs stay open, and the group goes.
+- **Ungroup:** the tabs stay open, and the group goes, unless a saved connection uses it.
 - **Close All Tabs:** closes them one by one, each by its connection's **On Close** setting. Cancelling
   one of the questions leaves the rest open.
+
+## A connection's default group
+
+In New or Edit Connection, **Organization** has **Tab Group**: none, a group you have, or **New Group…**. The
+connection's tabs then open in that group, next to any that are there, however the connection is opened.
+
+- Moving an open tab to another group doesn't change the saved connection.
+- Renaming a group, or joining it to another, changes every saved connection that uses it. If one can't be
+  saved, the error banner names it.
+- A duplicated connection has the same group. Folders don't pass one on to what's in them.
 
 ## What happens to a tab's group
 
 | When | The group |
 | --- | --- |
-| A new tab opens | None, at the end of the strip |
+| A new tab opens | Its connection's default group, or none, at the end of the strip |
 | An ended tab is reconnected | Kept |
 | A session is detached, then reattached | Kept. If it was ungrouped meanwhile, it is made again |
 | Its last tab closes | Leaves the strip, but stays in **Add to Group** with its colour |
-| PolyTerm quits | Forgotten |
+| PolyTerm starts again | Groups that saved connections use are still there, with their colours. The rest are dropped |
 
 ## In the code
 
 `TabGroups` (`Views/ViewModels/TabGroups.cs`, `MainViewModel.Groups`) owns the groups and decides where
 grouped tabs go. Add tabs with its `Add`, not `Tabs.Add`, and don't move the active tab with `Tabs.Move`:
 the `TabControl` drops its selection. `MembersChanged` and `Closed` tell of changes once they are complete.
+
+A connection stores its group's name (`tabGroup` in its settings). The names and colours are one list in
+`settings.json`, `tabGroups`: `[{"name": "prod", "color": "Red"}]`. A name that isn't in the list still works, and
+gets a colour when it is first opened. `SavedTabGroups` keeps both in step with `TabGroups`.

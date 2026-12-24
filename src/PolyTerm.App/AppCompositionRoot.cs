@@ -119,6 +119,7 @@ internal static class AppCompositionRoot
             sp.GetRequiredService<ILogger<Updater>>()));
 
         // ViewModels
+        services.AddSingleton(new TabGroupStore(App.Settings, App.Settings.Save));
         services.AddTransient<MainViewModel>();
         services.AddTransient<ConnectionTreeViewModel>();
 

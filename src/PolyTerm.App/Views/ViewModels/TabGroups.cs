@@ -8,7 +8,7 @@ namespace PolyTerm.App.ViewModels;
 /// </summary>
 /// <remarks>
 /// A group stays in <see cref="All"/> once its last tab has gone, so it can be used again with the same colour, until
-/// it is ungrouped or PolyTerm quits.
+/// it is ungrouped. <see cref="SavedTabGroups"/> keeps the list between runs.
 /// </remarks>
 public sealed class TabGroups
 {
@@ -18,6 +18,9 @@ public sealed class TabGroups
     private readonly ObservableCollection<SessionTabViewModel> _tabs;
     private readonly Func<SessionTabViewModel?> _activeTab;
     private readonly ObservableCollection<TabGroup> _all = [];
+
+    /// <summary>Names groups have had in this run. A connection that was opening during a rename still has the old one.</summary>
+    private readonly Dictionary<string, TabGroup> _formerNames = new(StringComparer.OrdinalIgnoreCase);
 
     /// <summary>Which tabs each group had when <see cref="Update"/> last looked, to tell what has changed.</summary>
     private Dictionary<TabGroup, List<SessionTabViewModel>> _members = [];
@@ -45,6 +48,12 @@ public sealed class TabGroups
     /// <summary>A group's last open tab has gone, so it is no longer in the strip. Raised after <see cref="MembersChanged"/>.</summary>
     public event EventHandler<TabGroup>? Closed;
 
+    /// <summary>A group was renamed, or joined to another: its name before, and the name it goes by now.</summary>
+    internal event Action<string, string>? Renamed;
+
+    /// <summary>Whether a saved connection uses a group, which <see cref="Ungroup"/> then keeps. Null means none does.</summary>
+    internal Func<TabGroup, bool>? IsSaved { get; set; }
+
     /// <summary>The group's open tabs, in strip order.</summary>
     public IReadOnlyList<SessionTabViewModel> TabsIn(TabGroup group) => [.. _tabs.Where(t => t.Group == group)];
 
@@ -61,9 +70,17 @@ public sealed class TabGroups
 
         var group = new TabGroup(name.Trim(), TabColors.Normalize(color)
             ?? s_newGroupColors.MinBy(c => _all.Count(g => g.Color == c))!);
+        _formerNames.Remove(group.Name);
         _all.Add(group);
         return group;
     }
+
+    /// <summary>
+    /// The group a saved connection or a detached session names, which may have been renamed since. Null if there is
+    /// none by that name, now or earlier in this run.
+    /// </summary>
+    internal TabGroup? FindByAnyName(string name) =>
+        Find(name) ?? (_formerNames.TryGetValue(name.Trim(), out var renamed) && _all.Contains(renamed) ? renamed : null);
 
     /// <summary>
     /// Renames <paramref name="group"/>. If another group has that name already the two become one: the tabs join the
@@ -72,9 +89,14 @@ public sealed class TabGroups
     public void Rename(TabGroup group, string name)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(name);
+        var before = group.Name;
         if (Find(name) is not { } other || other == group)
         {
+            if (before == name.Trim()) return;
+            _formerNames.Remove(name.Trim());
             group.Name = name.Trim();
+            if (!before.Equals(group.Name, StringComparison.OrdinalIgnoreCase)) _formerNames[before] = group;
+            Renamed?.Invoke(before, group.Name);
             return;
         }
 
@@ -85,16 +107,28 @@ public sealed class TabGroups
         });
         // A detached session may still hold the old group. With this name it finds the other one when it comes back.
         group.Name = other.Name;
+        foreach (var former in _formerNames.Where(f => f.Value == group).Select(f => f.Key).ToList()) _formerNames[former] = other;
+        _formerNames[before] = other;
+        Renamed?.Invoke(before, other.Name);
     }
 
-    /// <summary>Takes every tab out of <paramref name="group"/>, leaving them where they are, and forgets the group.</summary>
+    /// <summary>
+    /// Takes every tab out of <paramref name="group"/>, leaving them where they are, and forgets the group unless a
+    /// saved connection uses it.
+    /// </summary>
     public void Ungroup(TabGroup group)
     {
-        _all.Remove(group);
+        if (IsSaved?.Invoke(group) != true) _all.Remove(group);
         Change(() =>
         {
             foreach (var tab in TabsIn(group)) tab.Group = null;
         });
+    }
+
+    /// <summary>Forgets a group, unless a tab is in it.</summary>
+    internal void Forget(TabGroup group)
+    {
+        if (!_tabs.Any(t => t.Group == group)) _all.Remove(group);
     }
 
     /// <summary>
@@ -129,7 +163,10 @@ public sealed class TabGroups
     });
 
     /// <summary>The group a detached session was in, made again if it has been ungrouped since.</summary>
-    internal TabGroup Restore(TabGroup group) => GetOrCreate(group.Name, group.Color);
+    internal TabGroup Restore(TabGroup group) => FindByAnyName(group.Name) ?? GetOrCreate(group.Name, group.Color);
+
+    /// <summary>The group for a connection whose settings name <paramref name="name"/>, made if there isn't one; null for no name.</summary>
+    internal TabGroup? ForConnection(string? name) => name is null ? null : FindByAnyName(name) ?? GetOrCreate(name);
 
     private void Place(SessionTabViewModel tab, TabGroup? group)
     {

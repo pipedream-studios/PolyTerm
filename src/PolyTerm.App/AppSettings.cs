@@ -92,6 +92,14 @@ internal sealed class AppSettings : IJsonOnDeserialized, IJsonOnSerializing
     [JsonPropertyName("askBeforeQuitting")]
     public bool AskBeforeQuitting { get; set; } = true;
 
+    /// <summary>
+    /// The known tab groups, each with its name and colour (issue #724). Raw JSON, so that one this build can't read
+    /// is written back as it was. Read and change it through <see cref="ViewModels.TabGroupStore"/>.
+    /// </summary>
+    [JsonPropertyName("tabGroups")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public JsonElement? TabGroups { get; set; }
+
     [JsonPropertyName("mcpApprovalPolicy")]
     public string McpApprovalPolicy { get; set; } = "Prompt";
 
