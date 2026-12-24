@@ -11,6 +11,10 @@
 
   UpgradeCode is fixed forever, generated once for this product - do not regenerate it for future
   versions, or Windows Installer will treat upgrades as a different, unrelated product.
+
+  One MSI installs for everyone or just for the current user (issue #705). ScopeDlg.wxs asks which. With no screens,
+  it's for everyone unless MSIINSTALLPERUSER=1 is given. PolyTerm 1.5's updater gives no such option, so that default
+  can't change.
 -->
 <Wix xmlns="http://wixtoolset.org/schemas/v4/wxs">
   <Package Name="PolyTerm"
@@ -19,6 +23,7 @@
            UpgradeCode="013F7F37-CB99-486F-BC4A-6E9BDA564250"
            Language="1033"
            InstallerVersion="500"
+           Scope="perMachineOrUser"
            Compressed="yes">
 
     <SummaryInformation Description="PolyTerm - cross-protocol remote connection manager" Manufacturer="PolyTerm" />
@@ -31,14 +36,23 @@
          Programs ("Apps & Features") entry, which doesn't inherit from the target exe on its own. -->
     <Icon Id="ProductIcon" SourceFile="$(var.IconPath)" />
     <Property Id="ARPPRODUCTICON" Value="ProductIcon" />
+    <!-- There's nothing to choose but who it's for, and that takes a new install. -->
+    <Property Id="ARPNOMODIFY" Value="1" />
+
+    <UIRef Id="PolyTermUI" />
 
     <Feature Id="MainFeature" Title="PolyTerm" Level="1">
       <ComponentGroupRef Id="AppFiles" />
       <ComponentRef Id="InstallFolderRecord" />
       <ComponentRef Id="StartMenuShortcut" />
       <ComponentRef Id="DesktopShortcut" />
+      <ComponentRef Id="UserInstallFolderRecord" />
+      <ComponentRef Id="UserStartMenuShortcut" />
+      <ComponentRef Id="UserDesktopShortcut" />
     </Feature>
 
+    <!-- For just one user, Windows Installer turns each of these into the user's own. This one becomes
+         %LocalAppData%\Programs. -->
     <StandardDirectory Id="ProgramFiles64Folder">
       <Directory Id="INSTALLFOLDER" Name="PolyTerm" />
     </StandardDirectory>
@@ -53,12 +67,16 @@
       <Files Include="$(var.PublishDir)\**\*" />
     </ComponentGroup>
 
+    <!-- The record and the shortcuts are separate components for each kind of install, because both kinds can be on one
+         computer. If they shared them, removing one kind would leave its shortcuts and record behind (issue #705). The
+         ones for everyone have the GUIDs they've always had, so never change those. -->
+
     <!-- PolyTerm reads this to tell an MSI install from a portable copy, which it updates differently (issue #691). -->
-    <Component Id="InstallFolderRecord" Directory="INSTALLFOLDER" Guid="0EDF52F1-E966-4686-AB59-A1706AC2B306">
+    <Component Id="InstallFolderRecord" Directory="INSTALLFOLDER" Guid="0EDF52F1-E966-4686-AB59-A1706AC2B306" Condition="NOT MSIINSTALLPERUSER">
       <RegistryValue Root="HKLM" Key="Software\PolyTerm" Name="InstallFolder" Type="string" Value="[INSTALLFOLDER]" KeyPath="yes" />
     </Component>
 
-    <Component Id="StartMenuShortcut" Directory="ProgramMenuPolyTerm" Guid="6C3E3B5B-4C9C-4E9B-9F2D-4C7C1D9F2A11">
+    <Component Id="StartMenuShortcut" Directory="ProgramMenuPolyTerm" Guid="6C3E3B5B-4C9C-4E9B-9F2D-4C7C1D9F2A11" Condition="NOT MSIINSTALLPERUSER">
       <Shortcut Id="StartMenuShortcutFile"
                 Name="PolyTerm"
                 Description="Cross-protocol remote connection manager"
@@ -68,13 +86,37 @@
       <RegistryValue Root="HKCU" Key="Software\PolyTerm" Name="StartMenuShortcutInstalled" Type="integer" Value="1" KeyPath="yes" />
     </Component>
 
-    <Component Id="DesktopShortcut" Directory="DesktopFolder" Guid="9A6E2C7B-8C36-4B3F-9C7E-2A6A2E4B9D22">
+    <Component Id="DesktopShortcut" Directory="DesktopFolder" Guid="9A6E2C7B-8C36-4B3F-9C7E-2A6A2E4B9D22" Condition="NOT MSIINSTALLPERUSER">
       <Shortcut Id="DesktopShortcutFile"
                 Name="PolyTerm"
                 Description="Cross-protocol remote connection manager"
                 Target="[INSTALLFOLDER]PolyTerm.exe"
                 WorkingDirectory="INSTALLFOLDER" />
       <RegistryValue Root="HKCU" Key="Software\PolyTerm" Name="DesktopShortcutInstalled" Type="integer" Value="1" KeyPath="yes" />
+    </Component>
+
+    <!-- The same three for just one user. -->
+    <Component Id="UserInstallFolderRecord" Directory="INSTALLFOLDER" Guid="66701462-F7CE-41B2-A0FE-83F235CBBD3C" Condition="MSIINSTALLPERUSER">
+      <RegistryValue Root="HKCU" Key="Software\PolyTerm" Name="InstallFolder" Type="string" Value="[INSTALLFOLDER]" KeyPath="yes" />
+    </Component>
+
+    <Component Id="UserStartMenuShortcut" Directory="ProgramMenuPolyTerm" Guid="DF69311A-3300-4CFA-9D83-6E1FF78516B5" Condition="MSIINSTALLPERUSER">
+      <Shortcut Id="UserStartMenuShortcutFile"
+                Name="PolyTerm"
+                Description="Cross-protocol remote connection manager"
+                Target="[INSTALLFOLDER]PolyTerm.exe"
+                WorkingDirectory="INSTALLFOLDER" />
+      <RemoveFolder Id="RemoveUserProgramMenuPolyTerm" On="uninstall" />
+      <RegistryValue Root="HKCU" Key="Software\PolyTerm" Name="UserStartMenuShortcutInstalled" Type="integer" Value="1" KeyPath="yes" />
+    </Component>
+
+    <Component Id="UserDesktopShortcut" Directory="DesktopFolder" Guid="234B6E96-1849-445E-A057-D8B384761D91" Condition="MSIINSTALLPERUSER">
+      <Shortcut Id="UserDesktopShortcutFile"
+                Name="PolyTerm"
+                Description="Cross-protocol remote connection manager"
+                Target="[INSTALLFOLDER]PolyTerm.exe"
+                WorkingDirectory="INSTALLFOLDER" />
+      <RegistryValue Root="HKCU" Key="Software\PolyTerm" Name="UserDesktopShortcutInstalled" Type="integer" Value="1" KeyPath="yes" />
     </Component>
 
   </Package>

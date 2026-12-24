@@ -37,24 +37,32 @@ public sealed class WindowsUpdateInstallerTests : IDisposable
         Write(folder, "MANIFEST.txt", "PolyTerm.exe\r\nmcp/polyterm-mcp.exe\r\n");
     }
 
-    private WindowsUpdateInstaller Portable() => new(_folder + Path.DirectorySeparatorChar, null);
+    private WindowsUpdateInstaller Portable() => new(_folder + Path.DirectorySeparatorChar, null, null);
 
-    [Fact]
-    public void AnMsiInstall_IsKnownByItsFolder()
+    [Theory]
+    [InlineData(false, "", "")]
+    [InlineData(true, " MSIINSTALLPERUSER=1", "1")]
+    public void AnMsiInstall_IsKnownByItsFolder(bool forUser, string option, string closeFirst)
     {
         // The registry has it with a separator at the end, like AppContext.BaseDirectory.
-        var installer = new WindowsUpdateInstaller(_folder, _folder.ToUpperInvariant() + Path.DirectorySeparatorChar);
+        var here = _folder.ToUpperInvariant() + Path.DirectorySeparatorChar;
+        // The other kind is on the computer too.
+        var elsewhere = Path.Combine(_root, "elsewhere");
+        var installer = new WindowsUpdateInstaller(_folder, forUser ? elsewhere : here, forUser ? here : elsewhere);
 
         installer.FileExtension.Should().Be(".msi");
         installer.Obstacle.Should().BeNull();
-        installer.MsiValues(Path.Combine(_root, "PolyTerm.msi"))["MSIARGUMENTS"].Should().Be(
-            $"/i \"{Path.Combine(_root, "PolyTerm.msi")}\" /passive MSIRMSHUTDOWN=1 REBOOT=ReallySuppress INSTALLFOLDER=\"{_folder}\"");
+        var values = installer.MsiValues(Path.Combine(_root, "PolyTerm.msi"));
+        values["MSIARGUMENTS"].Should().Be(
+            $"/i \"{Path.Combine(_root, "PolyTerm.msi")}\" /passive MSIRMSHUTDOWN=1 REBOOT=ReallySuppress INSTALLFOLDER=\"{_folder}\"{option}");
+        values["CLOSEFIRST"].Should().Be(closeFirst);
     }
 
     [Fact]
     public void APortableCopy_BesideAnMsiInstall_IsStillPortable()
     {
-        var installer = new WindowsUpdateInstaller(_folder, Path.Combine(_root, "Program Files", "PolyTerm"));
+        var installer = new WindowsUpdateInstaller(
+            _folder, Path.Combine(_root, "Program Files", "PolyTerm"), Path.Combine(_root, "Programs", "PolyTerm"));
 
         installer.FileExtension.Should().Be(".zip");
         installer.Obstacle.Should().BeNull();
@@ -84,7 +92,7 @@ public sealed class WindowsUpdateInstallerTests : IDisposable
         var link = Path.Combine(_root, "current");
         Directory.CreateSymbolicLink(link, _folder);
 
-        new WindowsUpdateInstaller(link, null).Obstacle.Should().Contain("ordinary folder of its own");
+        new WindowsUpdateInstaller(link, null, null).Obstacle.Should().Contain("ordinary folder of its own");
     }
 
     [Fact]
@@ -165,7 +173,11 @@ public sealed class WindowsUpdateInstallerTests : IDisposable
         old.StandardInput.Close();
 
         var waited = Stopwatch.StartNew();
-        while (!File.Exists(Started) && waited.Elapsed < TimeSpan.FromSeconds(20)) await Task.Delay(50, Cancel);
+        // It has taken more than 20 seconds on a CI runner.
+        while (!File.Exists(Started) && waited.Elapsed < TimeSpan.FromSeconds(60)) await Task.Delay(50, Cancel);
+        // What's left shows how far the script got: it deletes the download just before it starts PolyTerm.
+        File.Exists(Started).Should().BeTrue("PolyTerm is started again. There's now: {0}",
+            string.Join(", ", Directory.EnumerateFileSystemEntries(_root).Select(Path.GetFileName)));
         Directory.Exists(Download).Should().BeFalse("the download is deleted");
         return File.ReadAllText(Started, Encoding.ASCII).Trim();
     }

@@ -13,8 +13,9 @@ namespace PolyTerm.App.Updates;
 /// PolyTerm again. It runs as the user, so PolyTerm isn't started as an administrator after an MSI has been one.
 /// </summary>
 /// <param name="folder">The folder PolyTerm is running from.</param>
-/// <param name="msiFolder">Where the MSI installed PolyTerm, or null if it didn't. See <see cref="ReadMsiFolder"/>.</param>
-internal sealed class WindowsUpdateInstaller(string folder, string? msiFolder) : IUpdateInstaller
+/// <param name="everyoneFolder">Where the MSI installed PolyTerm for everyone, or null. See <see cref="ReadMsiFolder"/>.</param>
+/// <param name="userFolder">Where it installed one for just this user, or null. There can be both (issue #705).</param>
+internal sealed class WindowsUpdateInstaller(string folder, string? everyoneFolder, string? userFolder) : IUpdateInstaller
 {
     /// <summary>The list of files that the zip comes with. Its paths have forward slashes.</summary>
     internal const string ManifestName = "MANIFEST.txt";
@@ -24,24 +25,29 @@ internal sealed class WindowsUpdateInstaller(string folder, string? msiFolder) :
     private static readonly TimeSpan s_startLimit = TimeSpan.FromSeconds(60);
 
     private readonly string _folder = Path.TrimEndingDirectorySeparator(Path.GetFullPath(folder));
-    private readonly bool _isMsi = msiFolder is not null && string.Equals(
-        Path.TrimEndingDirectorySeparator(Path.GetFullPath(msiFolder)),
-        Path.TrimEndingDirectorySeparator(Path.GetFullPath(folder)), StringComparison.OrdinalIgnoreCase);
+    private readonly bool _isForEveryone = IsSameFolder(folder, everyoneFolder);
+    private readonly bool _isForUser = IsSameFolder(folder, userFolder);
 
-    public string FileExtension => _isMsi ? ".msi" : ".zip";
+    private bool IsMsi => _isForEveryone || _isForUser;
 
-    public string? Obstacle => _isMsi ? null : PortableObstacle();
+    public string FileExtension => IsMsi ? ".msi" : ".zip";
+
+    public string? Obstacle => IsMsi ? null : PortableObstacle();
 
     public string? Notice => RunningPrograms.Paths("polyterm-mcp").Any(path => path is not null && IsInFolder(path))
         ? "AI tools using PolyTerm's MCP server will be disconnected, and may need restarting afterwards."
         : null;
 
-    /// <summary>The folder the MSI put in the registry (<c>PolyTerm.wxs</c>), or null when there's no MSI install.</summary>
+    /// <summary>
+    /// The folder the MSI put in the registry (<c>PolyTerm.wxs</c>), or null when it isn't installed. An install for
+    /// everyone is in <see cref="RegistryHive.LocalMachine"/>, and one for just this user in
+    /// <see cref="RegistryHive.CurrentUser"/>.
+    /// </summary>
     [SupportedOSPlatform("windows")]
-    public static string? ReadMsiFolder()
+    public static string? ReadMsiFolder(RegistryHive hive)
     {
-        using var machine = RegistryKey.OpenBaseKey(RegistryHive.LocalMachine, RegistryView.Registry64);
-        using var key = machine.OpenSubKey(@"Software\PolyTerm");
+        using var root = RegistryKey.OpenBaseKey(hive, RegistryView.Registry64);
+        using var key = root.OpenSubKey(@"Software\PolyTerm");
         return key?.GetValue("InstallFolder") is string { Length: > 0 } value ? value : null;
     }
 
@@ -83,7 +89,7 @@ internal sealed class WindowsUpdateInstaller(string folder, string? msiFolder) :
             throw new UpdateException(
                 "PolyTerm is also open in another window, or for another user of this computer. Close it there first.", canTryAgain: true);
 
-        if (_isMsi)
+        if (IsMsi)
         {
             await StartHelperAsync(MsiValues(update.FilePath), Environment.ProcessId, cancel);
             return;
@@ -114,7 +120,10 @@ internal sealed class WindowsUpdateInstaller(string folder, string? msiFolder) :
         ["MSIEXEC"] = Path.Combine(Environment.SystemDirectory, "msiexec.exe"),
         // With /qb in place of /passive, a polyterm-mcp that's running makes Windows ask, and its first choice fails
         // (issue #688). The folder is for an MSI that was installed somewhere other than Program Files.
-        ["MSIARGUMENTS"] = $"/i \"{msi}\" /passive MSIRMSHUTDOWN=1 REBOOT=ReallySuppress INSTALLFOLDER=\"{_folder}\"",
+        ["MSIARGUMENTS"] = $"/i \"{msi}\" /passive MSIRMSHUTDOWN=1 REBOOT=ReallySuppress INSTALLFOLDER=\"{_folder}\""
+            // Without this, the MSI would install a second copy, for everyone.
+            + (_isForUser ? " MSIINSTALLPERUSER=1" : ""),
+        ["CLOSEFIRST"] = _isForUser ? "1" : "",
     };
 
     internal Dictionary<string, string> ZipValues(string zip, string unpacked) => new()
@@ -173,6 +182,9 @@ internal sealed class WindowsUpdateInstaller(string folder, string? msiFolder) :
     private static string NewName() => $".polyterm-update-{Path.GetRandomFileName()}";
 
     private bool IsInFolder(string path) => path.StartsWith(_folder + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase);
+
+    private static bool IsSameFolder(string folder, string? other) => other is not null && IsSame(
+        Path.TrimEndingDirectorySeparator(Path.GetFullPath(folder)), Path.TrimEndingDirectorySeparator(Path.GetFullPath(other)));
 
     private static bool IsSame(string path, string other) => string.Equals(path, other, StringComparison.OrdinalIgnoreCase);
 }

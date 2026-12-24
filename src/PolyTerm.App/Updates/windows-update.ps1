@@ -4,6 +4,7 @@
 #   APP           the PolyTerm.exe to start afterwards
 #   DOWNLOAD      the download's folder, which is deleted
 #   MSIEXEC, MSIARGUMENTS   for an MSI install
+#   CLOSEFIRST    for an MSI install, 1 to close the programs in its folder instead of leaving it to the MSI
 #   NEW, OLDNAME  for a portable one: the new version's folder, and what to call the old one meanwhile. Both are
 #                 beside PolyTerm's own folder.
 # Only cmdlets and PowerShell's own types, no other .NET calls: some managed computers don't allow those.
@@ -14,6 +15,7 @@ $app = $env:POLYTERM_UPDATE_APP
 $download = $env:POLYTERM_UPDATE_DOWNLOAD
 $msiexec = $env:POLYTERM_UPDATE_MSIEXEC
 $msiArguments = $env:POLYTERM_UPDATE_MSIARGUMENTS
+$closeFirst = $env:POLYTERM_UPDATE_CLOSEFIRST
 $new = $env:POLYTERM_UPDATE_NEW
 $oldName = $env:POLYTERM_UPDATE_OLDNAME
 $polyterm = Get-Process -Id $env:POLYTERM_UPDATE_PID
@@ -49,6 +51,15 @@ catch {
   exit 1
 }
 
+# The user was told about the first; the second is the X server for the sessions that have just ended. They'd stop a
+# portable folder being renamed. An MSI closes them itself, but takes half a minute over it (issue #705). One for
+# everyone is left to, because the user can still say no to it.
+if ($closeFirst -or -not $msiexec) {
+  Get-Process -Name polyterm-mcp, vcxsrv -ErrorAction SilentlyContinue |
+    Where-Object { $_.Path -and $_.Path.StartsWith("$folder\", 'OrdinalIgnoreCase') } |
+    Stop-Process -Force -ErrorAction SilentlyContinue
+}
+
 # What went wrong. FailedUpdate has the words for it.
 $failure = $null
 if ($msiexec) {
@@ -61,12 +72,6 @@ if ($msiexec) {
   catch { $failure = 'failed' }
 }
 else {
-  # They'd stop the folder being renamed. The user was told about the first; the second is the X server for the
-  # sessions that have just ended.
-  Get-Process -Name polyterm-mcp, vcxsrv -ErrorAction SilentlyContinue |
-    Where-Object { $_.Path -and $_.Path.StartsWith("$folder\", 'OrdinalIgnoreCase') } |
-    Stop-Process -Force -ErrorAction SilentlyContinue
-
   $name = Split-Path $folder -Leaf
   $old = Join-Path $parent $oldName
   try {

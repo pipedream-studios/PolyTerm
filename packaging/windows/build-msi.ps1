@@ -32,7 +32,11 @@
     (Windows can't run an arm64 binary on x64 hardware, only the reverse via emulation) - a mismatched
     RID confirms the extracted exe exists but skips the launch step, with a clear note. This is also
     deliberately NOT a real install/uninstall cycle, which would modify this machine's actual installed
-    state - see the script's own final Write-Host for what that means for verification confidence.
+    state - that's -InstallTest.
+
+.PARAMETER InstallTest
+    Also validates the MSI, then really installs, upgrades and uninstalls it, for everyone and for just the
+    current user (test-msi.ps1). Only for a throwaway computer, such as a CI runner, and as an administrator.
 
 .EXAMPLE
     ./build-msi.ps1 -SmokeTest
@@ -40,7 +44,8 @@
 #>
 param(
     [string]$RuntimeIdentifier = "win-x64",
-    [switch]$SmokeTest
+    [switch]$SmokeTest,
+    [switch]$InstallTest
 )
 
 $ErrorActionPreference = "Stop"
@@ -98,15 +103,64 @@ if ($LASTEXITCODE -ne 0) { throw "PolyTerm.Mcp publish failed." }
 # copy only (never touch the real publish/bin output the rest of the build relies on).
 Get-ChildItem -Path $stageDir -Filter "*.pdb" -Recurse | Remove-Item -Force
 
+# WiX's own screens (issue #715). The extension has to be the same version as the CLI.
+$wixVersion = (wix --version) -replace '\+.*$'
+Write-Host "== Adding WixToolset.UI.wixext $wixVersion =="
+wix extension add --global "WixToolset.UI.wixext/$wixVersion"
+if ($LASTEXITCODE -ne 0) { throw "wix extension add failed." }
+
+Write-Host "== Drawing the installer's artwork from app.ico =="
+$iconPath = Join-Path $repoRoot "src/PolyTerm.App/Assets/app.ico"
+$workDir = "$stageDir-work"
+if (Test-Path $workDir) { Remove-Item $workDir -Recurse -Force }
+New-Item -ItemType Directory -Path $workDir -Force | Out-Null
+Add-Type -AssemblyName System.Drawing
+# The icon's largest image, 256 pixels wide, which its last directory entry points at. Every image in it is a PNG.
+# Icon.ToBitmap can't read those in Windows PowerShell.
+$icon = [IO.File]::ReadAllBytes($iconPath)
+$entry = 6 + 16 * ([BitConverter]::ToUInt16($icon, 4) - 1)
+$png = New-Object IO.MemoryStream $icon, ([BitConverter]::ToInt32($icon, $entry + 12)), ([BitConverter]::ToInt32($icon, $entry + 8))
+# The sizes are WiX's. The text goes on the white part, in black.
+function New-Artwork([string]$Name, [int]$Width, [int]$Height, [int]$BandWidth, [int]$IconX, [int]$IconY, [int]$IconSize) {
+    $bitmap = New-Object System.Drawing.Bitmap $Width, $Height, ([System.Drawing.Imaging.PixelFormat]::Format24bppRgb)
+    $graphics = [System.Drawing.Graphics]::FromImage($bitmap)
+    $image = [System.Drawing.Image]::FromStream($png)
+    $band = New-Object System.Drawing.SolidBrush ([System.Drawing.Color]::FromArgb(0xE9, 0xEC, 0xF0))
+    try {
+        $graphics.InterpolationMode = [System.Drawing.Drawing2D.InterpolationMode]::HighQualityBicubic
+        $graphics.Clear([System.Drawing.Color]::White)
+        $graphics.FillRectangle($band, 0, 0, $BandWidth, $Height)
+        $graphics.DrawImage($image, $IconX, $IconY, $IconSize, $IconSize)
+        $bitmap.Save((Join-Path $workDir $Name), [System.Drawing.Imaging.ImageFormat]::Bmp)
+    }
+    finally { $band, $image, $graphics, $bitmap | ForEach-Object { $_.Dispose() } }
+}
+New-Artwork "banner.bmp" -Width 493 -Height 58 -BandWidth 0 -IconX 440 -IconY 8 -IconSize 42
+New-Artwork "dialog.bmp" -Width 493 -Height 312 -BandWidth 164 -IconX 34 -IconY 40 -IconSize 96
+
+function Build-Msi([string]$ProductVersion, [string]$Path, [string]$Compression) {
+    Write-Host "== Building $Path with wix =="
+    wix build "$PSScriptRoot/msi/PolyTerm.wxs" "$PSScriptRoot/msi/ScopeDlg.wxs" `
+        -ext WixToolset.UI.wixext `
+        -d "ProductVersion=$ProductVersion" `
+        -d "PublishDir=$stageDir" `
+        -d "IconPath=$iconPath" `
+        -d "ArtDir=$workDir" `
+        -defaultcompressionlevel $Compression `
+        -arch $wixArch `
+        -o $Path
+    if ($LASTEXITCODE -ne 0) { throw "wix build failed." }
+}
+
 $msiPath = Join-Path $outDir "PolyTerm-$version-$RuntimeIdentifier.msi"
-Write-Host "== Building $msiPath with wix =="
-wix build "$PSScriptRoot/msi/PolyTerm.wxs" `
-    -d "ProductVersion=$version" `
-    -d "PublishDir=$stageDir" `
-    -d "IconPath=$repoRoot/src/PolyTerm.App/Assets/app.ico" `
-    -arch $wixArch `
-    -o $msiPath
-if ($LASTEXITCODE -ne 0) { throw "wix build failed." }
+Build-Msi $version $msiPath "medium"
+
+if ($InstallTest) {
+    # The same files under an older version number, to upgrade from.
+    $olderMsi = Join-Path $workDir "older.msi"
+    Build-Msi "0.0.1" $olderMsi "none"
+    & "$PSScriptRoot/test-msi.ps1" -Msi $msiPath -OlderMsi $olderMsi -Version $version
+}
 
 if ($SmokeTest) {
     Write-Host "== Smoke-testing via administrative extract (msiexec /a - no real install) =="
@@ -152,11 +206,10 @@ if ($SmokeTest) {
     Write-Host "== Smoke-testing the extracted TurboJPEG library =="
     & "$PSScriptRoot/test-turbojpeg.ps1" -AppDir $extractedExe.DirectoryName
 
-    Write-Host ""
-    Write-Host "NOTE: this proves the MSI's payload is correct and launchable. It does NOT prove a" -ForegroundColor Yellow
-    Write-Host "real end-user install/uninstall cycle (Start Menu/Desktop shortcuts, Add/Remove" -ForegroundColor Yellow
-    Write-Host "Programs entry, upgrade behavior) works - that needs an actual msiexec /i, which" -ForegroundColor Yellow
-    Write-Host "modifies real system state and was deliberately not done without explicit sign-off." -ForegroundColor Yellow
+    if (-not $InstallTest) {
+        Write-Host "NOTE: this proves the MSI's files are right and that PolyTerm starts. It didn't install anything:" -ForegroundColor Yellow
+        Write-Host "-InstallTest does that, on a throwaway computer." -ForegroundColor Yellow
+    }
 }
 
 $sizeMb = [math]::Round((Get-Item $msiPath).Length / 1MB, 1)
