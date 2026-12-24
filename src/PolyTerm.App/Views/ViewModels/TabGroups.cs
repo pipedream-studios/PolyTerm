@@ -48,8 +48,8 @@ public sealed class TabGroups
     /// <summary>A group's last open tab has gone, so it is no longer in the strip. Raised after <see cref="MembersChanged"/>.</summary>
     public event EventHandler<TabGroup>? Closed;
 
-    /// <summary>A group was renamed, or joined to another: its name before, and the name it goes by now.</summary>
-    internal event Action<string, string>? Renamed;
+    /// <summary>A group was renamed, or joined to another: its name before, the name it goes by now, and the colour it had for settings.</summary>
+    internal event Action<string, string, string>? Renamed;
 
     /// <summary>Whether a saved connection uses a group, which <see cref="Ungroup"/> then keeps. Null means none does.</summary>
     internal Func<TabGroup, bool>? IsSaved { get; set; }
@@ -96,7 +96,7 @@ public sealed class TabGroups
             _formerNames.Remove(name.Trim());
             group.Name = name.Trim();
             if (!before.Equals(group.Name, StringComparison.OrdinalIgnoreCase)) _formerNames[before] = group;
-            Renamed?.Invoke(before, group.Name);
+            Renamed?.Invoke(before, group.Name, group.SavedColor);
             return;
         }
 
@@ -109,7 +109,7 @@ public sealed class TabGroups
         group.Name = other.Name;
         foreach (var former in _formerNames.Where(f => f.Value == group).Select(f => f.Key).ToList()) _formerNames[former] = other;
         _formerNames[before] = other;
-        Renamed?.Invoke(before, other.Name);
+        Renamed?.Invoke(before, other.Name, group.SavedColor);
     }
 
     /// <summary>

@@ -19,11 +19,11 @@ public sealed class TabGroupStore
         _save     = save;
     }
 
-    /// <summary>The saved groups. A colour this build doesn't have comes back as null.</summary>
+    /// <summary>The saved groups, with their colours as written: this build may not have them.</summary>
     internal IReadOnlyList<(string Name, string? Color)> Load() =>
-        [.. Entries().Where(e => NameOf(e) is not null).Select(e => (NameOf(e)!, TabColors.Normalize(StringIn(e, ColorKey))))];
+        [.. Entries().Where(e => NameOf(e) is not null).Select(e => (NameOf(e)!, StringIn(e, ColorKey)))];
 
-    internal void Save(IEnumerable<TabGroup> groups)
+    internal void Save(IEnumerable<(string Name, string Color)> groups)
     {
         var unreadable = Entries().Where(e => NameOf(e) is null);
         var known = groups.Select(g => JsonSerializer.SerializeToElement(

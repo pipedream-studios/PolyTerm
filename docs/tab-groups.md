@@ -31,7 +31,7 @@ connection's tabs then open in that group, next to any that are there, however t
 
 - Moving an open tab to another group doesn't change the saved connection.
 - Renaming a group, or joining it to another, changes every saved connection that uses it. If one can't be
-  saved, the error banner names it.
+  saved, the error banner names it. That one keeps the old group, colour included, when PolyTerm next starts.
 - A duplicated connection has the same group. Folders don't pass one on to what's in them.
 
 ## What happens to a tab's group

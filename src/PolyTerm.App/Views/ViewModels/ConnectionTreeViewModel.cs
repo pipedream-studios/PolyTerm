@@ -445,13 +445,15 @@ public sealed partial class ConnectionTreeViewModel : ViewModelBase
     /// Renames a tab group in every saved connection that has it, then reloads the tree. One that can't be saved keeps
     /// the old name and doesn't stop the rest: the error banner names it. Never throws.
     /// </summary>
-    internal async Task RenameTabGroupAsync(string from, string to)
+    /// <returns>False if a connection may still have the old name.</returns>
+    internal async Task<bool> RenameTabGroupAsync(string from, string to)
     {
         var failed = new List<string>();
+        var done = false;
         try
         {
             var affected = (await _store.GetAllAsync().ConfigureAwait(false)).Where(p => p.IsInTabGroup(from)).ToList();
-            if (affected.Count == 0) return;
+            if (affected.Count == 0) return true;
 
             string? reason = null;
             foreach (var listed in affected)
@@ -469,7 +471,8 @@ public sealed partial class ConnectionTreeViewModel : ViewModelBase
                     reason ??= ex.Message;
                 }
             }
-            if (failed.Count > 0)
+            done = failed.Count == 0;
+            if (!done)
                 NotifyError($"The tab group is now called {to}, but these connections still have {from}: {string.Join(", ", failed)}. {reason}");
 
             await LoadAsync().ConfigureAwait(false);
@@ -478,6 +481,7 @@ public sealed partial class ConnectionTreeViewModel : ViewModelBase
         {
             NotifyError($"The tab group is now called {to}, but its saved connections couldn't be updated: {ex.Message}");
         }
+        return done;
     }
 
     internal void RequestEdit(ConnectionProfile profile) =>

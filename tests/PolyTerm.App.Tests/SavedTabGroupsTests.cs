@@ -156,8 +156,8 @@ public sealed class SavedTabGroupsTests
         var saves = 0;
         var store = new TabGroupStore(settings, () => saves++);
 
-        store.Load().Should().Equal(("prod", "Red"), ("odd", null));
-        store.Save([new TabGroup("live", "Pink")]);
+        store.Load().Should().Equal(("prod", "red"), ("odd", "Chartreuse"));
+        store.Save([("live", "Pink")]);
 
         saves.Should().Be(1);
         settings.TabGroups!.Value.GetRawText().Should().Be("""[{"name":"live","color":"Pink"},{"shape":"new"}]""");
@@ -303,6 +303,74 @@ public sealed class SavedTabGroupsTests
         GroupOf(store, "db").Should().Be("live");
         run.Vm.ConnectionError.Should().Contain("live").And.Contain("web").And.Contain("disk full").And.NotContain("db");
         (await run.OpenAsync("web")).Group!.Name.Should().Be("live", "in this run it still finds the renamed group");
+    }
+
+    [AvaloniaTheory]
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    [InlineData(true, true)]
+    public async Task AnOldNameThatConnectionsStillHave_KeepsItsColourForTheNextRun(bool intoAnother, bool unreadable)
+    {
+        var settings = Settings("""[{"name": "dr", "color": "Purple"}, {"name": "live", "color": "Red"}]""");
+        var store = new Store(Connection("web", "dr"), Connection("db", "live"));
+        var run = new Run(store, settings);
+        await run.SettleAsync();
+        if (unreadable) store.CanRead = false;
+        else store.Unsavable.Add("web");
+
+        run.Vm.Groups.Rename(run.Vm.Groups.Find("dr")!, intoAnother ? "live" : "backup");
+        await run.SettleAsync();
+        run.Known.Should().Equal(intoAnother ? ["live Red"] : ["backup Purple", "live Red"]);
+        (await run.OpenAsync("web")).Group!.Name.Should().Be(intoAnother ? "live" : "backup");
+        run.Vm.Groups.Find("live")!.Color = "Pink";
+
+        store.CanRead = true;
+        store.Unsavable.Clear();
+        var next = new Run(store, settings);
+        await next.SettleAsync();
+        next.Known.Should().BeEquivalentTo("dr Purple", "live Pink");
+
+        // Once the connection can be saved, the old name goes.
+        next.Vm.Groups.Rename(next.Vm.Groups.Find("dr")!, "backup");
+        await next.SettleAsync();
+        GroupOf(store, "web").Should().Be("backup");
+        new TabGroupStore(settings, () => { }).Load().Should().BeEquivalentTo([("backup", "Purple"), ("live", "Pink")]);
+    }
+
+    [AvaloniaFact]
+    public async Task QuittingWhileTheConnectionsAreBeingRenamed_KeepsTheOldNamesColour()
+    {
+        var settings = Settings("""[{"name": "dr", "color": "Purple"}]""");
+        var store = new Store(Connection("web", "dr"));
+        var run = new Run(store, settings);
+        await run.SettleAsync();
+        var reading = new TaskCompletionSource();
+        store.Reading = reading.Task;
+
+        run.Vm.Groups.Rename(run.Vm.Groups.Find("dr")!, "backup");
+
+        new TabGroupStore(settings, () => { }).Load().Should().Equal(("backup", "Purple"), ("dr", "Purple"));
+        reading.SetResult();
+        await run.SettleAsync();
+        new TabGroupStore(settings, () => { }).Load().Should().Equal(("backup", "Purple"));
+    }
+
+    [AvaloniaFact]
+    public async Task AColourThisBuildDoesntHave_IsKept_UntilAnotherIsChosen()
+    {
+        var settings = Settings("""[{"name": "odd", "color": "Chartreuse"}]""");
+        var run = new Run(new Store(Connection("web", "odd")), settings);
+        await run.SettleAsync();
+        var odd = run.Vm.Groups.Find("odd")!;
+        TabColors.All.Should().Contain(odd.Color);
+
+        run.Vm.Groups.Rename(odd, "stranger");
+        await run.SettleAsync();
+        new TabGroupStore(settings, () => { }).Load().Should().Equal(("stranger", "Chartreuse"));
+
+        odd.Color = "Red";
+        new TabGroupStore(settings, () => { }).Load().Should().Equal(("stranger", "Red"));
     }
 
     [AvaloniaFact]

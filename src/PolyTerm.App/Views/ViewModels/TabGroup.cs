@@ -22,6 +22,14 @@ public sealed partial class TabGroup : ObservableObject
     [NotifyPropertyChangedFor(nameof(ColorKey))]
     private string _color;
 
+    /// <summary>The colour settings had for this group, if this build doesn't know it. Kept until another is chosen.</summary>
+    internal string? UnknownColor { get; set; }
+
+    /// <summary>The colour to write to settings.</summary>
+    internal string SavedColor => UnknownColor ?? Color;
+
+    partial void OnColorChanged(string value) => UnknownColor = null;
+
     /// <summary>The colour token for <see cref="Color"/>.</summary>
     public string? ColorKey => TabColors.ResourceKey(Color);
 
