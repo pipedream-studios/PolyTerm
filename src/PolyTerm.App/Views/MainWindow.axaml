@@ -182,7 +182,7 @@
                              IsVisible="{Binding ConnectionTreeVisible}" />
 
       <!-- Tab area: TabControl handles selection automatically -->
-      <TabControl Grid.Column="2"
+      <TabControl x:Name="SessionTabs" Grid.Column="2"
                   ItemsSource="{Binding Tabs}"
                   SelectedItem="{Binding ActiveTab, Mode=TwoWay}"
                   AutomationProperties.AutomationId="SessionTabControl">

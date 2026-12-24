@@ -13,6 +13,7 @@ using PolyTerm.App.Actions;
 using PolyTerm.App.CommandPalette;
 using PolyTerm.App.Import;
 using PolyTerm.App.Macros;
+using PolyTerm.App.Surfaces;
 using PolyTerm.App.Surfaces.Framebuffer;
 using PolyTerm.App.Surfaces.Terminal;
 using PolyTerm.App.Surfaces.Web;
@@ -58,6 +59,8 @@ public sealed partial class MainWindow : Window
         // Default width/min come from the XAML column definition, so they're declared in one place.
         var sidebar = MainContentGrid.ColumnDefinitions[0];
         _sidebarColumn = new CollapsibleColumn(sidebar, sidebar.Width.Value, sidebar.MinWidth);
+
+        SessionTabs.ContainerClearing += (_, _) => Dispatcher.UIThread.Post(FocusActiveSurfaceIfNothingIs, DispatcherPriority.Input);
 
         // Bubbles up from whichever terminal tab did the copying.
         AddHandler(TerminalSurface.TextCopiedEvent, (_, e) => (DataContext as MainViewModel)?.ShowCopiedNotice(e.CharacterCount));
@@ -468,6 +471,29 @@ public sealed partial class MainWindow : Window
         // Return focus to the active tab's surface (terminal, remote desktop or web) — or clear focus if none can
         // take it — so subsequent typing or Space/Enter never re-triggers the toolbar button that was just clicked.
         Avalonia.Threading.Dispatcher.UIThread.Post(() => FocusActiveSurface(this), Avalonia.Threading.DispatcherPriority.Input);
+    }
+
+    /// <summary>
+    /// Clicking a tab's ✕ focuses it, and the focus goes when the tab does. If that was a background tab, the active
+    /// tab's surface was there all along and doesn't focus itself, so typing would go nowhere (issue #729).
+    /// </summary>
+    private void FocusActiveSurfaceIfNothingIs()
+    {
+        // Focusing a surface now would take the keyboard from the dialog, or other window, that has it.
+        if (!IsActive)
+        {
+            Activated -= OnActivatedAfterTabClosed;
+            Activated += OnActivatedAfterTabClosed;
+            return;
+        }
+        if (FocusManager?.GetFocusedElement() is null && !SurfaceFocus.GetHeldBack(this)) FocusActiveSurface(this);
+    }
+
+    private void OnActivatedAfterTabClosed(object? sender, EventArgs e)
+    {
+        Activated -= OnActivatedAfterTabClosed;
+        // After the window has put the focus back where it was, if it can.
+        Dispatcher.UIThread.Post(FocusActiveSurfaceIfNothingIs, DispatcherPriority.Input);
     }
 
     internal static void FocusActiveSurface(TopLevel host)
