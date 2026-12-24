@@ -173,7 +173,11 @@ public sealed class WindowsUpdateInstallerTests : IDisposable
         old.StandardInput.Close();
 
         var waited = Stopwatch.StartNew();
-        while (!File.Exists(Started) && waited.Elapsed < TimeSpan.FromSeconds(20)) await Task.Delay(50, Cancel);
+        // It has taken more than 20 seconds on a CI runner.
+        while (!File.Exists(Started) && waited.Elapsed < TimeSpan.FromSeconds(60)) await Task.Delay(50, Cancel);
+        // What's left shows how far the script got: it deletes the download just before it starts PolyTerm.
+        File.Exists(Started).Should().BeTrue("PolyTerm is started again. There's now: {0}",
+            string.Join(", ", Directory.EnumerateFileSystemEntries(_root).Select(Path.GetFileName)));
         Directory.Exists(Download).Should().BeFalse("the download is deleted");
         return File.ReadAllText(Started, Encoding.ASCII).Trim();
     }
