@@ -13,6 +13,7 @@ internal abstract class TcpSessionBase : IProtocolSession
     private readonly ILogger _logger;
     private TcpSocketTerminalChannel? _channel;
     private SessionState _state = SessionState.Created;
+    private readonly Lock _stateLock = new();
 
     public Guid SessionId => Ctx.SessionId;
     public ConnectionProfile Profile => Ctx.Profile;
@@ -43,6 +44,7 @@ internal abstract class TcpSessionBase : IProtocolSession
         try
         {
             _channel = await ConnectChannelAsync(ct).ConfigureAwait(false);
+            _channel.RemoteEnded += OnRemoteEnded;
             SetState(SessionState.Connected);
         }
         catch (Exception ex)
@@ -57,12 +59,54 @@ internal abstract class TcpSessionBase : IProtocolSession
     /// <summary>Connects the socket (and any protocol-specific pre-handshake) and returns the ready-to-use terminal channel.</summary>
     protected abstract Task<TcpSocketTerminalChannel> ConnectChannelAsync(CancellationToken ct);
 
+    /// <summary>
+    /// Closes the connection. Safe to call more than once and alongside <see cref="OnRemoteEnded"/> (the
+    /// user closing the tab as the server hangs up): teardown runs once, and a session that already
+    /// faulted stays <see cref="SessionState.Faulted"/>.
+    /// </summary>
     public Task DisconnectAsync(CancellationToken ct = default)
     {
-        SetState(SessionState.Closing);
-        _channel?.Dispose();
-        SetState(SessionState.Closed);
+        lock (_stateLock)
+        {
+            if (_state is SessionState.Closed or SessionState.Faulted) return Task.CompletedTask;
+            SetState(SessionState.Closing);
+            _channel?.Dispose();
+            SetState(SessionState.Closed);
+        }
         return Task.CompletedTask;
+    }
+
+    /// <summary>
+    /// The connection ended under a live session. Without this the session stayed Connected over a dead
+    /// socket and the tab never showed it (issue #738). A server that hung up closes the session, the
+    /// same as a shell that exits; a connection that was lost faults it, with the reason.
+    /// </summary>
+    private void OnRemoteEnded(object? sender, Exception? error)
+    {
+        lock (_stateLock)
+        {
+            if (_state != SessionState.Connected) return;
+
+            if (error is null)
+            {
+                _logger.LogInformation("{Host} closed the connection; closing the session.", Ctx.Profile.Host);
+                SetState(SessionState.Closing);
+                _channel?.Dispose();
+                SetState(SessionState.Closed);
+                return;
+            }
+
+            _logger.LogWarning(error, "Connection to {Host} was lost; closing the session.", Ctx.Profile.Host);
+            _channel?.Dispose();
+            // Before the state change, because the app stops listening for errors once the session has ended.
+            ErrorOccurred?.Invoke(this, new SessionErrorEventArgs
+            {
+                Exception = new IOException(
+                    $"Lost connection to {Ctx.Profile.Host}: {error.GetBaseException().Message}", error),
+                IsFatal = true,
+            });
+            SetState(SessionState.Faulted);
+        }
     }
 
     public async ValueTask DisposeAsync()

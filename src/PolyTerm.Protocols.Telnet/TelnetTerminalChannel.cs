@@ -78,12 +78,21 @@ internal sealed class TelnetTerminalChannel : TcpSocketTerminalChannel
     /// Refuses everything: <c>DONT</c> in reply to <c>WILL</c>, <c>WONT</c> in reply to <c>DO</c>.
     /// Per RFC 854, a reply is only required for WILL/DO (never for WONT/DONT, to avoid infinite
     /// negotiation loops), so those are intentionally not answered here.
+    /// A server can negotiate, print why it won't let us in and hang up straight away. The reply then
+    /// fails, which mustn't lose the text it came with; the next read finds the connection gone.
     /// </summary>
     private void RespondToOption(byte command, byte option)
     {
         if (command != WILL && command != DO) return;
         Span<byte> reply = [IAC, command == WILL ? DONT : WONT, option];
-        Stream.Write(reply);
+        try
+        {
+            Stream.Write(reply);
+        }
+        catch (IOException)
+        {
+            // Reported by the read loop.
+        }
     }
 
     public override async ValueTask ResizeAsync(int cols, int rows, CancellationToken ct = default)
@@ -96,6 +105,6 @@ internal sealed class TelnetTerminalChannel : TcpSocketTerminalChannel
             (byte)(rows >> 8), (byte)(rows & 0xFF),
             IAC, SE,
         ];
-        await Stream.WriteAsync(naws, ct).ConfigureAwait(false);
+        await WriteAsync(naws, ct).ConfigureAwait(false);
     }
 }

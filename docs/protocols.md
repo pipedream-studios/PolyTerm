@@ -155,6 +155,10 @@ independent implementations, all following the same shape:
 - **`RegisterOutputSink`** is a second, passive subscription mechanism (used by session recording
   and the MCP output buffer) that does *not* trigger the lazy read loop — safe to call before the
   terminal surface has attached.
+- **Notice when the other end goes.** A read loop that stops has to tell its session, or the tab stays
+  open over a dead connection (issues #87, #91, #738). A normal end goes to `Closed`; a lost connection
+  raises `ErrorOccurred` and then goes to `Faulted`, in that order, because the App stops listening for
+  errors once the session has ended.
 - Feed output from whatever thread your protocol library delivers it on; `ITerminalChannel.OutputReceived`
   is documented as firing on an engine thread, and the App is responsible for marshalling to the UI
   thread, not you.
