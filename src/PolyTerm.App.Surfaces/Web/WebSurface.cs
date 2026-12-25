@@ -119,7 +119,7 @@ public sealed class WebSurface : Decorator, IWebViewHost, ICustomHitTest
     {
         _attachedChannel?.ReportNavigated(_webView.Source);
         // async void: a failing title read shouldn't crash the app, just leave PageTitle stale.
-        try { PageTitle = await _webView.InvokeScript("document.title") ?? ""; }
+        try { PageTitle = WebPageTitle.Decode(await _webView.InvokeScript(WebPageTitle.Script)); }
         catch { /* best-effort title only */ }
     }
 
