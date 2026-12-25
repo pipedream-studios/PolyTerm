@@ -34,12 +34,13 @@ public static class TestAppBuilder
         AppBuilder.Configure<TestApp>().UseHeadless(new AvaloniaHeadlessPlatformOptions());
 }
 
-/// <summary>A plain <see cref="Application"/> plus the app's colour tokens, so views find their colours as they do in the app.</summary>
+/// <summary>A plain <see cref="Application"/> plus the app's colour tokens and menu keys, so views look and act as they do in the app.</summary>
 public sealed class TestApp : Application
 {
     public override void Initialize()
     {
         OpenWindowTracker.Start();
+        PolyTerm.App.Views.MenuKeyboardStart.Register(); // As App.Initialize does.
         Resources.MergedDictionaries.Add(
             (IResourceProvider)AvaloniaXamlLoader.Load(new Uri("avares://PolyTerm/Themes/Tokens.axaml")));
     }

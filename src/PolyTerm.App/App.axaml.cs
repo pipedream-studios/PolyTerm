@@ -30,8 +30,12 @@ public sealed partial class App : Application
     /// <summary>The toolbar layouts in <see cref="Settings"/>. Changing one rebuilds that toolbar while the app runs.</summary>
     internal static ToolbarLayoutStore Toolbars { get; } = new(Settings, Settings.Save);
 
-    /// <summary>Loads the app's XAML (App.axaml).</summary>
-    public override void Initialize() => AvaloniaXamlLoader.Load(this);
+    /// <summary>Loads the app's XAML (App.axaml) and starts what applies to every menu.</summary>
+    public override void Initialize()
+    {
+        AvaloniaXamlLoader.Load(this);
+        MenuKeyboardStart.Register();
+    }
 
     /// <summary>
     /// Builds the service provider, applies the saved theme, starts the MCP named-pipe bridge,
