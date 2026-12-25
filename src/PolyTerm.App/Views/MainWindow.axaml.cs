@@ -521,8 +521,9 @@ public sealed partial class MainWindow : Window
     {
         var surface = host.GetVisualDescendants()
             .OfType<Control>()
-            .FirstOrDefault(c => c is TerminalSurface or FramebufferSurface or WebSurface && c is { IsEffectivelyVisible: true, Focusable: true });
-        if (surface is not null && surface.Focus()) return;
+            .FirstOrDefault(c => c is TerminalSurface or FramebufferSurface or WebSurface && c.IsEffectivelyVisible);
+        // A web surface isn't focusable itself: the page in it is.
+        if (surface is WebSurface web ? web.FocusPage() : surface?.Focus() == true) return;
         host.FocusManager?.Focus(null);
     }
 

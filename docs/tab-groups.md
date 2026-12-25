@@ -68,9 +68,10 @@ grouped tabs go. Add tabs with its `Add`, not `Tabs.Add`, and don't move the act
 the `TabControl` drops its selection. `MembersChanged` and `Closed` tell of changes once they are complete.
 
 While someone types in the box, `BroadcastBar` sets `SurfaceFocus.HeldBack` on the window, so that a tab closing doesn't
-send the rest of a broadcast to one session. A surface that focuses itself when shown must check it. On X11, a web
-page clears its GTK key masks (`X11WebKeyboard`) whenever focus is outside `WebSurface` or held back, so X11 delivers
-keys to Avalonia while the mouse rests over the page without blocking clicks or scrolling on the page.
+send the rest of a broadcast to one session. A surface that focuses itself when shown must check it, as `WebTabPages`
+does for the page of a web tab. On X11, a web page clears its GTK key masks (`X11WebKeyboard`) whenever focus is
+outside `WebSurface` or held back, so X11 delivers keys to Avalonia while the mouse rests over the page without
+blocking clicks or scrolling on the page.
 
 A connection stores its group's name (`tabGroup` in its settings). The names and colours are one list in
 `settings.json`, `tabGroups`: `[{"name": "prod", "color": "Red"}]`. A name that isn't in the list still works, and

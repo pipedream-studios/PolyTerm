@@ -60,6 +60,7 @@ public sealed class WebSurface : Decorator, IWebViewHost, ICustomHitTest
         _webView = new NativeWebView();
         _webView.NavigationCompleted += OnNavigationCompleted;
         _webView.AdapterCreated += (_, _) => UpdateKeyInputState(track: true);
+        _webView.AdapterCreated += (_, _) => Dispatcher.UIThread.Post(RefocusPage, DispatcherPriority.Loaded);
         Child = _webView;
         AutomationProperties.SetAutomationId(this, "WebSurface");
     }
@@ -90,6 +91,23 @@ public sealed class WebSurface : Decorator, IWebViewHost, ICustomHitTest
             Reattach(change.NewValue as IWebChannel);
         else if (change.Property == SurfaceFocus.HeldBackProperty || change.Property == IsKeyboardFocusWithinProperty)
             UpdateKeyInputState();
+
+        // Posted, as what has the focus instead isn't known yet.
+        if (change.Property == IsKeyboardFocusWithinProperty && !IsKeyboardFocusWithin)
+            Dispatcher.UIThread.Post(GiveKeyboardBack, DispatcherPriority.Send);
+    }
+
+    /// <summary>
+    /// Whether the keyboard is meant for something other than this page. Nothing at all having the focus doesn't say so
+    /// while the page is on screen: on Windows that is also how it is for a moment while the browser takes the focus.
+    /// </summary>
+    internal bool KeyboardIsElsewhere => !IsKeyboardFocusWithin
+        && (!IsEffectivelyVisible || TopLevel.GetTopLevel(this)?.FocusManager?.GetFocusedElement() is not null);
+
+    private void GiveKeyboardBack()
+    {
+        if (KeyboardIsElsewhere)
+            Win32WebKeyboard.GiveBack(_webView.TryGetPlatformHandle(), TopLevel.GetTopLevel(this)?.TryGetPlatformHandle());
     }
 
     /// <summary>
@@ -113,6 +131,48 @@ public sealed class WebSurface : Decorator, IWebViewHost, ICustomHitTest
     {
         base.OnPointerPressed(e);
         _webView.Focus();
+    }
+
+    /// <summary>
+    /// Gives the page the keyboard. Its browser may still be starting: it gets the keyboard once it is there, unless the
+    /// focus has gone elsewhere by then.
+    /// </summary>
+    public bool FocusPage() => _webView.Focus();
+
+    /// <summary>
+    /// The web view passes its focus on to a browser as it is made. The browser may not be in the window at that moment,
+    /// and then ignores it, so this does it again once it is. Focusing what is focused already does nothing, hence the
+    /// detour.
+    /// </summary>
+    private void RefocusPage()
+    {
+        if (!_webView.IsFocused || SurfaceFocus.GetHeldBack(this)) return;
+        TopLevel.GetTopLevel(this)?.FocusManager?.Focus(null);
+        _webView.Focus();
+    }
+
+    /// <summary>
+    /// On Windows the browser says it got the keyboard a moment after it did, and the web view then takes Avalonia's
+    /// focus. If a dialog has opened in between, as when a tab is double-clicked to rename it, the dialog must keep it,
+    /// and the page gets it once the dialog has closed.
+    /// </summary>
+    protected override void OnGettingFocus(FocusChangingEventArgs e)
+    {
+        base.OnGettingFocus(e);
+        if (!OperatingSystem.IsWindows() || TopLevel.GetTopLevel(this) is not WindowBase { IsActive: false } window) return;
+        if (!e.TryCancel()) return;
+        window.Activated -= OnWindowActivated;
+        window.Activated += OnWindowActivated;
+    }
+
+    private void OnWindowActivated(object? sender, EventArgs e)
+    {
+        ((WindowBase)sender!).Activated -= OnWindowActivated;
+        // After the window has put the focus back where it was before the dialog.
+        Dispatcher.UIThread.Post(() =>
+        {
+            if (!SurfaceFocus.GetHeldBack(this)) FocusPage();
+        }, DispatcherPriority.Loaded);
     }
 
     private void Reattach(IWebChannel? channel)

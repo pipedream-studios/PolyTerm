@@ -2,11 +2,14 @@ using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Headless;
 using Avalonia.Headless.XUnit;
+using Avalonia.Input;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
 using AwesomeAssertions;
 using Moq;
 using PolyTerm.App.Serial;
+using PolyTerm.App.Surfaces;
+using PolyTerm.App.Surfaces.Terminal;
 using PolyTerm.App.Surfaces.Web;
 using PolyTerm.App.ViewModels;
 using PolyTerm.App.Views;
@@ -162,5 +165,150 @@ public sealed class WebTabPagesTests : IDisposable
 
         page.Bounds.Size.Should().Be(content.Bounds.Size);
         page.TranslatePoint(default, _window).Should().Be(content.TranslatePoint(default, _window));
+    }
+
+    // ─── The keyboard (issue #748) ─────────────────────────────────────────
+
+    private TextBox QuickConnect => _window.FindControl<TextBox>("QuickConnectInput")!;
+
+    private TabItem Header(SessionTabViewModel tab) =>
+        _window.GetVisualDescendants().OfType<TabItem>().Single(i => i.DataContext == tab);
+
+    private void Click(Control control)
+    {
+        var at = control.TranslatePoint(new Point(control.Bounds.Width / 3, control.Bounds.Height / 2), _window)!.Value;
+        _window.MouseDown(at, MouseButton.Left);
+        _window.MouseUp(at, MouseButton.Left);
+        Settle();
+    }
+
+    /// <summary>What the desktop tells a window when a dialog opens or closes over it. Headless windows stay active.</summary>
+    private void Raise(string platformEvent)
+    {
+        var platform = _window.PlatformImpl!;
+        ((Action?)platform.GetType().GetProperty(platformEvent)!.GetValue(platform))!.Invoke();
+    }
+
+    [AvaloniaFact]
+    public void OpeningOrSelectingAWebTab_GivesItsPageTheKeyboard_AndNoOther()
+    {
+        QuickConnect.Focus();
+        var a = Open("a", web: true);
+        Page(a).IsKeyboardFocusWithin.Should().BeTrue();
+
+        var b = Open("b", web: true);
+        Page(b).IsKeyboardFocusWithin.Should().BeTrue();
+        Page(a).IsKeyboardFocusWithin.Should().BeFalse();
+
+        var shell = Open("shell", web: false);
+        Pages().Should().OnlyContain(p => !p.IsKeyboardFocusWithin);
+        _window.GetVisualDescendants().OfType<TerminalSurface>().Single().IsFocused.Should().BeTrue();
+
+        Click(Header(a));
+        _vm.ActiveTab.Should().BeSameAs(a);
+        Page(a).IsKeyboardFocusWithin.Should().BeTrue();
+
+        _vm.CloseTabCommand.Execute(a);
+        Settle();
+        _vm.ActiveTab.Should().BeSameAs(b);
+        Page(b).IsKeyboardFocusWithin.Should().BeTrue("its tab is shown now that the other has closed");
+        shell.Should().NotBeNull();
+    }
+
+    [AvaloniaFact]
+    public void ClickingTheActiveWebTab_GivesItsPageTheKeyboardBack()
+    {
+        var a = Open("a", web: true);
+        Click(QuickConnect);
+        Page(a).IsKeyboardFocusWithin.Should().BeFalse();
+
+        Click(Header(a));
+
+        Page(a).IsKeyboardFocusWithin.Should().BeTrue();
+    }
+
+    [AvaloniaFact]
+    public void WhileTheBroadcastBoxHasTheKeyboard_APageDoesntTakeIt()
+    {
+        QuickConnect.Focus();
+        SurfaceFocus.SetHeldBack(_window, true);
+
+        var a = Open("a", web: true);
+
+        Page(a).IsKeyboardFocusWithin.Should().BeFalse();
+        QuickConnect.IsFocused.Should().BeTrue();
+    }
+
+    /// <summary>Tabs moving, opening or closing around a page that is already shown is nothing the user asked it for.</summary>
+    [AvaloniaFact]
+    public void APageAlreadyShown_DoesntTakeTheKeyboardFromWhereTheUserWent()
+    {
+        var shell = Open("shell", web: false);
+        var b = Open("b", web: true);
+        var a = Open("a", web: true);
+        QuickConnect.Focus();
+
+        var group = _vm.Groups.GetOrCreate("prod");
+        _vm.Groups.SetGroup(shell, group);
+        _vm.Groups.SetGroup(a, group);
+        Settle();
+        _vm.CloseTabCommand.Execute(b);
+        _vm.ActiveTab = shell; // And straight back, as when a TabControl loses its selection.
+        _vm.ActiveTab = a;
+        Settle();
+
+        _vm.ActiveTab.Should().BeSameAs(a);
+        QuickConnect.IsFocused.Should().BeTrue();
+    }
+
+    [AvaloniaTheory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void APageShownWhileADialogIsOpen_WaitsForItToClose(bool clicksElsewhere)
+    {
+        var box = new TextBox();
+        var dialog = new Window { Content = box };
+        dialog.Show();
+        Raise("Deactivated");
+        box.Focus();
+
+        var a = Open("a", web: true);
+        box.IsFocused.Should().BeTrue("the dialog has the keyboard");
+
+        dialog.Close();
+        Raise("Activated");
+        if (clicksElsewhere) Click(QuickConnect);
+        Settle();
+        Page(a).IsKeyboardFocusWithin.Should().Be(!clicksElsewhere);
+        QuickConnect.IsFocused.Should().Be(clicksElsewhere);
+
+        // It is only owed the keyboard once.
+        QuickConnect.Focus();
+        Raise("Deactivated");
+        Raise("Activated");
+        Settle();
+        QuickConnect.IsFocused.Should().BeTrue();
+    }
+
+    [AvaloniaFact]
+    public void MovingAlongTheTabsWithTheArrowKeys_IsntStoppedByAPage()
+    {
+        var a = Open("a", web: true);
+        var b = Open("b", web: true);
+        var c = Open("c", web: true);
+        Activate(a);
+        Header(a).Focus(NavigationMethod.Tab);
+
+        foreach (var expected in new[] { b, c })
+        {
+            _window.KeyPressQwerty(PhysicalKey.ArrowRight, RawInputModifiers.None);
+            _window.KeyReleaseQwerty(PhysicalKey.ArrowRight, RawInputModifiers.None);
+            Settle();
+            _vm.ActiveTab.Should().BeSameAs(expected);
+            Header(expected).IsFocused.Should().BeTrue();
+        }
+
+        Click(Header(a));
+        Page(a).IsKeyboardFocusWithin.Should().BeTrue();
     }
 }
