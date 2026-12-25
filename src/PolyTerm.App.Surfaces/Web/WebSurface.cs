@@ -41,11 +41,20 @@ public sealed class WebSurface : Decorator, IWebViewHost, ICustomHitTest
     private readonly NativeWebView _webView;
     private IWebChannel? _attachedChannel;
 
+    /// <summary>
+    /// Whether this surface currently allows the embedded browser's X11 window to receive key events.
+    /// Exposed internally for headless focus tests.
+    /// </summary>
+    internal bool AcceptsKeyInput => IsKeyboardFocusWithin && !SurfaceFocus.GetHeldBack(this);
+
+    /// <summary>Optional test hook notified whenever the surface syncs its embedded X11 key state.</summary>
+    internal Action<bool>? KeyInputStateSynced { get; set; }
+
     public WebSurface()
     {
         _webView = new NativeWebView();
         _webView.NavigationCompleted += OnNavigationCompleted;
-        _webView.AdapterCreated += (_, _) => PassInputThroughIfHeldBack();
+        _webView.AdapterCreated += (_, _) => UpdateKeyInputState(track: true);
         Child = _webView;
         AutomationProperties.SetAutomationId(this, "WebSurface");
     }
@@ -60,7 +69,7 @@ public sealed class WebSurface : Decorator, IWebViewHost, ICustomHitTest
     {
         base.OnAttachedToVisualTree(e);
         Reattach(Channel);
-        PassInputThroughIfHeldBack(); // It may have changed while this was off screen.
+        UpdateKeyInputState(); // It may have changed while this was off screen.
     }
 
     protected override void OnDetachedFromVisualTree(VisualTreeAttachmentEventArgs e)
@@ -74,22 +83,27 @@ public sealed class WebSurface : Decorator, IWebViewHost, ICustomHitTest
         base.OnPropertyChanged(change);
         if (change.Property == ChannelProperty)
             Reattach(change.NewValue as IWebChannel);
-        else if (change.Property == SurfaceFocus.HeldBackProperty)
-            PassInputThroughIfHeldBack();
+        else if (change.Property == SurfaceFocus.HeldBackProperty || change.Property == IsKeyboardFocusWithinProperty)
+            UpdateKeyInputState();
     }
 
-    /// <summary>On X11 the page would otherwise get the keys whenever the mouse is over it (see <see cref="X11InputShape"/>).</summary>
-    private void PassInputThroughIfHeldBack()
+    /// <summary>
+    /// On X11 the embedded browser would otherwise steal keys whenever the mouse rests over it,
+    /// even while another control in the app owns focus (see <see cref="X11WebKeyboard"/>).
+    /// </summary>
+    private void UpdateKeyInputState(bool track = false)
     {
-        // Off screen there is no input to let through, and the page's window may be going.
-        if (this.IsAttachedToVisualTree())
-            X11InputShape.SetTransparent(_webView.TryGetPlatformHandle(), SurfaceFocus.GetHeldBack(this));
+        // Off screen there is no input to gate, and the page's window may be going.
+        if (!this.IsAttachedToVisualTree()) return;
+        var accept = AcceptsKeyInput;
+        KeyInputStateSynced?.Invoke(accept);
+        X11WebKeyboard.SetAcceptsKeys(_webView.TryGetPlatformHandle(), accept, track);
     }
 
-    /// <summary>Nothing is drawn here for a click to hit when the page lets input through.</summary>
+    /// <summary>Ensures pointer hits land on this surface when no native child window intercepts them (e.g. headless tests).</summary>
     bool ICustomHitTest.HitTest(Point point) => new Rect(Bounds.Size).Contains(point);
 
-    /// <summary>A click the page let through gives it the keyboard, and with that its input back.</summary>
+    /// <summary>Clicking the surface when Avalonia handles the click moves focus to the embedded web view.</summary>
     protected override void OnPointerPressed(PointerPressedEventArgs e)
     {
         base.OnPointerPressed(e);
@@ -117,6 +131,7 @@ public sealed class WebSurface : Decorator, IWebViewHost, ICustomHitTest
 
     private async void OnNavigationCompleted(object? sender, WebViewNavigationCompletedEventArgs e)
     {
+        UpdateKeyInputState();
         _attachedChannel?.ReportNavigated(_webView.Source);
         // async void: a failing title read shouldn't crash the app, just leave PageTitle stale.
         try { PageTitle = await _webView.InvokeScript("document.title") ?? ""; }

@@ -56,8 +56,7 @@ terminals**, or one group. Next to it is how many sessions that reaches now.
   broadcast turns off, the box is emptied and the status bar says so. It never moves to other sessions by itself.
 - **While you type in the box,** the keyboard stays there when tabs open or close. If broadcast then turns off
   because the group went, the rest of what you type goes nowhere until you click a terminal or tab, or run a
-  command. Without a mouse, press Escape, then Tab. On Linux, a web page doesn't react to the
-  mouse meanwhile, scrolling included, and the first click on it only gives it the keyboard.
+  command. Without a mouse, press Escape, then Tab.
 - **Macros** go to the same place while broadcast is on.
 - **Left out, in a group too:** serial consoles, remote desktops, web pages, and sessions that have ended or
   are reconnecting. A session that reconnects doesn't get what it missed.
@@ -69,9 +68,9 @@ grouped tabs go. Add tabs with its `Add`, not `Tabs.Add`, and don't move the act
 the `TabControl` drops its selection. `MembersChanged` and `Closed` tell of changes once they are complete.
 
 While someone types in the box, `BroadcastBar` sets `SurfaceFocus.HeldBack` on the window, so that a tab closing doesn't
-send the rest of a broadcast to one session. A surface that focuses itself when shown must check it. A web page on X11
-must also let input through to the window behind it (`X11InputShape`), as X11 gives the keys to a page that the mouse
-is over, whatever has the focus.
+send the rest of a broadcast to one session. A surface that focuses itself when shown must check it. On X11, a web
+page clears its GTK key masks (`X11WebKeyboard`) whenever focus is outside `WebSurface` or held back, so X11 delivers
+keys to Avalonia while the mouse rests over the page without blocking clicks or scrolling on the page.
 
 A connection stores its group's name (`tabGroup` in its settings). The names and colours are one list in
 `settings.json`, `tabGroups`: `[{"name": "prod", "color": "Red"}]`. A name that isn't in the list still works, and
