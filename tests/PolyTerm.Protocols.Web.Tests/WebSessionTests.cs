@@ -82,6 +82,38 @@ public sealed class WebSessionTests
         logger.Messages.Should().NotBeEmpty().And.NotContain(m => m.Contains("hunter2", StringComparison.Ordinal));
     }
 
+    [Fact]
+    public async Task WebChannel_NavigateAsync_LeavesCurrentUriUnchangedWhenHostFails()
+    {
+        var initial = new Uri("https://example.test/start");
+        var next = new Uri("https://example.test/next");
+        var channel = new WebChannel(initial);
+        var navigatedEvents = new List<Uri>();
+        channel.Navigated += (_, u) => navigatedEvents.Add(u);
+
+        var failingHost = new FakeWebViewHost { Navigate = (_, _) => Task.FromException(new InvalidOperationException("nav failed")) };
+        channel.AttachHost(failingHost);
+
+        var act = () => channel.NavigateAsync(next, TestContext.Current.CancellationToken);
+        await act.Should().ThrowAsync<InvalidOperationException>().WithMessage("nav failed");
+        channel.CurrentUri.Should().Be(initial);
+        navigatedEvents.Should().BeEmpty();
+
+        var okHost = new FakeWebViewHost { Navigate = (_, _) => Task.CompletedTask };
+        channel.AttachHost(okHost);
+        await channel.NavigateAsync(next, TestContext.Current.CancellationToken);
+        channel.CurrentUri.Should().Be(next);
+        navigatedEvents.Should().Equal(next);
+    }
+
+    private sealed class FakeWebViewHost : IWebViewHost
+    {
+        public required Func<Uri, CancellationToken, Task> Navigate { get; init; }
+        public Task NavigateAsync(Uri uri, CancellationToken ct) => Navigate(uri, ct);
+        public Task<string?> InvokeScriptAsync(string script, CancellationToken ct) => Task.FromResult<string?>(null);
+        public Task<byte[]?> CaptureScreenshotAsync(CancellationToken ct) => Task.FromResult<byte[]?>(null);
+    }
+
     /// <summary>Keeps each entry as it would be written: the message, and the exception if one was passed.</summary>
     private sealed class RecordingLogger : ILogger<WebSession>
     {
