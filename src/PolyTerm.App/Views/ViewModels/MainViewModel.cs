@@ -378,9 +378,7 @@ public sealed partial class MainViewModel : ViewModelBase
     {
         var sessionId = tab.SessionId;
         var displayName = tab.Title;
-        Tabs.Remove(tab);
-        tab.Dispose();
-        ActiveTab = Tabs.LastOrDefault();
+        TakeOut(tab);
         DetachedSessions.Add(new DetachedSessionItem(sessionId, displayName) { Group = tab.Group });
     }
 
@@ -448,13 +446,27 @@ public sealed partial class MainViewModel : ViewModelBase
         ProtocolIcon         = ConnectionTree.GetProtocolIcon(session.Profile.ProtocolId),
     };
 
-    /// <summary>Removes <paramref name="tab"/> and disposes it, then makes the last tab the active one. UI thread only.</summary>
+    /// <summary>Removes <paramref name="tab"/>, whose session has gone, and disposes it. UI thread only.</summary>
     private void RemoveTab(SessionTabViewModel tab)
     {
         _sessionIsSaved.TryRemove(tab.SessionId, out _);
+        TakeOut(tab);
+    }
+
+    /// <summary>
+    /// Takes <paramref name="tab"/> out of the strip and disposes it. If it was the active tab, the one on its right
+    /// becomes active, or the one on its left if it was the last; otherwise the active tab stays (issue #729).
+    /// </summary>
+    private void TakeOut(SessionTabViewModel tab)
+    {
+        // Before the removal: the TabControl picks a tab by itself if its selected one goes.
+        if (tab == ActiveTab)
+        {
+            var at = Tabs.IndexOf(tab);
+            ActiveTab = Tabs.ElementAtOrDefault(at + 1) ?? Tabs.ElementAtOrDefault(at - 1);
+        }
         Tabs.Remove(tab);
         tab.Dispose();
-        ActiveTab = Tabs.LastOrDefault();
     }
 
     /// <summary>
@@ -530,7 +542,7 @@ public sealed partial class MainViewModel : ViewModelBase
 
     /// <summary>
     /// Removes the tab matching the closed session from <see cref="Tabs"/>, disposes it, and
-    /// reassigns <see cref="ActiveTab"/> - or, if the session had no tab (detached), just removes it
+    /// moves off it if it was the <see cref="ActiveTab"/> - or, if the session had no tab (detached), just removes it
     /// from <see cref="DetachedSessions"/> instead. A detached session can still genuinely disconnect
     /// on its own (the remote end drops it) with nothing watching it, so this has to handle both cases.
     /// With <see cref="KeepEndedTabsOpen"/> on, a terminal session that ended on its own isn't removed: its tab is
