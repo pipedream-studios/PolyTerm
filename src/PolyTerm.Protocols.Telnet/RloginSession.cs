@@ -36,7 +36,9 @@ internal sealed class RloginSession : TcpSessionBase
 
         var ack = new byte[1];
         var received = await socket.ReceiveAsync(ack, SocketFlags.None, ct).ConfigureAwait(false);
-        if (received == 1 && ack[0] != 0)
+        if (received == 0)
+            throw new IOException("The server closed the connection during the rlogin handshake.");
+        if (ack[0] != 0)
             throw new InvalidOperationException("Unexpected rlogin handshake response.");
 
         return new TcpSocketTerminalChannel(socket, "xterm-256color");
