@@ -24,7 +24,7 @@ PolyTerm.Cli   PolyTerm.Mcp   PolyTerm.App (Avalonia UI) + PolyTerm.App.Surfaces
                   Terminal surface:
              PolyTerm.Terminal.Emulation
              (Ssh/LocalShell/Telnet/Raw/Rlogin/Serial only —
-              Rdp/Vnc render their own pixels, Web has no surface at all)
+              Rdp/Vnc render their own pixels, Web has an embedded browser)
 ```
 
 - **`PolyTerm.Engine.Abstractions`** — every contract and shared model (`IProtocolSession`,
@@ -58,7 +58,10 @@ PolyTerm.Cli   PolyTerm.Mcp   PolyTerm.App (Avalonia UI) + PolyTerm.App.Surfaces
   `WriteableBitmap` — cross-platform, no native control embedding). `SurfaceKind.NativeHost`/
   `INativeHostChannel` still exist for a protocol that wants to reparent a real native window handle
   in (RDP used this via the Windows MSTSC ActiveX control before moving to FreeRDP/`Framebuffer`),
-  but nothing currently implements them.
+  but nothing currently implements them. `WebSurface` (`IWebChannel`) holds an embedded browser, which is
+  destroyed, and its page with it, once it leaves the window. `WebTabPages` therefore keeps each open web tab's
+  page in the window, hidden while another tab is active; never put one in the tab's own content, which is built
+  again each time the tab is shown.
   `SessionSurfaceTemplateSelector` picks the right one off `SessionTabViewModel.Surface`, so the App
   never special-cases a protocol id to decide how to render it. `PolyTerm.App` hosts the windows,
   view models, the app's own DI composition root (`AppCompositionRoot`), and the MCP named-pipe

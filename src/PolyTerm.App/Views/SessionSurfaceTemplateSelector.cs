@@ -4,7 +4,6 @@ using Avalonia.Controls.Templates;
 using Avalonia.Data;
 using PolyTerm.App.Surfaces.Framebuffer;
 using PolyTerm.App.Surfaces.Terminal;
-using PolyTerm.App.Surfaces.Web;
 using PolyTerm.App.Themes;
 using PolyTerm.App.ViewModels;
 using PolyTerm.Engine;
@@ -15,8 +14,8 @@ namespace PolyTerm.App.Views;
 /// Picks the surface control for a <see cref="SessionTabViewModel"/> based on its
 /// <see cref="SessionTabViewModel.Surface"/> kind — <see cref="TerminalSurface"/> for
 /// <see cref="SurfaceKind.Terminal"/>, <see cref="FramebufferSurface"/> for
-/// <see cref="SurfaceKind.Framebuffer"/> (VNC and RDP both use this), <see cref="WebSurface"/>
-/// for <see cref="SurfaceKind.WebView"/>.
+/// <see cref="SurfaceKind.Framebuffer"/> (VNC and RDP both use this). A
+/// <see cref="SurfaceKind.WebView"/> tab gets nothing here: <see cref="WebTabPages"/> shows its page.
 /// Used as <c>TabControl.ContentTemplate</c>'s inner surface template so new surface kinds only mean
 /// adding one more arm here, not touching the tab's outer layout (SFTP panel, splitter, etc.).
 /// </summary>
@@ -30,7 +29,7 @@ public sealed class SessionSurfaceTemplateSelector : IDataTemplate
             return BuildFramebufferSurface();
 
         if (param is SessionTabViewModel { Surface: SurfaceKind.WebView })
-            return BuildWebSurface();
+            return new Panel(); // The page is in WebTabPages, as it has to outlive this.
 
         var surface = new TerminalSurface
         {
@@ -116,14 +115,5 @@ public sealed class SessionSurfaceTemplateSelector : IDataTemplate
     {
         [!FramebufferSurface.ChannelProperty] = new Binding(nameof(SessionTabViewModel.Framebuffer)),
         [!FramebufferSurface.ClipboardSyncProperty] = new Binding(nameof(SessionTabViewModel.ClipboardSync)),
-    };
-
-    private static Control BuildWebSurface() => new WebSurface
-    {
-        [!WebSurface.ChannelProperty] = new Binding(nameof(SessionTabViewModel.Web)),
-        [!WebSurface.PageTitleProperty] = new Binding(nameof(SessionTabViewModel.OscTitle))
-        {
-            Mode = BindingMode.OneWayToSource,
-        },
     };
 }
