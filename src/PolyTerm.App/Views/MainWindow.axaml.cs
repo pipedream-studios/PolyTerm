@@ -63,6 +63,7 @@ public sealed partial class MainWindow : Window
         var sidebar = MainContentGrid.ColumnDefinitions[0];
         _sidebarColumn = new CollapsibleColumn(sidebar, sidebar.Width.Value, sidebar.MinWidth);
 
+        WebTabPages.AddTo(SessionTabs);
         SessionTabs.ContainerClearing += (_, _) => Dispatcher.UIThread.Post(FocusActiveSurfaceIfNothingIs, DispatcherPriority.Input);
         SessionTabs.AddHandler(PointerPressedEvent, (_, e) => _pressedActiveTab = TabOf(e) is { IsSelected: true } tab ? tab : null,
             RoutingStrategies.Tunnel, handledEventsToo: true);
