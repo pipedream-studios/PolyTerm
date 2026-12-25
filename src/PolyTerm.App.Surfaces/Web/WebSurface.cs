@@ -4,6 +4,7 @@ using Avalonia.Automation.Peers;
 using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Rendering;
+using Avalonia.Threading;
 using Avalonia.VisualTree;
 using PolyTerm.Engine;
 
@@ -49,6 +50,10 @@ public sealed class WebSurface : Decorator, IWebViewHost, ICustomHitTest
 
     /// <summary>Optional test hook notified whenever the surface syncs its embedded X11 key state.</summary>
     internal Action<bool>? KeyInputStateSynced { get; set; }
+
+    /// <summary>Optional test hooks replacing the <see cref="NativeWebView"/> calls so headless tests can assert UI-thread dispatch.</summary>
+    internal Action<Uri>? NavigateHandler { get; set; }
+    internal Func<string, Task<string?>>? InvokeScriptHandler { get; set; }
 
     public WebSurface()
     {
@@ -139,15 +144,53 @@ public sealed class WebSurface : Decorator, IWebViewHost, ICustomHitTest
     }
 
     // ─── IWebViewHost — lets PolyTerm.Protocols.Web drive the real control without an Avalonia dependency ───
+    // Callers such as McpBridgeService run on background threads, while NativeWebView wraps platform
+    // controls (WebView2 on Windows, WKWebView on macOS, WebKitGTK on Linux) that must be called on
+    // the UI thread (issue #749).
 
     Task IWebViewHost.NavigateAsync(Uri uri, CancellationToken ct)
     {
-        _webView.Navigate(uri);
-        return Task.CompletedTask;
+        ct.ThrowIfCancellationRequested();
+        if (Dispatcher.UIThread.CheckAccess())
+        {
+            NavigateCore(uri);
+            return Task.CompletedTask;
+        }
+        return Dispatcher.UIThread.InvokeAsync(() => NavigateCore(uri), DispatcherPriority.Normal, ct).GetTask();
     }
 
-    Task<string?> IWebViewHost.InvokeScriptAsync(string script, CancellationToken ct) =>
-        _webView.InvokeScript(script);
+    async Task<string?> IWebViewHost.InvokeScriptAsync(string script, CancellationToken ct)
+    {
+        ct.ThrowIfCancellationRequested();
+        var pending = Dispatcher.UIThread.CheckAccess()
+            ? InvokeScriptCore(script)
+            : await Dispatcher.UIThread.InvokeAsync(() => InvokeScriptCore(script), DispatcherPriority.Normal, ct)
+                .GetTask().ConfigureAwait(false);
+        if (!ct.CanBeCanceled)
+            return await pending.ConfigureAwait(false);
+        try
+        {
+            return await pending.WaitAsync(ct).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested)
+        {
+            _ = pending.ContinueWith(static t => _ = t.Exception, CancellationToken.None,
+                TaskContinuationOptions.OnlyOnFaulted | TaskContinuationOptions.ExecuteSynchronously,
+                TaskScheduler.Default);
+            throw;
+        }
+    }
+
+    private void NavigateCore(Uri uri)
+    {
+        if (NavigateHandler is { } handler)
+            handler(uri);
+        else
+            _webView.Navigate(uri);
+    }
+
+    private Task<string?> InvokeScriptCore(string script) =>
+        InvokeScriptHandler is { } handler ? handler(script) : _webView.InvokeScript(script);
 
     /// <summary>
     /// Not implemented in this pass — always returns null (the documented "unsupported" outcome).

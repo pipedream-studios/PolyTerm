@@ -10,27 +10,29 @@ namespace PolyTerm.Protocols.Web;
 /// </summary>
 public sealed class WebChannel : IWebChannel
 {
-    private IWebViewHost? _host;
+    private volatile IWebViewHost? _host;
+    private volatile Uri _currentUri;
 
-    public Uri CurrentUri { get; private set; }
+    public Uri CurrentUri => _currentUri;
 
     public event EventHandler<Uri>? Navigated;
 
-    public WebChannel(Uri initialUri) => CurrentUri = initialUri;
+    public WebChannel(Uri initialUri) => _currentUri = initialUri;
 
     public async Task NavigateAsync(Uri uri, CancellationToken ct = default)
     {
-        CurrentUri = uri;
+        ct.ThrowIfCancellationRequested();
+        if (_host is { } host)
+            await host.NavigateAsync(uri, ct).ConfigureAwait(false);
+        _currentUri = uri;
         Navigated?.Invoke(this, uri);
-        if (_host is not null)
-            await _host.NavigateAsync(uri, ct);
     }
 
     public void AttachHost(IWebViewHost? host) => _host = host;
 
     public void ReportNavigated(Uri uri)
     {
-        CurrentUri = uri;
+        _currentUri = uri;
         Navigated?.Invoke(this, uri);
     }
 
