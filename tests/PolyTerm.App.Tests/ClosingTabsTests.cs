@@ -17,7 +17,9 @@ using Xunit;
 
 namespace PolyTerm.App.Tests;
 
-/// <summary>Which tab is active, and which session has the keyboard, after a tab closes (issue #729).</summary>
+/// <summary>
+/// Which tab is active, and which session has the keyboard, after a tab closes (issue #729) or is clicked (issue #730).
+/// </summary>
 public sealed class ClosingTabsTests
 {
     private sealed class RecordingTerminal : ITerminalChannel
@@ -232,6 +234,48 @@ public sealed class ClosingTabsTests
         }
     }
 
+    /// <summary>Clicks tab headers in the real window, then types without clicking anywhere else.</summary>
+    [AvaloniaTheory]
+    [InlineData("a", MouseButton.Left)]
+    [InlineData("a a", MouseButton.Left)] // A double-click.
+    [InlineData("b", MouseButton.Left)]
+    [InlineData("b b", MouseButton.Left)]
+    [InlineData("b a", MouseButton.Left)]
+    [InlineData("a", MouseButton.Right)]
+    [InlineData("a", MouseButton.Middle)]
+    public void AfterClickingATab_TypingGoesToTheActiveTab(string clicked, MouseButton button)
+    {
+        ThemeTestHost.FluentApp();
+        var rig = new Rig("a b");
+        var window = new MainWindow { Width = 1200, Height = 500, OpenSessions = () => 0 };
+        window.FindControl<Grid>("MainContentGrid")!.DataContext = rig.Vm;
+        window.Show();
+        try
+        {
+            rig.Activate("a");
+            Settle(window);
+
+            foreach (var name in clicked.Split(' '))
+            {
+                Click(window, Title(window, rig.Tab(name)), button);
+                Settle(window);
+            }
+            foreach (var menu in window.GetVisualDescendants().OfType<Control>().Select(c => c.ContextMenu)) menu?.Close();
+            foreach (var dialog in window.OwnedWindows.ToList()) dialog.Close();
+            Settle(window);
+
+            var expected = clicked[^1..];
+            rig.Vm.ActiveTab.Should().BeSameAs(rig.Tab(expected));
+            window.KeyTextInput("1");
+            rig.Got(expected).Should().Be("1");
+            rig.Got(expected == "a" ? "b" : "a").Should().BeEmpty();
+        }
+        finally
+        {
+            window.Close();
+        }
+    }
+
     /// <summary>
     /// The tab's session ends by itself while its "close?" question is open. What is typed is for the question until
     /// that goes, and then for the active session.
@@ -292,11 +336,15 @@ public sealed class ClosingTabsTests
         window.GetVisualDescendants().OfType<TabItem>().Single(i => i.DataContext == tab)
             .GetVisualDescendants().OfType<Button>().Single();
 
-    private static void Click(Window window, Control control)
+    private static TextBlock Title(Window window, SessionTabViewModel tab) =>
+        window.GetVisualDescendants().OfType<TabItem>().Single(i => i.DataContext == tab)
+            .GetVisualDescendants().OfType<TextBlock>().First(t => t.IsEffectivelyVisible && t.Text == tab.Title);
+
+    private static void Click(Window window, Control control, MouseButton button = MouseButton.Left)
     {
         var at = control.TranslatePoint(new Point(control.Bounds.Width / 2, control.Bounds.Height / 2), window)!.Value;
-        window.MouseDown(at, MouseButton.Left);
-        window.MouseUp(at, MouseButton.Left);
+        window.MouseDown(at, button);
+        window.MouseUp(at, button);
     }
 
     /// <summary>Lays out and runs what was posted, more than once, as a new surface asks for the focus after it loads.</summary>

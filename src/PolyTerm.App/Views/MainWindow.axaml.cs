@@ -38,6 +38,9 @@ public sealed partial class MainWindow : Window
     private ToolbarLayout? _toolbarLayout, _sftpToolbarLayout;
     private ThemeMenu? _themeMenu;
 
+    /// <summary>The tab header being pressed, if its tab was active before the press.</summary>
+    private TabItem? _pressedActiveTab;
+
     public MainWindow()
     {
         InitializeComponent();
@@ -61,6 +64,9 @@ public sealed partial class MainWindow : Window
         _sidebarColumn = new CollapsibleColumn(sidebar, sidebar.Width.Value, sidebar.MinWidth);
 
         SessionTabs.ContainerClearing += (_, _) => Dispatcher.UIThread.Post(FocusActiveSurfaceIfNothingIs, DispatcherPriority.Input);
+        SessionTabs.AddHandler(PointerPressedEvent, (_, e) => _pressedActiveTab = TabOf(e) is { IsSelected: true } tab ? tab : null,
+            RoutingStrategies.Tunnel, handledEventsToo: true);
+        SessionTabs.AddHandler(PointerPressedEvent, OnTabPressed, RoutingStrategies.Bubble, handledEventsToo: true);
 
         // Bubbles up from whichever terminal tab did the copying.
         AddHandler(TerminalSurface.TextCopiedEvent, (_, e) => (DataContext as MainViewModel)?.ShowCopiedNotice(e.CharacterCount));
@@ -495,6 +501,20 @@ public sealed partial class MainWindow : Window
         // After the window has put the focus back where it was, if it can.
         Dispatcher.UIThread.Post(FocusActiveSurfaceIfNothingIs, DispatcherPriority.Input);
     }
+
+    /// <summary>
+    /// Clicking a tab focuses its header. A tab that wasn't active then shows its surface, which focuses itself, but the
+    /// active one's surface is there already, so typing would go nowhere (issue #730).
+    /// </summary>
+    private void OnTabPressed(object? sender, PointerPressedEventArgs e)
+    {
+        // Its ✕ keeps the focus it takes, as it needs that for the click.
+        // At once, not posted: a double-click opens a dialog after this, and the focus must not leave that.
+        if (_pressedActiveTab is { IsFocused: true }) FocusActiveSurface(this);
+        _pressedActiveTab = null;
+    }
+
+    private static TabItem? TabOf(RoutedEventArgs e) => (e.Source as Visual)?.FindAncestorOfType<TabItem>(includeSelf: true);
 
     internal static void FocusActiveSurface(TopLevel host)
     {
