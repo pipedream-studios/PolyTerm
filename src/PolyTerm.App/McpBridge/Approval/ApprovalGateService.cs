@@ -143,6 +143,8 @@ internal sealed class ApprovalGateService : IApprovalGate
         McpAction.FramebufferType   => "type text into the remote desktop",
         McpAction.FramebufferKey    => "send a key to the remote desktop",
         McpAction.FramebufferResize => "resize the remote desktop",
+        McpAction.WebNavigate       => "open a web address",
+        McpAction.WebInvokeScript   => "run a script in the web page",
         _                           => "perform an action",
     };
 
@@ -159,6 +161,8 @@ internal sealed class ApprovalGateService : IApprovalGate
         McpAction.FramebufferType   => ("Type", false),
         McpAction.FramebufferKey    => ("Send", false),
         McpAction.FramebufferResize => ("Resize", false),
+        McpAction.WebNavigate       => ("Open", false),
+        McpAction.WebInvokeScript   => ("Run", false),
         _                           => ("Approve", false),
     };
 }

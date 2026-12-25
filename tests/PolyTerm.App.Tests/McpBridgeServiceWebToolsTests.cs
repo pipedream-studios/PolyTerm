@@ -46,7 +46,9 @@ public sealed class McpBridgeServiceWebToolsTests
         public Task<string?> InvokeScriptAsync(string script, CancellationToken ct = default)
         {
             LastScript = script;
-            return Task.FromResult<string?>("script-result");
+            // As a browser would answer WebScript: "function" when it asks if a form parses, then the result.
+            return Task.FromResult<string?>(script.StartsWith("'=' + typeof", StringComparison.Ordinal)
+                ? "=function" : """={"result":{"title":"script-result"}}""");
         }
 
         public Task<byte[]?> CaptureScreenshotAsync(CancellationToken ct = default) =>
@@ -191,8 +193,56 @@ public sealed class McpBridgeServiceWebToolsTests
             var root = await CallAsync(pipeName, "webview_invoke_script", new { session_id = session.SessionId.ToString(), script = "document.title" });
 
             root.TryGetProperty("error", out _).Should().BeFalse();
-            root.GetProperty("result").GetProperty("result").GetString().Should().Be("script-result");
-            channel.LastScript.Should().Be("document.title");
+            root.GetProperty("result").GetProperty("result").GetProperty("title").GetString().Should().Be("script-result");
+            channel.LastScript.Should().Contain("document.title");
+            gate.Verify(g => g.CheckAsync(McpAction.WebInvokeScript, It.IsAny<ConnectionProfile>(),
+                It.Is<string>(d => d == "run script: document.title"), It.IsAny<CancellationToken>()), Times.Once);
+        }
+        finally { await service.DisposeAsync(); }
+    }
+
+    [Fact]
+    public async Task WebInvokeScript_IsDenied_WhenTheApprovalGateRefuses()
+    {
+        var gate = new Mock<IApprovalGate>();
+        gate.Setup(g => g.CheckAsync(McpAction.WebInvokeScript, It.IsAny<ConnectionProfile>(), It.IsAny<string>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(ApprovalDecision.ByUser(false));
+        var (service, sessions, pipeName) = MakeService(gate.Object);
+        var channel = new FakeWebChannel(new Uri("https://example.com"));
+        var session = new FakeWebSession { Profile = new ConnectionProfile { Name = "web-box", ProtocolId = "https" }, Web = channel };
+        try
+        {
+            service.Start();
+            await Task.Delay(200, TestContext.Current.CancellationToken);
+            sessions.Raise(s => s.SessionOpened += null, new SessionEventArgs { Session = session });
+
+            var root = await CallAsync(pipeName, "webview_invoke_script", new { session_id = session.SessionId.ToString(), script = "1" });
+
+            root.GetProperty("error").GetString().Should().Contain("Denied");
+            channel.LastScript.Should().BeNull("nothing at all should reach the page, not even to check the script");
+        }
+        finally { await service.DisposeAsync(); }
+    }
+
+    [Theory]
+    [InlineData("file:///etc/passwd")]
+    [InlineData("javascript:alert(1)")]
+    [InlineData("example.org")]
+    public async Task WebNavigate_TakesOnlyFullHttpAddresses(string url)
+    {
+        var (service, sessions, pipeName) = MakeService(Mock.Of<IApprovalGate>(MockBehavior.Strict));
+        var channel = new FakeWebChannel(new Uri("https://example.com"));
+        var session = new FakeWebSession { Profile = new ConnectionProfile { Name = "web-box", ProtocolId = "https" }, Web = channel };
+        try
+        {
+            service.Start();
+            await Task.Delay(200, TestContext.Current.CancellationToken);
+            sessions.Raise(s => s.SessionOpened += null, new SessionEventArgs { Session = session });
+
+            var root = await CallAsync(pipeName, "webview_navigate", new { session_id = session.SessionId.ToString(), url });
+
+            root.GetProperty("error").GetString().Should().Contain("http:// or https://");
+            channel.NavigatedTo.Should().BeEmpty();
         }
         finally { await service.DisposeAsync(); }
     }

@@ -1483,8 +1483,12 @@ internal sealed class McpBridgeService : IDisposable, IAsyncDisposable
         if (entry.Session.Web is not { } web)
             throw new InvalidOperationException("Session has no embedded web view.");
 
+        // A file: or javascript: address would reach past the web page the connection is for.
+        if (!Uri.TryCreate(url, UriKind.Absolute, out var uri) || (uri.Scheme != Uri.UriSchemeHttp && uri.Scheme != Uri.UriSchemeHttps))
+            throw new InvalidOperationException("The url has to be a full http:// or https:// address.");
+
         var approval = await GateCheckAsync(McpAction.WebNavigate, entry, $"navigate to {url}", ct).ConfigureAwait(false);
-        await web.NavigateAsync(new Uri(url), ct).ConfigureAwait(false);
+        await web.NavigateAsync(uri, ct).ConfigureAwait(false);
         return new { ok = true, approval = approval.ToResponse() };
     }
 
@@ -1524,7 +1528,7 @@ internal sealed class McpBridgeService : IDisposable, IAsyncDisposable
             throw new InvalidOperationException("Session has no embedded web view.");
 
         var approval = await GateCheckAsync(McpAction.WebInvokeScript, entry, $"run script: {script}", ct).ConfigureAwait(false);
-        var result = await web.InvokeScriptAsync(script, ct).ConfigureAwait(false);
+        var result = await WebScript.RunAsync(web, script, ct).ConfigureAwait(false);
         return new { result, approval = approval.ToResponse() };
     }
 

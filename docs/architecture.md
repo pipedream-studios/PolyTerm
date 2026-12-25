@@ -257,9 +257,11 @@ MCP client (e.g. Claude Code)
   polyterm-mcp.exe (PolyTerm.Mcp — thin transport, no engine state of its own)
         | named pipe, one per user (name from McpPipe in Engine.Abstractions)
   McpBridgeService (PolyTerm.App/McpBridge — real tool logic lives here, not in PolyTerm.Mcp)
-        |-- read-only tools (session_list, connection_list, terminal_read, sftp_list/read) ----> ISessionManager / IProtocolSession, ungated
+        |-- read-only tools (session_list, connection_list, terminal_read, sftp_list/read,
+        |   framebuffer_screenshot, webview_get_url) ----> ISessionManager / IProtocolSession, ungated
         |-- state-changing tools (connection_open, terminal_execute, terminal_send_keys,
-        |   sftp_write/delete/rename) -----------------------------------------------------> IApprovalGate.CheckAsync first
+        |   sftp_write/delete/rename, framebuffer_click/type/key/resize,
+        |   webview_navigate/invoke_script) -------------> IApprovalGate.CheckAsync first
         v
   ApprovalGateService: per-connection Settings["mcpPolicy"], else AppSettings.McpApprovalPolicy,
   else Prompt (blocks on a real ConfirmDialog on the UI thread, one dialog at a time)
@@ -284,6 +286,19 @@ since `MainViewModel` subscribes to the same `SessionOpened` event. A connect th
 it, so the bridge also tells the window through `McpConnectionReporter` (#358): the status bar shows the
 attempt, and a failure shows in the error banner, marked `MCP:`. A later successful connection doesn't
 clear that banner.
+
+### Web page tools (#750)
+
+`webview_navigate` takes only `http://` and `https://` addresses, so it can't open a local file for a
+script to read. The bridge also answers `webview_screenshot`, but always with an error, because
+`WebSurface` can't take one yet, so `polyterm-mcp` doesn't list it.
+
+The browser controls return a script's result differently: WebView2 as JSON (and null if the script
+threw), WKWebView as a plain string or JSON for an object, WebKitGTK as a plain string with an object as
+`[object Object]`. `WebScript` hides that by having the page itself turn the value or the error into
+JSON. It doesn't use `eval`, which a page's Content-Security-Policy can block. Instead it puts the script
+into a function, as an expression or as statements. To find out which, it first has the page parse the
+function without calling it, so the script never runs twice.
 
 ### Concurrent calls (#414)
 
@@ -312,9 +327,9 @@ unrelated ones, so nothing on the path handles one request at a time:
 
 The client matters too. Claude Code 2.1.332 only sends the calls in one message together when their
 tools are marked `readOnlyHint` (tested 2026-11-29), so the tools that change nothing are marked:
-`session_list`, `connection_list`, `terminal_read`, `sftp_list`, `sftp_read` and
-`framebuffer_screenshot`. A slow `connection_open` still holds back the rest of **its own message** in
-that client. Calls from subagents, or from other clients, aren't held back.
+`session_list`, `connection_list`, `terminal_read`, `sftp_list`, `sftp_read`,
+`framebuffer_screenshot` and `webview_get_url`. A slow `connection_open` still holds back the rest of
+**its own message** in that client. Calls from subagents, or from other clients, aren't held back.
 
 `IApprovalGate` (`PolyTerm.App/McpBridge/Approval/`) sits in front of every state-changing tool —
 not under `PolyTerm.Mcp/Approval/` as `polyterm-spec.md` §4.7 originally sketched, because that's a
