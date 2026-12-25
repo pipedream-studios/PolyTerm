@@ -41,6 +41,23 @@ internal static class Program
         root.Subcommands.Add(HostKeysCommand.Build(host.Services));
         root.Subcommands.Add(AttachCommand.Build());
 
-        return await root.Parse(args).InvokeAsync().ConfigureAwait(false);
+        try
+        {
+            return await root.Parse(args)
+                .InvokeAsync(new InvocationConfiguration { EnableDefaultExceptionHandler = false })
+                .ConfigureAwait(false);
+        }
+        catch (DataFolderException ex)
+        {
+            await Console.Error.WriteLineAsync(ex.Message).ConfigureAwait(false);
+            return 1;
+        }
+        catch (Exception ex)
+        {
+            // What System.CommandLine's own handler does, which would have caught the one above too.
+            if (ex is not OperationCanceledException)
+                await Console.Error.WriteLineAsync($"Unhandled exception: {ex}").ConfigureAwait(false);
+            return 1;
+        }
     }
 }

@@ -14,6 +14,7 @@ using PolyTerm.App.Themes;
 using PolyTerm.App.Updates;
 using PolyTerm.App.ViewModels;
 using PolyTerm.App.Views;
+using PolyTerm.Engine;
 using PolyTerm.Protocols.Ssh.X11;
 
 namespace PolyTerm.App;
@@ -43,6 +44,16 @@ public sealed partial class App : Application
     /// </summary>
     public override void OnFrameworkInitializationCompleted()
     {
+        if (ApplicationLifetime is IClassicDesktopStyleApplicationLifetime starting && DataFolderProblem() is { } problem)
+        {
+            // Nothing else can start without it: no settings, no connections, no log (issue #751).
+            Console.Error.WriteLine(problem);
+            starting.Exit += (_, e) => e.ApplicationExitCode = 1;
+            starting.MainWindow = new StartupErrorWindow(problem);
+            base.OnFrameworkInitializationCompleted();
+            return;
+        }
+
         ApplyTerminalFontResource();
 
         if (ApplicationLifetime is IClassicDesktopStyleApplicationLifetime desktop)
@@ -102,6 +113,20 @@ public sealed partial class App : Application
         }
 
         base.OnFrameworkInitializationCompleted();
+    }
+
+    /// <summary>Why there's no data folder, for the user, or null when it's there.</summary>
+    private static string? DataFolderProblem()
+    {
+        try
+        {
+            _ = AppPaths.ConfigDirectory;
+            return null;
+        }
+        catch (DataFolderException ex)
+        {
+            return ex.Message;
+        }
     }
 
     /// <summary>

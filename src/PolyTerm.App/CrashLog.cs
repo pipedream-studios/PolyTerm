@@ -2,6 +2,7 @@ using System.Globalization;
 using System.Reflection;
 using System.Runtime.InteropServices;
 using System.Text;
+using PolyTerm.Engine;
 
 namespace PolyTerm.App;
 
@@ -45,8 +46,8 @@ internal static class CrashLog
     {
         try
         {
-            if (OperatingSystem.IsMacOS() && string.IsNullOrEmpty(Environment.GetEnvironmentVariable("POLYTERM_DATA_DIR")))
-                return Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), "Library", "Logs", "PolyTerm");
+            if (OperatingSystem.IsMacOS() && string.IsNullOrEmpty(Environment.GetEnvironmentVariable(DataFolder.OverrideVariable)))
+                return Path.Combine(DataFolder.HomeFolder(), "Library", "Logs", "PolyTerm");
             return Path.Combine(AppPaths.ConfigDirectory, "logs");
         }
         catch

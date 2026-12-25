@@ -25,7 +25,12 @@ internal static class ConsoleCapture
     {
         var root = new RootCommand { command };
         var fullArgs = new[] { command.Name }.Concat(args).ToArray();
+        return await RunAsync(() => root.Parse(fullArgs).InvokeAsync(cancellationToken: cancellationToken));
+    }
 
+    /// <summary>Captures what <paramref name="run"/> writes, such as the program's own <c>Main</c>.</summary>
+    public static async Task<(int ExitCode, string Out, string Error)> RunAsync(Func<Task<int>> run)
+    {
         var originalOut = Console.Out;
         var originalError = Console.Error;
         using var outWriter = new StringWriter();
@@ -34,7 +39,7 @@ internal static class ConsoleCapture
         Console.SetError(errWriter);
         try
         {
-            var exitCode = await root.Parse(fullArgs).InvokeAsync(cancellationToken: cancellationToken);
+            var exitCode = await run();
             return (exitCode, outWriter.ToString(), errWriter.ToString());
         }
         finally

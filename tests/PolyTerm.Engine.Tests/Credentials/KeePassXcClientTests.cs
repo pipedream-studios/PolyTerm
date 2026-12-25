@@ -270,6 +270,11 @@ public sealed class KeePassXcClientTests
             .Equal(Path.Combine("/home/u", "snap", "keepassxc", "common", name));
     }
 
+    /// <summary>Issue #751: the home folder comes back empty when it doesn't exist.</summary>
+    [Fact]
+    public void LinuxSocketPaths_WithoutAHomeFolder_NeverLookInTheCurrentFolder() =>
+        KeePassXcEndpoint.LinuxSocketPaths("/run/user/1000", "").Should().OnlyContain(p => Path.IsPathRooted(p));
+
     [Fact]
     public void DefaultEndpoint_OnMacOs_IgnoresTmpDir()
     {
