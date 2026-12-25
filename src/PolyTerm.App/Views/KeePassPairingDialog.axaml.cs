@@ -95,9 +95,11 @@ public sealed partial class KeePassPairingDialog : Window, IAsyncDisposable
     /// <summary>
     /// The config file of an installed KeePass, in full (keepass.info's configuration help):
     /// <c>%APPDATA%\KeePass</c>. KeePass is only offered on Windows (issue #503).
+    /// <c>DoNotVerify</c>: otherwise the folder comes back empty when it doesn't exist (issue #731).
     /// </summary>
     internal static string ConfigFilePath => Path.Combine(
-        Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "KeePass", "KeePass.config.xml");
+        Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData, Environment.SpecialFolderOption.DoNotVerify),
+        "KeePass", "KeePass.config.xml");
 
     /// <summary>
     /// How to open <paramref name="path"/> in a text editor: the file type's "edit" command if it has one, otherwise
