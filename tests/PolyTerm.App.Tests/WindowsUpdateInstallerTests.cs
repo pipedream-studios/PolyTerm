@@ -159,7 +159,7 @@ public sealed class WindowsUpdateInstallerTests : IDisposable
     private string New => Path.Combine(_root, "new");
 
     /// <summary>Runs the script while a stand-in for the old PolyTerm closes, and gives the new one's arguments.</summary>
-    private async Task<string> RunAsync(Func<WindowsUpdateInstaller, Dictionary<string, string>> values)
+    private async Task<string> RunAsync(Func<WindowsUpdateInstaller, Dictionary<string, string>> values, string? scriptPrelude = null)
     {
         foreach (var (folder, version) in new[] { (_folder, "old"), (New, "new") })
         {
@@ -177,7 +177,7 @@ public sealed class WindowsUpdateInstallerTests : IDisposable
 
         using var old = Process.Start(new ProcessStartInfo("cmd.exe", "/c pause") { RedirectStandardInput = true, RedirectStandardOutput = true, CreateNoWindow = true })!;
         var startup = Stopwatch.StartNew();
-        using var helper = await WindowsUpdateInstaller.LaunchHelperAsync(all, old.Id, redirectError: true, Cancel);
+        using var helper = await WindowsUpdateInstaller.LaunchHelperAsync(all, old.Id, redirectError: true, Cancel, scriptPrelude);
         var readyMs = startup.ElapsedMilliseconds;
         var helperOutTask = helper.StandardOutput.ReadToEndAsync(Cancel);
         var helperErrTask = helper.StandardError.ReadToEndAsync(Cancel);
@@ -349,5 +349,76 @@ public sealed class WindowsUpdateInstallerTests : IDisposable
             open?.Dispose();
         }
         File.ReadAllText(Path.Combine(_folder, "PolyTerm.exe")).Should().Be("old");
+    }
+
+    [Fact]
+    public async Task WhenWaitProcessThrowsAfterPolyTermHasExited_TheUpdateStillRuns()
+    {
+        Assert.SkipUnless(OperatingSystem.IsWindows(), "Windows PowerShell");
+        // Shadow Wait-Process to reproduce the race where PolyTerm exits just as Wait-Process begins (#773),
+        // under ConstrainedLanguage to verify the catch path uses no disallowed .NET calls.
+        const string prelude = """
+            $ExecutionContext.SessionState.LanguageMode = 'ConstrainedLanguage'
+            function Wait-Process($InputObject, $Timeout) {
+                Microsoft.PowerShell.Management\Wait-Process -InputObject $InputObject -Timeout $Timeout
+                throw 'Cannot process request because the process has exited.'
+            }
+            """;
+
+        (await RunAsync(i => new(i.MsiValues(Path.Combine(Download, "PolyTerm.msi"))) { ["MSIEXEC"] = Msiexec(0) }, prelude))
+            .Should().Be("old [] []");
+        File.Exists(MsiRan).Should().BeTrue("the MSI step still ran after the caught Wait-Process error");
+    }
+
+    [Fact]
+    public async Task WhenPolyTermDoesNotClose_TheScriptCleansUpAndStops()
+    {
+        Assert.SkipUnless(OperatingSystem.IsWindows(), "Windows PowerShell");
+        // Shorten the Wait-Process timeout to exercise the real timeout catch path without waiting 120 s (#773).
+        const string prelude = """
+            $ExecutionContext.SessionState.LanguageMode = 'ConstrainedLanguage'
+            function Wait-Process($InputObject, $Timeout) {
+                Microsoft.PowerShell.Management\Wait-Process -InputObject $InputObject -Timeout 1
+            }
+            """;
+        foreach (var (folder, version) in new[] { (_folder, "old"), (New, "new") })
+        {
+            Fill(folder, version);
+            Write(folder, "PolyTerm.cmd", $"@echo {version}> ..\\started.txt\r\n@exit\r\n");
+        }
+        Write(Download, "PolyTerm.zip", "");
+        var all = Portable().ZipValues(Path.Combine(Download, "PolyTerm.zip"), New);
+        all["APP"] = Path.Combine(_folder, "PolyTerm.cmd");
+
+        using var old = Process.Start(new ProcessStartInfo("cmd.exe", "/c pause")
+        {
+            RedirectStandardInput = true,
+            RedirectStandardOutput = true,
+            CreateNoWindow = true,
+        })!;
+        using var helper = await WindowsUpdateInstaller.LaunchHelperAsync(all, old.Id, redirectError: true, Cancel, prelude);
+        var helperOutTask = helper.StandardOutput.ReadToEndAsync(Cancel);
+        var helperErrTask = helper.StandardError.ReadToEndAsync(Cancel);
+        try
+        {
+            using var waitLimit = CancellationTokenSource.CreateLinkedTokenSource(Cancel);
+            waitLimit.CancelAfter(TimeSpan.FromSeconds(30));
+            await helper.WaitForExitAsync(waitLimit.Token);
+
+            helper.ExitCode.Should().Be(1);
+            (await ReadOutputAsync(helperErrTask)).Should().Contain("Wait-Process");
+            Directory.Exists(Download).Should().BeFalse("a timed-out update deletes the download");
+            Directory.Exists(New).Should().BeFalse("a timed-out portable update deletes the unpacked folder");
+            File.Exists(Started).Should().BeFalse("PolyTerm is not started again when it never closed");
+            File.ReadAllText(Path.Combine(_folder, "PolyTerm.exe")).Should().Be("old");
+        }
+        finally
+        {
+            old.StandardInput.Close();
+            if (!old.HasExited) TryKill(old);
+            if (!helper.HasExited) TryKill(helper);
+            await DrainOutputAsync(helperOutTask);
+            await DrainOutputAsync(helperErrTask);
+        }
     }
 }

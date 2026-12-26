@@ -149,14 +149,16 @@ internal sealed class WindowsUpdateInstaller(string folder, string? everyoneFold
     /// script's exit code and errors when a run times out (issue #773).
     /// </summary>
     internal static async Task<Process> LaunchHelperAsync(
-        IReadOnlyDictionary<string, string> values, int processId, bool redirectError, CancellationToken cancel)
+        IReadOnlyDictionary<string, string> values, int processId, bool redirectError, CancellationToken cancel, string? scriptPrelude = null)
     {
         using var stream = typeof(WindowsUpdateInstaller).Assembly.GetManifestResourceStream("windows-update.ps1")!;
         using var reader = new StreamReader(stream);
+        var script = await reader.ReadToEndAsync(cancel);
+        if (scriptPrelude is not null) script = scriptPrelude + "\r\n" + script;
         var start = new ProcessStartInfo(Path.Combine(Environment.SystemDirectory, @"WindowsPowerShell\v1.0\powershell.exe"))
         {
             // As a command, because a computer's policy can stop script files.
-            ArgumentList = { "-NoProfile", "-NonInteractive", "-Command", await reader.ReadToEndAsync(cancel) },
+            ArgumentList = { "-NoProfile", "-NonInteractive", "-Command", script },
             CreateNoWindow = true,
             RedirectStandardOutput = true,
             RedirectStandardError = redirectError,
