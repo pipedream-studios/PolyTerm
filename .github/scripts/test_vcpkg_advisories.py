@@ -73,8 +73,10 @@ class Check(unittest.TestCase):
 class LinuxVersion(unittest.TestCase):
     def check(self, linux, vcpkg):
         """Returns (the versions looked up, what went wrong). Every version below 3.2.1 has an advisory."""
+        advisory = advisories.finding("CVE-1", "https://example.org/", "high", "Title")
+
         def look_up(version):
-            return [item("CVE-1")] if advisories.key(version) < advisories.key("3.2.1") else []
+            return [advisory] if advisories.key(version) < advisories.key("3.2.1") else []
 
         with mock.patch.object(advisories, "SOURCES", {"libjpeg-turbo": [(look_up, "3.0.0")]}), \
                 mock.patch.object(advisories, "pinned_versions", return_value=vcpkg):
