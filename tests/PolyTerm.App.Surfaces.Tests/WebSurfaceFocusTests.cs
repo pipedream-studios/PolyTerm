@@ -87,12 +87,12 @@ public sealed class WebSurfaceFocusTests
         Assert.SkipUnless(OperatingSystem.IsMacOS(), "macOS only.");
         NativeLibrary.Load("/System/Library/Frameworks/WebKit.framework/WebKit");
 
-        MacWebKeyboard.IsSupportedBy(objc_getClass("WKWebView")).Should().BeTrue();
-        MacWebKeyboard.IsSupportedBy(objc_getClass("NSObject")).Should().BeFalse();
+        MacWebKeyboard.IsSupportedBy(objc_getClass("WKWebView\0"u8.ToArray())).Should().BeTrue();
+        MacWebKeyboard.IsSupportedBy(objc_getClass("NSObject\0"u8.ToArray())).Should().BeFalse();
     }
 
     [DllImport("/usr/lib/libobjc.A.dylib")]
-    private static extern nint objc_getClass([MarshalAs(UnmanagedType.LPUTF8Str)] string name);
+    private static extern nint objc_getClass(byte[] name);
 
     /// <summary>What the desktop tells a window when a dialog opens or closes over it. Headless windows stay active.</summary>
     private static void Raise(Window window, string platformEvent)
