@@ -55,7 +55,8 @@
         <HasNotice>true</HasNotice>
       </_ShippedPackage>
       <_NoticePackage Include="@(_ShippedPackage)" Condition="'%(HasNotice)' == 'true'">
-        <Folder>$(NuGetPackageRoot)$([System.String]::Copy('%(Identity)').ToLowerInvariant())/%(NuGetPackageVersion)/</Folder>
+        <!-- NuGetPackageRoot has no slash at its end when it comes from NUGET_PACKAGES. -->
+        <Folder>$([MSBuild]::EnsureTrailingSlash('$(NuGetPackageRoot)'))$([System.String]::Copy('%(Identity)').ToLowerInvariant())/%(NuGetPackageVersion)/</Folder>
       </_NoticePackage>
       <_NeededNotice Include="@(_ShippedPackage->'%(Notice)')" />
     </ItemGroup>
@@ -99,5 +100,14 @@
            Text="No licence notice for @(_MissingNotice, ', ') in $(_PublishedNotices). See &quot;Licence notices&quot; in docs/packaging.md." />
     <Message Importance="high" Condition="'$(_IsPolyTermApp)' == 'true' Or Exists('$(_PublishedNotices)')"
              Text="Licence notices found for: @(_RequiredNotice, ', ')" />
+  </Target>
+
+  <!-- PolyTerm's own licence, which PolyTerm.App.csproj publishes (issue #783). -->
+  <Target Name="CheckPolyTermLicence" AfterTargets="Publish" Condition="'$(SelfContained)' == 'true' And '$(_IsPolyTermApp)' == 'true'">
+    <PropertyGroup>
+      <_PublishedLicence>$([MSBuild]::NormalizePath('$(MSBuildProjectDirectory)', '$(PublishDir)', 'LICENSE.txt'))</_PublishedLicence>
+    </PropertyGroup>
+    <Error Condition="!Exists('$(_PublishedLicence)')"
+           Text="PolyTerm's own licence isn't at $(_PublishedLicence). See &quot;Licence notices&quot; in docs/packaging.md." />
   </Target>
 </Project>

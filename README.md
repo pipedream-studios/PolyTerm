@@ -387,7 +387,8 @@ Report security problems privately, not in an issue: see [`SECURITY.md`](SECURIT
 PolyTerm is free software: you can redistribute it and/or modify it under the terms of the GNU
 General Public License as published by the Free Software Foundation, either version 2 of the
 License ([full text](LICENSE)), or (at your option) any later version (GPLv3 text:
-https://www.gnu.org/licenses/gpl-3.0.html).
+https://www.gnu.org/licenses/gpl-3.0.html). Every package has the full text too, in `LICENSE.txt`
+beside the app.
 
 PolyTerm comes with no warranty, and you use it at your own risk. See
 [`DISCLAIMER.md`](DISCLAIMER.md).
