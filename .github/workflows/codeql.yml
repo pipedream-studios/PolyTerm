@@ -1,0 +1,80 @@
+name: CodeQL
+
+# Scans the C#, C, Python and workflow files for security problems (issue #764). Results are in the
+# repository's Security tab, which only people with write access can see, and new ones show on the PR.
+# This replaces GitHub's "default setup", which has to stay off: the two can't be on together, and the
+# default setup never builds the C code.
+on:
+  # A PR's results are compared with main's, so main needs a scan of its own after each merge.
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+    # The same files ci.yml ignores: none of them is scanned.
+    paths-ignore:
+      - "**.md"
+      - "docs/**"
+      - "LICENSE"
+      - ".github/dependabot.yml"
+  # New CodeQL versions bring new checks, so unchanged code is worth scanning again.
+  schedule:
+    - cron: "0 7 * * 1" # Monday 07:00 UTC
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  analyse:
+    name: Analyse ${{ matrix.language }}
+    runs-on: ubuntu-latest
+    # The slowest language, C#, takes about 3 minutes.
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      security-events: write # to upload the results
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - language: actions
+            build-mode: none
+          # Built against Ubuntu's FreeRDP, as in ci.yml. The code inside `#ifdef _WIN32` isn't scanned.
+          - language: c-cpp
+            build-mode: manual
+          # Without a build it scans every C# file, including the Windows-only test projects, which a
+          # build on Linux leaves out. On 2026-12-26 both ways gave the same results.
+          - language: csharp
+            build-mode: none
+          - language: python
+            build-mode: none
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install native shim build dependencies
+        if: matrix.language == 'c-cpp'
+        run: sudo apt-get update && sudo apt-get install -y pkg-config build-essential cmake freerdp3-dev libwinpr3-dev zlib1g-dev
+
+      - uses: github/codeql-action/init@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4.39.7
+        with:
+          languages: ${{ matrix.language }}
+          build-mode: ${{ matrix.build-mode }}
+          queries: security-extended
+
+      # CodeQL scans the C files it sees being compiled, so this has to come after init.
+      - name: Build native shims
+        if: matrix.language == 'c-cpp'
+        run: |
+          for shim in PolyTerm-rdp-shim PolyTerm-pty-shim; do
+            cmake -S "native/$shim" -B "native/$shim/build"
+            cmake --build "native/$shim/build"
+          done
+
+      - uses: github/codeql-action/analyze@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4.39.7
+        with:
+          category: "/language:${{ matrix.language }}"
