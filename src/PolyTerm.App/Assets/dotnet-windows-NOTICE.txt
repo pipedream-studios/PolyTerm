@@ -1,0 +1,13 @@
+.NET on Windows
+===============
+
+PolyTerm includes the .NET runtime (https://dotnet.microsoft.com). Its MIT licence and third-party notices
+are in the Microsoft.NETCore.App.Runtime.* files in this folder.
+
+On Windows, Microsoft provides these .NET files under the .NET Library License instead of the MIT licence:
+
+- coreclr.dll
+- Microsoft.DiaSymReader.Native.amd64.dll
+
+The .NET Library License: https://dotnet.microsoft.com/dotnet_library_license.htm
+Microsoft's list of these files: https://github.com/dotnet/core/blob/main/license-information-windows.md

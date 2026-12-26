@@ -21,4 +21,6 @@
     <PackageReference Include="Microsoft.Extensions.Hosting" />
     <PackageReference Include="Microsoft.Extensions.Logging" />
   </ItemGroup>
+
+  <Import Project="..\ThirdPartyNotices.targets" />
 </Project>

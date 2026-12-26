@@ -400,5 +400,11 @@ app in its `licenses` folder.
 VNC Tight JPEG decoding uses [libjpeg-turbo](https://libjpeg-turbo.org/) (IJG and Modified 3-clause
 BSD). This software is based in part on the work of the Independent JPEG Group. The licence notices
 are in [`libjpeg-turbo-LICENSE.txt`](src/PolyTerm.App/Assets/libjpeg-turbo-LICENSE.txt), which ships
-with the app in its `licenses` folder. On Windows and macOS it uses [libspng](https://libspng.org)
-(BSD 2-clause; notice in [`libspng-LICENSE.txt`](src/PolyTerm.App/Assets/libspng-LICENSE.txt)).
+with the app in its `licenses` folder. It uses [libspng](https://libspng.org)
+(BSD 2-clause; notice in [`libspng-LICENSE.txt`](src/PolyTerm.App/Assets/libspng-LICENSE.txt)) and
+[zlib](https://zlib.net).
+
+On Windows and macOS, PolyTerm ships [FreeRDP](https://www.freerdp.com) and
+[OpenSSL](https://www.openssl.org) (both Apache 2.0), and [cJSON](https://github.com/DaveGamble/cJSON)
+(MIT). Their notices, and those of the .NET runtime and every other library PolyTerm ships, are in the
+`licenses` folder too. [`docs/packaging.md`](docs/packaging.md#licence-notices) lists them.

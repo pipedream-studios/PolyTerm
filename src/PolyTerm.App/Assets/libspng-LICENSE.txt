@@ -1,4 +1,4 @@
-libspng (https://libspng.org), used by the TurboJPEG library in the Windows and macOS packages.
+libspng (https://libspng.org), used by the TurboJPEG library.
 It contains optimizations from libpng, which are under the PNG Reference Library License version 2.
 
 BSD 2-Clause License

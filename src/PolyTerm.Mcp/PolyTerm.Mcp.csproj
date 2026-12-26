@@ -9,4 +9,6 @@
     <!-- For McpPipe, so this server, the CLI and the app agree on the pipe. -->
     <ProjectReference Include="..\PolyTerm.Engine.Abstractions\PolyTerm.Engine.Abstractions.csproj" />
   </ItemGroup>
+
+  <Import Project="..\ThirdPartyNotices.targets" />
 </Project>
