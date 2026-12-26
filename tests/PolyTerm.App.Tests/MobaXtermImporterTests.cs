@@ -204,4 +204,19 @@ public sealed class MobaXtermImporterTests
         result.Profiles.Should().BeEmpty();
         result.Skipped.Should().BeEmpty();
     }
+
+    /// <summary>One bad folder path used to stop the whole import (issue #770).</summary>
+    [Fact]
+    public void Import_FolderPathWithNoNamesInIt_PutsTheSessionAtTheTopLevel()
+    {
+        var content = $"""
+            [Bookmarks_1]
+            SubRep=\
+            MyServer={SessionValue(0, "192.168.1.10", 22, "root")}
+            """;
+
+        var result = ImportContent(content);
+
+        result.Profiles.Should().ContainSingle().Which.ParentId.Should().BeNull();
+    }
 }

@@ -192,7 +192,8 @@ internal sealed record ThemeIndex(int Format, string Tag, IReadOnlyList<IndexThe
             }
             return new ThemeIndex((int)format, tag, themes) { Schemes = schemes };
         }
-        catch (JsonException ex)
+        // InvalidOperationException is for text that is JSON but not Unicode, such as half of a surrogate pair.
+        catch (Exception ex) when (ex is JsonException or InvalidOperationException)
         {
             throw new InvalidDataException($"the index isn't JSON: {ex.Message}", ex);
         }

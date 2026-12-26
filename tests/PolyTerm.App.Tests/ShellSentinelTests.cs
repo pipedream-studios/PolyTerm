@@ -70,6 +70,17 @@ public sealed class ShellSentinelTests
         before.Should().Be("done");
     }
 
+    /// <summary>A program can print anything, so a number too big for an exit code isn't the marker (issue #770).</summary>
+    [Fact]
+    public void TryFindMarker_PassesOverANumberTooBigForAnExitCode()
+    {
+        string[] lines = ["__PT_ab12cd34_99999999999__", "__PT_ab12cd34_3__"];
+
+        ShellSentinel.TryFindMarker(lines, Token, out var code, out var line, out _).Should().BeTrue();
+        code.Should().Be(3);
+        line.Should().Be(1);
+    }
+
     [Fact]
     public void CleanOutput_DropsTheMarker_AndTheSuffixFromTheEchoedCommand()
     {

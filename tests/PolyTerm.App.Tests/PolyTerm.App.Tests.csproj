@@ -37,6 +37,11 @@
   </ItemGroup>
 
   <ItemGroup>
+    <!-- What the fuzz tests run on, shared by the projects that have them (issue #770). -->
+    <Compile Include="..\Shared\Fuzzing\*.cs" Link="Shared\Fuzzing\%(Filename).cs" />
+  </ItemGroup>
+
+  <ItemGroup>
     <PackageReference Include="xunit.v3" />
     <PackageReference Include="xunit.runner.visualstudio" />
     <PackageReference Include="Microsoft.NET.Test.Sdk" />

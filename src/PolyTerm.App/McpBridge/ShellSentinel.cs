@@ -107,8 +107,9 @@ internal static class ShellSentinel
         for (var i = 0; i < lines.Count; i++)
         {
             var m = pattern.Match(lines[i]);
-            if (!m.Success) continue;
-            exitCode   = int.Parse(m.Groups[1].Value, System.Globalization.CultureInfo.InvariantCulture);
+            // A number that doesn't fit isn't an exit code, so the command itself printed it.
+            if (!m.Success || !int.TryParse(m.Groups[1].Value, System.Globalization.NumberStyles.AllowLeadingSign,
+                    System.Globalization.CultureInfo.InvariantCulture, out exitCode)) continue;
             markerLine = i;
             before     = lines[i][..m.Index];
             return true;
