@@ -50,7 +50,7 @@ updating themselves. It also refuses a release that has no signed `SHA256SUMS`.
    `release-check` contains `install.sh`, `MANIFEST.txt`, `share/applications/polyterm.desktop` and
    `share/icons/hicolor/`, and that `cli/`, `mcp/` and `licenses/` are present. Confirm the Windows zip and
    the macOS tarballs have `MANIFEST.txt` too. Without it (and on Linux, without `install.sh`), those copies won't be
-   able to update themselves. Check the file names and counts in the table above.
+   able to update themselves. `LICENSE.txt` should be beside the app in each. Check the file names and counts in the table above.
 5. **Check the MSI's screens** on Windows 11. The workflow has already installed, upgraded and uninstalled both kinds,
    but only as an administrator and without the screens. Open the draft's MSI on a standard account and install it with
    "Just me": Windows mustn't ask for permission. Then do "Everyone", which must ask once.

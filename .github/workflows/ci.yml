@@ -15,11 +15,11 @@ on:
     # Docs-only PRs skip CI: nothing here is a build or test input. A PR is only skipped when every
     # changed file matches, so docs + code still runs. Safe while main has no required status
     # checks; if CI becomes required, a skipped workflow leaves the check pending forever - switch to
-    # a job-level path filter with an always-run summary job then (issue #209).
+    # a job-level path filter with an always-run summary job then (issue #209). LICENSE isn't listed,
+    # because the packages ship it (issue #783).
     paths-ignore:
       - "**.md"
       - "docs/**"
-      - "LICENSE"
       # Read only by GitHub's Dependabot service, which validates it itself when it reaches main.
       - ".github/dependabot.yml"
   # Weekly safety net on top of the per-PR runs, catching breakage from things that change without a
