@@ -375,8 +375,9 @@ internal static unsafe partial class X11WebKeyboard
             state.RetrySourceId = 0;
             return 0; // G_SOURCE_REMOVE
         }
-        catch
+        catch (Exception)
         {
+            // Never let a managed exception unwind across an [UnmanagedCallersOnly] GLib callback.
             return 0;
         }
     }
@@ -400,8 +401,9 @@ internal static unsafe partial class X11WebKeyboard
             Dispatcher.UIThread.Post(() => shortcuts.Execute(key, mods));
             return 1; // GDK_EVENT_STOP — keep WebKitGTK from consuming the app shortcut
         }
-        catch
+        catch (Exception)
         {
+            // Never let a managed exception unwind across an [UnmanagedCallersOnly] GTK callback.
             return 0;
         }
     }
@@ -415,17 +417,14 @@ internal static unsafe partial class X11WebKeyboard
             // focus back to the top-level Avalonia window before replaying the click to this child.
             // When Avalonia focus was already inside WebSurface, IsKeyboardFocusWithin does not
             // change, so re-assert X11 focus on the embedded browser here.
-            if (LiveWidgets.TryGetValue(userData, out var state) && state.AcceptsKeys)
-            {
-                if (ApplyStateOnGtkThread(widget, state))
-                    ScheduleFocusRetry(widget, state);
-            }
+            ReapplyFocusIfNeeded(widget, userData);
+            return 0; // GDK_EVENT_PROPAGATE — let WebKitGTK handle the click normally
         }
-        catch
+        catch (Exception)
         {
-            // Best-effort focus sync on click.
+            // Never let a managed exception unwind across an [UnmanagedCallersOnly] GTK callback.
+            return 0;
         }
-        return 0; // GDK_EVENT_PROPAGATE — let WebKitGTK handle the click normally
     }
 
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
@@ -433,16 +432,18 @@ internal static unsafe partial class X11WebKeyboard
     {
         try
         {
-            if (LiveWidgets.TryGetValue(userData, out var state) && state.AcceptsKeys)
-            {
-                if (ApplyStateOnGtkThread(widget, state))
-                    ScheduleFocusRetry(widget, state);
-            }
+            ReapplyFocusIfNeeded(widget, userData);
         }
-        catch
+        catch (Exception)
         {
-            // Best-effort focus sync on map.
+            // Never let a managed exception unwind across an [UnmanagedCallersOnly] GTK callback.
         }
+    }
+
+    private static void ReapplyFocusIfNeeded(nint widget, nint userData)
+    {
+        if (LiveWidgets.TryGetValue(userData, out var state) && state.AcceptsKeys && ApplyStateOnGtkThread(widget, state))
+            ScheduleFocusRetry(widget, state);
     }
 
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
