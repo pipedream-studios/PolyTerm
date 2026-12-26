@@ -46,9 +46,10 @@ REPO_ROOT="$(cd "$SCRIPT_DIR/../.." && pwd)"
 OUT_DIR="$REPO_ROOT/native/libturbojpeg/build"
 OUT_LIB="$OUT_DIR/libturbojpeg.so"
 
-# Same version as native/PolyTerm-rdp-shim/vcpkg.json's pinned baseline.
-LIBJPEG_TURBO_VERSION="3.2.0"
-LIBJPEG_TURBO_SHA256="6f30092cef9fb839779646608f4ee14ae3cbac989c47fa05e841b0841f09878e"
+# At least the version in native/PolyTerm-rdp-shim/vcpkg.json's pinned baseline: the "vcpkg advisories"
+# workflow reads the next line and fails if it's older. To update it: "Updating FreeRDP" in docs/testing.md.
+LIBJPEG_TURBO_VERSION="3.2.1"
+LIBJPEG_TURBO_SHA256="c27ad72a68da151177929aa969ae773a2da5ac2af9ce946079314fdac8cece7f"
 CACHE_DIR="$HOME/.cache/polyterm/libjpeg-turbo-$LIBJPEG_TURBO_VERSION-$RID"
 CACHED_LIB="$CACHE_DIR/libturbojpeg.so"
 

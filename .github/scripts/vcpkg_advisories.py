@@ -2,11 +2,13 @@
 """Checks the C libraries we take from vcpkg against published security advisories (issue #761).
 
 Usage (needs only Python's standard library):
-  vcpkg_advisories.py check [--manifest <vcpkg.json>] [--output <file>]
+  vcpkg_advisories.py check [--manifest <vcpkg.json>] [--linux-script <build-turbojpeg.sh>] [--output <file>]
   vcpkg_advisories.py report --findings <file> --repo <owner/repo> [--dry-run]
 
 "check" works out every library the manifest's builtin-baseline gives us, and looks each one up. It exits 1
 if any lookup failed, so a source that is down, or has changed its format, never reads as "no advisories".
+Linux builds its own libjpeg-turbo (issue #779): "check" also exits 1 if that is older than vcpkg's, and
+looks up both while they differ.
 "report" opens an issue for findings that no earlier issue has listed, or comments on the open one.
 
 Each library uses the source that really covers it (compared 2026-12-26). OSV and the GitHub advisory
@@ -300,13 +302,35 @@ def pinned_versions(manifest):
     return versions
 
 
-def check(manifest):
-    """Returns (findings, what went wrong). One library's failure doesn't hide another's findings."""
+def linux_versions(script):
+    """What Linux builds itself instead of taking it from vcpkg, from the text of its build script."""
+    found = re.findall(r'^LIBJPEG_TURBO_VERSION="(.*)"$', script, re.MULTILINE)
+    if len(found) != 1 or not re.fullmatch(VERSION, found[0]):
+        raise LookupFailed("can't read LIBJPEG_TURBO_VERSION in the Linux build script")
+    return {"libjpeg-turbo": found[0]}
+
+
+def check(manifest, linux):
+    """Returns (findings, what went wrong). One library's failure doesn't hide another's findings.
+
+    `linux` is what linux_versions returns. A version older than vcpkg's is a failure. A newer one isn't,
+    because Linux can take a fix before vcpkg has it.
+    """
     findings, failures = [], []
     versions = pinned_versions(manifest)
-    for name, version in sorted(versions.items()):
+    pins = [(name, version, version) for name, version in versions.items()]
+    for name, version in linux.items():
+        if name not in versions:
+            failures.append(f"{name}: Linux builds {version}, but the vcpkg baseline doesn't bring it in")
+        elif key(version) < key(versions[name]):
+            failures.append(f"{name}: Linux builds {version}, older than vcpkg's {versions[name]}. See 'Updating FreeRDP' in docs/testing.md")
+        elif key(version) > key(versions[name]):
+            print(f"{name}: Linux builds {version}, newer than vcpkg's {versions[name]}")
+        if version != versions.get(name):
+            pins.append((name, version, f"{version} (Linux)"))
+    for name, version, label in sorted(pins):
         if name not in SOURCES:
-            failures.append(f"{name} {version}: no advisory source is set for this library; add one to SOURCES")
+            failures.append(f"{name} {label}: no advisory source is set for this library; add one to SOURCES")
             continue
         found = {}
         for look_up, known_affected in SOURCES[name]:
@@ -315,9 +339,9 @@ def check(manifest):
                     raise LookupFailed(f"found nothing for {known_affected}, which has known advisories")
                 found.update({item["id"]: item for item in look_up(version)})
             except Exception as error:  # Whatever went wrong, the lookup didn't happen.
-                failures.append(f"{name} {version}: {type(error).__name__}: {error}")
-        print(f"{name} {version}: {len(found)} found")
-        findings += [{"library": name, "version": version, **item} for _, item in sorted(found.items())]
+                failures.append(f"{name} {label}: {type(error).__name__}: {error}")
+        print(f"{name} {label}: {len(found)} found")
+        findings += [{"library": name, "version": label, **item} for _, item in sorted(found.items())]
     return findings, failures
 
 
@@ -342,7 +366,8 @@ def posts(findings):
 
 
 INTRODUCTION = """\
-The scheduled check found published advisories for the versions pinned in `native/PolyTerm-rdp-shim/vcpkg.json`.
+The scheduled check found published advisories for the versions pinned in `native/PolyTerm-rdp-shim/vcpkg.json`, \
+or in `packaging/linux/build-turbojpeg.sh` where it says Linux.
 
 An advisory here matches by version only. PolyTerm may not use the affected code, so check each one. To update, \
 see "Updating FreeRDP" in `docs/testing.md`.
@@ -395,6 +420,7 @@ def main():
     commands = parser.add_subparsers(dest="command", required=True)
     checking = commands.add_parser("check")
     checking.add_argument("--manifest", default="native/PolyTerm-rdp-shim/vcpkg.json")
+    checking.add_argument("--linux-script", default="packaging/linux/build-turbojpeg.sh")
     checking.add_argument("--output")
     reporting = commands.add_parser("report")
     reporting.add_argument("--findings", required=True)
@@ -407,20 +433,20 @@ def main():
             report(json.load(file), options.repo, options.dry_run)
         return 0
 
-    with open(options.manifest, encoding="utf-8") as file:
-        findings, failures = check(json.load(file))
+    with open(options.manifest, encoding="utf-8") as file, open(options.linux_script, encoding="utf-8") as script:
+        findings, failures = check(json.load(file), linux_versions(script.read()))
     if options.output:
         with open(options.output, "w", encoding="utf-8") as file:
             json.dump(findings, file)
 
     lines = [f"{len(findings)} advisories for the pinned vcpkg libraries", *map(describe, findings)]
-    lines += [f"- **Lookup failed:** `{' '.join(text.replace('`', chr(39)).split())}`" for text in failures]
+    lines += [f"- **Failed:** `{' '.join(text.replace('`', chr(39)).split())}`" for text in failures]
     print("\n".join(lines))
     if os.environ.get("GITHUB_STEP_SUMMARY"):
         with open(os.environ["GITHUB_STEP_SUMMARY"], "a", encoding="utf-8") as file:
             file.write("\n".join(["### " + lines[0], "", *lines[1:], ""]))
     if failures:
-        print(f"{len(failures)} lookups failed, so this result is incomplete.", file=sys.stderr)
+        print(f"{len(failures)} failed. After a failed lookup, this result is incomplete.", file=sys.stderr)
         return 1
     return 0
 
