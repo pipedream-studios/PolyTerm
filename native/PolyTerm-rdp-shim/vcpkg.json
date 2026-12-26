@@ -7,7 +7,10 @@
       "name": "freerdp",
       "features": ["client"]
     },
-    "libjpeg-turbo",
+    {
+      "name": "libjpeg-turbo",
+      "features": ["turbojpeg"]
+    },
     "openssl"
   ]
 }

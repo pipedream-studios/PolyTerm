@@ -398,4 +398,5 @@ app in its `licenses` folder.
 VNC Tight JPEG decoding uses [libjpeg-turbo](https://libjpeg-turbo.org/) (IJG and Modified 3-clause
 BSD). This software is based in part on the work of the Independent JPEG Group. The licence notices
 are in [`libjpeg-turbo-LICENSE.txt`](src/PolyTerm.App/Assets/libjpeg-turbo-LICENSE.txt), which ships
-with the app in its `licenses` folder.
+with the app in its `licenses` folder. On Windows and macOS it uses [libspng](https://libspng.org)
+(BSD 2-clause; notice in [`libspng-LICENSE.txt`](src/PolyTerm.App/Assets/libspng-LICENSE.txt)).
