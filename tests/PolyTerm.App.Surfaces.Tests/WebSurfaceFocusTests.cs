@@ -1,3 +1,4 @@
+using System.Runtime.InteropServices;
 using Avalonia.Controls;
 using Avalonia.Headless.XUnit;
 using Avalonia.Threading;
@@ -75,6 +76,23 @@ public sealed class WebSurfaceFocusTests
             window.Close();
         }
     }
+
+    /// <summary>
+    /// The switch isn't public API, so a new macOS could drop it. Pages could then take the keyboard from another control
+    /// again, without any other sign of it.
+    /// </summary>
+    [Fact]
+    public void OnMacOS_WebKitCanStopAPageTakingTheKeyboard()
+    {
+        Assert.SkipUnless(OperatingSystem.IsMacOS(), "macOS only.");
+        NativeLibrary.Load("/System/Library/Frameworks/WebKit.framework/WebKit");
+
+        MacWebKeyboard.IsSupportedBy(objc_getClass("WKWebView")).Should().BeTrue();
+        MacWebKeyboard.IsSupportedBy(objc_getClass("NSObject")).Should().BeFalse();
+    }
+
+    [DllImport("/usr/lib/libobjc.A.dylib")]
+    private static extern nint objc_getClass([MarshalAs(UnmanagedType.LPUTF8Str)] string name);
 
     /// <summary>What the desktop tells a window when a dialog opens or closes over it. Headless windows stay active.</summary>
     private static void Raise(Window window, string platformEvent)

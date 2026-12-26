@@ -71,7 +71,7 @@ While someone types in the box, `BroadcastBar` sets `SurfaceFocus.HeldBack` on t
 send the rest of a broadcast to one session. A surface that focuses itself when shown must check it, as `WebTabPages`
 does for the page of a web tab. On X11, a web page clears its GTK key masks (`X11WebKeyboard`) whenever focus is
 outside `WebSurface` or held back, so X11 delivers keys to Avalonia while the mouse rests over the page without
-blocking clicks or scrolling on the page.
+blocking clicks or scrolling on the page. On macOS, `MacWebKeyboard` stops the page taking the keyboard by itself then.
 
 A connection stores its group's name (`tabGroup` in its settings). The names and colours are one list in
 `settings.json`, `tabGroups`: `[{"name": "prod", "color": "Red"}]`. A name that isn't in the list still works, and

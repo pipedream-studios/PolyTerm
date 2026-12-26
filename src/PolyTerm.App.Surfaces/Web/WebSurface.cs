@@ -43,12 +43,12 @@ public sealed class WebSurface : Decorator, IWebViewHost, ICustomHitTest
     private IWebChannel? _attachedChannel;
 
     /// <summary>
-    /// Whether this surface currently allows the embedded browser's X11 window to receive key events.
+    /// Whether this surface currently allows the embedded browser to have key events (X11) or to ask for them (macOS).
     /// Exposed internally for headless focus tests.
     /// </summary>
     internal bool AcceptsKeyInput => IsKeyboardFocusWithin && !SurfaceFocus.GetHeldBack(this);
 
-    /// <summary>Optional test hook notified whenever the surface syncs its embedded X11 key state.</summary>
+    /// <summary>Optional test hook notified whenever the surface syncs that state to the browser.</summary>
     internal Action<bool>? KeyInputStateSynced { get; set; }
 
     /// <summary>Optional test hooks replacing the <see cref="NativeWebView"/> calls so headless tests can assert UI-thread dispatch.</summary>
@@ -112,7 +112,8 @@ public sealed class WebSurface : Decorator, IWebViewHost, ICustomHitTest
 
     /// <summary>
     /// On X11 the embedded browser would otherwise steal keys whenever the mouse rests over it,
-    /// even while another control in the app owns focus (see <see cref="X11WebKeyboard"/>).
+    /// even while another control in the app owns focus (see <see cref="X11WebKeyboard"/>). On macOS a page that focuses
+    /// itself would take them (see <see cref="MacWebKeyboard"/>).
     /// </summary>
     private void UpdateKeyInputState(bool track = false)
     {
@@ -121,6 +122,7 @@ public sealed class WebSurface : Decorator, IWebViewHost, ICustomHitTest
         var accept = AcceptsKeyInput;
         KeyInputStateSynced?.Invoke(accept);
         X11WebKeyboard.SetAcceptsKeys(_webView.TryGetPlatformHandle(), accept, track);
+        MacWebKeyboard.SetMayTakeKeyboard(_webView.TryGetPlatformHandle(), accept);
     }
 
     /// <summary>Ensures pointer hits land on this surface when no native child window intercepts them (e.g. headless tests).</summary>
