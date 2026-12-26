@@ -45,10 +45,13 @@ function Remove-Folder($path) {
 
 try { Wait-Process -InputObject $polyterm -Timeout 120 }
 catch {
-  # It's still open, so leave it as it is.
-  Remove-Folder $download
-  if ($new) { Remove-Folder $new }
-  exit 1
+  # It can also fail because PolyTerm closed just as the wait began (issue #773).
+  if (-not $polyterm.HasExited) {
+    $waitError = $_
+    Remove-Folder $download
+    if ($new) { Remove-Folder $new }
+    throw $waitError
+  }
 }
 
 # The user was told about the first; the second is the X server for the sessions that have just ended. They'd stop a

@@ -138,16 +138,30 @@ internal sealed class WindowsUpdateInstaller(string folder, string? everyoneFold
     /// Starts the script that waits for <paramref name="processId"/> to end, and returns once it's waiting. The values
     /// go in environment variables, where nothing in a folder's name can be taken for part of the script.
     /// </summary>
-    internal static async Task StartHelperAsync(IReadOnlyDictionary<string, string> values, int processId, CancellationToken cancel)
+    private static async Task StartHelperAsync(IReadOnlyDictionary<string, string> values, int processId, CancellationToken cancel)
+    {
+        using var helper = await LaunchHelperAsync(values, processId, redirectError: false, cancel);
+    }
+
+    /// <summary>
+    /// Starts the helper PowerShell process and returns it once it has written <c>ready</c>. Production disposes the
+    /// handle immediately via <see cref="StartHelperAsync"/>; tests keep it open with stderr redirected to record the
+    /// script's exit code and errors when a run times out (issue #773).
+    /// </summary>
+    internal static async Task<Process> LaunchHelperAsync(
+        IReadOnlyDictionary<string, string> values, int processId, bool redirectError, CancellationToken cancel, string? scriptPrelude = null)
     {
         using var stream = typeof(WindowsUpdateInstaller).Assembly.GetManifestResourceStream("windows-update.ps1")!;
         using var reader = new StreamReader(stream);
+        var script = await reader.ReadToEndAsync(cancel);
+        if (scriptPrelude is not null) script = scriptPrelude + "\r\n" + script;
         var start = new ProcessStartInfo(Path.Combine(Environment.SystemDirectory, @"WindowsPowerShell\v1.0\powershell.exe"))
         {
             // As a command, because a computer's policy can stop script files.
-            ArgumentList = { "-NoProfile", "-NonInteractive", "-Command", await reader.ReadToEndAsync(cancel) },
+            ArgumentList = { "-NoProfile", "-NonInteractive", "-Command", script },
             CreateNoWindow = true,
             RedirectStandardOutput = true,
+            RedirectStandardError = redirectError,
             // Not PolyTerm's own, which is often its folder: a folder can't be renamed while a program is in it.
             WorkingDirectory = Environment.SystemDirectory,
         };
@@ -164,6 +178,9 @@ internal sealed class WindowsUpdateInstaller(string folder, string? everyoneFold
             limit.CancelAfter(s_startLimit);
             if (await helper.StandardOutput.ReadLineAsync(limit.Token) != "ready")
                 throw new UpdateException("Windows PowerShell couldn't run the update.", canTryAgain: true);
+            var started = helper;
+            helper = null;
+            return started;
         }
         catch (Exception ex)
         {
