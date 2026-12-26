@@ -19,6 +19,9 @@ name: Fetch bundled X server (Windows)
 on:
   workflow_dispatch:
 
+# It doesn't check out the repository, so it needs none.
+permissions: {}
+
 env:
   VCXSRV_VERSION: "21.1.16.1"
   VCXSRV_SHA256: "dea6c7d67d3d15b4ed45c87b63a83c88f4aceaaef5425630f0e97a0bad70d620"

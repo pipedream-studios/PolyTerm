@@ -28,6 +28,9 @@ on:
     - cron: "0 6 * * 1" # Monday 06:00 UTC
   workflow_dispatch:
 
+permissions:
+  contents: read
+
 # Cancels a still-running CI run for the same PR/ref the moment a newer one starts (e.g. a second
 # push before the first run finished) - the superseded run's result was never going to be looked at,
 # so there's no reason to let it keep burning minutes to completion.
