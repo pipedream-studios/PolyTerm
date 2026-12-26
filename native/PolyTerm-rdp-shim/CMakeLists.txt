@@ -4,12 +4,15 @@ project(polyterm_rdp_shim C)
 set(CMAKE_C_STANDARD 11)
 set(CMAKE_POSITION_INDEPENDENT_CODE ON)
 
+include(${CMAKE_CURRENT_SOURCE_DIR}/../cmake/PolyTermNative.cmake)
+
 add_library(polyterm_rdp_shim SHARED
     polyterm_rdp_shim.c
     polyterm_rdp_clipboard.c
     polyterm_rdp_crypto.c
     polyterm_rdp_log.c
 )
+polyterm_native_target(polyterm_rdp_shim)
 
 target_include_directories(polyterm_rdp_shim
     PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}

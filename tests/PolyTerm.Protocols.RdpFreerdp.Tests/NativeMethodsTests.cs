@@ -1,3 +1,5 @@
+using System.Net;
+using System.Net.Sockets;
 using AwesomeAssertions;
 using Xunit;
 
@@ -48,5 +50,38 @@ public sealed class NativeMethodsTests
         var act = () => NativeMethods.prdp_set_clipboard_text(0, [0x41, 0, 0, 0], 4);
 
         act.Should().NotThrow();
+    }
+
+    /// <summary>
+    /// The shim keeps its own copy of the text. On its own this only shows that nothing crashes; CI also
+    /// runs it with AddressSanitizer, which checks what is copied and freed (issue #769).
+    /// </summary>
+    [Fact]
+    public void SetClipboardText_BeforeTheConnectionIsUp_CanBeReplacedClearedAndFreed()
+    {
+        if (!NativeMethods.TryLoadLibrary())
+            Assert.Skip("The native RDP shim isn't built for this platform (see native/PolyTerm-rdp-shim).");
+
+        // Never accepted from: the OS completes the TCP connect, and then nothing answers.
+        using var listener = new TcpListener(IPAddress.Loopback, 0);
+        listener.Start();
+        var port = ((IPEndPoint)listener.LocalEndpoint).Port;
+        NativeMethods.FramebufferCallback onFramebuffer = (_, _, _, _, _, _, _, _, _) => { };
+        NativeMethods.StateCallback onState = (_, _, _, _, _) => { };
+        NativeMethods.ClipboardCallback onClipboard = (_, _, _) => { };
+        NativeMethods.CertificateCallback onCertificate = (_, _, _, _, _) => 0;
+
+        var handle = NativeMethods.Connect("127.0.0.1", port, "someone", "not-a-real-password", "", 1024, 768,
+            [], [], 0, true, onFramebuffer, onState, onClipboard, onCertificate, 0);
+        handle.Should().NotBe(0);
+        byte[][] texts = [[0x41, 0, 0, 0], [0x42, 0, 0x43, 0, 0, 0], [], [0x44, 0, 0, 0]];
+        foreach (var text in texts)
+            NativeMethods.prdp_set_clipboard_text(handle, text, text.Length);
+        NativeMethods.prdp_free(handle);
+
+        GC.KeepAlive(onFramebuffer);
+        GC.KeepAlive(onState);
+        GC.KeepAlive(onClipboard);
+        GC.KeepAlive(onCertificate);
     }
 }

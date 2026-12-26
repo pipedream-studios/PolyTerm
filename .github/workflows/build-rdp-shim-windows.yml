@@ -39,7 +39,8 @@ jobs:
           ./packaging/windows/checkout-vcpkg.ps1
           cmake -S native/PolyTerm-rdp-shim -B native/PolyTerm-rdp-shim/build -A x64 `
             -DCMAKE_TOOLCHAIN_FILE="$env:VCPKG_INSTALLATION_ROOT/scripts/buildsystems/vcpkg.cmake" `
-            -DVCPKG_TARGET_TRIPLET=x64-windows
+            -DVCPKG_TARGET_TRIPLET=x64-windows `
+            -DCMAKE_COMPILE_WARNING_AS_ERROR=ON
 
       - name: Build
         env:
