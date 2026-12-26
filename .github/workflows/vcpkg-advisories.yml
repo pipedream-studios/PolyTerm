@@ -2,16 +2,19 @@ name: vcpkg advisories
 
 # FreeRDP, OpenSSL, libjpeg-turbo and the libraries they bring in come from vcpkg, for which Dependabot offers
 # version updates but no security alerts. This looks up the pinned versions in published advisories every day
-# and opens an issue for new ones (issue #761). A failed run means a lookup failed, not that something was found.
+# and opens an issue for new ones (issue #761). A failed run means that a lookup failed, or that Linux builds an
+# older libjpeg-turbo than vcpkg has (issue #779), not that something was found.
 on:
   schedule:
     - cron: "23 5 * * *"
   workflow_dispatch:
   # Shows in the run's summary what a new baseline, such as Dependabot's, is still affected by. Opens no issue.
+  # Fails on a Dependabot PR that brings a newer libjpeg-turbo than Linux builds: docs/testing.md has what to do.
   pull_request:
     branches: [main]
     paths:
       - "native/PolyTerm-rdp-shim/vcpkg.json"
+      - "packaging/linux/build-turbojpeg.sh"
       - ".github/scripts/*vcpkg_advisories.py"
       - ".github/workflows/vcpkg-advisories.yml"
 

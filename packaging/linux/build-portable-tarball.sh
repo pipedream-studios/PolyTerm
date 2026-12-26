@@ -106,13 +106,12 @@ rm -rf "$OUT_DIR"
 mkdir -p "$STAGE_DIR" "$CLI_DIR" "$MCP_DIR"
 
 # Build TurboJPEG (libturbojpeg.so) before dotnet publish when the RID matches this host so
-# PolyTerm.Protocols.Vnc.csproj copies it into the tarball (issue #371).
-if [[ ! -f "$REPO_ROOT/native/libturbojpeg/build/libturbojpeg.so" ]]; then
-  if [[ "$RID_ARCH" == "$HOST_ARCH" ]]; then
-    "$SCRIPT_DIR/build-turbojpeg.sh" --rid "$RID"
-  else
-    echo "WARNING: native/libturbojpeg/build/libturbojpeg.so not found and RID '$RID' ($RID_ARCH) doesn't match host ($HOST_ARCH); skipping TurboJPEG build."
-  fi
+# PolyTerm.Protocols.Vnc.csproj copies it into the tarball (issue #371). Runs even if the file is there, or
+# a checkout built before an update would package the old version. The script caches each version it builds.
+if [[ "$RID_ARCH" == "$HOST_ARCH" ]]; then
+  "$SCRIPT_DIR/build-turbojpeg.sh" --rid "$RID"
+elif [[ ! -f "$REPO_ROOT/native/libturbojpeg/build/libturbojpeg.so" ]]; then
+  echo "WARNING: native/libturbojpeg/build/libturbojpeg.so not found and RID '$RID' ($RID_ARCH) doesn't match host ($HOST_ARCH); skipping TurboJPEG build."
 fi
 
 echo "== Publishing PolyTerm.App ($RID, self-contained) =="
