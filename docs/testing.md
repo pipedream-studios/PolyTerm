@@ -458,6 +458,18 @@ set to avoid GitHub's rate limit:
 python3 .github/scripts/vcpkg_advisories.py check --manifest <vcpkg.json>
 ```
 
+### The native shims: warnings, hardening and sanitizers
+
+`native/cmake/PolyTermNative.cmake` sets the compiler and linker flags of both shims (issue #769), and
+its comments say what each is for. FreeRDP, OpenSSL and the other libraries keep their own flags.
+
+- **A warning fails CI**, on Linux and macOS in `ci.yml` and on Windows in a release dry run. To see the
+  same locally, add `-DCMAKE_COMPILE_WARNING_AS_ERROR=ON`, or `WARNINGS_AS_ERRORS=ON` for
+  `build-native-shims.sh`.
+- **`ci.yml` also runs the RDP tests with AddressSanitizer and UndefinedBehaviorSanitizer.** Its
+  `native-sanitizers` job has the commands, which work on any Linux machine with GCC. These tests stop
+  at the server's certificate, so the drawing and clipboard callbacks aren't covered.
+
 ## 3. Can't be automated in this environment — no tooling available for it
 
 - **MSTSC ActiveX-hosted RDP surface** — `RdpHostSurface` reparents a real OS-native HWND (the

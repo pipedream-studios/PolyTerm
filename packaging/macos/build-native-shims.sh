@@ -23,11 +23,14 @@
 #
 # Usage:
 #   ./build-native-shims.sh
+#
+# WARNINGS_AS_ERRORS=ON makes a compiler warning in the shims fail the build, as ci.yml does.
 
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_ROOT="$(cd "$SCRIPT_DIR/../.." && pwd)"
+WARNINGS_AS_ERRORS="${WARNINGS_AS_ERRORS:-OFF}"
 PTY_DIR="$REPO_ROOT/native/PolyTerm-pty-shim"
 RDP_DIR="$REPO_ROOT/native/PolyTerm-rdp-shim"
 TURBOJPEG_DIR="$REPO_ROOT/native/libturbojpeg"
@@ -93,7 +96,8 @@ echo "Using pkg-config: $PKG_CONFIG ($("$PKG_CONFIG" --version))"
 rm -rf "$PTY_DIR/build" "$RDP_DIR/build" "$RDP_DIR"/build-* "$TURBOJPEG_DIR/build"
 
 echo "== Building PTY shim (universal) =="
-"$CMAKE" -S "$PTY_DIR" -B "$PTY_DIR/build" -DCMAKE_BUILD_TYPE=Release "-DCMAKE_OSX_ARCHITECTURES=x86_64;arm64"
+"$CMAKE" -S "$PTY_DIR" -B "$PTY_DIR/build" -DCMAKE_BUILD_TYPE=Release "-DCMAKE_OSX_ARCHITECTURES=x86_64;arm64" \
+  -DCMAKE_COMPILE_WARNING_AS_ERROR="$WARNINGS_AS_ERRORS"
 "$CMAKE" --build "$PTY_DIR/build"
 
 # One vcpkg build per architecture (vcpkg has no universal triplet), then lipo them together.
@@ -104,6 +108,7 @@ for arch in x86_64 arm64; do
   esac
   echo "== Building RDP shim ($arch, vcpkg triplet $triplet) =="
   "$CMAKE" -S "$RDP_DIR" -B "$RDP_DIR/build-$arch" -DCMAKE_BUILD_TYPE=Release \
+    -DCMAKE_COMPILE_WARNING_AS_ERROR="$WARNINGS_AS_ERRORS" \
     -DCMAKE_TOOLCHAIN_FILE="$VCPKG_ROOT/scripts/buildsystems/vcpkg.cmake" \
     -DVCPKG_TARGET_TRIPLET="$triplet" \
     -DCMAKE_OSX_ARCHITECTURES="$arch"

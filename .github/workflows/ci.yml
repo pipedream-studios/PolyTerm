@@ -178,8 +178,11 @@ jobs:
         run: sudo apt-get update && sudo apt-get install -y pkg-config build-essential cmake freerdp3-dev libwinpr3-dev zlib1g-dev
 
       - name: Build native RDP shim
+      # Compiler warnings are errors here, in the macOS job and in a release dry run (for Windows), but
+      # not in a real release or anyone's own build (issue #769): a newer compiler's extra warnings
+      # shouldn't stop those.
         run: |
-          cmake -S native/PolyTerm-rdp-shim -B native/PolyTerm-rdp-shim/build
+          cmake -S native/PolyTerm-rdp-shim -B native/PolyTerm-rdp-shim/build -DCMAKE_COMPILE_WARNING_AS_ERROR=ON
           cmake --build native/PolyTerm-rdp-shim/build
 
       - name: Restore
@@ -212,6 +215,50 @@ jobs:
             TestResults/*.trx
             TestResults/**/*.dmp
             TestResults/app-tests-diag/
+
+  # The RDP tests against a shim built with AddressSanitizer and UndefinedBehaviorSanitizer (issue #769),
+  # which stop the test program at the first bad memory access or undefined operation in the shim.
+  # FreeRDP itself is Ubuntu's own build, without them, so there they only see bad heap accesses in the C
+  # library calls it makes. The tests get as far as a server's certificate, not to a picture.
+  native-sanitizers:
+    name: RDP shim tests with AddressSanitizer (ubuntu-latest)
+    runs-on: ubuntu-latest
+    if: github.event.action != 'closed'
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          dotnet-version: "10.0.x"
+
+      - name: Install native shim build dependencies
+        run: sudo apt-get update && sudo apt-get install -y pkg-config build-essential cmake freerdp3-dev libwinpr3-dev zlib1g-dev
+
+      - name: Build native RDP shim with the sanitizers
+        run: |
+          cmake -S native/PolyTerm-rdp-shim -B native/PolyTerm-rdp-shim/build -DPOLYTERM_SANITIZE=address,undefined
+          cmake --build native/PolyTerm-rdp-shim/build
+
+      - name: Build the RDP tests
+        run: dotnet build tests/PolyTerm.Protocols.RdpFreerdp.Tests -c Release
+
+      # The test program is started directly, so that only it gets AddressSanitizer, which has to load
+      # before anything else in the process. The sanitizer leaves signals to .NET, which uses them itself,
+      # and doesn't look for leaks, as .NET doesn't free everything on exit. One test at a time: with
+      # several, creating FreeRDP connections at the same moment isn't reliable here.
+      - name: Test
+        env:
+          ASAN_OPTIONS: handle_segv=0:handle_sigbus=0:handle_sigfpe=0:handle_abort=0:use_sigaltstack=0:detect_leaks=0:abort_on_error=1
+          UBSAN_OPTIONS: print_stacktrace=1
+        run: |
+          tests=tests/PolyTerm.Protocols.RdpFreerdp.Tests/bin/Release/net10.0
+          # Without the shim, the tests that need it are skipped and this would pass having checked nothing.
+          nm -D "$tests/libpolyterm_rdp_shim.so" | grep __asan_init
+          LD_PRELOAD="$(gcc -print-file-name=libasan.so)" \
+            "$tests/PolyTerm.Protocols.RdpFreerdp.Tests" --parallel none
 
   # macOS leg of the cross-platform subset, on GitHub-hosted Apple Silicon (macos-15). Standard
   # hosted runners are free for this public repo, run in parallel instead of queueing behind one
@@ -262,6 +309,8 @@ jobs:
       # Homebrew (which no longer supports Intel Macs, and release.yml's osx-x64 leg runs on one) -
       # see the script's own header for the details.
       - name: Build native shims (universal, FreeRDP via vcpkg)
+        env:
+          WARNINGS_AS_ERRORS: "ON"
         run: ./packaging/macos/build-native-shims.sh
 
       - name: Restore
