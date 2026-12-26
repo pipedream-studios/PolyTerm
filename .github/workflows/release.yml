@@ -84,10 +84,11 @@ jobs:
             core.exportVariable('ACTIONS_CACHE_URL', process.env.ACTIONS_CACHE_URL || '');
             core.exportVariable('ACTIONS_RUNTIME_TOKEN', process.env.ACTIONS_RUNTIME_TOKEN || '');
 
-      - name: Configure native RDP shim (vcpkg manifest mode via the runner's pre-installed vcpkg)
+      - name: Configure native RDP shim (vcpkg manifest mode, at the pinned vcpkg commit)
         env:
           VCPKG_BINARY_SOURCES: "clear;x-gha,readwrite"
         run: |
+          ./packaging/windows/checkout-vcpkg.ps1
           cmake -S native/PolyTerm-rdp-shim -B native/PolyTerm-rdp-shim/build -A x64 `
             -DCMAKE_TOOLCHAIN_FILE="$env:VCPKG_INSTALLATION_ROOT/scripts/buildsystems/vcpkg.cmake" `
             -DVCPKG_TARGET_TRIPLET=x64-windows
@@ -151,10 +152,11 @@ jobs:
             core.exportVariable('ACTIONS_CACHE_URL', process.env.ACTIONS_CACHE_URL || '');
             core.exportVariable('ACTIONS_RUNTIME_TOKEN', process.env.ACTIONS_RUNTIME_TOKEN || '');
 
-      - name: Configure native RDP shim (vcpkg manifest mode via the runner's pre-installed vcpkg)
+      - name: Configure native RDP shim (vcpkg manifest mode, at the pinned vcpkg commit)
         env:
           VCPKG_BINARY_SOURCES: "clear;x-gha,readwrite"
         run: |
+          ./packaging/windows/checkout-vcpkg.ps1
           cmake -S native/PolyTerm-rdp-shim -B native/PolyTerm-rdp-shim/build -A x64 `
             -DCMAKE_TOOLCHAIN_FILE="$env:VCPKG_INSTALLATION_ROOT/scripts/buildsystems/vcpkg.cmake" `
             -DVCPKG_TARGET_TRIPLET=x64-windows

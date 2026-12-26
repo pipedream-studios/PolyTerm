@@ -54,7 +54,7 @@ if(WIN32 OR VCPKG_TOOLCHAIN)
 
     if(WIN32)
         # Keeps shellapi.h out of windows.h: its NIIF_* macros break the enum of the same names in
-        # FreeRDP's rail.h (since 3.34.0 at the latest).
+        # FreeRDP's rail.h (3.34, but not 3.26).
         target_compile_definitions(polyterm_rdp_shim PRIVATE WIN32_LEAN_AND_MEAN)
 
         # polyterm_rdp_crypto.c calls OpenSSL itself, to tell it where legacy.dll is. This is the
