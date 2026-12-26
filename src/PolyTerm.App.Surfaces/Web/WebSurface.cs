@@ -41,6 +41,7 @@ public sealed class WebSurface : Decorator, IWebViewHost, ICustomHitTest
 
     private readonly NativeWebView _webView;
     private IWebChannel? _attachedChannel;
+    private DroppedClickWatcher? _droppedClicks;
 
     /// <summary>
     /// Whether this surface currently allows the embedded browser to have key events (X11) or to ask for them (macOS).
@@ -76,11 +77,21 @@ public sealed class WebSurface : Decorator, IWebViewHost, ICustomHitTest
         base.OnAttachedToVisualTree(e);
         Reattach(Channel);
         UpdateKeyInputState(); // It may have changed while this was off screen.
+        if (OperatingSystem.IsMacOS() && TopLevel.GetTopLevel(this) is { } topLevel)
+        {
+            _droppedClicks?.Stop();
+            _droppedClicks = new DroppedClickWatcher(topLevel, () => MacMouse.LeftButtonIsDown, () =>
+            {
+                if (IsKeyboardFocusWithin) MacMouse.RepeatClick(topLevel);
+            });
+        }
     }
 
     protected override void OnDetachedFromVisualTree(VisualTreeAttachmentEventArgs e)
     {
         base.OnDetachedFromVisualTree(e);
+        _droppedClicks?.Stop();
+        _droppedClicks = null;
         Detach();
     }
 

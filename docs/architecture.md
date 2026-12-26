@@ -65,7 +65,9 @@ PolyTerm.Cli   PolyTerm.Mcp   PolyTerm.App (Avalonia UI) + PolyTerm.App.Surfaces
   while someone moves along the tabs with the arrow keys. A dialog that is open keeps the keyboard until it closes.
   The browser takes keys through a native window of its own, so focusing another control isn't always enough to stop
   them going to the page, and on macOS a page that focuses itself takes them: see `X11WebKeyboard`,
-  `Win32WebKeyboard` and `MacWebKeyboard`.
+  `Win32WebKeyboard` and `MacWebKeyboard`. While a page on macOS shows an autocorrect suggestion, macOS drops the press
+  of a click elsewhere in the window, and Avalonia only gets the release. `DroppedClickWatcher` notices, and `MacMouse`
+  sends the click again.
   `SessionSurfaceTemplateSelector` picks the right one off `SessionTabViewModel.Surface`, so the App
   never special-cases a protocol id to decide how to render it. `PolyTerm.App` hosts the windows,
   view models, the app's own DI composition root (`AppCompositionRoot`), and the MCP named-pipe
