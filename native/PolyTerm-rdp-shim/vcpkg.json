@@ -1,7 +1,7 @@
 {
   "name": "polyterm-rdp-shim",
   "version-string": "0.1.0",
-  "builtin-baseline": "0878b5224d4a4968940ee296a2e7fae2d3b62983",
+  "builtin-baseline": "d07e37a8b507a250a09696253b41e1a82df0240e",
   "dependencies": [
     {
       "name": "freerdp",
