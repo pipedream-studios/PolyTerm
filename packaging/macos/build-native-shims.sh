@@ -125,13 +125,17 @@ for arch in x86_64 arm64; do
     x86_64) triplet="x64-osx" ;;
     arm64) triplet="arm64-osx" ;;
   esac
-  tj_archive="$RDP_DIR/build-$arch/vcpkg_installed/$triplet/lib/libturbojpeg.a"
-  if [[ ! -f "$tj_archive" ]]; then
-    echo "Expected vcpkg static archive not found: $tj_archive" >&2
-    exit 1
-  fi
+  tj_lib_dir="$RDP_DIR/build-$arch/vcpkg_installed/$triplet/lib"
+  # TurboJPEG's PNG support needs libspng, which needs zlib.
+  for archive in libturbojpeg.a libspng_static.a libz.a; do
+    if [[ ! -f "$tj_lib_dir/$archive" ]]; then
+      echo "Expected vcpkg static archive not found: $tj_lib_dir/$archive" >&2
+      exit 1
+    fi
+  done
   clang -dynamiclib -arch "$arch" \
-    -Wl,-force_load,"$tj_archive" \
+    -Wl,-force_load,"$tj_lib_dir/libturbojpeg.a" \
+    "$tj_lib_dir/libspng_static.a" "$tj_lib_dir/libz.a" \
     -install_name @rpath/libturbojpeg.dylib \
     -o "$TURBOJPEG_DIR/build/libturbojpeg-$arch.dylib"
 done

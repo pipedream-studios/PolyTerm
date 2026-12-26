@@ -1,13 +1,16 @@
 {
   "name": "polyterm-rdp-shim",
   "version-string": "0.1.0",
-  "builtin-baseline": "0878b5224d4a4968940ee296a2e7fae2d3b62983",
+  "builtin-baseline": "356b92879a465679ddbd3d67eb18f7aa5486ad5e",
   "dependencies": [
     {
       "name": "freerdp",
       "features": ["client"]
     },
-    "libjpeg-turbo",
+    {
+      "name": "libjpeg-turbo",
+      "features": ["turbojpeg"]
+    },
     "openssl"
   ]
 }

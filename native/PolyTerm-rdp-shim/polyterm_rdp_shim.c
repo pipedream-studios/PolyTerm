@@ -295,8 +295,9 @@ static BOOL prdp_client_new(freerdp* instance, rdpContext* context)
 	instance->PostDisconnect = prdp_post_disconnect;
 	instance->VerifyCertificateEx = prdp_verify_certificate;
 	instance->VerifyChangedCertificateEx = prdp_verify_changed_certificate;
-	/* Not deprecated, whatever the compiler says: in FreeRDP's header (3.26.0), the mark meant for the
-	   field before it, VerifyChangedCertificate, lands on this one. */
+	/* Not deprecated, whatever the compiler says: in older FreeRDP headers (3.26.0, but not 3.34.0), the
+	   mark meant for the field before it, VerifyChangedCertificate, lands on this one. Linux builds use
+	   the distribution's FreeRDP, which can be older than the one vcpkg gives Windows and macOS. */
 	WINPR_PRAGMA_DIAG_PUSH
 	WINPR_PRAGMA_DIAG_IGNORED_DEPRECATED_DECL
 	instance->VerifyX509Certificate = prdp_verify_x509_certificate;

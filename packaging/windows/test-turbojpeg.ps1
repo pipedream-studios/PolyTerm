@@ -10,8 +10,9 @@
     folder's copy rather than one found elsewhere on PATH. Also confirms the libjpeg-turbo licence
     notice shipped under licenses\.
 
-    Skips, with a warning, a folder with no turbojpeg.dll: native builds are optional for plain
-    local runs.
+    Skips, with a warning, a folder with neither turbojpeg.dll nor the RDP shim: native builds are
+    optional for plain local runs. Both come from the same vcpkg manifest, so a folder with the shim
+    but no turbojpeg.dll fails.
 
 .PARAMETER AppDir
     The folder holding PolyTerm.exe.
@@ -32,6 +33,9 @@ if (-not (Test-Path -LiteralPath $license)) {
 }
 
 if (-not (Test-Path -LiteralPath $dll)) {
+    if (Test-Path -LiteralPath (Join-Path $appDirPath "polyterm_rdp_shim.dll")) {
+        throw "The RDP shim is in $appDirPath, but turbojpeg.dll is missing."
+    }
     Write-Host "== Skipping the TurboJPEG check: no turbojpeg.dll in $appDirPath ==" -ForegroundColor Yellow
     return
 }
