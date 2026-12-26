@@ -71,3 +71,17 @@ updates:
     directory: "/"
     schedule:
       interval: "weekly"
+
+  # The vcpkg commit that Windows and macOS builds take FreeRDP, OpenSSL and libjpeg-turbo from. Dependabot
+  # moves the whole builtin-baseline to vcpkg's newest release tag, not one library at a time, and has no
+  # security alerts for vcpkg: .github/workflows/vcpkg-advisories.yml covers those (#761).
+  # Try the app by hand before merging one: "Updating FreeRDP" in docs/testing.md.
+  - package-ecosystem: "vcpkg"
+    directory: "/native/PolyTerm-rdp-shim"
+    schedule:
+      interval: "weekly"
+    ignore:
+      # Dependabot doesn't notice when our baseline is newer than the newest release, and proposes going back
+      # to it. SET THIS to the date of the baseline's commit whenever the baseline is changed by hand.
+      - dependency-name: "github.com/microsoft/vcpkg"
+        versions: ["<= 2026.12.15"]

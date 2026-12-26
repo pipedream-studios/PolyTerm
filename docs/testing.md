@@ -445,6 +445,19 @@ branch, then try the packaged app on Windows and macOS:
 - The login and changed-certificate prompts, typing, resizing, and the clipboard both ways.
 - VNC, because TurboJPEG comes from the same commit.
 
+Dependabot opens a PR when vcpkg has a new release. It moves every library at once, so check what it does to
+OpenSSL, which stays on the 3.5 long-term support series for now (#761). After changing the commit by hand,
+also set the date in `.github/dependabot.yml`, or Dependabot proposes going back to an older release.
+
+The `vcpkg advisories` workflow looks up the pinned versions in published security advisories every day, and
+opens an issue for new ones. A failed run means it couldn't check. A library that vcpkg starts to bring in also
+fails it, until it has a source in `.github/scripts/vcpkg_advisories.py`. To try another commit, with `GH_TOKEN`
+set to avoid GitHub's rate limit:
+
+```bash
+python3 .github/scripts/vcpkg_advisories.py check --manifest <vcpkg.json>
+```
+
 ## 3. Can't be automated in this environment — no tooling available for it
 
 - **MSTSC ActiveX-hosted RDP surface** — `RdpHostSurface` reparents a real OS-native HWND (the
