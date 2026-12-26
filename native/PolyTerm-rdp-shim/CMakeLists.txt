@@ -53,6 +53,10 @@ if(WIN32 OR VCPKG_TOOLCHAIN)
     )
 
     if(WIN32)
+        # Keeps shellapi.h out of windows.h: its NIIF_* macros break the enum of the same names in
+        # FreeRDP's rail.h (since 3.34.0 at the latest).
+        target_compile_definitions(polyterm_rdp_shim PRIVATE WIN32_LEAN_AND_MEAN)
+
         # polyterm_rdp_crypto.c calls OpenSSL itself, to tell it where legacy.dll is. This is the
         # same libcrypto FreeRDP uses: vcpkg builds it for the freerdp port.
         find_package(OpenSSL REQUIRED)
