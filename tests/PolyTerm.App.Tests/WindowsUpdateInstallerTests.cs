@@ -241,7 +241,7 @@ public sealed class WindowsUpdateInstallerTests : IDisposable
                     (helperOut.Length > 0 ? $"; helperStdout=[{helperOut}]" : "") +
                     (helperErr.Length > 0 ? $"; helperStderr=[{helperErr}]" : "");
 
-                File.Exists(Started).Should().BeTrue("PolyTerm is started again ({0})", summary);
+                Assert.Fail($"PolyTerm wasn't started again within 60 seconds ({summary})");
             }
 
             Directory.Exists(Download).Should().BeFalse("the download is deleted");

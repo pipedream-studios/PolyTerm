@@ -46,9 +46,10 @@ function Remove-Folder($path) {
 try { Wait-Process -InputObject $polyterm -Timeout 120 }
 catch {
   # It's still open, so leave it as it is.
+  $waitError = $_
   Remove-Folder $download
   if ($new) { Remove-Folder $new }
-  exit 1
+  throw $waitError
 }
 
 # The user was told about the first; the second is the X server for the sessions that have just ended. They'd stop a
