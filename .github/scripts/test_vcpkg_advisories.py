@@ -1,5 +1,6 @@
 """Tests for vcpkg_advisories.py, without the network. Run: python3 -m unittest discover .github/scripts"""
 
+import pathlib
 import unittest
 from unittest import mock
 
@@ -50,7 +51,7 @@ class Check(unittest.TestCase):
     def check(self, sources):
         with mock.patch.object(advisories, "SOURCES", sources), \
                 mock.patch.object(advisories, "pinned_versions", return_value={"one": "1.0", "two": "2.0"}):
-            return advisories.check(self.MANIFEST)
+            return advisories.check(self.MANIFEST, {})
 
     def test_failed_lookup_is_reported_and_keeps_other_findings(self):
         def fails(version):
@@ -67,6 +68,44 @@ class Check(unittest.TestCase):
     def test_library_without_a_source_fails(self):
         _, failures = self.check({"one": [(lambda version: [item("CVE-1")], "0.1")]})
         self.assertIn("no advisory source", failures[0])
+
+
+class LinuxVersion(unittest.TestCase):
+    def check(self, linux, vcpkg):
+        """Returns (the versions looked up, what went wrong). Every version below 3.2.1 has an advisory."""
+        advisory = advisories.finding("CVE-1", "https://example.org/", "high", "Title")
+
+        def look_up(version):
+            return [advisory] if advisories.key(version) < advisories.key("3.2.1") else []
+
+        with mock.patch.object(advisories, "SOURCES", {"libjpeg-turbo": [(look_up, "3.0.0")]}), \
+                mock.patch.object(advisories, "pinned_versions", return_value=vcpkg):
+            findings, failures = advisories.check({}, {"libjpeg-turbo": linux})
+        return [found["version"] for found in findings], failures
+
+    def test_same_version_is_looked_up_once(self):
+        self.assertEqual(self.check("3.2.0", {"libjpeg-turbo": "3.2.0"}), (["3.2.0"], []))
+
+    def test_older_than_vcpkg_fails_and_is_looked_up(self):
+        found, failures = self.check("3.2.0", {"libjpeg-turbo": "3.10.0"})
+        self.assertEqual(found, ["3.2.0 (Linux)"])
+        self.assertEqual(len(failures), 1)
+        self.assertIn("older than vcpkg's 3.10.0", failures[0])
+
+    def test_newer_than_vcpkg_passes_and_both_are_looked_up(self):
+        self.assertEqual(self.check("3.2.0", {"libjpeg-turbo": "3.1.0"}), (["3.1.0", "3.2.0 (Linux)"], []))
+
+    def test_missing_from_vcpkg_fails(self):
+        self.assertEqual(len(self.check("3.2.1", {})[1]), 1)
+
+    def test_reads_the_real_build_script(self):
+        script = pathlib.Path(__file__).parents[2] / "packaging/linux/build-turbojpeg.sh"
+        self.assertIn("libjpeg-turbo", advisories.linux_versions(script.read_text(encoding="utf-8")))
+
+    def test_unreadable_version_fails(self):
+        for script in ("", 'LIBJPEG_TURBO_VERSION="$1"\n', 'LIBJPEG_TURBO_VERSION="3.2.1"\n' * 2):
+            with self.subTest(script=script), self.assertRaises(advisories.LookupFailed):
+                advisories.linux_versions(script)
 
 
 class Report(unittest.TestCase):

@@ -449,10 +449,26 @@ Dependabot opens a PR when vcpkg has a new release. It moves every library at on
 OpenSSL, which stays on the 3.5 long-term support series for now (#761). After changing the commit by hand,
 also set the date in `.github/dependabot.yml`, or Dependabot proposes going back to an older release.
 
+**Linux builds libjpeg-turbo itself,** at the version in `packaging/linux/build-turbojpeg.sh`, which Dependabot
+doesn't update. When its PR brings a newer libjpeg-turbo, the `vcpkg advisories` check fails on that PR (#779).
+Merged like that, the check fails every day until Linux catches up, so update Linux first, in a PR of its own:
+
+1. Set `LIBJPEG_TURBO_VERSION`, and `LIBJPEG_TURBO_SHA256` to the checksum of the release's
+   `libjpeg-turbo-<version>.tar.gz`. Check that file against its `.sig` with the project's
+   [signing key](https://libjpeg-turbo.org/Downloads/DigitalSignatures).
+2. Compare its licence with `src/PolyTerm.App/Assets/libjpeg-turbo-LICENSE.txt`.
+3. On Linux, run `packaging/linux/build-turbojpeg.sh`, then build and run the VNC tests. CI doesn't build the
+   library before its tests, so it skips the Tight encoding test.
+4. Once it's merged, comment `@dependabot rebase` on Dependabot's PR. Re-running its failed check isn't enough,
+   because that uses the old script.
+
+Linux may be newer than vcpkg, for example for a security fix that vcpkg doesn't have yet. The check then passes,
+says so in its log, and looks up advisories for both versions.
+
 The `vcpkg advisories` workflow looks up the pinned versions in published security advisories every day, and
-opens an issue for new ones. A failed run means it couldn't check. A library that vcpkg starts to bring in also
-fails it, until it has a source in `.github/scripts/vcpkg_advisories.py`. To try another commit, with `GH_TOKEN`
-set to avoid GitHub's rate limit:
+opens an issue for new ones. A failed run means it couldn't check, or that Linux is behind. A library that vcpkg
+starts to bring in also fails it, until it has a source in `.github/scripts/vcpkg_advisories.py`. To try another
+commit, with `GH_TOKEN` set to avoid GitHub's rate limit:
 
 ```bash
 python3 .github/scripts/vcpkg_advisories.py check --manifest <vcpkg.json>
