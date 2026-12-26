@@ -34,7 +34,7 @@ public sealed class WebScriptTests
                         : Task.FromResult<string?>(json ? "null" : null);
                 }
                 if (script == "'=ok'") return Answer("=ok");
-                _ran.Add(script);
+                _ran.Add(script.ReplaceLineEndings("\n")); // the wrapper has CRLF in a Windows checkout
                 return Answer(result);
             });
         return web.Object;
