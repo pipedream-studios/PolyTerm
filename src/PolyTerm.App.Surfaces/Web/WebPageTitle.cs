@@ -21,7 +21,8 @@ internal static class WebPageTitle
         if (result is ['"', ..])
         {
             using var json = JsonDocument.Parse(result);
-            result = json.RootElement.GetString();
+            try { result = json.RootElement.GetString(); }
+            catch (InvalidOperationException ex) { throw new JsonException("The title isn't valid text.", ex); } // Half a surrogate pair.
         }
         return result is [Mark, ..] ? result[1..] : "";
     }

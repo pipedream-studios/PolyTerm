@@ -38,6 +38,15 @@ public sealed class WebPageTitleTests
     public void Decode_IsEmpty_WhenThereIsNoResult(string? result) =>
         WebPageTitle.Decode(result).Should().BeEmpty();
 
+    [Theory]
+    [InlineData("\"=My page")]
+    [InlineData("\"=\\uD83C\"")] // Half an emoji.
+    public void Decode_ThrowsJsonException_ForBrokenJson(string result)
+    {
+        var act = () => WebPageTitle.Decode(result);
+        act.Should().Throw<JsonException>();
+    }
+
     [Fact]
     public void Script_PutsTheMarkDecodeLooksForInFrontOfTheTitle() =>
         WebPageTitle.Script.Should().Be("'=' + document.title");

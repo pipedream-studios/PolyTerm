@@ -91,7 +91,7 @@ internal sealed class MobaXtermImporter
             return;
         }
 
-        var parentId = string.IsNullOrEmpty(subRep) ? (Guid?)null : EnsureFolderChain(subRep, folderIds, profiles);
+        var parentId = string.IsNullOrEmpty(subRep) ? null : EnsureFolderChain(subRep, folderIds, profiles);
 
         var settings = new Dictionary<string, JsonElement>();
         if (!string.IsNullOrWhiteSpace(username))
@@ -164,8 +164,9 @@ internal sealed class MobaXtermImporter
     /// Creates (or reuses, keyed by full path) folder profiles for each segment of a <c>Folder1\Folder2</c>
     /// SubRep path, depth-first so parents are always added to <paramref name="profiles"/> before
     /// their children — required because <c>SaveAsync</c> uses ParentId as a foreign-key reference.
+    /// Null, the top level, for a path with no names in it (<c>\</c>).
     /// </summary>
-    private static Guid EnsureFolderChain(string subRep, Dictionary<string, Guid> folderIds, List<ConnectionProfile> profiles)
+    private static Guid? EnsureFolderChain(string subRep, Dictionary<string, Guid> folderIds, List<ConnectionProfile> profiles)
     {
         var segments  = subRep.Split('\\', StringSplitOptions.RemoveEmptyEntries);
         Guid? parentId = null;
@@ -184,6 +185,6 @@ internal sealed class MobaXtermImporter
             parentId = id;
         }
 
-        return parentId!.Value;
+        return parentId;
     }
 }

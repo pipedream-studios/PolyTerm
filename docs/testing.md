@@ -53,6 +53,9 @@ Conventions:
   test project's executable directly. MTP options go straight on the command line, with no `--`:
   e.g. `--filter-class`, `--hangdump`. Each project writes `TestResults/<project>.trx`.
 
+- **Fuzz a new parser of files or of what a server sends.** See
+  [Fuzzing the parsers](#fuzzing-the-parsers).
+
 The per-project notes below are from the 2026-07-09 snapshot. The counts in them are out of date, and
 they describe what each suite covers rather than the current totals.
 
@@ -433,6 +436,48 @@ from `ConnectionProfile.Settings`, not from `CredentialMaterial`) since this tes
 **Verified the test itself, not just the feature**: temporarily skipped the server restart and
 shortened the wait — confirmed the test fails cleanly (a clear assertion message, not a hang) rather
 than passing vacuously — before trusting it and restoring both changes.
+
+### Fuzzing the parsers
+
+`tests/Shared/Fuzzing/Fuzzer.cs` feeds damaged copies of good files to PolyTerm's own parsers (#770). Bytes, numbers,
+repeats and pieces of the format go in the wrong places, and it fails on:
+
+- an exception the parser doesn't document,
+- an input that takes over 60 seconds, or allocates more than 64 MiB,
+- a parser that refuses nearly every input, because then the test only reaches its first check.
+
+The failure gives the shortest input it could find, as text and Base64. Put that in an ordinary test with the fix.
+
+| Parser | Test | What it may do with a bad input |
+|---|---|---|
+| SVG icons, read and drawn | `ParserFuzzTests` | `SvgRefusedException`, or stop at the drawing budget |
+| Themes, terminal schemes | `ParserFuzzTests` | Return null and log why |
+| Theme and scheme zips | `ParserFuzzTests` | Return no theme, with the reason |
+| Themes index, newest release | `ParserFuzzTests` | `InvalidDataException` |
+| Release notes | `ParserFuzzTests` | Nothing: any text can be shown, and links are only `https` |
+| mRemoteNG import | `ParserFuzzTests` | `FormatException` |
+| MobaXterm import | `ParserFuzzTests` | Nothing: a line it can't read is skipped |
+| Shell markers in a session's output, web page titles | `ParserFuzzTests` | No marker, or `JsonException` |
+| MCP requests | `McpServerFuzzTests` | An error answer, and the next request still works |
+| Bitwarden encrypted values | `BitwardenFuzzTests` | `FormatException`, `NotSupportedException`, or refused by the MAC |
+| X11 first packet, Xauthority file | `X11FuzzTests` | Pass the packet on unchanged, or find no cookie |
+
+**In CI the inputs are the same every time,** so these tests don't fail by chance. They add about 15 seconds.
+
+**For new inputs,** set `POLYTERM_FUZZ_SECONDS`, the time to spend on each parser:
+
+```bash
+POLYTERM_FUZZ_SECONDS=300 dotnet test --project tests/PolyTerm.App.Tests -c Release --filter-class PolyTerm.App.Tests.ParserFuzzTests --output Detailed
+```
+
+It uses a new seed each time and prints it. `POLYTERM_FUZZ_SEED` uses one again. If the test process itself dies, the
+input it was on is in the temporary folder, in `polyterm-fuzz-<parser>.bin`. Do a longer run after changing a parser.
+There is no scheduled one, because its log would publish any crash it found. **Report a crash that a file or a server
+could cause privately,** as [`SECURITY.md`](../SECURITY.md) says, not in an issue.
+
+**Why not a coverage-guided fuzzer:** SharpFuzz 2.3.0 (checked 2026-12-26) is maintained, but it has to rewrite the
+assemblies and needs AFL or libFuzzer to drive it, so it can't run in the normal suites on all three platforms.
+Damaged samples need no new dependency, and found three bugs in their first seconds.
 
 ### Updating FreeRDP: what CI doesn't catch
 

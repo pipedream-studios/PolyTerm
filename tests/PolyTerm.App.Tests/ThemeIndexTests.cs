@@ -201,6 +201,7 @@ public sealed class ThemeIndexTests : IDisposable
     [InlineData("\"ownIcons\": false", "\"ownIcons\": \"no\"", "own icons")]
     [InlineData("\"themeJson\": \"{}\"", "\"themeJson\": 5", "isn't text")]
     [InlineData("\"themes\": [", "\"themes\": {} , \"x\": [", "isn't a list")]
+    [InlineData("\"themeJson\": \"{}\"", "\"themeJson\": \"\\ud800\"", "isn't JSON")] // Half a surrogate pair (issue #770).
     public void ABadIndex_IsRefused(string from, string to, string why)
     {
         var act = () => ThemeIndex.Parse(Json(json => json.Replace(from, to)));
