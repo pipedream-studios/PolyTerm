@@ -434,6 +434,17 @@ from `ConnectionProfile.Settings`, not from `CredentialMaterial`) since this tes
 shortened the wait — confirmed the test fails cleanly (a clear assertion message, not a hang) rather
 than passing vacuously — before trusting it and restoring both changes.
 
+### Updating FreeRDP: what CI doesn't catch
+
+The Windows and macOS builds take FreeRDP, OpenSSL and libjpeg-turbo from the vcpkg commit pinned in
+`native/PolyTerm-rdp-shim/vcpkg.json`. After changing it, run the release workflow by hand on the
+branch, then try the packaged app on Windows and macOS:
+
+- **Several RDP connections in one PolyTerm,** one after another and at the same time. FreeRDP 3.34.0
+  passed every automated check, but on Windows only the first connection in a process worked (#759).
+- The login and changed-certificate prompts, typing, resizing, and the clipboard both ways.
+- VNC, because TurboJPEG comes from the same commit.
+
 ## 3. Can't be automated in this environment — no tooling available for it
 
 - **MSTSC ActiveX-hosted RDP surface** — `RdpHostSurface` reparents a real OS-native HWND (the
