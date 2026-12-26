@@ -1,5 +1,6 @@
 using System.Net;
 using System.Net.Sockets;
+using System.Security.Authentication;
 using System.Security.Cryptography;
 using System.Security.Cryptography.X509Certificates;
 using AwesomeAssertions;
@@ -126,7 +127,18 @@ public sealed class RdpCertificateCheckTests
         await Assert.ThrowsAnyAsync<OperationCanceledException>(() => connect.WaitAsync(Timeout, ct));
         await withdrawn.Task.WaitAsync(Timeout, ct);
         await channel.Released.WaitAsync(Timeout, ct);
-        (await server.WaitAsync(Timeout, ct)).Take(1).Should().NotEqual([NlaMessageStart]);
+        byte[] sent;
+        try
+        {
+            sent = await server.WaitAsync(Timeout, ct);
+        }
+        catch (Exception ex) when (ex is AuthenticationException or IOException)
+        {
+            // FreeRDP says goodbye to a cancelled connect without encrypting it. A server that is still finishing
+            // its handshake can't read that as TLS (issue #756).
+            sent = [];
+        }
+        sent.Take(1).Should().NotEqual([NlaMessageStart]);
     }
 
     /// <summary>
