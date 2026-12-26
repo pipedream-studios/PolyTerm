@@ -36,12 +36,16 @@
   </ItemGroup>
 
   <ItemGroup>
-    <!-- Third-party licence notices that have to ship with the app: beside it, in every package. -->
+    <!-- Third-party licence notices that have to ship with the app: beside it, in every package.
+         ThirdPartyNotices.targets adds the ones that come with the libraries themselves. -->
     <None Include="Assets\IconSets\Lucide-LICENSE.txt" Link="licenses\Lucide-LICENSE.txt"
           CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
-    <None Include="Assets\libjpeg-turbo-LICENSE.txt" Link="licenses\libjpeg-turbo-LICENSE.txt"
+    <None Include="Assets\*-LICENSE.txt;Assets\*-NOTICE.txt" Exclude="Assets\dotnet-windows-NOTICE.txt" Link="licenses\%(Filename)%(Extension)"
           CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
-    <None Include="Assets\libspng-LICENSE.txt" Link="licenses\libspng-LICENSE.txt"
+    <None Include="Assets\dotnet-windows-NOTICE.txt" Link="licenses\dotnet-windows-NOTICE.txt" Condition="$(RuntimeIdentifier.StartsWith('win'))"
+          CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+    <!-- The font Avalonia.Fonts.Inter embeds. -->
+    <None Include="Assets\Inter-OFL.txt" Link="licenses\fonts\Inter-OFL.txt"
           CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
   </ItemGroup>
 
@@ -81,4 +85,6 @@
   <ItemGroup Condition="'$(Configuration)' == 'Debug'">
     <PackageReference Include="AvaloniaUI.DiagnosticsSupport" />
   </ItemGroup>
+
+  <Import Project="..\ThirdPartyNotices.targets" />
 </Project>

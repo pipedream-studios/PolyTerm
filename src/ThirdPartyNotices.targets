@@ -1,0 +1,103 @@
+<Project>
+  <!-- Licence notices for the third-party libraries in the packages (issue #776). A self-contained `dotnet publish` of
+       the app puts them in its licenses folder. It fails if a library it published has none, and so does publishing the
+       CLI or the MCP server into a subfolder of the app, as every packaging script does. docs/packaging.md says what to
+       do then.
+
+       A library's notice is PolyTerm.App/Assets/<name>-LICENSE.txt if there is one. If not, it's copied from the
+       library's own package, so it's always the one for the version shipped. -->
+  <PropertyGroup>
+    <_NoticeDir>$(MSBuildThisFileDirectory)PolyTerm.App/Assets/</_NoticeDir>
+    <_IsPolyTermApp Condition="'$(MSBuildProjectName)' == 'PolyTerm.App'">true</_IsPolyTermApp>
+
+    <!-- The vcpkg libraries in the Windows and macOS packages. Both macOS architectures are built from one manifest, so
+         either has every notice. -->
+    <_RdpShimDir>$(MSBuildThisFileDirectory)../native/PolyTerm-rdp-shim/</_RdpShimDir>
+    <_VcpkgTriplet Condition="Exists('$(_RdpShimDir)build/Release/polyterm_rdp_shim.dll') Or Exists('$(_RdpShimDir)build/Debug/polyterm_rdp_shim.dll')">x64-windows</_VcpkgTriplet>
+    <_VcpkgInstalled Condition="'$(_VcpkgTriplet)' == 'x64-windows'">$(_RdpShimDir)build/vcpkg_installed/</_VcpkgInstalled>
+    <_VcpkgTriplet Condition="Exists('$(_RdpShimDir)build/libpolyterm_rdp_shim.dylib')">arm64-osx</_VcpkgTriplet>
+    <_VcpkgInstalled Condition="'$(_VcpkgTriplet)' == 'arm64-osx'">$(_RdpShimDir)build-arm64/vcpkg_installed/</_VcpkgInstalled>
+  </PropertyGroup>
+
+  <!-- Finds out which libraries are about to be published, and adds their notices. -->
+  <Target Name="AddThirdPartyNotices" AfterTargets="ComputeResolvedFilesToPublishList" Condition="'$(SelfContained)' == 'true'">
+    <ItemGroup>
+      <_PackageFile Include="@(ResolvedFileToPublish->'%(NuGetPackageId)')" Condition="'%(ResolvedFileToPublish.NuGetPackageId)' != ''" />
+    </ItemGroup>
+    <RemoveDuplicates Inputs="@(_PackageFile)">
+      <Output TaskParameter="Filtered" ItemName="_ShippedPackage" />
+    </RemoveDuplicates>
+
+    <ItemGroup>
+      <_ShippedPackage>
+        <Notice>%(Identity)</Notice>
+        <HasNotice>false</HasNotice>
+      </_ShippedPackage>
+      <!-- Packages that share a notice. -->
+      <_ShippedPackage Condition="$([System.String]::Copy('%(Identity)').StartsWith('Avalonia.')) And '%(Identity)' != 'Avalonia.Controls.WebView' And '%(Identity)' != 'Avalonia.Angle.Windows.Natives'">
+        <Notice>Avalonia</Notice>
+      </_ShippedPackage>
+      <_ShippedPackage Condition="$([System.String]::Copy('%(Identity)').StartsWith('Serilog.'))">
+        <Notice>Serilog</Notice>
+      </_ShippedPackage>
+      <_ShippedPackage Condition="$([System.String]::Copy('%(Identity)').StartsWith('SQLitePCLRaw.'))">
+        <Notice>SQLitePCLRaw</Notice>
+      </_ShippedPackage>
+      <!-- Microsoft's .NET packages have the runtime's licence and notices. -->
+      <_ShippedPackage Condition="$([System.String]::Copy('%(Identity)').StartsWith('Microsoft.Extensions.')) Or $([System.String]::Copy('%(Identity)').StartsWith('Microsoft.Data.Sqlite')) Or $([System.String]::Copy('%(Identity)').StartsWith('System.')) Or $([System.String]::Copy('%(Identity)').StartsWith('runtime.'))">
+        <Notice>dotnet</Notice>
+      </_ShippedPackage>
+      <_ShippedPackage Condition="$([System.String]::Copy('%(Identity)').StartsWith('Microsoft.NETCore.App.Runtime.'))">
+        <Notice>dotnet</Notice>
+        <HasNotice>true</HasNotice>
+      </_ShippedPackage>
+      <_ShippedPackage Condition="'%(Identity)' == '%(Notice)'">
+        <HasNotice>true</HasNotice>
+      </_ShippedPackage>
+      <_NoticePackage Include="@(_ShippedPackage)" Condition="'%(HasNotice)' == 'true'">
+        <Folder>$(NuGetPackageRoot)$([System.String]::Copy('%(Identity)').ToLowerInvariant())/%(NuGetPackageVersion)/</Folder>
+      </_NoticePackage>
+      <_NeededNotice Include="@(_ShippedPackage->'%(Notice)')" />
+    </ItemGroup>
+
+    <!-- vcpkg's list of what it installed. The vcpkg-* ones are its own build tools, which aren't shipped. -->
+    <ItemGroup Condition="'$(_IsPolyTermApp)' == 'true' And '$(_VcpkgTriplet)' != ''">
+      <_VcpkgList Include="$(_VcpkgInstalled)vcpkg/info/*_$(_VcpkgTriplet).list" Exclude="$(_VcpkgInstalled)vcpkg/info/vcpkg-*" />
+      <_VcpkgPort Include="$([System.String]::Copy('%(_VcpkgList.Filename)').Split('_')[0])" />
+      <_NeededNotice Include="@(_VcpkgPort)" />
+    </ItemGroup>
+    <Error Condition="'$(_IsPolyTermApp)' == 'true' And '$(_VcpkgTriplet)' != '' And '@(_VcpkgPort)' == ''"
+           Text="$(_VcpkgInstalled)vcpkg/info doesn't say which libraries are in the RDP shim, so their licence notices can't be shipped. Build the shim again." />
+
+    <RemoveDuplicates Inputs="@(_NeededNotice)">
+      <Output TaskParameter="Filtered" ItemName="_RequiredNotice" />
+    </RemoveDuplicates>
+
+    <ItemGroup Condition="'$(_IsPolyTermApp)' == 'true'">
+      <!-- Packages spell these names in different ways, and Linux is case-sensitive. -->
+      <_LicenceFile Include="%(_NoticePackage.Folder)LICENSE*;%(_NoticePackage.Folder)License*" Notice="%(_NoticePackage.Notice)" />
+      <_LicenceFile Include="$(_VcpkgInstalled)$(_VcpkgTriplet)/share/%(_VcpkgPort.Identity)/copyright" Notice="%(_VcpkgPort.Identity)" Condition="'%(_VcpkgPort.Identity)' != ''" />
+      <_NoticeFile Include="%(_NoticePackage.Folder)THIRD-PARTY-NOTICES*;%(_NoticePackage.Folder)ThirdPartyNotices*" Notice="%(_NoticePackage.Notice)" />
+      <ResolvedFileToPublish Include="@(_LicenceFile)" Condition="Exists('%(_LicenceFile.FullPath)') And !Exists('$(_NoticeDir)%(_LicenceFile.Notice)-LICENSE.txt')"
+                             RelativePath="licenses/%(_LicenceFile.Notice)-LICENSE.txt" CopyToPublishDirectory="PreserveNewest" />
+      <ResolvedFileToPublish Include="@(_NoticeFile)" Condition="Exists('%(_NoticeFile.FullPath)') And !Exists('$(_NoticeDir)%(_NoticeFile.Notice)-NOTICE.txt')"
+                             RelativePath="licenses/%(_NoticeFile.Notice)-NOTICE.txt" CopyToPublishDirectory="PreserveNewest" />
+    </ItemGroup>
+  </Target>
+
+  <!-- Checks the published folder itself, not what the target above meant to put there. -->
+  <Target Name="CheckThirdPartyNotices" AfterTargets="Publish" Condition="'$(SelfContained)' == 'true'">
+    <PropertyGroup>
+      <_PublishedNotices>$([MSBuild]::NormalizeDirectory('$(MSBuildProjectDirectory)', '$(PublishDir)', 'licenses'))</_PublishedNotices>
+      <_PublishedNotices Condition="'$(_IsPolyTermApp)' != 'true'">$([MSBuild]::NormalizeDirectory('$(MSBuildProjectDirectory)', '$(PublishDir)', '..', 'licenses'))</_PublishedNotices>
+    </PropertyGroup>
+    <!-- A CLI or MCP server published by itself isn't a package. -->
+    <ItemGroup Condition="'$(_IsPolyTermApp)' == 'true' Or Exists('$(_PublishedNotices)')">
+      <_MissingNotice Include="@(_RequiredNotice)" Condition="!Exists('$(_PublishedNotices)%(Identity)-LICENSE.txt')" />
+    </ItemGroup>
+    <Error Condition="'@(_MissingNotice)' != ''"
+           Text="No licence notice for @(_MissingNotice, ', ') in $(_PublishedNotices). See &quot;Licence notices&quot; in docs/packaging.md." />
+    <Message Importance="high" Condition="'$(_IsPolyTermApp)' == 'true' Or Exists('$(_PublishedNotices)')"
+             Text="Licence notices found for: @(_RequiredNotice, ', ')" />
+  </Target>
+</Project>

@@ -29,6 +29,49 @@ runs from inside that folder.
 Don't add the file to PolyTerm's own release files. `packaging/linux/aur/PKGBUILD` is an example of a package
 that adds it.
 
+## Licence notices
+
+Every package has the notices of the third-party libraries in it, in its `licenses` folder. Keep that folder in a
+package you make.
+
+| Library | Licence | In |
+| --- | --- | --- |
+| .NET runtime, and Microsoft's .NET packages | MIT, except two Windows files (`dotnet-windows-NOTICE.txt`) | All |
+| Avalonia, `Avalonia.Controls.WebView`, MicroCom | MIT | All |
+| ANGLE | BSD 3-Clause | Windows |
+| SkiaSharp and HarfBuzzSharp, with the native Skia and HarfBuzz | MIT. The native parts have others, listed in the `-NOTICE.txt` files | All |
+| SSH.NET, BouncyCastle, `MarcusW.VncClient`, Tmds.DBus, CommunityToolkit.Mvvm | MIT | All |
+| Serilog, SQLitePCLRaw | Apache 2.0 | All |
+| SQLite | Public domain | All |
+| libjpeg-turbo | IJG and BSD 3-Clause | All |
+| libspng | BSD 2-Clause and libpng 2.0 | All |
+| zlib | zlib | All |
+| FreeRDP, OpenSSL | Apache 2.0 | Windows and macOS. Linux uses the distribution's |
+| cJSON | MIT | Windows and macOS |
+| Lucide icons | ISC, some MIT | All |
+| Inter, Cascadia Mono, Fira Code, IBM Plex Mono, JetBrains Mono, Source Code Pro | OFL 1.1 | All |
+| Hack | MIT and Bitstream Vera | All |
+
+**What they ask for:** MIT, ISC, BSD, OFL and Bitstream Vera want their copyright notice and licence text shipped.
+Apache 2.0 wants its text, and the library's `NOTICE` file if it has one. IJG wants the credit that's in the README and
+in its notice. zlib, libpng and SQLite ask for nothing in a program that only ships the built library, but their
+notices are there too.
+
+### When publishing says "No licence notice for …"
+
+`src/ThirdPartyNotices.targets` compares the libraries `dotnet publish` puts in a package with the notices in it: the
+NuGet packages, the .NET runtime, and the vcpkg libraries in the Windows and macOS packages. It fails if one is
+missing.
+
+- **The library comes with its own licence file:** the build copies it from the NuGet package, or from vcpkg's
+  `share/<port>/copyright`, so there's nothing to add.
+- **It doesn't:** take the licence from the library's repository, at the version shipped, and add it as
+  `src/PolyTerm.App/Assets/<name>-LICENSE.txt`. Add its `NOTICE`, if it has one, as `<name>-NOTICE.txt`.
+- **It shares another package's notice,** as `Avalonia.*` does: add it to the ones in the targets file.
+
+A file in `Assets` is used instead of the library's own, so check it when you update that library. The check can't see
+fonts, icons or the Linux `libturbojpeg.so`: add those notices by hand.
+
 ## Turning off automatic checks without a package
 
 Setting the environment variable `POLYTERM_NO_UPDATE_CHECK=1` also turns off automatic checks and the question
