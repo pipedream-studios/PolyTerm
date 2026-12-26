@@ -12,6 +12,9 @@ name: Build RDP shim (Windows)
 on:
   workflow_dispatch:
 
+permissions:
+  contents: read
+
 jobs:
   build-shim:
     name: Build native RDP shim (windows-latest, vcpkg)

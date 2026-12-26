@@ -324,7 +324,7 @@ public sealed class BitwardenApiClient : IDisposable
         }
         catch (Exception ex) when (ex is PlatformNotSupportedException or NotSupportedException or InvalidOperationException)
         {
-            _logger.LogDebug(ex, "No remembered Bitwarden device to restore for {Email}.", email);
+            _logger.LogDebug(ex, "No remembered Bitwarden device to restore.");
             return BitwardenAutoUnlockResult.NothingToTry;
         }
 
@@ -342,7 +342,7 @@ public sealed class BitwardenApiClient : IDisposable
         }
         catch (Exception ex) when (ex is JsonException or FormatException or ArgumentNullException)
         {
-            _logger.LogWarning(ex, "Remembered Bitwarden device entry for {Email} is corrupt; ignoring it.", email);
+            _logger.LogWarning(ex, "The remembered Bitwarden device entry is corrupt; ignoring it.");
             return BitwardenAutoUnlockResult.Unreadable;
         }
         if (_userKey is not null)
@@ -447,7 +447,7 @@ public sealed class BitwardenApiClient : IDisposable
         }
         catch (Exception ex) when (ex is PlatformNotSupportedException or NotSupportedException)
         {
-            _logger.LogDebug(ex, "Nothing to forget for {Email} on this platform.", email);
+            _logger.LogDebug(ex, "No remembered Bitwarden device to forget on this platform.");
         }
     }
 
@@ -484,7 +484,7 @@ public sealed class BitwardenApiClient : IDisposable
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
-            _logger.LogDebug(ex, "Couldn't check for a remembered Bitwarden device for {Email}.", email);
+            _logger.LogDebug(ex, "Couldn't check for a remembered Bitwarden device.");
             return false;
         }
     }
