@@ -19,6 +19,7 @@ public sealed class WebSurfaceFocusTests
         var page = new WebSurface { Height = 120 };
         var window = new Window { Width = 400, Height = 200, Content = new StackPanel { Children = { box, page } } };
         window.Show();
+        Dispatcher.UIThread.RunJobs(); // the window becomes active
         try
         {
             page.FocusPage().Should().BeTrue();
@@ -54,6 +55,7 @@ public sealed class WebSurfaceFocusTests
         var dialog = new Window { Content = box };
         window.Show();
         dialog.Show();
+        Dispatcher.UIThread.RunJobs(); // both windows become active
         try
         {
             Raise(window, "Deactivated");
