@@ -8,7 +8,8 @@ node to its containing folder (or null at the root); property inheritance from p
 a first-class feature of this tree, not an importer shim.
 
 Storage backend is a single **SQLite** database (`PolyTerm.db` under the platform config dir —
-`%APPDATA%\PolyTerm`, `~/Library/Application Support/PolyTerm`, or `~/.config/PolyTerm`), owned by
+`%APPDATA%\PolyTerm`, `~/Library/Application Support/PolyTerm`, or `~/.config/PolyTerm`; `DataFolder` in
+`PolyTerm.Engine` works it out for the app and the command line, always as a full path), owned by
 `ProfileStore` (`PolyTerm.Engine/Storage/ProfileStore.cs`). Every call opens and closes its own
 connection (`Pooling=False` in the connection string) specifically so a single `ProfileStore`
 instance is safe to share across concurrent callers without a connection-pool/locking story to

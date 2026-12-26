@@ -1,0 +1,14 @@
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        x:Class="PolyTerm.App.Views.StartupErrorWindow"
+        Title="PolyTerm can't start"
+        Icon="avares://PolyTerm/Assets/app.ico"
+        Width="460" SizeToContent="Height"
+        CanResize="False"
+        WindowStartupLocation="CenterScreen">
+  <StackPanel Margin="16" Spacing="14">
+    <SelectableTextBlock x:Name="MessageText" TextWrapping="Wrap" FontSize="13" />
+    <Button Content="Quit" Width="90" HorizontalAlignment="Right" HorizontalContentAlignment="Center"
+            Click="Quit_Click" IsCancel="True" IsDefault="True" />
+  </StackPanel>
+</Window>

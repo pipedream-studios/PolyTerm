@@ -40,6 +40,7 @@ public sealed class DialogCancelKeyTests
         { typeof(UpdateWindow), "Close" },
         { typeof(MacrosWindow), "Close" },
         { typeof(ManageThemesWindow), "Close" },
+        { typeof(StartupErrorWindow), "Quit" },
     };
 
     [AvaloniaTheory]

@@ -36,7 +36,7 @@ public sealed record KeePassXcEndpoint(string? PipeName, IReadOnlyList<string> S
     /// desktop session sets <c>XDG_RUNTIME_DIR</c>.
     /// </summary>
     /// <param name="runtimeDirectory"><c>XDG_RUNTIME_DIR</c>, or null when it isn't set.</param>
-    /// <param name="home">The user's home folder.</param>
+    /// <param name="home">The user's home folder, or empty when it doesn't exist.</param>
     internal static IReadOnlyList<string> LinuxSocketPaths(string? runtimeDirectory, string home)
     {
         var paths = new List<string>();
@@ -47,7 +47,9 @@ public sealed record KeePassXcEndpoint(string? PipeName, IReadOnlyList<string> S
             paths.Add(Path.Combine(runtimeDirectory, ServerName));
         }
 
-        paths.Add(Path.Combine(home, "snap", "keepassxc", "common", ServerName));
+        // Empty when the home folder doesn't exist: the path would then be in the current folder (issue #751).
+        if (Path.IsPathRooted(home))
+            paths.Add(Path.Combine(home, "snap", "keepassxc", "common", ServerName));
         return paths;
     }
 

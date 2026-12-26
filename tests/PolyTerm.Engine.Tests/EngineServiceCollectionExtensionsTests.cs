@@ -14,6 +14,7 @@ namespace PolyTerm.Engine.Tests;
 /// no way to avoid writing straight into the real per-user vault - found via a real manual smoke test
 /// of the built exe, not a hypothetical.
 /// </summary>
+[Collection("ProcessEnvironment")]
 public sealed class EngineServiceCollectionExtensionsTests : IDisposable
 {
     private readonly string _isolatedDir;
