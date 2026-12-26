@@ -380,6 +380,8 @@ Issues and PRs are tracked on GitHub. If you're picking up an open issue, check
 itself to (capability-scoped dispatch, no owned credential vault, headless engine) before
 proposing an approach that cuts across them.
 
+Report security problems privately, not in an issue: see [`SECURITY.md`](SECURITY.md).
+
 ## License
 
 PolyTerm is free software: you can redistribute it and/or modify it under the terms of the GNU
