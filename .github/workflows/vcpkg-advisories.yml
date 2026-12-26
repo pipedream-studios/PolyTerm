@@ -1,0 +1,70 @@
+name: vcpkg advisories
+
+# FreeRDP, OpenSSL, libjpeg-turbo and the libraries they bring in come from vcpkg, for which Dependabot offers
+# version updates but no security alerts. This looks up the pinned versions in published advisories every day
+# and opens an issue for new ones (issue #761). A failed run means a lookup failed, not that something was found.
+on:
+  schedule:
+    - cron: "23 5 * * *"
+  workflow_dispatch:
+  # Shows in the run's summary what a new baseline, such as Dependabot's, is still affected by. Opens no issue.
+  pull_request:
+    branches: [main]
+    paths:
+      - "native/PolyTerm-rdp-shim/vcpkg.json"
+      - ".github/scripts/*vcpkg_advisories.py"
+      - ".github/workflows/vcpkg-advisories.yml"
+
+permissions: {}
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+
+jobs:
+  check:
+    name: Check the pinned versions
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    outputs:
+      findings: ${{ steps.findings.outputs.findings }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Test the check itself
+        run: python3 -m unittest discover .github/scripts
+      - name: Look up advisories
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 .github/scripts/vcpkg_advisories.py check --output "$RUNNER_TEMP/findings.json"
+      # Also after a failed lookup, so what the other lookups found is still reported.
+      - name: Pass on the findings
+        id: findings
+        if: ${{ !cancelled() }}
+        run: |
+          if [[ -s "$RUNNER_TEMP/findings.json" ]]; then
+            echo "findings=$(cat "$RUNNER_TEMP/findings.json")" >> "$GITHUB_OUTPUT"
+          fi
+
+  report:
+    name: Open an issue for new advisories
+    needs: check
+    if: ${{ !cancelled() && github.event_name != 'pull_request' && needs.check.outputs.findings != '' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      issues: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Report
+        env:
+          GH_TOKEN: ${{ github.token }}
+          FINDINGS: ${{ needs.check.outputs.findings }}
+        run: |
+          printf '%s' "$FINDINGS" > "$RUNNER_TEMP/findings.json"
+          python3 .github/scripts/vcpkg_advisories.py report --findings "$RUNNER_TEMP/findings.json" --repo "$GITHUB_REPOSITORY"
