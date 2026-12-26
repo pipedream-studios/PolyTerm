@@ -42,6 +42,8 @@ public sealed class WebSurface : Decorator, IWebViewHost, ICustomHitTest
     private readonly NativeWebView _webView;
     private IWebChannel? _attachedChannel;
     private DroppedClickWatcher? _droppedClicks;
+    private WindowBase? _linuxWindow;
+    private Avalonia.Platform.IPlatformHandle? _topLevelHandle;
 
     /// <summary>
     /// Whether this surface currently allows the embedded browser to have key events (X11) or to ask for them (macOS).
@@ -75,6 +77,12 @@ public sealed class WebSurface : Decorator, IWebViewHost, ICustomHitTest
     protected override void OnAttachedToVisualTree(VisualTreeAttachmentEventArgs e)
     {
         base.OnAttachedToVisualTree(e);
+        _topLevelHandle = TopLevel.GetTopLevel(this)?.TryGetPlatformHandle();
+        if (OperatingSystem.IsLinux() && TopLevel.GetTopLevel(this) is WindowBase linuxWindow)
+        {
+            _linuxWindow = linuxWindow;
+            linuxWindow.Activated += OnLinuxWindowActivated;
+        }
         Reattach(Channel);
         UpdateKeyInputState(); // It may have changed while this was off screen.
         if (OperatingSystem.IsMacOS() && TopLevel.GetTopLevel(this) is { } topLevel)
@@ -90,9 +98,21 @@ public sealed class WebSurface : Decorator, IWebViewHost, ICustomHitTest
     protected override void OnDetachedFromVisualTree(VisualTreeAttachmentEventArgs e)
     {
         base.OnDetachedFromVisualTree(e);
+        if (_linuxWindow is not null)
+        {
+            _linuxWindow.Activated -= OnLinuxWindowActivated;
+            _linuxWindow = null;
+        }
+        X11WebKeyboard.SetAcceptsKeys(_webView.TryGetPlatformHandle(), _topLevelHandle, accept: false);
+        _topLevelHandle = null;
         _droppedClicks?.Stop();
         _droppedClicks = null;
         Detach();
+    }
+
+    private void OnLinuxWindowActivated(object? sender, EventArgs e)
+    {
+        if (AcceptsKeyInput) UpdateKeyInputState();
     }
 
     protected override void OnPropertyChanged(AvaloniaPropertyChangedEventArgs change)
@@ -100,7 +120,9 @@ public sealed class WebSurface : Decorator, IWebViewHost, ICustomHitTest
         base.OnPropertyChanged(change);
         if (change.Property == ChannelProperty)
             Reattach(change.NewValue as IWebChannel);
-        else if (change.Property == SurfaceFocus.HeldBackProperty || change.Property == IsKeyboardFocusWithinProperty)
+        else if (change.Property == SurfaceFocus.HeldBackProperty
+                 || change.Property == IsKeyboardFocusWithinProperty
+                 || change.Property == SurfaceShortcuts.TableProperty)
             UpdateKeyInputState();
 
         // Posted, as what has the focus instead isn't known yet.
@@ -132,7 +154,8 @@ public sealed class WebSurface : Decorator, IWebViewHost, ICustomHitTest
         if (!this.IsAttachedToVisualTree()) return;
         var accept = AcceptsKeyInput;
         KeyInputStateSynced?.Invoke(accept);
-        X11WebKeyboard.SetAcceptsKeys(_webView.TryGetPlatformHandle(), accept, track);
+        _topLevelHandle ??= TopLevel.GetTopLevel(this)?.TryGetPlatformHandle();
+        X11WebKeyboard.SetAcceptsKeys(_webView.TryGetPlatformHandle(), _topLevelHandle, accept, track, SurfaceShortcuts.GetTable(this));
         MacWebKeyboard.SetMayTakeKeyboard(_webView.TryGetPlatformHandle(), accept);
     }
 
