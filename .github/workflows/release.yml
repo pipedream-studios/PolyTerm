@@ -33,6 +33,11 @@ concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
+# Fail if a restore would use any package other than those in the packages.lock.json files (issue #771).
+# MSBuild reads this as a property, so it also covers the restores inside the packaging scripts.
+env:
+  RestoreLockedMode: "true"
+
 jobs:
   # Every job has a timeout-minutes: without one GitHub's default is 6 hours, which is exactly how long
   # the v1.0.0 release run sat hung after its tests had all passed (see PolyTerm.FlaUI.Tests' KillOnCloseJob).

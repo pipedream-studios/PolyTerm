@@ -1,0 +1,1808 @@
+{
+  "version": 2,
+  "dependencies": {
+    "net10.0": {
+      "Avalonia.Headless": {
+        "type": "Direct",
+        "requested": "[12.2.2, )",
+        "resolved": "12.2.2",
+        "contentHash": "JKdnNJGdzOYXmrEIXOhzcvR2BVgY7MXpfsIIC0pW44ZjbKw9h8tBNVFAGLg0i7WX/1VOGrrAFjzP1GRXwXNf4g==",
+        "dependencies": {
+          "Avalonia": "12.2.2",
+          "Avalonia.Fonts.Inter": "12.2.2",
+          "Avalonia.HarfBuzz": "12.2.2"
+        }
+      },
+      "Avalonia.Angle.Windows.Natives": {
+        "type": "Transitive",
+        "resolved": "2.1.27548.20260419",
+        "contentHash": "l17nI3XVDN3oMnpjf2pnmJg0YTwK4m6NLsn/itAjDMdObTFxN77D5F1M9sRMSfViSY3KKcse1ROczwgoWLJsnA=="
+      },
+      "Avalonia.BuildServices": {
+        "type": "Transitive",
+        "resolved": "12.0.0",
+        "contentHash": "mHSNmYzSl5TyclIJYDGqygGTTIf6tWOTr0ugKZ76kgRJT65JjmaWyzCB+tfVDVAIgMqpGY2hhQmkBM4rebqf4Q=="
+      },
+      "Avalonia.FreeDesktop": {
+        "type": "Transitive",
+        "resolved": "12.2.2",
+        "contentHash": "my9DqQcSdSCGEcS9Eyen8XWfrr/QCoNmiJ5ik8I2EBHtipDFhDAD0CrOJqj5gf2VeH6hPi1zs5yDxJZX4eJdDw==",
+        "dependencies": {
+          "Avalonia": "12.2.2",
+          "Tmds.DBus.Protocol": "0.94.1"
+        }
+      },
+      "Avalonia.FreeDesktop.AtSpi": {
+        "type": "Transitive",
+        "resolved": "12.2.2",
+        "contentHash": "doDcfyIBqZdMK7JXaTV9GROykRbSSgi4x07A/cn+4I9qFHOXjWdQZyxdZ8G6uy3Kc81pnIizIljCptOd0uYrzA==",
+        "dependencies": {
+          "Avalonia": "12.2.2"
+        }
+      },
+      "Avalonia.HarfBuzz": {
+        "type": "Transitive",
+        "resolved": "12.2.2",
+        "contentHash": "sjAKlDSR7ja5KSTqqP82H5Uiio8CrH5Is0mThRZgsnvCj0B1pz0qNu7NHuDLK5L1to5KPhmzJoTKARZE44EfLQ==",
+        "dependencies": {
+          "Avalonia": "12.2.2",
+          "HarfBuzzSharp": "8.3.1.3",
+          "HarfBuzzSharp.NativeAssets.Linux": "8.3.1.3",
+          "HarfBuzzSharp.NativeAssets.WebAssembly": "8.3.1.3"
+        }
+      },
+      "Avalonia.Native": {
+        "type": "Transitive",
+        "resolved": "12.2.2",
+        "contentHash": "IlhQHJfcuzU/kMPInk0HCOcFjgbkKKXuktbE1PZzTSswhb3vQi+CUU4LUhi7ZI4wMIqaPILIznG8zL9/IDD6zQ==",
+        "dependencies": {
+          "Avalonia": "12.2.2"
+        }
+      },
+      "Avalonia.Remote.Protocol": {
+        "type": "Transitive",
+        "resolved": "12.2.2",
+        "contentHash": "B9GkI3TUEINRPs+zUWSZP9Qw2U9GWRb4KYNgcvy/V5s4yuPUDRfWGFwc/eq72oYAAaWjOGO0LgXYZE7zoEyvgw=="
+      },
+      "Avalonia.Win32": {
+        "type": "Transitive",
+        "resolved": "12.2.2",
+        "contentHash": "Hw5xSljFSFpvMM9eS4KDb5SyYIfUVhsHX4acsx0S1pyOZq+53Vvr2Mu3F0OPzoKsR22KVtK/vcKYjefuh6OO6A==",
+        "dependencies": {
+          "Avalonia": "12.2.2",
+          "Avalonia.Angle.Windows.Natives": "2.1.27548.20260419"
+        }
+      },
+      "Avalonia.X11": {
+        "type": "Transitive",
+        "resolved": "12.2.2",
+        "contentHash": "GgONmCSD+gVj3WwCatYf0hPc/kue6AHoDpbZ2mR8z8BAwlXuhSaAsEOfRrffb3zRs/jy3ubJO9zWypSwwG9CQw==",
+        "dependencies": {
+          "Avalonia": "12.2.2",
+          "Avalonia.FreeDesktop": "12.2.2",
+          "Avalonia.FreeDesktop.AtSpi": "12.2.2",
+          "Avalonia.Skia": "12.2.2"
+        }
+      },
+      "HarfBuzzSharp": {
+        "type": "Transitive",
+        "resolved": "8.3.1.3",
+        "contentHash": "NGZ2+ZVNPM+NdHB/asW0/ykWngyHWwcqjrbN2nDeH1B/aptPGlCUl8wkQ2cSJxw5fdWgdmIPmNuTPWpLwNVXWg==",
+        "dependencies": {
+          "HarfBuzzSharp.NativeAssets.Win32": "8.3.1.3",
+          "HarfBuzzSharp.NativeAssets.macOS": "8.3.1.3"
+        }
+      },
+      "HarfBuzzSharp.NativeAssets.Linux": {
+        "type": "Transitive",
+        "resolved": "8.3.1.3",
+        "contentHash": "RI6A1LgmooU30+4QIyFt5rmBCzP0VzTR+587IJSGvYIsHHWlahFufihYxtraLfsIhW7I8dn6+xX+DZGygOPKWQ=="
+      },
+      "HarfBuzzSharp.NativeAssets.macOS": {
+        "type": "Transitive",
+        "resolved": "8.3.1.3",
+        "contentHash": "KPTq0xnslkI6nAo0jh3ptcQPJvZZr7MWYXa2jUe4SnHc9q+JlHElmNXp0sfFoiTgoCX7WOYpYsurypuH9Gehxw=="
+      },
+      "HarfBuzzSharp.NativeAssets.WebAssembly": {
+        "type": "Transitive",
+        "resolved": "8.3.1.3",
+        "contentHash": "w2QfdNm9Uz/sUa0B5D+OnVQhyq3G/fBq6ibQMdWBlQqqwh0g0/5j3RFvYqZAmRZ5+RzvjVe8o8SFFnWYUSkuxA=="
+      },
+      "HarfBuzzSharp.NativeAssets.Win32": {
+        "type": "Transitive",
+        "resolved": "8.3.1.3",
+        "contentHash": "bx8CE8Js+XGX8PUxAHCBDEORt5aaBYtMN4Hr9QFs57Xithh6yjUyYqksizH6eRDhJkwsGI+SXWmPmMm8lZC9Pw=="
+      },
+      "MicroCom.Runtime": {
+        "type": "Transitive",
+        "resolved": "0.11.7",
+        "contentHash": "zCwrbHqXE77aR5+fMh+WVDBfnAFSqwsC69pM9iutyuuxGWXAB0KeAhhX7akWsqRcXSbgRNvRsVweXP2zVeVaEg=="
+      },
+      "Microsoft.Data.Sqlite.Core": {
+        "type": "Transitive",
+        "resolved": "10.0.16",
+        "contentHash": "urQtOA8DwfmcgTXWWyXznvk1UkVkYDz8it3AT/6G6EZ5CREjBnPUFnX0OTB43qVeLRYau5ns1CZy5xsi9VA5zw==",
+        "dependencies": {
+          "SQLitePCLRaw.core": "2.1.14"
+        }
+      },
+      "Microsoft.Extensions.Configuration.Abstractions": {
+        "type": "Transitive",
+        "resolved": "10.0.16",
+        "contentHash": "v/yNkEOxCtEZZ4BwirjeqhdAW5pM9XuwApYMtrxkfe02ebgAdA6puBA2LBPik9iWC8fE5HPfmnlBgmgJZSMO0A==",
+        "dependencies": {
+          "Microsoft.Extensions.Primitives": "10.0.16"
+        }
+      },
+      "Microsoft.Extensions.Configuration.CommandLine": {
+        "type": "Transitive",
+        "resolved": "10.0.16",
+        "contentHash": "IlVA0qXOjwSMnoNNPCJtxdjLIKWmRMD2OLILfCl5q37p3nDi/H3Ec5NvvwkUCQDilHgXtCseiUtwwEA9/GsnlQ==",
+        "dependencies": {
+          "Microsoft.Extensions.Configuration": "10.0.16",
+          "Microsoft.Extensions.Configuration.Abstractions": "10.0.16"
+        }
+      },
+      "Microsoft.Extensions.Configuration.EnvironmentVariables": {
+        "type": "Transitive",
+        "resolved": "10.0.16",
+        "contentHash": "toBTvTRthvjNt9MwmI4tpRRB7P7hCa0I9xVgjkub3/fMDYQPib4xENMsNudnfYGrdyHhZ+5BhHQt2ypiYo7PEQ==",
+        "dependencies": {
+          "Microsoft.Extensions.Configuration": "10.0.16",
+          "Microsoft.Extensions.Configuration.Abstractions": "10.0.16"
+        }
+      },
+      "Microsoft.Extensions.Configuration.FileExtensions": {
+        "type": "Transitive",
+        "resolved": "10.0.16",
+        "contentHash": "Xed9GbXaMasqAdnQ8Qg1UZ1llIMEM73qhdU55LT9NQL7VoSqWn9GNombw8slj+aTQMpiZ6XVhvV2b3BEQk0ckA==",
+        "dependencies": {
+          "Microsoft.Extensions.Configuration": "10.0.16",
+          "Microsoft.Extensions.Configuration.Abstractions": "10.0.16",
+          "Microsoft.Extensions.FileProviders.Abstractions": "10.0.16",
+          "Microsoft.Extensions.FileProviders.Physical": "10.0.16",
+          "Microsoft.Extensions.Primitives": "10.0.16"
+        }
+      },
+      "Microsoft.Extensions.Configuration.Json": {
+        "type": "Transitive",
+        "resolved": "10.0.16",
+        "contentHash": "vRa6axKC3lB1RP1C92zNPYC+Ehr2OVbLq2lmGhY+jfN9KZqh0N1RNgVZ0reqFkzdUjtRuuXTLLwo5DfGB3PFOA==",
+        "dependencies": {
+          "Microsoft.Extensions.Configuration": "10.0.16",
+          "Microsoft.Extensions.Configuration.Abstractions": "10.0.16",
+          "Microsoft.Extensions.Configuration.FileExtensions": "10.0.16",
+          "Microsoft.Extensions.FileProviders.Abstractions": "10.0.16"
+        }
+      },
+      "Microsoft.Extensions.Configuration.UserSecrets": {
+        "type": "Transitive",
+        "resolved": "10.0.16",
+        "contentHash": "0VzrL0M1Tq+7Ashhv3Pw2p1oPzezZ2g9ZZx16nzufnrQQGe1+HFtWaeWeKNb/hyptwqz/LhjJvG4wrB/3kf64w==",
+        "dependencies": {
+          "Microsoft.Extensions.Configuration.Abstractions": "10.0.16",
+          "Microsoft.Extensions.Configuration.Json": "10.0.16",
+          "Microsoft.Extensions.FileProviders.Abstractions": "10.0.16",
+          "Microsoft.Extensions.FileProviders.Physical": "10.0.16"
+        }
+      },
+      "Microsoft.Extensions.Diagnostics": {
+        "type": "Transitive",
+        "resolved": "10.0.16",
+        "contentHash": "UQ/Okk8xCWC2vYfS5ODcY60A0RVgK79SoJuU58XCcqU77BrjfZdLOr6nwvs3VoSfaFG+TU6sWwfFNlv2TrS9pg==",
+        "dependencies": {
+          "Microsoft.Extensions.Configuration": "10.0.16",
+          "Microsoft.Extensions.Diagnostics.Abstractions": "10.0.16",
+          "Microsoft.Extensions.Options.ConfigurationExtensions": "10.0.16"
+        }
+      },
+      "Microsoft.Extensions.Diagnostics.Abstractions": {
+        "type": "Transitive",
+        "resolved": "10.0.16",
+        "contentHash": "z2Xs4vOvYF2ptS0joJFza6VyOZDe8AuN+9q+e45UBvseXQmtOfr4Zjjofde2EkhqRpI2nRIGqDkr1F6cm+IEhQ==",
+        "dependencies": {
+          "Microsoft.Extensions.DependencyInjection.Abstractions": "10.0.16",
+          "Microsoft.Extensions.Options": "10.0.16"
+        }
+      },
+      "Microsoft.Extensions.FileProviders.Abstractions": {
+        "type": "Transitive",
+        "resolved": "10.0.16",
+        "contentHash": "WWHxijbd/fCZ6axCg3W7OdNwyxUF/iaY9zATcGFrORNhLsVHNcrJfmV6ka4zF5Pv+zS8uOsxzVP39WrkQYG1lg==",
+        "dependencies": {
+          "Microsoft.Extensions.Primitives": "10.0.16"
+        }
+      },
+      "Microsoft.Extensions.FileProviders.Physical": {
+        "type": "Transitive",
+        "resolved": "10.0.16",
+        "contentHash": "gqYcL+q05EcZJGWLsK2KBojj56820FV/M5Jm8K7baCiaw/EB5otpd6QZMX0AyuveXi8CH8dcXrlwcAaYIXjudg==",
+        "dependencies": {
+          "Microsoft.Extensions.FileProviders.Abstractions": "10.0.16",
+          "Microsoft.Extensions.FileSystemGlobbing": "10.0.16",
+          "Microsoft.Extensions.Primitives": "10.0.16"
+        }
+      },
+      "Microsoft.Extensions.FileSystemGlobbing": {
+        "type": "Transitive",
+        "resolved": "10.0.16",
+        "contentHash": "FdLPPzIE4HHhlXYQqST5CGBNfWir5w6B7KrW1YAYBKCtbZYZ5UMwSRq7qjmIPeruO8GMUGEzXgHm1yxVNMIFPg=="
+      },
+      "Microsoft.Extensions.Hosting.Abstractions": {
+        "type": "Transitive",
+        "resolved": "10.0.16",
+        "contentHash": "5MTxjdycA9YNO6xnPaRh/MJjZhZwsp8EOfHyiwU357mxCophXseDYflEpdiUtcvuHtS3SS7iQIkXYRiTKkQwiQ==",
+        "dependencies": {
+          "Microsoft.Extensions.Configuration.Abstractions": "10.0.16",
+          "Microsoft.Extensions.DependencyInjection.Abstractions": "10.0.16",
+          "Microsoft.Extensions.Diagnostics.Abstractions": "10.0.16",
+          "Microsoft.Extensions.FileProviders.Abstractions": "10.0.16",
+          "Microsoft.Extensions.Logging.Abstractions": "10.0.16"
+        }
+      },
+      "Microsoft.Extensions.Logging.Configuration": {
+        "type": "Transitive",
+        "resolved": "10.0.16",
+        "contentHash": "VpqyZc/srbgP0jd4EyU1jTOa/UdalzfZFbBnCOUKthO3aJ13RJpMioHvKxl4wbyIFz3wpahWMc6XdFQ4l+Ilcg==",
+        "dependencies": {
+          "Microsoft.Extensions.Configuration": "10.0.16",
+          "Microsoft.Extensions.Configuration.Abstractions": "10.0.16",
+          "Microsoft.Extensions.Configuration.Binder": "10.0.16",
+          "Microsoft.Extensions.DependencyInjection.Abstractions": "10.0.16",
+          "Microsoft.Extensions.Logging": "10.0.16",
+          "Microsoft.Extensions.Logging.Abstractions": "10.0.16",
+          "Microsoft.Extensions.Options": "10.0.16",
+          "Microsoft.Extensions.Options.ConfigurationExtensions": "10.0.16"
+        }
+      },
+      "Microsoft.Extensions.Logging.Console": {
+        "type": "Transitive",
+        "resolved": "10.0.16",
+        "contentHash": "6w5ypcvZ+TFQ1HVVYvX88i+MVUpHnL+BzHmmyAnqv0HgN3WaWxgC9sPIwOhz2OLqGOq97QcOMQK5ha6/vYn02A==",
+        "dependencies": {
+          "Microsoft.Extensions.DependencyInjection.Abstractions": "10.0.16",
+          "Microsoft.Extensions.Logging": "10.0.16",
+          "Microsoft.Extensions.Logging.Abstractions": "10.0.16",
+          "Microsoft.Extensions.Logging.Configuration": "10.0.16",
+          "Microsoft.Extensions.Options": "10.0.16"
+        }
+      },
+      "Microsoft.Extensions.Logging.Debug": {
+        "type": "Transitive",
+        "resolved": "10.0.16",
+        "contentHash": "dbxqfZ8XmcbVJ4EnlmJwBiLwOs1J2uj+RUpBR3c2yZqaLBrTO1/k/fZ1gWqUWMjViDZFiB1qKFhK43/NQsT7iQ==",
+        "dependencies": {
+          "Microsoft.Extensions.DependencyInjection.Abstractions": "10.0.16",
+          "Microsoft.Extensions.Logging": "10.0.16",
+          "Microsoft.Extensions.Logging.Abstractions": "10.0.16"
+        }
+      },
+      "Microsoft.Extensions.Logging.EventLog": {
+        "type": "Transitive",
+        "resolved": "10.0.16",
+        "contentHash": "6NagcpnLV0UFo/dQrrKND3fGJ7eIxjmES/0Xg1VQ7R4944cUnCifkrwT1aSVgU/xbZF9nwlMDS6RyOQwaFN6sA==",
+        "dependencies": {
+          "Microsoft.Extensions.DependencyInjection.Abstractions": "10.0.16",
+          "Microsoft.Extensions.Logging": "10.0.16",
+          "Microsoft.Extensions.Logging.Abstractions": "10.0.16",
+          "Microsoft.Extensions.Options": "10.0.16",
+          "System.Diagnostics.EventLog": "10.0.16"
+        }
+      },
+      "Microsoft.Extensions.Logging.EventSource": {
+        "type": "Transitive",
+        "resolved": "10.0.16",
+        "contentHash": "bRu8Fm8YaDPIUk3SfwcbNPa/lOpiEGk3Xcl3Afyp8u8jFpTvTfSOzLrDw6Tn/5lhlooM9LdISdQZQQkQr0PiMA==",
+        "dependencies": {
+          "Microsoft.Extensions.DependencyInjection.Abstractions": "10.0.16",
+          "Microsoft.Extensions.Logging": "10.0.16",
+          "Microsoft.Extensions.Logging.Abstractions": "10.0.16",
+          "Microsoft.Extensions.Options": "10.0.16",
+          "Microsoft.Extensions.Primitives": "10.0.16"
+        }
+      },
+      "Microsoft.Extensions.Options": {
+        "type": "Transitive",
+        "resolved": "10.0.16",
+        "contentHash": "PIYQLRwj8UAXFl+Lzzt5XxqEsUvVoNcreVg4n42k9bcSdsxISgg/9uER+2d0vRvDc/fHVes4BOjP3NUT4KDWdg==",
+        "dependencies": {
+          "Microsoft.Extensions.DependencyInjection.Abstractions": "10.0.16",
+          "Microsoft.Extensions.Primitives": "10.0.16"
+        }
+      },
+      "Microsoft.Extensions.Options.ConfigurationExtensions": {
+        "type": "Transitive",
+        "resolved": "10.0.16",
+        "contentHash": "tbR8JWNJqonbjlyiFoUTbB49B8x+yBZ35kSiQuCrBw0yKbNP5MMSvPR+3lN370itNGJloIpNAEczjzFn7KoNUA==",
+        "dependencies": {
+          "Microsoft.Extensions.Configuration.Abstractions": "10.0.16",
+          "Microsoft.Extensions.Configuration.Binder": "10.0.16",
+          "Microsoft.Extensions.DependencyInjection.Abstractions": "10.0.16",
+          "Microsoft.Extensions.Options": "10.0.16",
+          "Microsoft.Extensions.Primitives": "10.0.16"
+        }
+      },
+      "Microsoft.Extensions.Primitives": {
+        "type": "Transitive",
+        "resolved": "10.0.16",
+        "contentHash": "AsbSnJ2d+0jNwsFl5ifd1L69l0NHk7vyT7cE1nANIblfny2+RRftIoCGEQ7ZmPchgVWKgNbzPa1nPGXO5/AYGA=="
+      },
+      "runtime.android-arm.runtime.native.System.IO.Ports": {
+        "type": "Transitive",
+        "resolved": "10.0.16",
+        "contentHash": "UZgnkCgwC7rxz9FIjJ2g5L37RhLUnl7l6fFzM0sdIhc24MhZsHxWbmEEXP7QxOyO+tuAGqP88omt93v8kRj2og=="
+      },
+      "runtime.android-arm64.runtime.native.System.IO.Ports": {
+        "type": "Transitive",
+        "resolved": "10.0.16",
+        "contentHash": "0QPbtXjXl+coIdc0Z0Fj4WAcy2wxB7gcBSC2O4d8OCZAcMdm7rPBl/uS87HtHt8CpYKu/GFZ0eozcXPWu56kcA=="
+      },
+      "runtime.android-x64.runtime.native.System.IO.Ports": {
+        "type": "Transitive",
+        "resolved": "10.0.16",
+        "contentHash": "Z7QDqtu4PYdiHiUckq7pfuaZqc8POGIloJd+ZLObtLRwmYzrK/coPg6trgT7gfZtPOs9uCFgYcm6cZI8CdmC5A=="
+      },
+      "runtime.android-x86.runtime.native.System.IO.Ports": {
+        "type": "Transitive",
+        "resolved": "10.0.16",
+        "contentHash": "10wtoAx03Gd4p1uowlSDLKcNiR9bCBSnIB33MuTvUza3hk0rbfKTrmhZ+BtaC7v+EiEj1cZuFweeFse02zf3FQ=="
+      },
+      "runtime.linux-arm.runtime.native.System.IO.Ports": {
+        "type": "Transitive",
+        "resolved": "10.0.16",
+        "contentHash": "75FjZJuvigp+QiN16q5d6NXh3m2iiZQ7oDJX3cWtfWyQyfpHR2XSfmLbkHrpBDR6SpVKS01BSvYyt0T+o+Jg9w=="
+      },
+      "runtime.linux-arm64.runtime.native.System.IO.Ports": {
+        "type": "Transitive",
+        "resolved": "10.0.16",
+        "contentHash": "6V+j9je5AlIb8gaUWx7xJuqat7c4eOotH3JqkCHRIirA8rfMppoQWe96JNZhpIi2Cn1oXe2zPHS18ZQNH1zjIA=="
+      },
+      "runtime.linux-bionic-arm64.runtime.native.System.IO.Ports": {
+        "type": "Transitive",
+        "resolved": "10.0.16",
+        "contentHash": "NdomRLvnOJqsFR1ipJIrIq1/e27zHcDZbPxyw0qAxk0U9sWZD3IER7lNUQ9VnZXqr0pU8UUQYfCGsOxaD+UHvg=="
+      },
+      "runtime.linux-bionic-x64.runtime.native.System.IO.Ports": {
+        "type": "Transitive",
+        "resolved": "10.0.16",
+        "contentHash": "cPChyHXhEGAI5qv4PHQR53KuEdmhP8+J8MM/qZLrNTX4eD2AoJbOUED4nUzyxCYEGVcgkoe3kmjs8WRhIjX73w=="
+      },
+      "runtime.linux-musl-arm.runtime.native.System.IO.Ports": {
+        "type": "Transitive",
+        "resolved": "10.0.16",
+        "contentHash": "h4dhkUwDTiEHa4q2Z2oGenZLjCaFLEX+SxDrT8uF+vQ6AMw55BHR2IPwa/oQ7ZCWSybuGaGK+kzKutw5zTk4UA=="
+      },
+      "runtime.linux-musl-arm64.runtime.native.System.IO.Ports": {
+        "type": "Transitive",
+        "resolved": "10.0.16",
+        "contentHash": "e9+wXJZzvhp72Dl8BEOomD5I5pfFPl9Xh3LGAxOtahYdfxDDP6wbbWUtAo1VGIYzbVB5UaIBukMonelg8Hb7jw=="
+      },
+      "runtime.linux-musl-x64.runtime.native.System.IO.Ports": {
+        "type": "Transitive",
+        "resolved": "10.0.16",
+        "contentHash": "Fi51diVR2gMIiG+fEtNwgYP+iJ2Ef4huoC8yNJuNTlAISmfHcdW1EilAXsQrqfz9+7w3NOo6VEYeiR0+CVdiZA=="
+      },
+      "runtime.linux-x64.runtime.native.System.IO.Ports": {
+        "type": "Transitive",
+        "resolved": "10.0.16",
+        "contentHash": "xhQGjjSbXWyVHQ5lsetPXgpkoswZMFAdvFgTf2XZJOTZ15epRRMhzS9YLuaxeet1SGPNrxCSFp3Rns8O2GIm7A=="
+      },
+      "runtime.maccatalyst-arm64.runtime.native.System.IO.Ports": {
+        "type": "Transitive",
+        "resolved": "10.0.16",
+        "contentHash": "Miyfb2KgoZmkqDvetUnVt2o4583VzbIBoLGjflbe9ovOocduEz+Cr5kJagAFSmXwk5HP1xwraDF5q+PRsFQLqg=="
+      },
+      "runtime.maccatalyst-x64.runtime.native.System.IO.Ports": {
+        "type": "Transitive",
+        "resolved": "10.0.16",
+        "contentHash": "0BoiN6HlxQyc71MQYtJ+SNZ+mq6IqsW8gW83K4Z8AhORKxt0wxaE3XwCNBBbPUxUAR50zOIZz5pGX+ulQ4IAfg=="
+      },
+      "runtime.native.System.IO.Ports": {
+        "type": "Transitive",
+        "resolved": "10.0.16",
+        "contentHash": "hS5y9unWRzAK2ijq9QmD0r7ZENiq5VU1eQoUJWLShWHSL3qfaECckiCihZqaq9fy4aPLvoN7dXY9c62Ldeeogw==",
+        "dependencies": {
+          "runtime.android-arm.runtime.native.System.IO.Ports": "10.0.16",
+          "runtime.android-arm64.runtime.native.System.IO.Ports": "10.0.16",
+          "runtime.android-x64.runtime.native.System.IO.Ports": "10.0.16",
+          "runtime.android-x86.runtime.native.System.IO.Ports": "10.0.16",
+          "runtime.linux-arm.runtime.native.System.IO.Ports": "10.0.16",
+          "runtime.linux-arm64.runtime.native.System.IO.Ports": "10.0.16",
+          "runtime.linux-bionic-arm64.runtime.native.System.IO.Ports": "10.0.16",
+          "runtime.linux-bionic-x64.runtime.native.System.IO.Ports": "10.0.16",
+          "runtime.linux-musl-arm.runtime.native.System.IO.Ports": "10.0.16",
+          "runtime.linux-musl-arm64.runtime.native.System.IO.Ports": "10.0.16",
+          "runtime.linux-musl-x64.runtime.native.System.IO.Ports": "10.0.16",
+          "runtime.linux-x64.runtime.native.System.IO.Ports": "10.0.16",
+          "runtime.maccatalyst-arm64.runtime.native.System.IO.Ports": "10.0.16",
+          "runtime.maccatalyst-x64.runtime.native.System.IO.Ports": "10.0.16",
+          "runtime.osx-arm64.runtime.native.System.IO.Ports": "10.0.16",
+          "runtime.osx-x64.runtime.native.System.IO.Ports": "10.0.16"
+        }
+      },
+      "runtime.osx-arm64.runtime.native.System.IO.Ports": {
+        "type": "Transitive",
+        "resolved": "10.0.16",
+        "contentHash": "6HL6OLddnFQZSNlbssUQrFd9NlEpRWt/pWKjPXn9adcjBDDHgGu9YMSDkVIRSNGLOnM63cN3fsN02pkzxXvu6A=="
+      },
+      "runtime.osx-x64.runtime.native.System.IO.Ports": {
+        "type": "Transitive",
+        "resolved": "10.0.16",
+        "contentHash": "Yn+udSHaActmWcJcW4Q8Ym0wIaUaI+h0GOsop+x4guW7zUB8sBYSQ3oxieQTmywBx0YCRmweUKTuP5+wX03OWw=="
+      },
+      "SkiaSharp.NativeAssets.Linux": {
+        "type": "Transitive",
+        "resolved": "3.119.4",
+        "contentHash": "UAyVzbqNfZsZbKbzj68zXLyUyF/SbTKmzTfOO6qDu++dtIUMMTzPBe8oOuzU/DiewpfKoUUlOSsJmqWc6blxBw=="
+      },
+      "SkiaSharp.NativeAssets.macOS": {
+        "type": "Transitive",
+        "resolved": "3.119.4",
+        "contentHash": "fgBOWEqbY012x7gMfJU4ezgz6dfhJb30Z6YdW35h85Zoe39+a8YNbAAwL29ihPfWoppg5AjvyKNzD1oCvlqWwA=="
+      },
+      "SkiaSharp.NativeAssets.WebAssembly": {
+        "type": "Transitive",
+        "resolved": "3.119.4",
+        "contentHash": "S1HOxtBbD4bYDtA2e9WH5TX+lxqRrTPvKjrjttRhxnHNNu7YY8VFo/LeCP7tNqoTA6PV+8vsvNbmRUEC2ip8RQ=="
+      },
+      "SkiaSharp.NativeAssets.Win32": {
+        "type": "Transitive",
+        "resolved": "3.119.4",
+        "contentHash": "XOpbx/4CReO2wYsq2s6rbvdauc6dntG4Zv499sHGTJ87bwZaFXszFkwql3+FIZMc8kUPeaj3Mx2ezIJmo8a1Kg=="
+      },
+      "SQLite": {
+        "type": "Transitive",
+        "resolved": "3.53.4",
+        "contentHash": "KN7jeWqgUPeBRe1FlcpZURzxomuKKEKHmBBQfg+Nx7NkY1LjKhzHvH+3ASkNvhayESE34nMBinL9CV21JfPRJw=="
+      },
+      "SQLitePCLRaw.config.e_sqlite3": {
+        "type": "Transitive",
+        "resolved": "3.0.5",
+        "contentHash": "aSk8WE5tF2MybESMgtZAEyMVCAWA0nBqOMc48HFoa9UoSdtm3goDXVzNRnefeKIwE6bV9NaNXptn1F9ReMQI0Q==",
+        "dependencies": {
+          "SQLitePCLRaw.provider.e_sqlite3": "3.0.5"
+        }
+      },
+      "SQLitePCLRaw.core": {
+        "type": "Transitive",
+        "resolved": "3.0.5",
+        "contentHash": "k81AYXXRCw3Zj8rOhyBoCsx/U97KYDFI2CSKr/ijl5BwpsW/hX/4kBiDmerFaoust8nxBwa0IHQFw8MmSHRtnQ=="
+      },
+      "SQLitePCLRaw.provider.e_sqlite3": {
+        "type": "Transitive",
+        "resolved": "3.0.5",
+        "contentHash": "um8YSWduhhuskTG2bHfZrBqMNQOydfU8pcseT+cu5RivOGyoUbCrGXxgoRNTmRYw2VbMWnEZVVFcneZT/5dsBg==",
+        "dependencies": {
+          "SQLitePCLRaw.core": "3.0.5"
+        }
+      },
+      "System.CodeDom": {
+        "type": "Transitive",
+        "resolved": "10.0.16",
+        "contentHash": "h9R3zkggJXXxK5O4tR1Ile66oqBcGrK30HOF4dku4AflxJTU+suDFUIhBNAl39/w1z0868eRs5OOKZlQaIuZ/A=="
+      },
+      "System.Diagnostics.EventLog": {
+        "type": "Transitive",
+        "resolved": "10.0.16",
+        "contentHash": "GXiV+e8OfUV0IKyZc103jnnL4UR3t8c1iTopRLO5/vrtI7SvtsdLhLwz94GU7fDT1Z+t9slpfqmj8PDunjUTeA=="
+      },
+      "PolyTerm": {
+        "type": "Project",
+        "dependencies": {
+          "Avalonia": "[12.2.2, )",
+          "Avalonia.Desktop": "[12.2.2, )",
+          "Avalonia.Fonts.Inter": "[12.2.2, )",
+          "Avalonia.Skia": "[12.2.2, )",
+          "Avalonia.Themes.Fluent": "[12.2.2, )",
+          "BouncyCastle.Cryptography": "[2.7.0, )",
+          "CommunityToolkit.Mvvm": "[8.4.2, )",
+          "Microsoft.Extensions.DependencyInjection": "[10.0.16, )",
+          "Microsoft.Extensions.Hosting": "[10.0.16, )",
+          "Microsoft.Extensions.Logging": "[10.0.16, )",
+          "PolyTerm.App.Surfaces": "[1.5.1, )",
+          "PolyTerm.Engine": "[1.5.1, )",
+          "PolyTerm.Engine.Abstractions": "[1.5.1, )",
+          "PolyTerm.Protocols.LocalShell": "[1.5.1, )",
+          "PolyTerm.Protocols.RdpFreerdp": "[1.5.1, )",
+          "PolyTerm.Protocols.Serial": "[1.5.1, )",
+          "PolyTerm.Protocols.Ssh": "[1.5.1, )",
+          "PolyTerm.Protocols.Telnet": "[1.5.1, )",
+          "PolyTerm.Protocols.Vnc": "[1.5.1, )",
+          "PolyTerm.Protocols.Web": "[1.5.1, )",
+          "PolyTerm.Terminal.Emulation": "[1.5.1, )",
+          "Serilog": "[4.4.2, )",
+          "Serilog.Extensions.Logging": "[10.0.0, )",
+          "Serilog.Sinks.Async": "[2.2.0, )",
+          "Serilog.Sinks.File": "[8.0.0, )",
+          "SkiaSharp": "[3.119.4, )",
+          "Tmds.DBus.Protocol": "[0.94.1, )"
+        }
+      },
+      "polyterm.app.surfaces": {
+        "type": "Project",
+        "dependencies": {
+          "Avalonia": "[12.2.2, )",
+          "Avalonia.Controls.WebView": "[12.1.2, )",
+          "Microsoft.Extensions.Logging.Abstractions": "[10.0.16, )",
+          "PolyTerm.Engine.Abstractions": "[1.5.1, )",
+          "PolyTerm.Terminal.Emulation": "[1.5.1, )"
+        }
+      },
+      "polyterm.engine": {
+        "type": "Project",
+        "dependencies": {
+          "BouncyCastle.Cryptography": "[2.7.0, )",
+          "Microsoft.Data.Sqlite": "[10.0.16, )",
+          "Microsoft.Extensions.Configuration.Binder": "[10.0.16, )",
+          "Microsoft.Extensions.DependencyInjection": "[10.0.16, )",
+          "Microsoft.Extensions.Logging.Abstractions": "[10.0.16, )",
+          "PolyTerm.Engine.Abstractions": "[1.5.1, )",
+          "SQLitePCLRaw.bundle_e_sqlite3": "[3.0.5, )"
+        }
+      },
+      "polyterm.engine.abstractions": {
+        "type": "Project",
+        "dependencies": {
+          "Microsoft.Extensions.DependencyInjection.Abstractions": "[10.0.16, )",
+          "Microsoft.Extensions.Logging.Abstractions": "[10.0.16, )"
+        }
+      },
+      "polyterm.protocols.localshell": {
+        "type": "Project",
+        "dependencies": {
+          "Microsoft.Extensions.DependencyInjection.Abstractions": "[10.0.16, )",
+          "Microsoft.Extensions.Logging.Abstractions": "[10.0.16, )",
+          "PolyTerm.Engine.Abstractions": "[1.5.1, )"
+        }
+      },
+      "polyterm.protocols.rdpfreerdp": {
+        "type": "Project",
+        "dependencies": {
+          "Microsoft.Extensions.DependencyInjection.Abstractions": "[10.0.16, )",
+          "Microsoft.Extensions.Logging.Abstractions": "[10.0.16, )",
+          "PolyTerm.Engine.Abstractions": "[1.5.1, )"
+        }
+      },
+      "polyterm.protocols.serial": {
+        "type": "Project",
+        "dependencies": {
+          "Microsoft.Extensions.DependencyInjection.Abstractions": "[10.0.16, )",
+          "Microsoft.Extensions.Logging.Abstractions": "[10.0.16, )",
+          "PolyTerm.Engine.Abstractions": "[1.5.1, )",
+          "System.IO.Ports": "[10.0.16, )",
+          "System.Management": "[10.0.16, )"
+        }
+      },
+      "polyterm.protocols.ssh": {
+        "type": "Project",
+        "dependencies": {
+          "BouncyCastle.Cryptography": "[2.7.0, )",
+          "Microsoft.Extensions.DependencyInjection.Abstractions": "[10.0.16, )",
+          "Microsoft.Extensions.Logging.Abstractions": "[10.0.16, )",
+          "PolyTerm.Engine.Abstractions": "[1.5.1, )",
+          "SSH.NET": "[2026.0.1, )"
+        }
+      },
+      "polyterm.protocols.telnet": {
+        "type": "Project",
+        "dependencies": {
+          "Microsoft.Extensions.DependencyInjection.Abstractions": "[10.0.16, )",
+          "Microsoft.Extensions.Logging.Abstractions": "[10.0.16, )",
+          "PolyTerm.Engine.Abstractions": "[1.5.1, )"
+        }
+      },
+      "polyterm.protocols.vnc": {
+        "type": "Project",
+        "dependencies": {
+          "MarcusW.VncClient": "[1.0.0-alpha4, )",
+          "Microsoft.Extensions.DependencyInjection.Abstractions": "[10.0.16, )",
+          "Microsoft.Extensions.Logging.Abstractions": "[10.0.16, )",
+          "PolyTerm.Engine.Abstractions": "[1.5.1, )"
+        }
+      },
+      "polyterm.protocols.web": {
+        "type": "Project",
+        "dependencies": {
+          "Microsoft.Extensions.DependencyInjection.Abstractions": "[10.0.16, )",
+          "Microsoft.Extensions.Logging.Abstractions": "[10.0.16, )",
+          "PolyTerm.Engine.Abstractions": "[1.5.1, )"
+        }
+      },
+      "polyterm.terminal.emulation": {
+        "type": "Project",
+        "dependencies": {
+          "Microsoft.Extensions.DependencyInjection.Abstractions": "[10.0.16, )",
+          "Microsoft.Extensions.Logging.Abstractions": "[10.0.16, )",
+          "PolyTerm.Engine.Abstractions": "[1.5.1, )"
+        }
+      },
+      "Avalonia": {
+        "type": "CentralTransitive",
+        "requested": "[12.2.2, )",
+        "resolved": "12.2.2",
+        "contentHash": "QQqkyzVA9f/jr01WP502B/2qIK77BVAGwW76Rzi2D4RgTO+0QOcN1udbmE2wCDxUg1yE1sko7xSQXBxqTyLd+A==",
+        "dependencies": {
+          "Avalonia.BuildServices": "12.0.0",
+          "Avalonia.Remote.Protocol": "12.2.2",
+          "MicroCom.Runtime": "0.11.7"
+        }
+      },
+      "Avalonia.Controls.WebView": {
+        "type": "CentralTransitive",
+        "requested": "[12.1.2, )",
+        "resolved": "12.1.2",
+        "contentHash": "vMP8KLA0avtchWxqP/NAhU6MyTbJcExPGvkj8sW73cn7XvcCSW68XOWG6OEv/G34MAQIBlLChxbhKPJ1C6LWPw==",
+        "dependencies": {
+          "Avalonia": "12.0.0"
+        }
+      },
+      "Avalonia.Desktop": {
+        "type": "CentralTransitive",
+        "requested": "[12.2.2, )",
+        "resolved": "12.2.2",
+        "contentHash": "0Zv6D3e2xFy/QDENdrvZjbEtTKhFwRyYKJBBLtoeMxrXuvBr/7S+QclIoIEQR2V7diGLfcZCQXpJ20tl3YLj4A==",
+        "dependencies": {
+          "Avalonia": "12.2.2",
+          "Avalonia.HarfBuzz": "12.2.2",
+          "Avalonia.Native": "12.2.2",
+          "Avalonia.Skia": "12.2.2",
+          "Avalonia.Win32": "12.2.2",
+          "Avalonia.X11": "12.2.2"
+        }
+      },
+      "Avalonia.Fonts.Inter": {
+        "type": "CentralTransitive",
+        "requested": "[12.2.2, )",
+        "resolved": "12.2.2",
+        "contentHash": "6soWy1h8qtxmfeB1PsSB1UPcQdCbTXCWOZlHGb3brSk+ePC6SzG9ROX7BLc4v2AqYAUw+IMnc8E2OXp1/AnW+Q==",
+        "dependencies": {
+          "Avalonia": "12.2.2"
+        }
+      },
+      "Avalonia.Skia": {
+        "type": "CentralTransitive",
+        "requested": "[12.2.2, )",
+        "resolved": "12.2.2",
+        "contentHash": "6WOPZDozQJRd+HL+fKrFUMartftxMfx+1ArS0V3V+Hfc2XdKNS9lImk7VY4OoahJQUdANpW/3/gkaUg5ZCJE4g==",
+        "dependencies": {
+          "Avalonia": "12.2.2",
+          "SkiaSharp": "3.119.4",
+          "SkiaSharp.NativeAssets.Linux": "3.119.4",
+          "SkiaSharp.NativeAssets.WebAssembly": "3.119.4"
+        }
+      },
+      "Avalonia.Themes.Fluent": {
+        "type": "CentralTransitive",
+        "requested": "[12.2.2, )",
+        "resolved": "12.2.2",
+        "contentHash": "bK+BEe9eORVknbfNDcjk3XFHtgkIqTOnyT4SX5IMkvN/ZVV4eby3MclqpboZam32KJLpGxLteFll2CWmg5JddA==",
+        "dependencies": {
+          "Avalonia": "12.2.2"
+        }
+      },
+      "BouncyCastle.Cryptography": {
+        "type": "CentralTransitive",
+        "requested": "[2.7.0, )",
+        "resolved": "2.7.0",
+        "contentHash": "U+12df8UEWHgBi04YVf/Lgi2dy3SItlIYvHjjEVa/BngCQIzDCDRBk50DDByCfDvSbe5pRNFr3b7UrVK2kMcLw=="
+      },
+      "CommunityToolkit.Mvvm": {
+        "type": "CentralTransitive",
+        "requested": "[8.4.2, )",
+        "resolved": "8.4.2",
+        "contentHash": "WadCzGEc2U+3e20avRLng4qNtt4zoOGWrdUISqJWrHe3/FSnrYjuM5Sb4yQb09LhkBXrrI4Zt3dLKgRMbItsrg=="
+      },
+      "MarcusW.VncClient": {
+        "type": "CentralTransitive",
+        "requested": "[1.0.0-alpha4, )",
+        "resolved": "1.0.0-alpha4",
+        "contentHash": "GTwyYCULbZJ/jgFMIBw/SfkkGWYR+CDwDe1lT2aFJqbzkZEClEgiR7D8YMA5gCs2SQeirmuGnHMJGSwWyygRzA==",
+        "dependencies": {
+          "Microsoft.Extensions.Logging.Abstractions": "3.1.3"
+        }
+      },
+      "Microsoft.Data.Sqlite": {
+        "type": "CentralTransitive",
+        "requested": "[10.0.16, )",
+        "resolved": "10.0.16",
+        "contentHash": "98azstUy8QV2x7su+vY6fTRiEDBny1kBd+v+TzXbI0gIt7PfTHoSFh/jrPKKsWCqWSNNm91d0LxK5A5gUcLWmQ==",
+        "dependencies": {
+          "Microsoft.Data.Sqlite.Core": "10.0.16",
+          "SQLitePCLRaw.bundle_e_sqlite3": "2.1.14",
+          "SQLitePCLRaw.core": "2.1.14"
+        }
+      },
+      "Microsoft.Extensions.Configuration": {
+        "type": "CentralTransitive",
+        "requested": "[8.0.0, )",
+        "resolved": "10.0.16",
+        "contentHash": "JzWFv0nL69Mh1qlW5CxUjxpRvCmLzAorXPfcbcBvtx5QThicCZFWjNAqrGYad5h6C906lfL/7zc/WWtT7Na3LQ==",
+        "dependencies": {
+          "Microsoft.Extensions.Configuration.Abstractions": "10.0.16",
+          "Microsoft.Extensions.Primitives": "10.0.16"
+        }
+      },
+      "Microsoft.Extensions.Configuration.Binder": {
+        "type": "CentralTransitive",
+        "requested": "[10.0.16, )",
+        "resolved": "10.0.16",
+        "contentHash": "SjduvMkbc8tOVOLxsHwpouUhz4DFQQwyEgdW3u0oVz5bL2vBocUxY4flOzemFV/KTx+Hk+daPjmlbwa5OnQHjg==",
+        "dependencies": {
+          "Microsoft.Extensions.Configuration": "10.0.16",
+          "Microsoft.Extensions.Configuration.Abstractions": "10.0.16"
+        }
+      },
+      "Microsoft.Extensions.DependencyInjection": {
+        "type": "CentralTransitive",
+        "requested": "[10.0.16, )",
+        "resolved": "10.0.16",
+        "contentHash": "lsWeN69Zagl5ohY+2dPJ+QgdAuDGwqPpYQmGgVKZ+o+FHrIB7YaUc9TpmnH+2HFJwtt0sZBTxPRRVr+z4HTbhQ==",
+        "dependencies": {
+          "Microsoft.Extensions.DependencyInjection.Abstractions": "10.0.16"
+        }
+      },
+      "Microsoft.Extensions.DependencyInjection.Abstractions": {
+        "type": "CentralTransitive",
+        "requested": "[10.0.16, )",
+        "resolved": "10.0.16",
+        "contentHash": "kKh8j78Ec09QGH5Vp82pHxlPIa6U1svZPpGDdKSLK9/3sj02Ot93CDLGZQe8rX8T0ga8dGmD4cOJM302qwMzxw=="
+      },
+      "Microsoft.Extensions.Hosting": {
+        "type": "CentralTransitive",
+        "requested": "[10.0.16, )",
+        "resolved": "10.0.16",
+        "contentHash": "BCXU8cW/TjBV420huhjdpaLdtVKwCY6fBuszjpCmdPf3sgMBEW1I0AWHinTCY/mHCdWji3pNBNOKrO5UjE8tdg==",
+        "dependencies": {
+          "Microsoft.Extensions.Configuration": "10.0.16",
+          "Microsoft.Extensions.Configuration.Abstractions": "10.0.16",
+          "Microsoft.Extensions.Configuration.Binder": "10.0.16",
+          "Microsoft.Extensions.Configuration.CommandLine": "10.0.16",
+          "Microsoft.Extensions.Configuration.EnvironmentVariables": "10.0.16",
+          "Microsoft.Extensions.Configuration.FileExtensions": "10.0.16",
+          "Microsoft.Extensions.Configuration.Json": "10.0.16",
+          "Microsoft.Extensions.Configuration.UserSecrets": "10.0.16",
+          "Microsoft.Extensions.DependencyInjection": "10.0.16",
+          "Microsoft.Extensions.DependencyInjection.Abstractions": "10.0.16",
+          "Microsoft.Extensions.Diagnostics": "10.0.16",
+          "Microsoft.Extensions.FileProviders.Abstractions": "10.0.16",
+          "Microsoft.Extensions.FileProviders.Physical": "10.0.16",
+          "Microsoft.Extensions.Hosting.Abstractions": "10.0.16",
+          "Microsoft.Extensions.Logging": "10.0.16",
+          "Microsoft.Extensions.Logging.Abstractions": "10.0.16",
+          "Microsoft.Extensions.Logging.Configuration": "10.0.16",
+          "Microsoft.Extensions.Logging.Console": "10.0.16",
+          "Microsoft.Extensions.Logging.Debug": "10.0.16",
+          "Microsoft.Extensions.Logging.EventLog": "10.0.16",
+          "Microsoft.Extensions.Logging.EventSource": "10.0.16",
+          "Microsoft.Extensions.Options": "10.0.16"
+        }
+      },
+      "Microsoft.Extensions.Logging": {
+        "type": "CentralTransitive",
+        "requested": "[10.0.16, )",
+        "resolved": "10.0.16",
+        "contentHash": "uMFk9H4DVkDNlZi8lbiNNOw6mir3fj26opNHe0xYU86pbw4LAtwuCYGqlQehgUtk6xDhNloOudhy0H2lxW4Vmg==",
+        "dependencies": {
+          "Microsoft.Extensions.DependencyInjection": "10.0.16",
+          "Microsoft.Extensions.Logging.Abstractions": "10.0.16",
+          "Microsoft.Extensions.Options": "10.0.16"
+        }
+      },
+      "Microsoft.Extensions.Logging.Abstractions": {
+        "type": "CentralTransitive",
+        "requested": "[10.0.16, )",
+        "resolved": "10.0.16",
+        "contentHash": "DBqfxE5p/mFWbrJECJHtSUL5PYVjcdFabCdhiolUiMAUNGAI56m2yxKKcpXvWczgNk0YECquO9lC5kh1T9nzig==",
+        "dependencies": {
+          "Microsoft.Extensions.DependencyInjection.Abstractions": "10.0.16"
+        }
+      },
+      "Serilog": {
+        "type": "CentralTransitive",
+        "requested": "[4.4.2, )",
+        "resolved": "4.4.2",
+        "contentHash": "EHiwlKBDv4JwehMjA9PAFyWVLAuWaxQIwj22mDsBuNC4CQlSWNld7G4b/zI945Im/sgcW+IcBzljCGg8D9kkng=="
+      },
+      "Serilog.Extensions.Logging": {
+        "type": "CentralTransitive",
+        "requested": "[10.0.0, )",
+        "resolved": "10.0.0",
+        "contentHash": "vx0kABKl2dWbBhhqAfTOk53/i8aV/5VaT3a6il9gn72Wqs2pM7EK2OB6No6xdqK2IaY6Zf9gdjLuK9BVa2rT+Q==",
+        "dependencies": {
+          "Microsoft.Extensions.Logging": "10.0.0",
+          "Serilog": "4.2.0"
+        }
+      },
+      "Serilog.Sinks.Async": {
+        "type": "CentralTransitive",
+        "requested": "[2.2.0, )",
+        "resolved": "2.2.0",
+        "contentHash": "UrpqD3EA/+o958hGde85V5Nxc9O6d7RGwIPkq8Cemd2RNN9I4kB8ZJ9JnyjfLhwenPeA3I4fpCnZIOpaMkSakA==",
+        "dependencies": {
+          "Serilog": "4.4.2"
+        }
+      },
+      "Serilog.Sinks.File": {
+        "type": "CentralTransitive",
+        "requested": "[8.0.0, )",
+        "resolved": "8.0.0",
+        "contentHash": "qqLAP6BHLoOLsrwC/zsAFu/D60EyCUNyeYKtXkfF1nP6wVcJIlWRrE8hSZhpjeRrHgpL53lB+BSd1iKgITJ6AA==",
+        "dependencies": {
+          "Serilog": "4.4.2"
+        }
+      },
+      "SkiaSharp": {
+        "type": "CentralTransitive",
+        "requested": "[3.119.4, )",
+        "resolved": "3.119.4",
+        "contentHash": "53NOSUZ1Us+91Sm0uCkIivh/k7jOowRErZT2sIWwPFN9mLUvdxnE6rS4sWo4255+Rd2MWUSF+j0NMZHD6Cke+Q==",
+        "dependencies": {
+          "SkiaSharp.NativeAssets.Win32": "3.119.4",
+          "SkiaSharp.NativeAssets.macOS": "3.119.4"
+        }
+      },
+      "SQLitePCLRaw.bundle_e_sqlite3": {
+        "type": "CentralTransitive",
+        "requested": "[3.0.5, )",
+        "resolved": "3.0.5",
+        "contentHash": "SW8iASIyWMrLzqabUHYQRvALhvD4ylSBsj4PgEVGwc36kQjc9xT5kSV/XQ9rU7nIpBWD+LPyX3Hlw5FzyUzGeQ==",
+        "dependencies": {
+          "SQLite": "3.53.4",
+          "SQLitePCLRaw.config.e_sqlite3": "3.0.5"
+        }
+      },
+      "SSH.NET": {
+        "type": "CentralTransitive",
+        "requested": "[2026.0.1, )",
+        "resolved": "2026.0.1",
+        "contentHash": "74/nnq/n7EZLGLsUTt4aEE+/iet3B6ahi2iFfXgRXb6rNAvxsxLwbhLZ6lzITfAEB1vkmuAI3gXxOp2HcUMa2g==",
+        "dependencies": {
+          "BouncyCastle.Cryptography": "2.7.0",
+          "Microsoft.Extensions.Logging.Abstractions": "8.0.3"
+        }
+      },
+      "System.IO.Ports": {
+        "type": "CentralTransitive",
+        "requested": "[10.0.16, )",
+        "resolved": "10.0.16",
+        "contentHash": "/c1uWGUTXY+WILQ9T3KdvVljITWZGnzdxPkediaZtYykDtg8wYvey4AHYGqDDx4D+7rD5IoiwssfwBz/8KsX8w==",
+        "dependencies": {
+          "runtime.native.System.IO.Ports": "10.0.16"
+        }
+      },
+      "System.Management": {
+        "type": "CentralTransitive",
+        "requested": "[10.0.16, )",
+        "resolved": "10.0.16",
+        "contentHash": "x6pnKN/1OSWUGo5PHHvu6ataKhHfUmAEZMfjrlvyF7y7bOIdOXhEXDDHOo47LfzS2QMO+sjdghMwr7hjlUTy4Q==",
+        "dependencies": {
+          "System.CodeDom": "10.0.16"
+        }
+      },
+      "Tmds.DBus.Protocol": {
+        "type": "CentralTransitive",
+        "requested": "[0.94.1, )",
+        "resolved": "0.94.1",
+        "contentHash": "11YMr7FnAbL83bQmVxlhbIKHvSLxjO81D12Ej0QMSGXMDTxNA9MTOa4MQxx43nv5el/efuPHwzyrj6a5ha2gug=="
+      }
+    },
+    "net10.0/linux-arm64": {
+      "Avalonia.Angle.Windows.Natives": {
+        "type": "Transitive",
+        "resolved": "2.1.27548.20260419",
+        "contentHash": "l17nI3XVDN3oMnpjf2pnmJg0YTwK4m6NLsn/itAjDMdObTFxN77D5F1M9sRMSfViSY3KKcse1ROczwgoWLJsnA=="
+      },
+      "Avalonia.Native": {
+        "type": "Transitive",
+        "resolved": "12.2.2",
+        "contentHash": "IlhQHJfcuzU/kMPInk0HCOcFjgbkKKXuktbE1PZzTSswhb3vQi+CUU4LUhi7ZI4wMIqaPILIznG8zL9/IDD6zQ==",
+        "dependencies": {
+          "Avalonia": "12.2.2"
+        }
+      },
+      "HarfBuzzSharp.NativeAssets.Linux": {
+        "type": "Transitive",
+        "resolved": "8.3.1.3",
+        "contentHash": "RI6A1LgmooU30+4QIyFt5rmBCzP0VzTR+587IJSGvYIsHHWlahFufihYxtraLfsIhW7I8dn6+xX+DZGygOPKWQ=="
+      },
+      "HarfBuzzSharp.NativeAssets.macOS": {
+        "type": "Transitive",
+        "resolved": "8.3.1.3",
+        "contentHash": "KPTq0xnslkI6nAo0jh3ptcQPJvZZr7MWYXa2jUe4SnHc9q+JlHElmNXp0sfFoiTgoCX7WOYpYsurypuH9Gehxw=="
+      },
+      "HarfBuzzSharp.NativeAssets.Win32": {
+        "type": "Transitive",
+        "resolved": "8.3.1.3",
+        "contentHash": "bx8CE8Js+XGX8PUxAHCBDEORt5aaBYtMN4Hr9QFs57Xithh6yjUyYqksizH6eRDhJkwsGI+SXWmPmMm8lZC9Pw=="
+      },
+      "runtime.android-arm.runtime.native.System.IO.Ports": {
+        "type": "Transitive",
+        "resolved": "10.0.16",
+        "contentHash": "UZgnkCgwC7rxz9FIjJ2g5L37RhLUnl7l6fFzM0sdIhc24MhZsHxWbmEEXP7QxOyO+tuAGqP88omt93v8kRj2og=="
+      },
+      "runtime.android-arm64.runtime.native.System.IO.Ports": {
+        "type": "Transitive",
+        "resolved": "10.0.16",
+        "contentHash": "0QPbtXjXl+coIdc0Z0Fj4WAcy2wxB7gcBSC2O4d8OCZAcMdm7rPBl/uS87HtHt8CpYKu/GFZ0eozcXPWu56kcA=="
+      },
+      "runtime.android-x64.runtime.native.System.IO.Ports": {
+        "type": "Transitive",
+        "resolved": "10.0.16",
+        "contentHash": "Z7QDqtu4PYdiHiUckq7pfuaZqc8POGIloJd+ZLObtLRwmYzrK/coPg6trgT7gfZtPOs9uCFgYcm6cZI8CdmC5A=="
+      },
+      "runtime.android-x86.runtime.native.System.IO.Ports": {
+        "type": "Transitive",
+        "resolved": "10.0.16",
+        "contentHash": "10wtoAx03Gd4p1uowlSDLKcNiR9bCBSnIB33MuTvUza3hk0rbfKTrmhZ+BtaC7v+EiEj1cZuFweeFse02zf3FQ=="
+      },
+      "runtime.linux-arm.runtime.native.System.IO.Ports": {
+        "type": "Transitive",
+        "resolved": "10.0.16",
+        "contentHash": "75FjZJuvigp+QiN16q5d6NXh3m2iiZQ7oDJX3cWtfWyQyfpHR2XSfmLbkHrpBDR6SpVKS01BSvYyt0T+o+Jg9w=="
+      },
+      "runtime.linux-arm64.runtime.native.System.IO.Ports": {
+        "type": "Transitive",
+        "resolved": "10.0.16",
+        "contentHash": "6V+j9je5AlIb8gaUWx7xJuqat7c4eOotH3JqkCHRIirA8rfMppoQWe96JNZhpIi2Cn1oXe2zPHS18ZQNH1zjIA=="
+      },
+      "runtime.linux-bionic-arm64.runtime.native.System.IO.Ports": {
+        "type": "Transitive",
+        "resolved": "10.0.16",
+        "contentHash": "NdomRLvnOJqsFR1ipJIrIq1/e27zHcDZbPxyw0qAxk0U9sWZD3IER7lNUQ9VnZXqr0pU8UUQYfCGsOxaD+UHvg=="
+      },
+      "runtime.linux-bionic-x64.runtime.native.System.IO.Ports": {
+        "type": "Transitive",
+        "resolved": "10.0.16",
+        "contentHash": "cPChyHXhEGAI5qv4PHQR53KuEdmhP8+J8MM/qZLrNTX4eD2AoJbOUED4nUzyxCYEGVcgkoe3kmjs8WRhIjX73w=="
+      },
+      "runtime.linux-musl-arm.runtime.native.System.IO.Ports": {
+        "type": "Transitive",
+        "resolved": "10.0.16",
+        "contentHash": "h4dhkUwDTiEHa4q2Z2oGenZLjCaFLEX+SxDrT8uF+vQ6AMw55BHR2IPwa/oQ7ZCWSybuGaGK+kzKutw5zTk4UA=="
+      },
+      "runtime.linux-musl-arm64.runtime.native.System.IO.Ports": {
+        "type": "Transitive",
+        "resolved": "10.0.16",
+        "contentHash": "e9+wXJZzvhp72Dl8BEOomD5I5pfFPl9Xh3LGAxOtahYdfxDDP6wbbWUtAo1VGIYzbVB5UaIBukMonelg8Hb7jw=="
+      },
+      "runtime.linux-musl-x64.runtime.native.System.IO.Ports": {
+        "type": "Transitive",
+        "resolved": "10.0.16",
+        "contentHash": "Fi51diVR2gMIiG+fEtNwgYP+iJ2Ef4huoC8yNJuNTlAISmfHcdW1EilAXsQrqfz9+7w3NOo6VEYeiR0+CVdiZA=="
+      },
+      "runtime.linux-x64.runtime.native.System.IO.Ports": {
+        "type": "Transitive",
+        "resolved": "10.0.16",
+        "contentHash": "xhQGjjSbXWyVHQ5lsetPXgpkoswZMFAdvFgTf2XZJOTZ15epRRMhzS9YLuaxeet1SGPNrxCSFp3Rns8O2GIm7A=="
+      },
+      "runtime.maccatalyst-arm64.runtime.native.System.IO.Ports": {
+        "type": "Transitive",
+        "resolved": "10.0.16",
+        "contentHash": "Miyfb2KgoZmkqDvetUnVt2o4583VzbIBoLGjflbe9ovOocduEz+Cr5kJagAFSmXwk5HP1xwraDF5q+PRsFQLqg=="
+      },
+      "runtime.maccatalyst-x64.runtime.native.System.IO.Ports": {
+        "type": "Transitive",
+        "resolved": "10.0.16",
+        "contentHash": "0BoiN6HlxQyc71MQYtJ+SNZ+mq6IqsW8gW83K4Z8AhORKxt0wxaE3XwCNBBbPUxUAR50zOIZz5pGX+ulQ4IAfg=="
+      },
+      "runtime.osx-arm64.runtime.native.System.IO.Ports": {
+        "type": "Transitive",
+        "resolved": "10.0.16",
+        "contentHash": "6HL6OLddnFQZSNlbssUQrFd9NlEpRWt/pWKjPXn9adcjBDDHgGu9YMSDkVIRSNGLOnM63cN3fsN02pkzxXvu6A=="
+      },
+      "runtime.osx-x64.runtime.native.System.IO.Ports": {
+        "type": "Transitive",
+        "resolved": "10.0.16",
+        "contentHash": "Yn+udSHaActmWcJcW4Q8Ym0wIaUaI+h0GOsop+x4guW7zUB8sBYSQ3oxieQTmywBx0YCRmweUKTuP5+wX03OWw=="
+      },
+      "SkiaSharp.NativeAssets.Linux": {
+        "type": "Transitive",
+        "resolved": "3.119.4",
+        "contentHash": "UAyVzbqNfZsZbKbzj68zXLyUyF/SbTKmzTfOO6qDu++dtIUMMTzPBe8oOuzU/DiewpfKoUUlOSsJmqWc6blxBw=="
+      },
+      "SkiaSharp.NativeAssets.macOS": {
+        "type": "Transitive",
+        "resolved": "3.119.4",
+        "contentHash": "fgBOWEqbY012x7gMfJU4ezgz6dfhJb30Z6YdW35h85Zoe39+a8YNbAAwL29ihPfWoppg5AjvyKNzD1oCvlqWwA=="
+      },
+      "SkiaSharp.NativeAssets.Win32": {
+        "type": "Transitive",
+        "resolved": "3.119.4",
+        "contentHash": "XOpbx/4CReO2wYsq2s6rbvdauc6dntG4Zv499sHGTJ87bwZaFXszFkwql3+FIZMc8kUPeaj3Mx2ezIJmo8a1Kg=="
+      },
+      "SQLite": {
+        "type": "Transitive",
+        "resolved": "3.53.4",
+        "contentHash": "KN7jeWqgUPeBRe1FlcpZURzxomuKKEKHmBBQfg+Nx7NkY1LjKhzHvH+3ASkNvhayESE34nMBinL9CV21JfPRJw=="
+      },
+      "System.Diagnostics.EventLog": {
+        "type": "Transitive",
+        "resolved": "10.0.16",
+        "contentHash": "GXiV+e8OfUV0IKyZc103jnnL4UR3t8c1iTopRLO5/vrtI7SvtsdLhLwz94GU7fDT1Z+t9slpfqmj8PDunjUTeA=="
+      },
+      "System.IO.Ports": {
+        "type": "CentralTransitive",
+        "requested": "[10.0.16, )",
+        "resolved": "10.0.16",
+        "contentHash": "/c1uWGUTXY+WILQ9T3KdvVljITWZGnzdxPkediaZtYykDtg8wYvey4AHYGqDDx4D+7rD5IoiwssfwBz/8KsX8w==",
+        "dependencies": {
+          "runtime.native.System.IO.Ports": "10.0.16"
+        }
+      },
+      "System.Management": {
+        "type": "CentralTransitive",
+        "requested": "[10.0.16, )",
+        "resolved": "10.0.16",
+        "contentHash": "x6pnKN/1OSWUGo5PHHvu6ataKhHfUmAEZMfjrlvyF7y7bOIdOXhEXDDHOo47LfzS2QMO+sjdghMwr7hjlUTy4Q==",
+        "dependencies": {
+          "System.CodeDom": "10.0.16"
+        }
+      }
+    },
+    "net10.0/linux-x64": {
+      "Avalonia.Angle.Windows.Natives": {
+        "type": "Transitive",
+        "resolved": "2.1.27548.20260419",
+        "contentHash": "l17nI3XVDN3oMnpjf2pnmJg0YTwK4m6NLsn/itAjDMdObTFxN77D5F1M9sRMSfViSY3KKcse1ROczwgoWLJsnA=="
+      },
+      "Avalonia.Native": {
+        "type": "Transitive",
+        "resolved": "12.2.2",
+        "contentHash": "IlhQHJfcuzU/kMPInk0HCOcFjgbkKKXuktbE1PZzTSswhb3vQi+CUU4LUhi7ZI4wMIqaPILIznG8zL9/IDD6zQ==",
+        "dependencies": {
+          "Avalonia": "12.2.2"
+        }
+      },
+      "HarfBuzzSharp.NativeAssets.Linux": {
+        "type": "Transitive",
+        "resolved": "8.3.1.3",
+        "contentHash": "RI6A1LgmooU30+4QIyFt5rmBCzP0VzTR+587IJSGvYIsHHWlahFufihYxtraLfsIhW7I8dn6+xX+DZGygOPKWQ=="
+      },
+      "HarfBuzzSharp.NativeAssets.macOS": {
+        "type": "Transitive",
+        "resolved": "8.3.1.3",
+        "contentHash": "KPTq0xnslkI6nAo0jh3ptcQPJvZZr7MWYXa2jUe4SnHc9q+JlHElmNXp0sfFoiTgoCX7WOYpYsurypuH9Gehxw=="
+      },
+      "HarfBuzzSharp.NativeAssets.Win32": {
+        "type": "Transitive",
+        "resolved": "8.3.1.3",
+        "contentHash": "bx8CE8Js+XGX8PUxAHCBDEORt5aaBYtMN4Hr9QFs57Xithh6yjUyYqksizH6eRDhJkwsGI+SXWmPmMm8lZC9Pw=="
+      },
+      "runtime.android-arm.runtime.native.System.IO.Ports": {
+        "type": "Transitive",
+        "resolved": "10.0.16",
+        "contentHash": "UZgnkCgwC7rxz9FIjJ2g5L37RhLUnl7l6fFzM0sdIhc24MhZsHxWbmEEXP7QxOyO+tuAGqP88omt93v8kRj2og=="
+      },
+      "runtime.android-arm64.runtime.native.System.IO.Ports": {
+        "type": "Transitive",
+        "resolved": "10.0.16",
+        "contentHash": "0QPbtXjXl+coIdc0Z0Fj4WAcy2wxB7gcBSC2O4d8OCZAcMdm7rPBl/uS87HtHt8CpYKu/GFZ0eozcXPWu56kcA=="
+      },
+      "runtime.android-x64.runtime.native.System.IO.Ports": {
+        "type": "Transitive",
+        "resolved": "10.0.16",
+        "contentHash": "Z7QDqtu4PYdiHiUckq7pfuaZqc8POGIloJd+ZLObtLRwmYzrK/coPg6trgT7gfZtPOs9uCFgYcm6cZI8CdmC5A=="
+      },
+      "runtime.android-x86.runtime.native.System.IO.Ports": {
+        "type": "Transitive",
+        "resolved": "10.0.16",
+        "contentHash": "10wtoAx03Gd4p1uowlSDLKcNiR9bCBSnIB33MuTvUza3hk0rbfKTrmhZ+BtaC7v+EiEj1cZuFweeFse02zf3FQ=="
+      },
+      "runtime.linux-arm.runtime.native.System.IO.Ports": {
+        "type": "Transitive",
+        "resolved": "10.0.16",
+        "contentHash": "75FjZJuvigp+QiN16q5d6NXh3m2iiZQ7oDJX3cWtfWyQyfpHR2XSfmLbkHrpBDR6SpVKS01BSvYyt0T+o+Jg9w=="
+      },
+      "runtime.linux-arm64.runtime.native.System.IO.Ports": {
+        "type": "Transitive",
+        "resolved": "10.0.16",
+        "contentHash": "6V+j9je5AlIb8gaUWx7xJuqat7c4eOotH3JqkCHRIirA8rfMppoQWe96JNZhpIi2Cn1oXe2zPHS18ZQNH1zjIA=="
+      },
+      "runtime.linux-bionic-arm64.runtime.native.System.IO.Ports": {
+        "type": "Transitive",
+        "resolved": "10.0.16",
+        "contentHash": "NdomRLvnOJqsFR1ipJIrIq1/e27zHcDZbPxyw0qAxk0U9sWZD3IER7lNUQ9VnZXqr0pU8UUQYfCGsOxaD+UHvg=="
+      },
+      "runtime.linux-bionic-x64.runtime.native.System.IO.Ports": {
+        "type": "Transitive",
+        "resolved": "10.0.16",
+        "contentHash": "cPChyHXhEGAI5qv4PHQR53KuEdmhP8+J8MM/qZLrNTX4eD2AoJbOUED4nUzyxCYEGVcgkoe3kmjs8WRhIjX73w=="
+      },
+      "runtime.linux-musl-arm.runtime.native.System.IO.Ports": {
+        "type": "Transitive",
+        "resolved": "10.0.16",
+        "contentHash": "h4dhkUwDTiEHa4q2Z2oGenZLjCaFLEX+SxDrT8uF+vQ6AMw55BHR2IPwa/oQ7ZCWSybuGaGK+kzKutw5zTk4UA=="
+      },
+      "runtime.linux-musl-arm64.runtime.native.System.IO.Ports": {
+        "type": "Transitive",
+        "resolved": "10.0.16",
+        "contentHash": "e9+wXJZzvhp72Dl8BEOomD5I5pfFPl9Xh3LGAxOtahYdfxDDP6wbbWUtAo1VGIYzbVB5UaIBukMonelg8Hb7jw=="
+      },
+      "runtime.linux-musl-x64.runtime.native.System.IO.Ports": {
+        "type": "Transitive",
+        "resolved": "10.0.16",
+        "contentHash": "Fi51diVR2gMIiG+fEtNwgYP+iJ2Ef4huoC8yNJuNTlAISmfHcdW1EilAXsQrqfz9+7w3NOo6VEYeiR0+CVdiZA=="
+      },
+      "runtime.linux-x64.runtime.native.System.IO.Ports": {
+        "type": "Transitive",
+        "resolved": "10.0.16",
+        "contentHash": "xhQGjjSbXWyVHQ5lsetPXgpkoswZMFAdvFgTf2XZJOTZ15epRRMhzS9YLuaxeet1SGPNrxCSFp3Rns8O2GIm7A=="
+      },
+      "runtime.maccatalyst-arm64.runtime.native.System.IO.Ports": {
+        "type": "Transitive",
+        "resolved": "10.0.16",
+        "contentHash": "Miyfb2KgoZmkqDvetUnVt2o4583VzbIBoLGjflbe9ovOocduEz+Cr5kJagAFSmXwk5HP1xwraDF5q+PRsFQLqg=="
+      },
+      "runtime.maccatalyst-x64.runtime.native.System.IO.Ports": {
+        "type": "Transitive",
+        "resolved": "10.0.16",
+        "contentHash": "0BoiN6HlxQyc71MQYtJ+SNZ+mq6IqsW8gW83K4Z8AhORKxt0wxaE3XwCNBBbPUxUAR50zOIZz5pGX+ulQ4IAfg=="
+      },
+      "runtime.osx-arm64.runtime.native.System.IO.Ports": {
+        "type": "Transitive",
+        "resolved": "10.0.16",
+        "contentHash": "6HL6OLddnFQZSNlbssUQrFd9NlEpRWt/pWKjPXn9adcjBDDHgGu9YMSDkVIRSNGLOnM63cN3fsN02pkzxXvu6A=="
+      },
+      "runtime.osx-x64.runtime.native.System.IO.Ports": {
+        "type": "Transitive",
+        "resolved": "10.0.16",
+        "contentHash": "Yn+udSHaActmWcJcW4Q8Ym0wIaUaI+h0GOsop+x4guW7zUB8sBYSQ3oxieQTmywBx0YCRmweUKTuP5+wX03OWw=="
+      },
+      "SkiaSharp.NativeAssets.Linux": {
+        "type": "Transitive",
+        "resolved": "3.119.4",
+        "contentHash": "UAyVzbqNfZsZbKbzj68zXLyUyF/SbTKmzTfOO6qDu++dtIUMMTzPBe8oOuzU/DiewpfKoUUlOSsJmqWc6blxBw=="
+      },
+      "SkiaSharp.NativeAssets.macOS": {
+        "type": "Transitive",
+        "resolved": "3.119.4",
+        "contentHash": "fgBOWEqbY012x7gMfJU4ezgz6dfhJb30Z6YdW35h85Zoe39+a8YNbAAwL29ihPfWoppg5AjvyKNzD1oCvlqWwA=="
+      },
+      "SkiaSharp.NativeAssets.Win32": {
+        "type": "Transitive",
+        "resolved": "3.119.4",
+        "contentHash": "XOpbx/4CReO2wYsq2s6rbvdauc6dntG4Zv499sHGTJ87bwZaFXszFkwql3+FIZMc8kUPeaj3Mx2ezIJmo8a1Kg=="
+      },
+      "SQLite": {
+        "type": "Transitive",
+        "resolved": "3.53.4",
+        "contentHash": "KN7jeWqgUPeBRe1FlcpZURzxomuKKEKHmBBQfg+Nx7NkY1LjKhzHvH+3ASkNvhayESE34nMBinL9CV21JfPRJw=="
+      },
+      "System.Diagnostics.EventLog": {
+        "type": "Transitive",
+        "resolved": "10.0.16",
+        "contentHash": "GXiV+e8OfUV0IKyZc103jnnL4UR3t8c1iTopRLO5/vrtI7SvtsdLhLwz94GU7fDT1Z+t9slpfqmj8PDunjUTeA=="
+      },
+      "System.IO.Ports": {
+        "type": "CentralTransitive",
+        "requested": "[10.0.16, )",
+        "resolved": "10.0.16",
+        "contentHash": "/c1uWGUTXY+WILQ9T3KdvVljITWZGnzdxPkediaZtYykDtg8wYvey4AHYGqDDx4D+7rD5IoiwssfwBz/8KsX8w==",
+        "dependencies": {
+          "runtime.native.System.IO.Ports": "10.0.16"
+        }
+      },
+      "System.Management": {
+        "type": "CentralTransitive",
+        "requested": "[10.0.16, )",
+        "resolved": "10.0.16",
+        "contentHash": "x6pnKN/1OSWUGo5PHHvu6ataKhHfUmAEZMfjrlvyF7y7bOIdOXhEXDDHOo47LfzS2QMO+sjdghMwr7hjlUTy4Q==",
+        "dependencies": {
+          "System.CodeDom": "10.0.16"
+        }
+      }
+    },
+    "net10.0/osx-arm64": {
+      "Avalonia.Angle.Windows.Natives": {
+        "type": "Transitive",
+        "resolved": "2.1.27548.20260419",
+        "contentHash": "l17nI3XVDN3oMnpjf2pnmJg0YTwK4m6NLsn/itAjDMdObTFxN77D5F1M9sRMSfViSY3KKcse1ROczwgoWLJsnA=="
+      },
+      "Avalonia.Native": {
+        "type": "Transitive",
+        "resolved": "12.2.2",
+        "contentHash": "IlhQHJfcuzU/kMPInk0HCOcFjgbkKKXuktbE1PZzTSswhb3vQi+CUU4LUhi7ZI4wMIqaPILIznG8zL9/IDD6zQ==",
+        "dependencies": {
+          "Avalonia": "12.2.2"
+        }
+      },
+      "HarfBuzzSharp.NativeAssets.Linux": {
+        "type": "Transitive",
+        "resolved": "8.3.1.3",
+        "contentHash": "RI6A1LgmooU30+4QIyFt5rmBCzP0VzTR+587IJSGvYIsHHWlahFufihYxtraLfsIhW7I8dn6+xX+DZGygOPKWQ=="
+      },
+      "HarfBuzzSharp.NativeAssets.macOS": {
+        "type": "Transitive",
+        "resolved": "8.3.1.3",
+        "contentHash": "KPTq0xnslkI6nAo0jh3ptcQPJvZZr7MWYXa2jUe4SnHc9q+JlHElmNXp0sfFoiTgoCX7WOYpYsurypuH9Gehxw=="
+      },
+      "HarfBuzzSharp.NativeAssets.Win32": {
+        "type": "Transitive",
+        "resolved": "8.3.1.3",
+        "contentHash": "bx8CE8Js+XGX8PUxAHCBDEORt5aaBYtMN4Hr9QFs57Xithh6yjUyYqksizH6eRDhJkwsGI+SXWmPmMm8lZC9Pw=="
+      },
+      "runtime.android-arm.runtime.native.System.IO.Ports": {
+        "type": "Transitive",
+        "resolved": "10.0.16",
+        "contentHash": "UZgnkCgwC7rxz9FIjJ2g5L37RhLUnl7l6fFzM0sdIhc24MhZsHxWbmEEXP7QxOyO+tuAGqP88omt93v8kRj2og=="
+      },
+      "runtime.android-arm64.runtime.native.System.IO.Ports": {
+        "type": "Transitive",
+        "resolved": "10.0.16",
+        "contentHash": "0QPbtXjXl+coIdc0Z0Fj4WAcy2wxB7gcBSC2O4d8OCZAcMdm7rPBl/uS87HtHt8CpYKu/GFZ0eozcXPWu56kcA=="
+      },
+      "runtime.android-x64.runtime.native.System.IO.Ports": {
+        "type": "Transitive",
+        "resolved": "10.0.16",
+        "contentHash": "Z7QDqtu4PYdiHiUckq7pfuaZqc8POGIloJd+ZLObtLRwmYzrK/coPg6trgT7gfZtPOs9uCFgYcm6cZI8CdmC5A=="
+      },
+      "runtime.android-x86.runtime.native.System.IO.Ports": {
+        "type": "Transitive",
+        "resolved": "10.0.16",
+        "contentHash": "10wtoAx03Gd4p1uowlSDLKcNiR9bCBSnIB33MuTvUza3hk0rbfKTrmhZ+BtaC7v+EiEj1cZuFweeFse02zf3FQ=="
+      },
+      "runtime.linux-arm.runtime.native.System.IO.Ports": {
+        "type": "Transitive",
+        "resolved": "10.0.16",
+        "contentHash": "75FjZJuvigp+QiN16q5d6NXh3m2iiZQ7oDJX3cWtfWyQyfpHR2XSfmLbkHrpBDR6SpVKS01BSvYyt0T+o+Jg9w=="
+      },
+      "runtime.linux-arm64.runtime.native.System.IO.Ports": {
+        "type": "Transitive",
+        "resolved": "10.0.16",
+        "contentHash": "6V+j9je5AlIb8gaUWx7xJuqat7c4eOotH3JqkCHRIirA8rfMppoQWe96JNZhpIi2Cn1oXe2zPHS18ZQNH1zjIA=="
+      },
+      "runtime.linux-bionic-arm64.runtime.native.System.IO.Ports": {
+        "type": "Transitive",
+        "resolved": "10.0.16",
+        "contentHash": "NdomRLvnOJqsFR1ipJIrIq1/e27zHcDZbPxyw0qAxk0U9sWZD3IER7lNUQ9VnZXqr0pU8UUQYfCGsOxaD+UHvg=="
+      },
+      "runtime.linux-bionic-x64.runtime.native.System.IO.Ports": {
+        "type": "Transitive",
+        "resolved": "10.0.16",
+        "contentHash": "cPChyHXhEGAI5qv4PHQR53KuEdmhP8+J8MM/qZLrNTX4eD2AoJbOUED4nUzyxCYEGVcgkoe3kmjs8WRhIjX73w=="
+      },
+      "runtime.linux-musl-arm.runtime.native.System.IO.Ports": {
+        "type": "Transitive",
+        "resolved": "10.0.16",
+        "contentHash": "h4dhkUwDTiEHa4q2Z2oGenZLjCaFLEX+SxDrT8uF+vQ6AMw55BHR2IPwa/oQ7ZCWSybuGaGK+kzKutw5zTk4UA=="
+      },
+      "runtime.linux-musl-arm64.runtime.native.System.IO.Ports": {
+        "type": "Transitive",
+        "resolved": "10.0.16",
+        "contentHash": "e9+wXJZzvhp72Dl8BEOomD5I5pfFPl9Xh3LGAxOtahYdfxDDP6wbbWUtAo1VGIYzbVB5UaIBukMonelg8Hb7jw=="
+      },
+      "runtime.linux-musl-x64.runtime.native.System.IO.Ports": {
+        "type": "Transitive",
+        "resolved": "10.0.16",
+        "contentHash": "Fi51diVR2gMIiG+fEtNwgYP+iJ2Ef4huoC8yNJuNTlAISmfHcdW1EilAXsQrqfz9+7w3NOo6VEYeiR0+CVdiZA=="
+      },
+      "runtime.linux-x64.runtime.native.System.IO.Ports": {
+        "type": "Transitive",
+        "resolved": "10.0.16",
+        "contentHash": "xhQGjjSbXWyVHQ5lsetPXgpkoswZMFAdvFgTf2XZJOTZ15epRRMhzS9YLuaxeet1SGPNrxCSFp3Rns8O2GIm7A=="
+      },
+      "runtime.maccatalyst-arm64.runtime.native.System.IO.Ports": {
+        "type": "Transitive",
+        "resolved": "10.0.16",
+        "contentHash": "Miyfb2KgoZmkqDvetUnVt2o4583VzbIBoLGjflbe9ovOocduEz+Cr5kJagAFSmXwk5HP1xwraDF5q+PRsFQLqg=="
+      },
+      "runtime.maccatalyst-x64.runtime.native.System.IO.Ports": {
+        "type": "Transitive",
+        "resolved": "10.0.16",
+        "contentHash": "0BoiN6HlxQyc71MQYtJ+SNZ+mq6IqsW8gW83K4Z8AhORKxt0wxaE3XwCNBBbPUxUAR50zOIZz5pGX+ulQ4IAfg=="
+      },
+      "runtime.osx-arm64.runtime.native.System.IO.Ports": {
+        "type": "Transitive",
+        "resolved": "10.0.16",
+        "contentHash": "6HL6OLddnFQZSNlbssUQrFd9NlEpRWt/pWKjPXn9adcjBDDHgGu9YMSDkVIRSNGLOnM63cN3fsN02pkzxXvu6A=="
+      },
+      "runtime.osx-x64.runtime.native.System.IO.Ports": {
+        "type": "Transitive",
+        "resolved": "10.0.16",
+        "contentHash": "Yn+udSHaActmWcJcW4Q8Ym0wIaUaI+h0GOsop+x4guW7zUB8sBYSQ3oxieQTmywBx0YCRmweUKTuP5+wX03OWw=="
+      },
+      "SkiaSharp.NativeAssets.Linux": {
+        "type": "Transitive",
+        "resolved": "3.119.4",
+        "contentHash": "UAyVzbqNfZsZbKbzj68zXLyUyF/SbTKmzTfOO6qDu++dtIUMMTzPBe8oOuzU/DiewpfKoUUlOSsJmqWc6blxBw=="
+      },
+      "SkiaSharp.NativeAssets.macOS": {
+        "type": "Transitive",
+        "resolved": "3.119.4",
+        "contentHash": "fgBOWEqbY012x7gMfJU4ezgz6dfhJb30Z6YdW35h85Zoe39+a8YNbAAwL29ihPfWoppg5AjvyKNzD1oCvlqWwA=="
+      },
+      "SkiaSharp.NativeAssets.Win32": {
+        "type": "Transitive",
+        "resolved": "3.119.4",
+        "contentHash": "XOpbx/4CReO2wYsq2s6rbvdauc6dntG4Zv499sHGTJ87bwZaFXszFkwql3+FIZMc8kUPeaj3Mx2ezIJmo8a1Kg=="
+      },
+      "SQLite": {
+        "type": "Transitive",
+        "resolved": "3.53.4",
+        "contentHash": "KN7jeWqgUPeBRe1FlcpZURzxomuKKEKHmBBQfg+Nx7NkY1LjKhzHvH+3ASkNvhayESE34nMBinL9CV21JfPRJw=="
+      },
+      "System.Diagnostics.EventLog": {
+        "type": "Transitive",
+        "resolved": "10.0.16",
+        "contentHash": "GXiV+e8OfUV0IKyZc103jnnL4UR3t8c1iTopRLO5/vrtI7SvtsdLhLwz94GU7fDT1Z+t9slpfqmj8PDunjUTeA=="
+      },
+      "System.IO.Ports": {
+        "type": "CentralTransitive",
+        "requested": "[10.0.16, )",
+        "resolved": "10.0.16",
+        "contentHash": "/c1uWGUTXY+WILQ9T3KdvVljITWZGnzdxPkediaZtYykDtg8wYvey4AHYGqDDx4D+7rD5IoiwssfwBz/8KsX8w==",
+        "dependencies": {
+          "runtime.native.System.IO.Ports": "10.0.16"
+        }
+      },
+      "System.Management": {
+        "type": "CentralTransitive",
+        "requested": "[10.0.16, )",
+        "resolved": "10.0.16",
+        "contentHash": "x6pnKN/1OSWUGo5PHHvu6ataKhHfUmAEZMfjrlvyF7y7bOIdOXhEXDDHOo47LfzS2QMO+sjdghMwr7hjlUTy4Q==",
+        "dependencies": {
+          "System.CodeDom": "10.0.16"
+        }
+      }
+    },
+    "net10.0/osx-x64": {
+      "Avalonia.Angle.Windows.Natives": {
+        "type": "Transitive",
+        "resolved": "2.1.27548.20260419",
+        "contentHash": "l17nI3XVDN3oMnpjf2pnmJg0YTwK4m6NLsn/itAjDMdObTFxN77D5F1M9sRMSfViSY3KKcse1ROczwgoWLJsnA=="
+      },
+      "Avalonia.Native": {
+        "type": "Transitive",
+        "resolved": "12.2.2",
+        "contentHash": "IlhQHJfcuzU/kMPInk0HCOcFjgbkKKXuktbE1PZzTSswhb3vQi+CUU4LUhi7ZI4wMIqaPILIznG8zL9/IDD6zQ==",
+        "dependencies": {
+          "Avalonia": "12.2.2"
+        }
+      },
+      "HarfBuzzSharp.NativeAssets.Linux": {
+        "type": "Transitive",
+        "resolved": "8.3.1.3",
+        "contentHash": "RI6A1LgmooU30+4QIyFt5rmBCzP0VzTR+587IJSGvYIsHHWlahFufihYxtraLfsIhW7I8dn6+xX+DZGygOPKWQ=="
+      },
+      "HarfBuzzSharp.NativeAssets.macOS": {
+        "type": "Transitive",
+        "resolved": "8.3.1.3",
+        "contentHash": "KPTq0xnslkI6nAo0jh3ptcQPJvZZr7MWYXa2jUe4SnHc9q+JlHElmNXp0sfFoiTgoCX7WOYpYsurypuH9Gehxw=="
+      },
+      "HarfBuzzSharp.NativeAssets.Win32": {
+        "type": "Transitive",
+        "resolved": "8.3.1.3",
+        "contentHash": "bx8CE8Js+XGX8PUxAHCBDEORt5aaBYtMN4Hr9QFs57Xithh6yjUyYqksizH6eRDhJkwsGI+SXWmPmMm8lZC9Pw=="
+      },
+      "runtime.android-arm.runtime.native.System.IO.Ports": {
+        "type": "Transitive",
+        "resolved": "10.0.16",
+        "contentHash": "UZgnkCgwC7rxz9FIjJ2g5L37RhLUnl7l6fFzM0sdIhc24MhZsHxWbmEEXP7QxOyO+tuAGqP88omt93v8kRj2og=="
+      },
+      "runtime.android-arm64.runtime.native.System.IO.Ports": {
+        "type": "Transitive",
+        "resolved": "10.0.16",
+        "contentHash": "0QPbtXjXl+coIdc0Z0Fj4WAcy2wxB7gcBSC2O4d8OCZAcMdm7rPBl/uS87HtHt8CpYKu/GFZ0eozcXPWu56kcA=="
+      },
+      "runtime.android-x64.runtime.native.System.IO.Ports": {
+        "type": "Transitive",
+        "resolved": "10.0.16",
+        "contentHash": "Z7QDqtu4PYdiHiUckq7pfuaZqc8POGIloJd+ZLObtLRwmYzrK/coPg6trgT7gfZtPOs9uCFgYcm6cZI8CdmC5A=="
+      },
+      "runtime.android-x86.runtime.native.System.IO.Ports": {
+        "type": "Transitive",
+        "resolved": "10.0.16",
+        "contentHash": "10wtoAx03Gd4p1uowlSDLKcNiR9bCBSnIB33MuTvUza3hk0rbfKTrmhZ+BtaC7v+EiEj1cZuFweeFse02zf3FQ=="
+      },
+      "runtime.linux-arm.runtime.native.System.IO.Ports": {
+        "type": "Transitive",
+        "resolved": "10.0.16",
+        "contentHash": "75FjZJuvigp+QiN16q5d6NXh3m2iiZQ7oDJX3cWtfWyQyfpHR2XSfmLbkHrpBDR6SpVKS01BSvYyt0T+o+Jg9w=="
+      },
+      "runtime.linux-arm64.runtime.native.System.IO.Ports": {
+        "type": "Transitive",
+        "resolved": "10.0.16",
+        "contentHash": "6V+j9je5AlIb8gaUWx7xJuqat7c4eOotH3JqkCHRIirA8rfMppoQWe96JNZhpIi2Cn1oXe2zPHS18ZQNH1zjIA=="
+      },
+      "runtime.linux-bionic-arm64.runtime.native.System.IO.Ports": {
+        "type": "Transitive",
+        "resolved": "10.0.16",
+        "contentHash": "NdomRLvnOJqsFR1ipJIrIq1/e27zHcDZbPxyw0qAxk0U9sWZD3IER7lNUQ9VnZXqr0pU8UUQYfCGsOxaD+UHvg=="
+      },
+      "runtime.linux-bionic-x64.runtime.native.System.IO.Ports": {
+        "type": "Transitive",
+        "resolved": "10.0.16",
+        "contentHash": "cPChyHXhEGAI5qv4PHQR53KuEdmhP8+J8MM/qZLrNTX4eD2AoJbOUED4nUzyxCYEGVcgkoe3kmjs8WRhIjX73w=="
+      },
+      "runtime.linux-musl-arm.runtime.native.System.IO.Ports": {
+        "type": "Transitive",
+        "resolved": "10.0.16",
+        "contentHash": "h4dhkUwDTiEHa4q2Z2oGenZLjCaFLEX+SxDrT8uF+vQ6AMw55BHR2IPwa/oQ7ZCWSybuGaGK+kzKutw5zTk4UA=="
+      },
+      "runtime.linux-musl-arm64.runtime.native.System.IO.Ports": {
+        "type": "Transitive",
+        "resolved": "10.0.16",
+        "contentHash": "e9+wXJZzvhp72Dl8BEOomD5I5pfFPl9Xh3LGAxOtahYdfxDDP6wbbWUtAo1VGIYzbVB5UaIBukMonelg8Hb7jw=="
+      },
+      "runtime.linux-musl-x64.runtime.native.System.IO.Ports": {
+        "type": "Transitive",
+        "resolved": "10.0.16",
+        "contentHash": "Fi51diVR2gMIiG+fEtNwgYP+iJ2Ef4huoC8yNJuNTlAISmfHcdW1EilAXsQrqfz9+7w3NOo6VEYeiR0+CVdiZA=="
+      },
+      "runtime.linux-x64.runtime.native.System.IO.Ports": {
+        "type": "Transitive",
+        "resolved": "10.0.16",
+        "contentHash": "xhQGjjSbXWyVHQ5lsetPXgpkoswZMFAdvFgTf2XZJOTZ15epRRMhzS9YLuaxeet1SGPNrxCSFp3Rns8O2GIm7A=="
+      },
+      "runtime.maccatalyst-arm64.runtime.native.System.IO.Ports": {
+        "type": "Transitive",
+        "resolved": "10.0.16",
+        "contentHash": "Miyfb2KgoZmkqDvetUnVt2o4583VzbIBoLGjflbe9ovOocduEz+Cr5kJagAFSmXwk5HP1xwraDF5q+PRsFQLqg=="
+      },
+      "runtime.maccatalyst-x64.runtime.native.System.IO.Ports": {
+        "type": "Transitive",
+        "resolved": "10.0.16",
+        "contentHash": "0BoiN6HlxQyc71MQYtJ+SNZ+mq6IqsW8gW83K4Z8AhORKxt0wxaE3XwCNBBbPUxUAR50zOIZz5pGX+ulQ4IAfg=="
+      },
+      "runtime.osx-arm64.runtime.native.System.IO.Ports": {
+        "type": "Transitive",
+        "resolved": "10.0.16",
+        "contentHash": "6HL6OLddnFQZSNlbssUQrFd9NlEpRWt/pWKjPXn9adcjBDDHgGu9YMSDkVIRSNGLOnM63cN3fsN02pkzxXvu6A=="
+      },
+      "runtime.osx-x64.runtime.native.System.IO.Ports": {
+        "type": "Transitive",
+        "resolved": "10.0.16",
+        "contentHash": "Yn+udSHaActmWcJcW4Q8Ym0wIaUaI+h0GOsop+x4guW7zUB8sBYSQ3oxieQTmywBx0YCRmweUKTuP5+wX03OWw=="
+      },
+      "SkiaSharp.NativeAssets.Linux": {
+        "type": "Transitive",
+        "resolved": "3.119.4",
+        "contentHash": "UAyVzbqNfZsZbKbzj68zXLyUyF/SbTKmzTfOO6qDu++dtIUMMTzPBe8oOuzU/DiewpfKoUUlOSsJmqWc6blxBw=="
+      },
+      "SkiaSharp.NativeAssets.macOS": {
+        "type": "Transitive",
+        "resolved": "3.119.4",
+        "contentHash": "fgBOWEqbY012x7gMfJU4ezgz6dfhJb30Z6YdW35h85Zoe39+a8YNbAAwL29ihPfWoppg5AjvyKNzD1oCvlqWwA=="
+      },
+      "SkiaSharp.NativeAssets.Win32": {
+        "type": "Transitive",
+        "resolved": "3.119.4",
+        "contentHash": "XOpbx/4CReO2wYsq2s6rbvdauc6dntG4Zv499sHGTJ87bwZaFXszFkwql3+FIZMc8kUPeaj3Mx2ezIJmo8a1Kg=="
+      },
+      "SQLite": {
+        "type": "Transitive",
+        "resolved": "3.53.4",
+        "contentHash": "KN7jeWqgUPeBRe1FlcpZURzxomuKKEKHmBBQfg+Nx7NkY1LjKhzHvH+3ASkNvhayESE34nMBinL9CV21JfPRJw=="
+      },
+      "System.Diagnostics.EventLog": {
+        "type": "Transitive",
+        "resolved": "10.0.16",
+        "contentHash": "GXiV+e8OfUV0IKyZc103jnnL4UR3t8c1iTopRLO5/vrtI7SvtsdLhLwz94GU7fDT1Z+t9slpfqmj8PDunjUTeA=="
+      },
+      "System.IO.Ports": {
+        "type": "CentralTransitive",
+        "requested": "[10.0.16, )",
+        "resolved": "10.0.16",
+        "contentHash": "/c1uWGUTXY+WILQ9T3KdvVljITWZGnzdxPkediaZtYykDtg8wYvey4AHYGqDDx4D+7rD5IoiwssfwBz/8KsX8w==",
+        "dependencies": {
+          "runtime.native.System.IO.Ports": "10.0.16"
+        }
+      },
+      "System.Management": {
+        "type": "CentralTransitive",
+        "requested": "[10.0.16, )",
+        "resolved": "10.0.16",
+        "contentHash": "x6pnKN/1OSWUGo5PHHvu6ataKhHfUmAEZMfjrlvyF7y7bOIdOXhEXDDHOo47LfzS2QMO+sjdghMwr7hjlUTy4Q==",
+        "dependencies": {
+          "System.CodeDom": "10.0.16"
+        }
+      }
+    },
+    "net10.0/win-arm64": {
+      "Avalonia.Angle.Windows.Natives": {
+        "type": "Transitive",
+        "resolved": "2.1.27548.20260419",
+        "contentHash": "l17nI3XVDN3oMnpjf2pnmJg0YTwK4m6NLsn/itAjDMdObTFxN77D5F1M9sRMSfViSY3KKcse1ROczwgoWLJsnA=="
+      },
+      "Avalonia.Native": {
+        "type": "Transitive",
+        "resolved": "12.2.2",
+        "contentHash": "IlhQHJfcuzU/kMPInk0HCOcFjgbkKKXuktbE1PZzTSswhb3vQi+CUU4LUhi7ZI4wMIqaPILIznG8zL9/IDD6zQ==",
+        "dependencies": {
+          "Avalonia": "12.2.2"
+        }
+      },
+      "HarfBuzzSharp.NativeAssets.Linux": {
+        "type": "Transitive",
+        "resolved": "8.3.1.3",
+        "contentHash": "RI6A1LgmooU30+4QIyFt5rmBCzP0VzTR+587IJSGvYIsHHWlahFufihYxtraLfsIhW7I8dn6+xX+DZGygOPKWQ=="
+      },
+      "HarfBuzzSharp.NativeAssets.macOS": {
+        "type": "Transitive",
+        "resolved": "8.3.1.3",
+        "contentHash": "KPTq0xnslkI6nAo0jh3ptcQPJvZZr7MWYXa2jUe4SnHc9q+JlHElmNXp0sfFoiTgoCX7WOYpYsurypuH9Gehxw=="
+      },
+      "HarfBuzzSharp.NativeAssets.Win32": {
+        "type": "Transitive",
+        "resolved": "8.3.1.3",
+        "contentHash": "bx8CE8Js+XGX8PUxAHCBDEORt5aaBYtMN4Hr9QFs57Xithh6yjUyYqksizH6eRDhJkwsGI+SXWmPmMm8lZC9Pw=="
+      },
+      "runtime.android-arm.runtime.native.System.IO.Ports": {
+        "type": "Transitive",
+        "resolved": "10.0.16",
+        "contentHash": "UZgnkCgwC7rxz9FIjJ2g5L37RhLUnl7l6fFzM0sdIhc24MhZsHxWbmEEXP7QxOyO+tuAGqP88omt93v8kRj2og=="
+      },
+      "runtime.android-arm64.runtime.native.System.IO.Ports": {
+        "type": "Transitive",
+        "resolved": "10.0.16",
+        "contentHash": "0QPbtXjXl+coIdc0Z0Fj4WAcy2wxB7gcBSC2O4d8OCZAcMdm7rPBl/uS87HtHt8CpYKu/GFZ0eozcXPWu56kcA=="
+      },
+      "runtime.android-x64.runtime.native.System.IO.Ports": {
+        "type": "Transitive",
+        "resolved": "10.0.16",
+        "contentHash": "Z7QDqtu4PYdiHiUckq7pfuaZqc8POGIloJd+ZLObtLRwmYzrK/coPg6trgT7gfZtPOs9uCFgYcm6cZI8CdmC5A=="
+      },
+      "runtime.android-x86.runtime.native.System.IO.Ports": {
+        "type": "Transitive",
+        "resolved": "10.0.16",
+        "contentHash": "10wtoAx03Gd4p1uowlSDLKcNiR9bCBSnIB33MuTvUza3hk0rbfKTrmhZ+BtaC7v+EiEj1cZuFweeFse02zf3FQ=="
+      },
+      "runtime.linux-arm.runtime.native.System.IO.Ports": {
+        "type": "Transitive",
+        "resolved": "10.0.16",
+        "contentHash": "75FjZJuvigp+QiN16q5d6NXh3m2iiZQ7oDJX3cWtfWyQyfpHR2XSfmLbkHrpBDR6SpVKS01BSvYyt0T+o+Jg9w=="
+      },
+      "runtime.linux-arm64.runtime.native.System.IO.Ports": {
+        "type": "Transitive",
+        "resolved": "10.0.16",
+        "contentHash": "6V+j9je5AlIb8gaUWx7xJuqat7c4eOotH3JqkCHRIirA8rfMppoQWe96JNZhpIi2Cn1oXe2zPHS18ZQNH1zjIA=="
+      },
+      "runtime.linux-bionic-arm64.runtime.native.System.IO.Ports": {
+        "type": "Transitive",
+        "resolved": "10.0.16",
+        "contentHash": "NdomRLvnOJqsFR1ipJIrIq1/e27zHcDZbPxyw0qAxk0U9sWZD3IER7lNUQ9VnZXqr0pU8UUQYfCGsOxaD+UHvg=="
+      },
+      "runtime.linux-bionic-x64.runtime.native.System.IO.Ports": {
+        "type": "Transitive",
+        "resolved": "10.0.16",
+        "contentHash": "cPChyHXhEGAI5qv4PHQR53KuEdmhP8+J8MM/qZLrNTX4eD2AoJbOUED4nUzyxCYEGVcgkoe3kmjs8WRhIjX73w=="
+      },
+      "runtime.linux-musl-arm.runtime.native.System.IO.Ports": {
+        "type": "Transitive",
+        "resolved": "10.0.16",
+        "contentHash": "h4dhkUwDTiEHa4q2Z2oGenZLjCaFLEX+SxDrT8uF+vQ6AMw55BHR2IPwa/oQ7ZCWSybuGaGK+kzKutw5zTk4UA=="
+      },
+      "runtime.linux-musl-arm64.runtime.native.System.IO.Ports": {
+        "type": "Transitive",
+        "resolved": "10.0.16",
+        "contentHash": "e9+wXJZzvhp72Dl8BEOomD5I5pfFPl9Xh3LGAxOtahYdfxDDP6wbbWUtAo1VGIYzbVB5UaIBukMonelg8Hb7jw=="
+      },
+      "runtime.linux-musl-x64.runtime.native.System.IO.Ports": {
+        "type": "Transitive",
+        "resolved": "10.0.16",
+        "contentHash": "Fi51diVR2gMIiG+fEtNwgYP+iJ2Ef4huoC8yNJuNTlAISmfHcdW1EilAXsQrqfz9+7w3NOo6VEYeiR0+CVdiZA=="
+      },
+      "runtime.linux-x64.runtime.native.System.IO.Ports": {
+        "type": "Transitive",
+        "resolved": "10.0.16",
+        "contentHash": "xhQGjjSbXWyVHQ5lsetPXgpkoswZMFAdvFgTf2XZJOTZ15epRRMhzS9YLuaxeet1SGPNrxCSFp3Rns8O2GIm7A=="
+      },
+      "runtime.maccatalyst-arm64.runtime.native.System.IO.Ports": {
+        "type": "Transitive",
+        "resolved": "10.0.16",
+        "contentHash": "Miyfb2KgoZmkqDvetUnVt2o4583VzbIBoLGjflbe9ovOocduEz+Cr5kJagAFSmXwk5HP1xwraDF5q+PRsFQLqg=="
+      },
+      "runtime.maccatalyst-x64.runtime.native.System.IO.Ports": {
+        "type": "Transitive",
+        "resolved": "10.0.16",
+        "contentHash": "0BoiN6HlxQyc71MQYtJ+SNZ+mq6IqsW8gW83K4Z8AhORKxt0wxaE3XwCNBBbPUxUAR50zOIZz5pGX+ulQ4IAfg=="
+      },
+      "runtime.osx-arm64.runtime.native.System.IO.Ports": {
+        "type": "Transitive",
+        "resolved": "10.0.16",
+        "contentHash": "6HL6OLddnFQZSNlbssUQrFd9NlEpRWt/pWKjPXn9adcjBDDHgGu9YMSDkVIRSNGLOnM63cN3fsN02pkzxXvu6A=="
+      },
+      "runtime.osx-x64.runtime.native.System.IO.Ports": {
+        "type": "Transitive",
+        "resolved": "10.0.16",
+        "contentHash": "Yn+udSHaActmWcJcW4Q8Ym0wIaUaI+h0GOsop+x4guW7zUB8sBYSQ3oxieQTmywBx0YCRmweUKTuP5+wX03OWw=="
+      },
+      "SkiaSharp.NativeAssets.Linux": {
+        "type": "Transitive",
+        "resolved": "3.119.4",
+        "contentHash": "UAyVzbqNfZsZbKbzj68zXLyUyF/SbTKmzTfOO6qDu++dtIUMMTzPBe8oOuzU/DiewpfKoUUlOSsJmqWc6blxBw=="
+      },
+      "SkiaSharp.NativeAssets.macOS": {
+        "type": "Transitive",
+        "resolved": "3.119.4",
+        "contentHash": "fgBOWEqbY012x7gMfJU4ezgz6dfhJb30Z6YdW35h85Zoe39+a8YNbAAwL29ihPfWoppg5AjvyKNzD1oCvlqWwA=="
+      },
+      "SkiaSharp.NativeAssets.Win32": {
+        "type": "Transitive",
+        "resolved": "3.119.4",
+        "contentHash": "XOpbx/4CReO2wYsq2s6rbvdauc6dntG4Zv499sHGTJ87bwZaFXszFkwql3+FIZMc8kUPeaj3Mx2ezIJmo8a1Kg=="
+      },
+      "SQLite": {
+        "type": "Transitive",
+        "resolved": "3.53.4",
+        "contentHash": "KN7jeWqgUPeBRe1FlcpZURzxomuKKEKHmBBQfg+Nx7NkY1LjKhzHvH+3ASkNvhayESE34nMBinL9CV21JfPRJw=="
+      },
+      "System.Diagnostics.EventLog": {
+        "type": "Transitive",
+        "resolved": "10.0.16",
+        "contentHash": "GXiV+e8OfUV0IKyZc103jnnL4UR3t8c1iTopRLO5/vrtI7SvtsdLhLwz94GU7fDT1Z+t9slpfqmj8PDunjUTeA=="
+      },
+      "System.IO.Ports": {
+        "type": "CentralTransitive",
+        "requested": "[10.0.16, )",
+        "resolved": "10.0.16",
+        "contentHash": "/c1uWGUTXY+WILQ9T3KdvVljITWZGnzdxPkediaZtYykDtg8wYvey4AHYGqDDx4D+7rD5IoiwssfwBz/8KsX8w==",
+        "dependencies": {
+          "runtime.native.System.IO.Ports": "10.0.16"
+        }
+      },
+      "System.Management": {
+        "type": "CentralTransitive",
+        "requested": "[10.0.16, )",
+        "resolved": "10.0.16",
+        "contentHash": "x6pnKN/1OSWUGo5PHHvu6ataKhHfUmAEZMfjrlvyF7y7bOIdOXhEXDDHOo47LfzS2QMO+sjdghMwr7hjlUTy4Q==",
+        "dependencies": {
+          "System.CodeDom": "10.0.16"
+        }
+      }
+    },
+    "net10.0/win-x64": {
+      "Avalonia.Angle.Windows.Natives": {
+        "type": "Transitive",
+        "resolved": "2.1.27548.20260419",
+        "contentHash": "l17nI3XVDN3oMnpjf2pnmJg0YTwK4m6NLsn/itAjDMdObTFxN77D5F1M9sRMSfViSY3KKcse1ROczwgoWLJsnA=="
+      },
+      "Avalonia.Native": {
+        "type": "Transitive",
+        "resolved": "12.2.2",
+        "contentHash": "IlhQHJfcuzU/kMPInk0HCOcFjgbkKKXuktbE1PZzTSswhb3vQi+CUU4LUhi7ZI4wMIqaPILIznG8zL9/IDD6zQ==",
+        "dependencies": {
+          "Avalonia": "12.2.2"
+        }
+      },
+      "HarfBuzzSharp.NativeAssets.Linux": {
+        "type": "Transitive",
+        "resolved": "8.3.1.3",
+        "contentHash": "RI6A1LgmooU30+4QIyFt5rmBCzP0VzTR+587IJSGvYIsHHWlahFufihYxtraLfsIhW7I8dn6+xX+DZGygOPKWQ=="
+      },
+      "HarfBuzzSharp.NativeAssets.macOS": {
+        "type": "Transitive",
+        "resolved": "8.3.1.3",
+        "contentHash": "KPTq0xnslkI6nAo0jh3ptcQPJvZZr7MWYXa2jUe4SnHc9q+JlHElmNXp0sfFoiTgoCX7WOYpYsurypuH9Gehxw=="
+      },
+      "HarfBuzzSharp.NativeAssets.Win32": {
+        "type": "Transitive",
+        "resolved": "8.3.1.3",
+        "contentHash": "bx8CE8Js+XGX8PUxAHCBDEORt5aaBYtMN4Hr9QFs57Xithh6yjUyYqksizH6eRDhJkwsGI+SXWmPmMm8lZC9Pw=="
+      },
+      "runtime.android-arm.runtime.native.System.IO.Ports": {
+        "type": "Transitive",
+        "resolved": "10.0.16",
+        "contentHash": "UZgnkCgwC7rxz9FIjJ2g5L37RhLUnl7l6fFzM0sdIhc24MhZsHxWbmEEXP7QxOyO+tuAGqP88omt93v8kRj2og=="
+      },
+      "runtime.android-arm64.runtime.native.System.IO.Ports": {
+        "type": "Transitive",
+        "resolved": "10.0.16",
+        "contentHash": "0QPbtXjXl+coIdc0Z0Fj4WAcy2wxB7gcBSC2O4d8OCZAcMdm7rPBl/uS87HtHt8CpYKu/GFZ0eozcXPWu56kcA=="
+      },
+      "runtime.android-x64.runtime.native.System.IO.Ports": {
+        "type": "Transitive",
+        "resolved": "10.0.16",
+        "contentHash": "Z7QDqtu4PYdiHiUckq7pfuaZqc8POGIloJd+ZLObtLRwmYzrK/coPg6trgT7gfZtPOs9uCFgYcm6cZI8CdmC5A=="
+      },
+      "runtime.android-x86.runtime.native.System.IO.Ports": {
+        "type": "Transitive",
+        "resolved": "10.0.16",
+        "contentHash": "10wtoAx03Gd4p1uowlSDLKcNiR9bCBSnIB33MuTvUza3hk0rbfKTrmhZ+BtaC7v+EiEj1cZuFweeFse02zf3FQ=="
+      },
+      "runtime.linux-arm.runtime.native.System.IO.Ports": {
+        "type": "Transitive",
+        "resolved": "10.0.16",
+        "contentHash": "75FjZJuvigp+QiN16q5d6NXh3m2iiZQ7oDJX3cWtfWyQyfpHR2XSfmLbkHrpBDR6SpVKS01BSvYyt0T+o+Jg9w=="
+      },
+      "runtime.linux-arm64.runtime.native.System.IO.Ports": {
+        "type": "Transitive",
+        "resolved": "10.0.16",
+        "contentHash": "6V+j9je5AlIb8gaUWx7xJuqat7c4eOotH3JqkCHRIirA8rfMppoQWe96JNZhpIi2Cn1oXe2zPHS18ZQNH1zjIA=="
+      },
+      "runtime.linux-bionic-arm64.runtime.native.System.IO.Ports": {
+        "type": "Transitive",
+        "resolved": "10.0.16",
+        "contentHash": "NdomRLvnOJqsFR1ipJIrIq1/e27zHcDZbPxyw0qAxk0U9sWZD3IER7lNUQ9VnZXqr0pU8UUQYfCGsOxaD+UHvg=="
+      },
+      "runtime.linux-bionic-x64.runtime.native.System.IO.Ports": {
+        "type": "Transitive",
+        "resolved": "10.0.16",
+        "contentHash": "cPChyHXhEGAI5qv4PHQR53KuEdmhP8+J8MM/qZLrNTX4eD2AoJbOUED4nUzyxCYEGVcgkoe3kmjs8WRhIjX73w=="
+      },
+      "runtime.linux-musl-arm.runtime.native.System.IO.Ports": {
+        "type": "Transitive",
+        "resolved": "10.0.16",
+        "contentHash": "h4dhkUwDTiEHa4q2Z2oGenZLjCaFLEX+SxDrT8uF+vQ6AMw55BHR2IPwa/oQ7ZCWSybuGaGK+kzKutw5zTk4UA=="
+      },
+      "runtime.linux-musl-arm64.runtime.native.System.IO.Ports": {
+        "type": "Transitive",
+        "resolved": "10.0.16",
+        "contentHash": "e9+wXJZzvhp72Dl8BEOomD5I5pfFPl9Xh3LGAxOtahYdfxDDP6wbbWUtAo1VGIYzbVB5UaIBukMonelg8Hb7jw=="
+      },
+      "runtime.linux-musl-x64.runtime.native.System.IO.Ports": {
+        "type": "Transitive",
+        "resolved": "10.0.16",
+        "contentHash": "Fi51diVR2gMIiG+fEtNwgYP+iJ2Ef4huoC8yNJuNTlAISmfHcdW1EilAXsQrqfz9+7w3NOo6VEYeiR0+CVdiZA=="
+      },
+      "runtime.linux-x64.runtime.native.System.IO.Ports": {
+        "type": "Transitive",
+        "resolved": "10.0.16",
+        "contentHash": "xhQGjjSbXWyVHQ5lsetPXgpkoswZMFAdvFgTf2XZJOTZ15epRRMhzS9YLuaxeet1SGPNrxCSFp3Rns8O2GIm7A=="
+      },
+      "runtime.maccatalyst-arm64.runtime.native.System.IO.Ports": {
+        "type": "Transitive",
+        "resolved": "10.0.16",
+        "contentHash": "Miyfb2KgoZmkqDvetUnVt2o4583VzbIBoLGjflbe9ovOocduEz+Cr5kJagAFSmXwk5HP1xwraDF5q+PRsFQLqg=="
+      },
+      "runtime.maccatalyst-x64.runtime.native.System.IO.Ports": {
+        "type": "Transitive",
+        "resolved": "10.0.16",
+        "contentHash": "0BoiN6HlxQyc71MQYtJ+SNZ+mq6IqsW8gW83K4Z8AhORKxt0wxaE3XwCNBBbPUxUAR50zOIZz5pGX+ulQ4IAfg=="
+      },
+      "runtime.osx-arm64.runtime.native.System.IO.Ports": {
+        "type": "Transitive",
+        "resolved": "10.0.16",
+        "contentHash": "6HL6OLddnFQZSNlbssUQrFd9NlEpRWt/pWKjPXn9adcjBDDHgGu9YMSDkVIRSNGLOnM63cN3fsN02pkzxXvu6A=="
+      },
+      "runtime.osx-x64.runtime.native.System.IO.Ports": {
+        "type": "Transitive",
+        "resolved": "10.0.16",
+        "contentHash": "Yn+udSHaActmWcJcW4Q8Ym0wIaUaI+h0GOsop+x4guW7zUB8sBYSQ3oxieQTmywBx0YCRmweUKTuP5+wX03OWw=="
+      },
+      "SkiaSharp.NativeAssets.Linux": {
+        "type": "Transitive",
+        "resolved": "3.119.4",
+        "contentHash": "UAyVzbqNfZsZbKbzj68zXLyUyF/SbTKmzTfOO6qDu++dtIUMMTzPBe8oOuzU/DiewpfKoUUlOSsJmqWc6blxBw=="
+      },
+      "SkiaSharp.NativeAssets.macOS": {
+        "type": "Transitive",
+        "resolved": "3.119.4",
+        "contentHash": "fgBOWEqbY012x7gMfJU4ezgz6dfhJb30Z6YdW35h85Zoe39+a8YNbAAwL29ihPfWoppg5AjvyKNzD1oCvlqWwA=="
+      },
+      "SkiaSharp.NativeAssets.Win32": {
+        "type": "Transitive",
+        "resolved": "3.119.4",
+        "contentHash": "XOpbx/4CReO2wYsq2s6rbvdauc6dntG4Zv499sHGTJ87bwZaFXszFkwql3+FIZMc8kUPeaj3Mx2ezIJmo8a1Kg=="
+      },
+      "SQLite": {
+        "type": "Transitive",
+        "resolved": "3.53.4",
+        "contentHash": "KN7jeWqgUPeBRe1FlcpZURzxomuKKEKHmBBQfg+Nx7NkY1LjKhzHvH+3ASkNvhayESE34nMBinL9CV21JfPRJw=="
+      },
+      "System.Diagnostics.EventLog": {
+        "type": "Transitive",
+        "resolved": "10.0.16",
+        "contentHash": "GXiV+e8OfUV0IKyZc103jnnL4UR3t8c1iTopRLO5/vrtI7SvtsdLhLwz94GU7fDT1Z+t9slpfqmj8PDunjUTeA=="
+      },
+      "System.IO.Ports": {
+        "type": "CentralTransitive",
+        "requested": "[10.0.16, )",
+        "resolved": "10.0.16",
+        "contentHash": "/c1uWGUTXY+WILQ9T3KdvVljITWZGnzdxPkediaZtYykDtg8wYvey4AHYGqDDx4D+7rD5IoiwssfwBz/8KsX8w==",
+        "dependencies": {
+          "runtime.native.System.IO.Ports": "10.0.16"
+        }
+      },
+      "System.Management": {
+        "type": "CentralTransitive",
+        "requested": "[10.0.16, )",
+        "resolved": "10.0.16",
+        "contentHash": "x6pnKN/1OSWUGo5PHHvu6ataKhHfUmAEZMfjrlvyF7y7bOIdOXhEXDDHOo47LfzS2QMO+sjdghMwr7hjlUTy4Q==",
+        "dependencies": {
+          "System.CodeDom": "10.0.16"
+        }
+      }
+    }
+  }
+}

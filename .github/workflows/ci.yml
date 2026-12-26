@@ -35,6 +35,11 @@ concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 
+# Fail if a restore would use any package other than those in the packages.lock.json files (issue #771).
+# MSBuild reads this as a property, so it also covers the restores inside the packaging scripts.
+env:
+  RestoreLockedMode: "true"
+
 jobs:
   # Full solution — everything, including the Windows-only FlaUI.Tests project (real UI automation).
   # This is the only leg that can build/test the whole thing; the other two use PolyTerm.Portable.slnx

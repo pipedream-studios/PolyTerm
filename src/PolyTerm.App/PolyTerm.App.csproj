@@ -82,9 +82,5 @@
     <PackageReference Include="Serilog.Sinks.File" />
   </ItemGroup>
 
-  <ItemGroup Condition="'$(Configuration)' == 'Debug'">
-    <PackageReference Include="AvaloniaUI.DiagnosticsSupport" />
-  </ItemGroup>
-
   <Import Project="..\ThirdPartyNotices.targets" />
 </Project>
