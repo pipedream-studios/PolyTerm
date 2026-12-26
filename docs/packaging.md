@@ -31,8 +31,11 @@ that adds it.
 
 ## Licence notices
 
-Every package has the notices of the third-party libraries in it, in its `licenses` folder. Keep that folder in a
-package you make.
+PolyTerm's own licence, the GPL, is `LICENSE.txt` beside the `PolyTerm` binary in every package. It's a copy of the
+repository's `LICENSE`, and publishing fails without it.
+
+Every package also has the notices of the third-party libraries in it, in its `licenses` folder. Keep that folder and
+`LICENSE.txt` in a package you make.
 
 | Library | Licence | In |
 | --- | --- | --- |
