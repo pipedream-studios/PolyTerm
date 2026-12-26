@@ -44,8 +44,8 @@ jobs:
     runs-on: windows-latest
     timeout-minutes: 45
     steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-dotnet@v6
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
         with:
           dotnet-version: "10.0.x"
       - run: dotnet restore PolyTerm.slnx
@@ -67,8 +67,8 @@ jobs:
     outputs:
       version: ${{ steps.version.outputs.version }}
     steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-dotnet@v6
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
         with:
           dotnet-version: "10.0.x"
 
@@ -78,7 +78,7 @@ jobs:
       # before dotnet publish below: PolyTerm.Protocols.RdpFreerdp.csproj only copies
       # polyterm_rdp_shim.dll (+ its vcpkg runtime deps) into the publish output when it finds them
       # already built at native/PolyTerm-rdp-shim/build - see that project's own MSBuild conditions.
-      - uses: actions/github-script@v9
+      - uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
         with:
           script: |
             core.exportVariable('ACTIONS_CACHE_URL', process.env.ACTIONS_CACHE_URL || '');
@@ -119,7 +119,7 @@ jobs:
         run: ./packaging/windows/build-portable-zip.ps1 -SmokeTest
 
       - name: Upload build artifact
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: PolyTerm-${{ steps.version.outputs.version }}-win-x64
           path: packaging/windows/publish/win-x64/PolyTerm-*.zip
@@ -137,8 +137,8 @@ jobs:
     outputs:
       version: ${{ steps.version.outputs.version }}
     steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-dotnet@v6
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
         with:
           dotnet-version: "10.0.x"
 
@@ -146,7 +146,7 @@ jobs:
         run: dotnet tool install --global wix
 
       # See the windows-portable-zip job's own comment for why this has to run before dotnet publish.
-      - uses: actions/github-script@v9
+      - uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
         with:
           script: |
             core.exportVariable('ACTIONS_CACHE_URL', process.env.ACTIONS_CACHE_URL || '');
@@ -186,7 +186,7 @@ jobs:
         run: ./packaging/windows/build-msi.ps1 -SmokeTest -InstallTest
 
       - name: Upload build artifact
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: PolyTerm-${{ steps.version.outputs.version }}-win-x64-msi
           path: packaging/windows/publish/msi/PolyTerm-*.msi
@@ -203,8 +203,8 @@ jobs:
     outputs:
       version: ${{ steps.version.outputs.version }}
     steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-dotnet@v6
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
         with:
           dotnet-version: "10.0.x"
 
@@ -243,7 +243,7 @@ jobs:
         run: ./packaging/linux/build-portable-tarball.sh --rid linux-x64 --smoke-test
 
       - name: Upload build artifact
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: PolyTerm-${{ steps.version.outputs.version }}-linux-x64
           path: packaging/linux/publish/linux-x64/PolyTerm-*.tar.gz
@@ -277,8 +277,8 @@ jobs:
     outputs:
       version: ${{ steps.version.outputs.version }}
     steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-dotnet@v6
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
         with:
           dotnet-version: "10.0.x"
 
@@ -286,7 +286,7 @@ jobs:
       # vcpkg checkout + tool + pkgconf under ~/.cache/polyterm, vcpkg's binary archives under
       # ~/.cache/vcpkg. Tag runs can restore entries saved on main.
       - name: Cache vcpkg + native build tools
-        uses: actions/cache@v6
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: |
             ~/.cache/polyterm
@@ -295,7 +295,7 @@ jobs:
           restore-keys: native-${{ runner.os }}-${{ runner.arch }}-
 
       - name: Cache NuGet packages
-        uses: actions/cache@v6
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.nuget/packages
           key: nuget-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('**/*.csproj', '**/Directory.*.props', '**/packages.lock.json') }}
@@ -327,7 +327,7 @@ jobs:
         run: ./packaging/macos/build-portable-tarball.sh --rid ${{ matrix.rid }} --smoke-test
 
       - name: Upload build artifact
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: PolyTerm-${{ steps.version.outputs.version }}-${{ matrix.rid }}
           path: packaging/macos/publish/${{ matrix.rid }}/PolyTerm-*.tar.gz
@@ -340,7 +340,7 @@ jobs:
         run: ./packaging/macos/build-app-dmg.sh --rid ${{ matrix.rid }} --smoke-test
 
       - name: Upload .dmg artifact
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: PolyTerm-${{ steps.version.outputs.version }}-${{ matrix.rid }}-dmg
           path: packaging/macos/publish/dmg-${{ matrix.rid }}/PolyTerm-*.dmg
@@ -360,48 +360,48 @@ jobs:
       attestations: write # to store the attestation
     steps:
       # First, because checkout empties the folder. Only for the script below.
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
 
-      - uses: actions/download-artifact@v8
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: PolyTerm-${{ needs.windows-portable-zip.outputs.version }}-win-x64
           path: dist
 
-      - uses: actions/download-artifact@v8
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: PolyTerm-${{ needs.windows-msi.outputs.version }}-win-x64-msi
           path: dist
 
-      - uses: actions/download-artifact@v8
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: PolyTerm-${{ needs.linux-portable-tarball.outputs.version }}-linux-x64
           path: dist
 
-      - uses: actions/download-artifact@v8
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: PolyTerm-${{ needs.macos-portable-tarball.outputs.version }}-osx-x64
           path: dist
 
-      - uses: actions/download-artifact@v8
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: PolyTerm-${{ needs.macos-portable-tarball.outputs.version }}-osx-arm64
           path: dist
 
-      - uses: actions/download-artifact@v8
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: PolyTerm-${{ needs.macos-portable-tarball.outputs.version }}-osx-x64-dmg
           path: dist
 
-      - uses: actions/download-artifact@v8
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: PolyTerm-${{ needs.macos-portable-tarball.outputs.version }}-osx-arm64-dmg
           path: dist
 
       # An extra check for people and packagers (`gh attestation verify`). PolyTerm's updater doesn't use it.
       - name: Attest where the packages were built
-        uses: actions/attest@v4
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
         with:
           subject-path: dist/PolyTerm-*
 
