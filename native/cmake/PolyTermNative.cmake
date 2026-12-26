@@ -72,9 +72,10 @@ function(polyterm_native_target target)
     )
 
     if(POLYTERM_SANITIZE)
-        # Not with the flags below: _FORTIFY_SOURCE hides errors from AddressSanitizer.
-        target_compile_options(${target} PRIVATE "-fsanitize=${POLYTERM_SANITIZE}" -fno-omit-frame-pointer
-            -g -U_FORTIFY_SOURCE)
+        # Not with the flags below: _FORTIFY_SOURCE hides errors from AddressSanitizer. Without
+        # -fno-sanitize-recover, UndefinedBehaviorSanitizer only prints what it finds and carries on.
+        target_compile_options(${target} PRIVATE "-fsanitize=${POLYTERM_SANITIZE}"
+            -fno-sanitize-recover=all -fno-omit-frame-pointer -g -U_FORTIFY_SOURCE)
         target_link_options(${target} PRIVATE "-fsanitize=${POLYTERM_SANITIZE}")
         return()
     endif()
