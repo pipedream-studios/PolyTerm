@@ -329,6 +329,35 @@ internal sealed class McpServer(IPolyTermClient client)
                      Prop("width",      "integer","New width in pixels"),
                      Prop("height",     "integer","New height in pixels")),
                  required: ["session_id", "width", "height"]),
+
+            Tool("webview_get_url",
+                 "Get the current address of an HTTP or HTTPS session's web page.",
+                 Schema(
+                     Prop("session_id", "string", "Session ID from session_list — must be HTTP or HTTPS, shown in a PolyTerm tab")),
+                 required: ["session_id"], readOnly: true),
+
+            Tool("webview_navigate",
+                 "Open an address in an HTTP or HTTPS session's web page. Returns without waiting for the " +
+                 "page to load: until it has, webview_invoke_script may still run in the previous page, so " +
+                 "check location.href and document.readyState first. " +
+                 "May require human approval depending on the session's MCP policy.",
+                 Schema(
+                     Prop("session_id", "string", "Session ID from session_list — must be HTTP or HTTPS, shown in a PolyTerm tab"),
+                     Prop("url",        "string", "Full http:// or https:// address")),
+                 required: ["session_id", "url"]),
+
+            Tool("webview_invoke_script",
+                 "Run JavaScript in an HTTP or HTTPS session's web page, with that page's own access " +
+                 "(including to a site the user is logged in to). Returns JSON whose \"result\" is the script's " +
+                 "value as JSON, the same on every platform: a string, number, boolean, array, object or null. " +
+                 "undefined and functions give null, and a DOM element gives {}, so return its text or " +
+                 "attributes instead. A script that throws or has a syntax error is returned as an error. " +
+                 "Promises aren't waited for. " +
+                 "May require human approval depending on the session's MCP policy.",
+                 Schema(
+                     Prop("session_id", "string", "Session ID from session_list — must be HTTP or HTTPS, shown in a PolyTerm tab"),
+                     Prop("script",     "string", "An expression, e.g. document.title, or statements that use return to give a value, e.g. const n = document.links.length; return n")),
+                 required: ["session_id", "script"]),
         },
     };
 

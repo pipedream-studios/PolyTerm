@@ -65,8 +65,9 @@ The name: *poly* (many) + *term* (terminal/protocol endpoint) — one client, ev
 
 **AI integration (MCP)**
 - A local MCP server (`polyterm-mcp`) exposes terminal, SFTP, framebuffer (RDP/VNC
-  screenshot/click/type/key), and embedded-webview tools, capability-scoped rather than
-  protocol-scoped — any new protocol module gets terminal/file-transfer MCP support for free
+  screenshot/click/type/key), and embedded web page (get address/navigate/run script) tools,
+  capability-scoped rather than protocol-scoped — any new protocol module gets terminal/file-transfer
+  MCP support for free
 - Human-in-the-loop approval gate in front of every state-changing tool, with a configurable
   per-connection or global policy (prompt / allow / deny) and rate limiting
 - No network-exposed endpoint — local named pipe / stdio only
@@ -121,6 +122,21 @@ To use a different pipe, set `POLYTERM_PIPE` to its name (on Linux and macOS a f
 works) for both PolyTerm and the client. `POLYTERM_MCP_PIPE_NAME` overrides it for the app only. The
 app and its clients should come from the same release: older versions used the pipe `polyterm`
 everywhere.
+
+### Running scripts in a web page
+
+`webview_invoke_script` runs JavaScript in an HTTP/S session's page, with that page's access, so in a
+site you're logged in to it can do what you can. It's behind the approval gate, like
+`terminal_execute`. Pass an expression (`document.title`), or statements that `return` a value.
+
+The answer is the same on every platform: JSON, with the script's value in `result`.
+
+| The script gives | `result` |
+|---|---|
+| A string, number, boolean, array or object | The same value as JSON, such as `"My page"` or `{"links": 3}` |
+| `null`, `undefined`, a function, or statements with no `return` | `null` |
+| A DOM element, or a promise (it isn't waited for) | Usually `{}`: return an element's text or attributes instead |
+| An exception, a syntax error, or a value JSON can't hold (a `BigInt`, an object containing itself) | None: the call returns an error with the reason |
 
 ## Platform support
 

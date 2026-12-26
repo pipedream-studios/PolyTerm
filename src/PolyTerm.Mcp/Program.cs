@@ -14,6 +14,9 @@ await Console.Error.WriteLineAsync($"[polyterm-mcp] Ready; will connect to PolyT
 using var cts = new CancellationTokenSource();
 Console.CancelKeyPress += (_, e) => { e.Cancel = true; cts.Cancel(); };
 
+// MCP is UTF-8 both ways. Console.In would read the console's code page on Windows, garbling "é".
+using var input = new StreamReader(Console.OpenStandardInput(), new System.Text.UTF8Encoding(false));
+
 var server = new McpServer(client);
-await server.RunAsync(Console.In, Console.Out, cts.Token);
+await server.RunAsync(input, Console.Out, cts.Token);
 return 0;

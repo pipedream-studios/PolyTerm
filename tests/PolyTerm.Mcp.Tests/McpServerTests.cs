@@ -74,7 +74,9 @@ public sealed class McpServerTests
             "terminal_read", "terminal_execute", "terminal_send_keys",
             "sftp_list", "sftp_read", "sftp_write", "sftp_delete", "sftp_rename",
             "framebuffer_screenshot", "framebuffer_click", "framebuffer_type", "framebuffer_key", "framebuffer_resize",
+            "webview_get_url", "webview_navigate", "webview_invoke_script",
         ]);
+        names.Should().NotContain("webview_screenshot", "WebSurface can't take one yet");
     }
 
     [Fact]
@@ -108,6 +110,24 @@ public sealed class McpServerTests
         description.Should().Contain("VNC");
         description.Should().Contain("Not supported for RDP");
         description.Should().Contain("approval");
+    }
+
+    [Theory]
+    [InlineData("webview_navigate", "url")]
+    [InlineData("webview_invoke_script", "script")]
+    public async Task ToolsList_WebToolsThatChangeThings_DeclareTheirParameterAndMentionApproval(string name, string parameter)
+    {
+        var server = new McpServer(new FakePolyTermClient());
+
+        using var doc = await RunAndParseAsync(server, new { id = 1, method = "tools/list" });
+
+        var tool = doc.RootElement.GetProperty("result").GetProperty("tools")
+            .EnumerateArray().Single(t => t.GetProperty("name").GetString() == name);
+
+        tool.GetProperty("description").GetString().Should().Contain("May require human approval");
+        var schema = tool.GetProperty("inputSchema");
+        schema.GetProperty("properties").GetProperty(parameter).GetProperty("type").GetString().Should().Be("string");
+        schema.GetProperty("required").EnumerateArray().Select(r => r.GetString()).Should().Equal(parameter);
     }
 
     [Fact]
@@ -265,7 +285,7 @@ public sealed class McpServerTests
             .Select(t => t.GetProperty("name").GetString());
 
         readOnly.Should().BeEquivalentTo(
-            ["session_list", "connection_list", "terminal_read", "sftp_list", "sftp_read", "framebuffer_screenshot"]);
+            ["session_list", "connection_list", "terminal_read", "sftp_list", "sftp_read", "framebuffer_screenshot", "webview_get_url"]);
     }
 
     /// <summary>stdin that delivers lines when the test sends them, and ends when the test says so.</summary>
