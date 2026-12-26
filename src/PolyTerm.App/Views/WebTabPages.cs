@@ -2,6 +2,10 @@ using System.Collections.Specialized;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Data;
+using Avalonia.Input;
+using Avalonia.Interactivity;
+using Avalonia.Threading;
+using PolyTerm.App.Surfaces;
 using PolyTerm.App.Surfaces.Web;
 using PolyTerm.App.ViewModels;
 using PolyTerm.Engine;
@@ -20,6 +24,12 @@ public sealed class WebTabPages : Panel
 
     public static readonly StyledProperty<SessionTabViewModel?> ActiveTabProperty =
         AvaloniaProperty.Register<WebTabPages, SessionTabViewModel?>(nameof(ActiveTab));
+
+    /// <summary>The active tab when the keyboard was last dealt with, so that each tab shown is only dealt with once.</summary>
+    private SessionTabViewModel? _shown;
+
+    /// <summary>The window, while it isn't active and the page shown is to get the keyboard once it is.</summary>
+    private WindowBase? _waitingFor;
 
     public IReadOnlyList<SessionTabViewModel>? Tabs
     {
@@ -77,6 +87,60 @@ public sealed class WebTabPages : Panel
         if (ActiveTab is { Surface: SurfaceKind.WebView } tab && Children.All(p => p.DataContext != tab))
             Children.Add(NewPage(tab));
         foreach (var page in Children) page.IsVisible = page.DataContext == ActiveTab;
+        Dispatcher.UIThread.Post(FocusShown, DispatcherPriority.Loaded);
+    }
+
+    /// <summary>
+    /// Gives the keyboard to the page of the tab just opened or selected (issue #748). A terminal takes it when it comes
+    /// into the window, but a page may have been there all along, hidden.
+    /// </summary>
+    private void FocusShown()
+    {
+        if (TopLevel.GetTopLevel(this) is not { } window) return;
+        // Focusing the page now would take the keyboard from the dialog, or other window, that has it.
+        if (window is WindowBase { IsActive: false } inactive)
+        {
+            WaitFor(inactive);
+            return;
+        }
+        StopWaiting();
+        if (ActiveTab == _shown) return;
+        _shown = ActiveTab;
+        if (SurfaceFocus.GetHeldBack(this)) return;
+        // Someone moving along the tabs with the arrow keys would get no further than the first page.
+        if (window.FocusManager?.GetFocusedElement() is TabItem header && header.Classes.Contains(":focus-visible")) return;
+        Children.OfType<WebSurface>().FirstOrDefault(p => p.IsVisible)?.FocusPage();
+    }
+
+    private void WaitFor(WindowBase window)
+    {
+        if (_waitingFor is not null) return;
+        _waitingFor = window;
+        window.Activated += OnActivated;
+        window.AddHandler(PointerPressedEvent, OnPressedWhileWaiting, RoutingStrategies.Tunnel, handledEventsToo: true);
+    }
+
+    private void StopWaiting()
+    {
+        if (_waitingFor is not { } window) return;
+        _waitingFor = null;
+        window.Activated -= OnActivated;
+        window.RemoveHandler(PointerPressedEvent, OnPressedWhileWaiting);
+    }
+
+    private void OnActivated(object? sender, EventArgs e) => Dispatcher.UIThread.Post(FocusShown, DispatcherPriority.Loaded);
+
+    /// <summary>The click that activated the window says where the keyboard goes.</summary>
+    private void OnPressedWhileWaiting(object? sender, PointerPressedEventArgs e)
+    {
+        StopWaiting();
+        _shown = ActiveTab;
+    }
+
+    protected override void OnDetachedFromVisualTree(VisualTreeAttachmentEventArgs e)
+    {
+        base.OnDetachedFromVisualTree(e);
+        StopWaiting();
     }
 
     private static WebSurface NewPage(SessionTabViewModel tab) => new()
