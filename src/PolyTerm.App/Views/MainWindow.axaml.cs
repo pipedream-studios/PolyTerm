@@ -285,6 +285,9 @@ public sealed partial class MainWindow : Window
         {
             _actions?.Detach();
             _actions = new ActionRegistry(vm, ActionHandlersFor(vm));
+            SurfaceShortcuts.SetTable(this, new ShortcutTable(
+                _actions.Actions.Where(static a => a.Gesture is not null).Select(static a => a.Gesture!),
+                (key, modifiers) => { if (_actions is not null) TryRunShortcut(_actions, key, modifiers); }));
             // Only shown when the vault this run uses has a log-in; one chosen in settings but waiting for a
             // restart has nothing running to log in to.
             _actions.SetVaultLogIn(vm.Vault?.Active is { LogInAction: not null } vault ? vault.Definition.DisplayName : null);
@@ -350,6 +353,20 @@ public sealed partial class MainWindow : Window
         foreach (var action in actions.Actions)
         {
             if (action.IsEnabled && action.Gesture is { } gesture && gesture.Matches(e))
+            {
+                action.Execute();
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    internal static bool TryRunShortcut(ActionRegistry actions, Key key, KeyModifiers modifiers)
+    {
+        foreach (var action in actions.Actions)
+        {
+            if (action.IsEnabled && action.Gesture is { } gesture && gesture.Key == key && gesture.KeyModifiers == modifiers)
             {
                 action.Execute();
                 return true;

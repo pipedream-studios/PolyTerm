@@ -387,6 +387,12 @@ public sealed class MenuBarBuilderTests : IDisposable
             KeyModifiers = KeyModifiers.Control | KeyModifiers.Shift,
         };
         MainWindow.TryRunShortcut(_registry, unrelatedKey).Should().BeFalse();
+
+        // Direct (Key, KeyModifiers) overload used by native embedded surfaces (issue #747).
+        quick.IsEnabled = true;
+        MainWindow.TryRunShortcut(_registry, Key.P, KeyModifiers.Control | KeyModifiers.Shift).Should().BeTrue();
+        _host.Ran.Should().Equal("QuickConnect", "CommandPalette");
+        MainWindow.TryRunShortcut(_registry, Key.X, KeyModifiers.Control | KeyModifiers.Shift).Should().BeFalse();
     }
 
     [Fact]

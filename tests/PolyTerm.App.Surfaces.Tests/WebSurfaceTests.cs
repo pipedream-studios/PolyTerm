@@ -34,6 +34,54 @@ public sealed class WebSurfaceTests
         restored.Should().Be(initial);
     }
 
+    [Theory]
+    [InlineData(0x0050u, X11WebKeyboard.GdkControlMask | X11WebKeyboard.GdkShiftMask, Key.P, KeyModifiers.Control | KeyModifiers.Shift)]
+    [InlineData(0x0070u, X11WebKeyboard.GdkControlMask | X11WebKeyboard.GdkShiftMask | (1u << 1) | (1u << 4), Key.P, KeyModifiers.Control | KeyModifiers.Shift)] // CapsLock + NumLock ignored
+    [InlineData(0x004Bu, X11WebKeyboard.GdkControlMask | X11WebKeyboard.GdkShiftMask, Key.K, KeyModifiers.Control | KeyModifiers.Shift)]
+    [InlineData(0x0035u, X11WebKeyboard.GdkMod1Mask, Key.D5, KeyModifiers.Alt)]
+    [InlineData(0xFFC7u, X11WebKeyboard.GdkSuperMask, Key.F10, KeyModifiers.Meta)]
+    [InlineData(0xFF1Bu, 0u, Key.Escape, KeyModifiers.None)]
+    [InlineData(0x9999u, X11WebKeyboard.GdkControlMask, Key.None, KeyModifiers.Control)]
+    public void MapGdkKey_TranslatesKeyvalsAndModifiers_IgnoringLockBits(
+        uint keyval, uint state, Key expectedKey, KeyModifiers expectedModifiers)
+    {
+        var (key, modifiers) = X11WebKeyboard.MapGdkKey(keyval, state);
+        key.Should().Be(expectedKey);
+        modifiers.Should().Be(expectedModifiers);
+    }
+
+    [AvaloniaFact]
+    public void SurfaceShortcuts_InheritsFromWindowToWebSurface_AndMatchesGestures()
+    {
+        var ran = new List<(Key, KeyModifiers)>();
+        var table = new ShortcutTable(
+            [KeyGesture.Parse("Ctrl+Shift+P"), KeyGesture.Parse("Ctrl+Shift+K")],
+            (k, m) => ran.Add((k, m)));
+
+        var web = new WebSurface { Height = 120 };
+        var window = new Window { Width = 400, Height = 200, Content = web };
+        SurfaceShortcuts.SetTable(window, table);
+
+        try
+        {
+            window.Show();
+            var inherited = SurfaceShortcuts.GetTable(web);
+            inherited.Should().BeSameAs(table);
+
+            inherited!.Matches(Key.P, KeyModifiers.Control | KeyModifiers.Shift).Should().BeTrue();
+            inherited.Matches(Key.K, KeyModifiers.Control | KeyModifiers.Shift).Should().BeTrue();
+            inherited.Matches(Key.P, KeyModifiers.Control).Should().BeFalse();
+            inherited.Matches(Key.X, KeyModifiers.Control | KeyModifiers.Shift).Should().BeFalse();
+
+            inherited.Execute(Key.P, KeyModifiers.Control | KeyModifiers.Shift);
+            ran.Should().ContainSingle().Which.Should().Be((Key.P, KeyModifiers.Control | KeyModifiers.Shift));
+        }
+        finally
+        {
+            window.Close();
+        }
+    }
+
     [AvaloniaFact]
     public void WebSurface_GatesEmbeddedKeyInput_OnFocusAndHeldBack()
     {
