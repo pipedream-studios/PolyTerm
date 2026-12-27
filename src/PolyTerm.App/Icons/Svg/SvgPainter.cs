@@ -16,6 +16,9 @@ internal enum SvgDrawResult
 
     /// <summary>The renderer under the window isn't Skia, so there is no canvas to draw on.</summary>
     NoSkia,
+
+    /// <summary>Drawing it went wrong, which is a mistake in the painter. The icon counts as broken.</summary>
+    Failed,
 }
 
 /// <summary>
@@ -423,8 +426,9 @@ internal static class SvgPainter
             T Keep<T>(T value)
                 where T : IDisposable
             {
-                temporaries.Add(value);
-                return value;
+                // Skia returns null for a filter it can't make, whatever SkiaSharp's types say.
+                if (value is not null) temporaries.Add(value);
+                return value!;
             }
 
             (SKImageFilter? Filter, bool Linear) Input(string? name) => name switch
@@ -521,7 +525,10 @@ internal static class SvgPainter
                     var y = (float)(p.Y ?? region.Top);
                     var w = (float)(p.Width ?? (region.Right - x));
                     var h = (float)(p.Height ?? (region.Bottom - y));
-                    result = Keep(SKImageFilter.CreateOffset(0, 0, result, new SKRect(x, y, x + w, y + h)));
+                    // A rectangle with no size leaves nothing. Skia has no filter for a negative one: it returns null.
+                    result = w > 0 && h > 0
+                        ? Keep(SKImageFilter.CreateOffset(0, 0, result, new SKRect(x, y, x + w, y + h)))
+                        : Keep(SKImageFilter.CreateShader(Keep(SKShader.CreateColor(SKColors.Transparent)), false, region));
                 }
 
                 previous = (result, linear);

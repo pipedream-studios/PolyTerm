@@ -104,14 +104,15 @@ internal sealed class IconImageFile : IDisposable
     public bool IsBroken { get; private set; }
 
     /// <summary>
-    /// Notes that this SVG costs more to draw than the budget allows (<see cref="SvgDrawResult.OverBudget"/>), so it is a
-    /// broken icon, and logs that the first time. UI thread only.
+    /// Notes that this SVG can't be drawn (<see cref="SvgDrawResult.OverBudget"/> or <see cref="SvgDrawResult.Failed"/>), so
+    /// it is a broken icon, and logs that the first time. UI thread only.
     /// </summary>
-    public void MarkBroken()
+    public void MarkBroken(SvgDrawResult why)
     {
         if (IsBroken) return;
         IsBroken = true;
-        IconLibrary.Logger.LogWarning("Icon image {Name} can't be drawn: it takes more drawing than an icon may use", Name);
+        IconLibrary.Logger.LogWarning("Icon image {Name} can't be drawn: {Reason}", Name,
+            why == SvgDrawResult.Failed ? "drawing it failed" : "it takes more drawing than an icon may use");
     }
 
     /// <summary>The picture of a PNG, or null if the file turns out not to decode (that is logged, once) or is an SVG. UI thread only.</summary>

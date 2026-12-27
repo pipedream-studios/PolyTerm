@@ -17,8 +17,8 @@ namespace PolyTerm.App.Icons.Svg;
 /// <param name="current">What <c>currentColor</c> means where the file sets no <c>color</c> itself.</param>
 /// <param name="onBroken">
 /// Called, from the render thread and each time the operation is drawn, with why nothing was drawn: the icon costs
-/// more than <see cref="SvgPainter.BudgetFactor"/> allows, or the renderer isn't Skia. The icon is then not drawn at
-/// all, so whoever owns it can show something else in its place instead of an icon with parts missing.
+/// more than <see cref="SvgPainter.BudgetFactor"/> allows, drawing it failed, or the renderer isn't Skia. Whoever owns
+/// the icon can then show something else in its place instead of an icon with parts missing.
 /// </param>
 internal sealed class SvgDrawOperation(SvgDocument document, Rect bounds, Color current, Action<SvgDrawResult>? onBroken = null)
     : ICustomDrawOperation
@@ -52,11 +52,21 @@ internal sealed class SvgDrawOperation(SvgDocument document, Rect bounds, Color 
         }
 
         using var lease = feature.Lease();
-        var result = SvgPainter.Draw(
-            lease.SkCanvas,
-            document,
-            new SKRect((float)bounds.Left, (float)bounds.Top, (float)bounds.Right, (float)bounds.Bottom),
-            new SKColor(current.R, current.G, current.B, current.A));
+        SvgDrawResult result;
+        try
+        {
+            result = SvgPainter.Draw(
+                lease.SkCanvas,
+                document,
+                new SKRect((float)bounds.Left, (float)bounds.Top, (float)bounds.Right, (float)bounds.Bottom),
+                new SKColor(current.R, current.G, current.B, current.A));
+        }
+        catch (Exception)
+        {
+            // On the render thread, where nothing else would catch it. No icon may take the app down.
+            result = SvgDrawResult.Failed;
+        }
+
         if (result != SvgDrawResult.Drawn) onBroken?.Invoke(result);
     }
 }
