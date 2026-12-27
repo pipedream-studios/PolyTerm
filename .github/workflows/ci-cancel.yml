@@ -1,0 +1,29 @@
+name: Cancel CI of a closed PR
+
+# Closing a PR leaves its CI run going, holding runners for nothing, and Dependabot closes plenty (issue
+# #267). This run joins the concurrency group of that CI run, which cancels it. Its only job is always
+# skipped, so it never takes a runner.
+#
+# It isn't a `closed` trigger in ci.yml, because the jobs that skipped would report on the PR's last
+# commit. GitHub counts a skipped check as passed, so a PR closed and reopened could be merged with its
+# required check, `CI result`, looking green before CI had finished (issue #762).
+on:
+  pull_request:
+    branches: [main]
+    types: [closed]
+
+permissions: {}
+
+# ci.yml's `${{ github.workflow }}-${{ github.ref }}` for a PR, written out: here github.workflow is this
+# workflow, and once a PR is merged github.ref is main.
+concurrency:
+  group: CI-refs/pull/${{ github.event.pull_request.number }}/merge
+  cancel-in-progress: true
+
+jobs:
+  cancel:
+    name: Cancel CI
+    if: github.event.action != 'closed'
+    runs-on: ubuntu-latest
+    steps:
+      - run: "true"

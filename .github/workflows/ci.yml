@@ -7,21 +7,10 @@ name: CI
 on:
   pull_request:
     branches: [main]
-    # `closed` is here only to cancel the PR's in-flight run: it joins the same concurrency group
-    # below, which cancels whatever is running or queued there, and every job skips itself for it
-    # (see the `if:`s), so it never takes a runner. Without it a closed or superseded PR - Dependabot
-    # closes plenty - keeps its run going and holds runners for nothing (#267).
-    types: [opened, synchronize, reopened, closed]
-    # Docs-only PRs skip CI: nothing here is a build or test input. A PR is only skipped when every
-    # changed file matches, so docs + code still runs. Safe while main has no required status
-    # checks; if CI becomes required, a skipped workflow leaves the check pending forever - switch to
-    # a job-level path filter with an always-run summary job then (issue #209). LICENSE isn't listed,
-    # because the packages ship it (issue #783).
-    paths-ignore:
-      - "**.md"
-      - "docs/**"
-      # Read only by GitHub's Dependabot service, which validates it itself when it reaches main.
-      - ".github/dependabot.yml"
+    # No `paths` or `paths-ignore`: a workflow they skip leaves a required check pending for ever. The
+    # `changes` job skips the build and test jobs of a docs-only PR instead, and `result` always
+    # reports (issue #762). `closed` isn't here either: see ci-cancel.yml.
+    types: [opened, synchronize, reopened]
   # Weekly safety net on top of the per-PR runs, catching breakage from things that change without a
   # commit here (runner images, apt's FreeRDP, NuGet floating versions).
   schedule:
@@ -33,19 +22,68 @@ permissions:
 
 # Cancels a still-running CI run for the same PR/ref the moment a newer one starts (e.g. a second
 # push before the first run finished) - the superseded run's result was never going to be looked at,
-# so there's no reason to let it keep burning minutes to completion.
+# so there's no reason to let it keep burning minutes to completion. ci-cancel.yml joins a PR's group
+# by name when the PR is closed, so change both together.
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
+  # Decides whether the build and test jobs run. They're skipped only for a PR in which every changed
+  # file is documentation; if the files can't be listed, they run.
+  changes:
+    name: Check what changed
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      code: ${{ steps.changes.outputs.code }}
+    steps:
+      # A PR's checkout is its merge with the base branch. Two commits deep brings in the base (the
+      # merge's first parent) to compare with.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        if: github.event_name == 'pull_request'
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+
+      - name: Look for anything that isn't documentation
+        id: changes
+        env:
+          EVENT: ${{ github.event_name }}
+        run: |
+          code=true
+          files="$RUNNER_TEMP/changed-files"
+          # --no-renames lists a renamed file under its old name too, so code moved into docs/ is still
+          # a code change. An empty list is treated as not knowing.
+          if [[ "$EVENT" == pull_request ]] \
+            && git rev-parse --quiet --verify 'HEAD^2' > /dev/null \
+            && git diff --name-only --no-renames -z 'HEAD^1' HEAD > "$files" \
+            && [[ -s "$files" ]]; then
+            code=false
+            while IFS= read -r -d '' file; do
+              case "$file" in
+                # Code whatever its extension: a test reads SvgGoldens/README.md.
+                src/* | tests/*) kind=code ;;
+                # Only GitHub's Dependabot service reads dependabot.yml, and it checks the file itself.
+                # LICENSE isn't here because the packages ship it (issue #783).
+                *.md | docs/* | .github/dependabot.yml) kind=docs ;;
+                *) kind=code ;;
+              esac
+              if [[ "$kind" == code ]]; then code=true; fi
+              printf '%s: %q\n' "$kind" "$file"
+            done < "$files"
+          fi
+          echo "Run the build and test jobs: $code"
+          echo "code=$code" >> "$GITHUB_OUTPUT"
+
   # Full solution — everything, including the Windows-only FlaUI.Tests project (real UI automation).
   # This is the only leg that can build/test the whole thing; the other two use PolyTerm.Portable.slnx
   # (see its own comment for exactly what's excluded and why).
   windows:
     name: Build & test (windows-latest, full solution)
     runs-on: windows-latest
-    if: github.event.action != 'closed'
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
     # Healthy runs finish in ~7-9 minutes (FlaUI.Tests' real UI automation is the slow part, ~2-3 of
     # that, and runs after the other projects rather than alongside them - see the Test steps). No timeout here defaults to GitHub's own 360-minute cap - fine for cost on GitHub-hosted
     # infra billed by the minute, but this repo runs on a free-tier minute budget, so a single genuinely
@@ -156,7 +194,8 @@ jobs:
   portable-ubuntu:
     name: Build & test (ubuntu-latest, portable subset)
     runs-on: ubuntu-latest
-    if: github.event.action != 'closed'
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
     # Healthy runs finish in ~2-3 minutes including the native RDP shim build - see the windows job's
     # own comment on why an explicit cap matters here (free-tier minute budget, not GitHub's default
     # 360-minute one).
@@ -223,7 +262,8 @@ jobs:
   native-sanitizers:
     name: RDP shim tests with AddressSanitizer (ubuntu-latest)
     runs-on: ubuntu-latest
-    if: github.event.action != 'closed'
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -272,7 +312,8 @@ jobs:
     runs-on: macos-15
     # Fork PRs get this leg too: unlike the self-hosted Mac (issue #211) a hosted runner is a fresh VM
     # thrown away after the job, so a fork can't leave anything behind for the next run.
-    if: github.event.action != 'closed'
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
     # A cold run (cache miss: vcpkg.json or build-native-shims.sh changed) builds FreeRDP + OpenSSL
     # from source for two architectures; that took ~5 min in testing, so this is generous headroom.
     timeout-minutes: 45
@@ -352,3 +393,37 @@ jobs:
             TestResults/*.trx
             TestResults/**/*.dmp
             TestResults/app-tests-diag/
+
+  # The one check of this workflow to require for main (issue #762). The ruleset finds it by its name,
+  # so renaming it blocks every PR until the ruleset is changed too. A new job goes in `needs`, or its
+  # failures don't count here.
+  result:
+    name: CI result
+    needs: [changes, windows, portable-ubuntu, native-sanitizers, portable-macos]
+    # Not `!cancelled()` or nothing: GitHub counts a skipped job as passed, and without always() this
+    # one would be skipped after a failure or a cancelled run, exactly when it has to fail.
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions: {}
+    steps:
+      # Every job has to have succeeded, or have been skipped if `changes` found only documentation.
+      # Anything else fails: failed, cancelled, timed out, or skipped for another reason.
+      - name: Check the result of every job
+        env:
+          NEEDS: ${{ toJSON(needs) }}
+        run: |
+          jq -r 'to_entries[] | "\(.key): \(.value.result)"' <<< "$NEEDS"
+          problems=$(jq -r '
+            .changes as $changes
+            | {"true": "success", "false": "skipped"}[$changes.outputs.code // ""] as $wanted
+            | if $changes.result != "success" or $wanted == null then
+                "Could not tell what changed, so nothing was checked."
+              else
+                del(.changes) | to_entries[] | select(.value.result != $wanted)
+                | "\(.key): \(.value.result), should be \($wanted)"
+              end' <<< "$NEEDS")
+          if [[ -n "$problems" ]]; then
+            while IFS= read -r problem; do echo "::error::$problem"; done <<< "$problems"
+            exit 1
+          fi

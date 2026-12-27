@@ -48,6 +48,15 @@ Conventions:
   console (`ConPtyTerminal` starts its shell with `STARTF_USESTDHANDLES` and null handles).
 - **CI checks that every test has a result.** `.github/scripts/Assert-AllTestsReported.ps1` compares
   each project's `dotnet test --list-tests` output with its `.trx` and fails the run on any gap (#303).
+- **`CI result` is the check that sums up a pull request's CI run** (#762). It passes when every build
+  and test job passed, or when they were skipped because only documentation changed: Markdown outside
+  `src/` and `tests/`, anything in `docs/`, and `.github/dependabot.yml`. A failed or cancelled job
+  fails it.
+  - **Adding a job to `ci.yml`:** add it to the `needs` of `result` too, or its failures don't count.
+  - **Only a check that every pull request gets can be required.** One from a workflow with a `paths` or
+    `paths-ignore` filter, such as CodeQL or actionlint, would block the pull requests it skips.
+  - **A pull request moved to `main` from another base branch** gets the check at its next push, or when
+    it's closed and reopened.
 - **Running tests.** `dotnet test --solution PolyTerm.Portable.slnx` (or `PolyTerm.slnx` on Windows
   with `-p:SkipFlaUITests=true`, then `--project tests/PolyTerm.FlaUI.Tests` on its own), or run a
   test project's executable directly. MTP options go straight on the command line, with no `--`:

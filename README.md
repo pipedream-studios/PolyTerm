@@ -148,7 +148,7 @@ The answer is the same on every platform: JSON, with the script's value in `resu
 
 Everything except the Windows-only UI-automation tests targets plain `net10.0` and builds
 cross-platform, including the Avalonia desktop app. CI builds and tests on Windows, Linux, and
-macOS (Intel) on every pull request; the macOS leg also publishes the app for Apple Silicon as a
+macOS (Intel) on every pull request that changes more than documentation; the macOS leg also publishes the app for Apple Silicon as a
 compile check.
 
 RDP uses a small native FreeRDP shim (`native/PolyTerm-rdp-shim`), built with CMake before
