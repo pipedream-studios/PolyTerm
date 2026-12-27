@@ -139,6 +139,25 @@ public sealed class ParserFuzzTests(ITestOutputHelper output)
         }, output, [.. s_json, "\"variants\"", "\"colors\"", "\"fonts\"", "\"family\"", "\"size\"", "\"iconColors\"", "./icons.json", "#", "#FFF", "#00000000"]);
     }
 
+    /// <summary>The loader never throws, and never hangs in the path parser: a bad set is null and the log says why.</summary>
+    [AvaloniaFact]
+    public void Icon_sets()
+    {
+        const string Paths = """
+            { "formatVersion": 1, "id": "own", "icons": {
+              "action.quit": { "paths": [ "M12 3v12", "m8 11 4 4 4-4z", "M3 3 A 9 9 0 0 1 12 12 Z", "F1 M1 1c1 1 2 2 3 3s1 1 2 2q1 1 2 2t1 1zM4 4h1" ] },
+              "action.copy": { "glyph": "C" } } }
+            """;
+        Fuzzer.Run("icon sets", [Bytes(Icons), Bytes(Paths)], 20_000, bytes =>
+        {
+            var log = new ListLogger();
+            var set = IconSetLoader.Load(Stream(bytes), "fuzz", log, _ => Stream(Png()));
+            if (set is not null) return true;
+            log.Warnings.Should().NotBeEmpty();
+            return false;
+        }, output, [.. s_json, "\"paths\"", "\"glyph\"", "\"image\"", "\"style\"", "\"viewBox\"", "M0 0", "z", "Z", "z1", "z ", ",", "-", ".", "e", "F1", "a1 1 0 0 1 2 2", "1e999"]);
+    }
+
     [Fact]
     public void Terminal_scheme_files()
     {
@@ -347,6 +366,26 @@ public sealed class ParserFuzzTests(ITestOutputHelper output)
             _ = ShellSentinel.CleanOutput(lines, line, before, suffix, Token).ToList();
             return true;
         }, output, [$"__PT_{Token}_", $"__PT_{Token}_-1__", "__", $"__PT_SH_{Token}_", "/", "\"", "\n", suffix]);
+    }
+
+    /// <summary>The text MCP clients read: no escapes left in it, and never more than the limits.</summary>
+    [Fact]
+    public void Output_for_MCP_clients()
+    {
+        byte[][] samples =
+        [
+            Bytes("\u001b[?2004h\u001b]0;me@host: ~\u0007\u001b[01;32mme@host\u001b[00m:~$ ls\na.txt\n"),
+            Bytes("one\u001b[8;1Htwo\u001b[10;1H\u001b(B\u001bP1$r0m\u001b\\three\u001b[H\u001b[2J"),
+        ];
+        Fuzzer.Run("output for MCP clients", samples, 20_000, bytes =>
+        {
+            var buffer = new TerminalOutputBuffer();
+            buffer.Append(bytes.AsMemory(0, bytes.Length / 2));
+            buffer.Append(bytes.AsMemory(bytes.Length / 2));
+            string[] lines = [.. buffer.GetRecentLines(int.MaxValue), buffer.PendingLine];
+            lines.Should().OnlyContain(line => line.Length <= TerminalOutputBuffer.MaxLineLength && !line.Contains('\u001b') && !line.Contains('\u0007'));
+            return true;
+        }, output, ["\u001b", "\u001b[", "\u001b[H", "\u001b[5;5H", "\u001b[d", "\u001b]", "\u001bP", "\u001b\\", "\u0007", ";", "H", "\n", "\r"]);
     }
 
     /// <summary>A web page chooses its title.</summary>

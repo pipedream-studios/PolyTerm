@@ -616,7 +616,7 @@ public sealed class TerminalSurface : Control
                 foreach (var cell in row)
                 {
                     if (cell.IsContinuation) continue;
-                    sb.Append(cell.IsBlank ? ' ' : char.ConvertFromUtf32(cell.Codepoint));
+                    sb.Append(cell.IsBlank ? ' ' : CellText(cell));
                 }
                 return sb.ToString().TrimEnd();
             }
@@ -684,6 +684,13 @@ public sealed class TerminalSurface : Control
         return view;
     }
 
+    /// <summary>
+    /// The cell's character as text. The parser lets only valid ones through; this is so that a mistake there shows a
+    /// replacement character instead of throwing while drawing, which would end the app.
+    /// </summary>
+    internal static string CellText(Cell cell) =>
+        Rune.IsValid(cell.Codepoint) ? char.ConvertFromUtf32(cell.Codepoint) : "\uFFFD";
+
     public override void Render(DrawingContext context)
     {
         var scheme = ColorScheme;
@@ -741,7 +748,7 @@ public sealed class TerminalSurface : Control
                 if (!cell.IsBlank)
                 {
                     var fg = BrushForColor(cell.Attribute.Foreground, true, scheme);
-                    var ft = new FormattedText(char.ConvertFromUtf32(cell.Codepoint),
+                    var ft = new FormattedText(CellText(cell),
                         System.Globalization.CultureInfo.InvariantCulture,
                         FlowDirection.LeftToRight, cell.Attribute.Bold ? boldTypeface : typeface, FontSize, fg);
                     context.DrawText(ft, new Point(x, y));
@@ -765,7 +772,7 @@ public sealed class TerminalSurface : Control
                     context.FillRectangle(cursorBrush, new Rect(cx, cy, _cellWidth, _cellHeight));
                     if (cursorRow < view.Length && cursorCol < view[cursorRow].Length && view[cursorRow][cursorCol] is { IsBlank: false } under)
                     {
-                        var ft = new FormattedText(char.ConvertFromUtf32(under.Codepoint),
+                        var ft = new FormattedText(CellText(under),
                             System.Globalization.CultureInfo.InvariantCulture, FlowDirection.LeftToRight,
                             under.Attribute.Bold ? boldTypeface : typeface, FontSize, new SolidColorBrush(scheme.Background));
                         context.DrawText(ft, new Point(cx, cy));
@@ -859,7 +866,7 @@ public sealed class TerminalSurface : Control
             {
                 var cell = row[c];
                 if (cell.IsContinuation) continue;
-                sb.Append(cell.IsBlank ? ' ' : char.ConvertFromUtf32(cell.Codepoint));
+                sb.Append(cell.IsBlank ? ' ' : CellText(cell));
             }
 
             if (dr < r2)

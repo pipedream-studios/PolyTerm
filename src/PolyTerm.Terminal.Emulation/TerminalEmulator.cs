@@ -101,6 +101,8 @@ public sealed class TerminalEmulator : IVtHandler, ITerminalEmulator
         _cursorCol    = Math.Min(_cursorCol, cols - 1);
         _cursorRow    = Math.Min(_cursorRow, rows - 1);
         _wrapPending  = false;
+        _savedCol     = Math.Min(_savedCol, cols - 1);
+        _savedRow     = Math.Min(_savedRow, rows - 1);
         _scrollTop    = 0;
         _scrollBottom = rows - 1;
         ScreenUpdated?.Invoke(this, EventArgs.Empty);
@@ -289,14 +291,12 @@ public sealed class TerminalEmulator : IVtHandler, ITerminalEmulator
             case (byte)'S': Screen.ScrollUp(Math.Max(p0, 1), _scrollTop, _scrollBottom); break;
             case (byte)'T': Screen.ScrollDown(Math.Max(p0, 1), _scrollTop, _scrollBottom); break;
             case (byte)'X': // ECH
-                Screen.ClearRegion(_cursorCol, _cursorRow, _cursorCol + Math.Max(p0, 1) - 1, _currentAttr);
+                Screen.ClearRegion(_cursorCol, _cursorRow, Math.Min(_cursorCol + Math.Max(p0, 1), Cols) - 1, _currentAttr);
                 break;
             case (byte)'d': SetCursor(_cursorCol, Math.Max(p0, 1) - 1); break; // VPA
             case (byte)'m': ApplySgr(parameters); break;
             case (byte)'r': // DECSTBM — set scrolling region
-                _scrollTop    = Math.Max(p0, 1) - 1;
-                _scrollBottom = (p1 == 0 ? Rows : Math.Min(p1, Rows)) - 1;
-                SetCursor(0, 0);
+                SetScrollRegion(Math.Max(p0, 1) - 1, (p1 == 0 ? Rows : Math.Min(p1, Rows)) - 1);
                 break;
             case (byte)'h': ApplyMode(parameters, intermediates, true); break;
             case (byte)'l': ApplyMode(parameters, intermediates, false); break;
@@ -355,6 +355,15 @@ public sealed class TerminalEmulator : IVtHandler, ITerminalEmulator
         if (_lineFeedMode) CarriageReturn();
     }
 
+    /// <summary>Ignores a region that isn't on the screen or has fewer than two rows, as xterm does. A one-row screen has only the one region.</summary>
+    private void SetScrollRegion(int top, int bottom)
+    {
+        if (top >= bottom && Rows > 1) return;
+        _scrollTop    = Math.Min(top, bottom);
+        _scrollBottom = bottom;
+        SetCursor(0, 0);
+    }
+
     private void MoveCursor(int dcol, int drow)
     {
         _cursorCol = Math.Clamp(_cursorCol + dcol, 0, Cols - 1);
@@ -402,6 +411,7 @@ public sealed class TerminalEmulator : IVtHandler, ITerminalEmulator
 
     private void DeleteChars(int n)
     {
+        n = Math.Min(n, Cols - _cursorCol);
         var end = Cols - 1;
         for (var c = _cursorCol; c <= end - n; c++)
             Screen[c, _cursorRow] = Screen[c + n, _cursorRow];

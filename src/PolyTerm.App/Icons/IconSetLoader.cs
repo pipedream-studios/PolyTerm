@@ -159,9 +159,26 @@ internal static class IconSetLoader
             var data = path.ValueKind == JsonValueKind.String ? path.GetString() : null;
             if (string.IsNullOrWhiteSpace(data)) throw Reject("a path isn't a string of path data");
             if (data.Length > MaxPathLength) throw Reject($"a path is longer than {MaxPathLength} characters");
+            if (HasValueAfterClose(data)) throw Reject("a path has a value after \"z\", which takes none");
             geometries.Add(StreamGeometry.Parse(data));
         }
         return new IconDefinition(geometries, null, style, viewBox);
+    }
+
+    /// <summary>
+    /// Whether anything Avalonia's path parser takes for a value follows a <c>z</c>. It then closes the figure again and
+    /// again without ever reading the value (Avalonia 12.2.2), so such a path must not reach it.
+    /// </summary>
+    private static bool HasValueAfterClose(string data)
+    {
+        var closed = false;
+        foreach (var c in data)
+        {
+            if (char.IsWhiteSpace(c)) continue;
+            if (closed && (c is ',' or '-' or '.' || char.IsDigit(c))) return true;
+            closed = c is 'z' or 'Z';
+        }
+        return false;
     }
 
     /// <summary>An "image": the name of one file for Dark and Light, or an object naming one for each.</summary>

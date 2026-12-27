@@ -219,4 +219,25 @@ public sealed class MobaXtermImporterTests
 
         result.Profiles.Should().ContainSingle().Which.ParentId.Should().BeNull();
     }
+
+    /// <summary>Folders this deep can't be shown in the tree without running out of stack, on every start (issue #770).</summary>
+    [Fact]
+    public void Import_FolderPathTooDeep_SkipsItsSessions_AndImportsTheRest()
+    {
+        static string Path(int depth) => string.Join('\\', Enumerable.Repeat("a", depth));
+        var content = $"""
+            [Bookmarks_1]
+            SubRep={Path(20_000)}
+            Deep={SessionValue(0, "192.168.1.10", 22, "root")}
+            [Bookmarks_2]
+            SubRep={Path(ImportResult.MaxFolderDepth)}
+            Fine={SessionValue(0, "192.168.1.11", 22, "root")}
+            """;
+
+        var result = ImportContent(content);
+
+        result.Skipped.Should().ContainSingle().Which.Should().StartWith("Deep");
+        result.Profiles.Where(p => !p.IsFolder).Should().ContainSingle().Which.Name.Should().Be("Fine");
+        result.Profiles.Where(p => p.IsFolder).Should().HaveCount(ImportResult.MaxFolderDepth);
+    }
 }

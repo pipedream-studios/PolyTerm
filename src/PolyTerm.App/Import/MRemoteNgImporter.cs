@@ -52,7 +52,7 @@ internal sealed class MRemoteNgImporter
         var decryptedPasswords = new Dictionary<Guid, string>();
         var failedCount        = 0;
 
-        WalkNodes(root, parentId: null, masterPassword ?? MRemoteNgPasswordCrypto.DefaultMasterPassword,
+        WalkNodes(root, parentId: null, depth: 0, masterPassword ?? MRemoteNgPasswordCrypto.DefaultMasterPassword,
             profiles, skipped, decryptedPasswords, ref failedCount);
 
         return new ImportResult(profiles, skipped, decryptedPasswords, failedCount);
@@ -60,7 +60,7 @@ internal sealed class MRemoteNgImporter
 
     // Depth-first so parents are always added before their children —
     // required because SaveAsync uses ParentId as a foreign-key reference.
-    private static void WalkNodes(XElement parent, Guid? parentId, string masterPassword,
+    private static void WalkNodes(XElement parent, Guid? parentId, int depth, string masterPassword,
         List<ConnectionProfile> profiles, List<string> skipped,
         Dictionary<Guid, string> decryptedPasswords, ref int failedCount)
     {
@@ -73,6 +73,9 @@ internal sealed class MRemoteNgImporter
             {
                 case "Container":
                 {
+                    if (depth == ImportResult.MaxFolderDepth)
+                        throw new FormatException($"Folders are nested more than {ImportResult.MaxFolderDepth} deep.");
+
                     var inherit = ReadInheritMask(node);
                     var host = inherit.HasFlag(InheritanceMask.Host)
                         ? null
@@ -108,7 +111,7 @@ internal sealed class MRemoteNgImporter
                     if (!inherit.HasFlag(InheritanceMask.Credential))
                         TryRecordPassword(node, folder.Id, masterPassword, decryptedPasswords, ref failedCount);
 
-                    WalkNodes(node, folder.Id, masterPassword, profiles, skipped, decryptedPasswords, ref failedCount);
+                    WalkNodes(node, folder.Id, depth + 1, masterPassword, profiles, skipped, decryptedPasswords, ref failedCount);
                     break;
                 }
 
@@ -227,6 +230,12 @@ internal sealed record ImportResult(
     IReadOnlyDictionary<Guid, string>? DecryptedPasswords = null,
     int PasswordDecryptFailedCount = 0)
 {
+    /// <summary>
+    /// How deep an imported file may nest folders. Reading them, and showing them in the tree on every start after that,
+    /// goes one call deeper for each level, and running out of stack ends the app.
+    /// </summary>
+    public const int MaxFolderDepth = 64;
+
     /// <summary>Profile id → decrypted plaintext password. Never populated by non-mRemoteNG importers.</summary>
     public IReadOnlyDictionary<Guid, string> DecryptedPasswords { get; } = DecryptedPasswords ?? new Dictionary<Guid, string>();
 }

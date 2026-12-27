@@ -18,11 +18,19 @@ public sealed class VtParser
     private readonly byte[] _intermediates = new byte[4];
     private int _intermediateCount;
 
+    /// <summary>The most characters of an OSC string to keep. A longer one is ignored, so one that never ends can't use up the memory.</summary>
+    internal const int MaxOscLength = 8192;
+
+    /// <summary>The highest value of a CSI parameter. Larger ones count as this, so they can't overflow into negative numbers.</summary>
+    internal const int MaxParam = 65535;
+
     private readonly StringBuilder _oscBuf = new(256);
+    private bool _oscTooLong;
 
     // UTF-8 multi-byte accumulation
     private int _utf8Remaining;
     private int _utf8Codepoint;
+    private int _utf8Smallest; // the lowest codepoint that needs a sequence this long
 
     private readonly IVtHandler _handler;
 
@@ -48,7 +56,7 @@ public sealed class VtParser
         {
             if (b == 0x9B)           { ClearParams(); _intermediateCount = 0; Transition(ParserState.CsiEntry); return; } // 8-bit CSI
             if (b == 0x90)           { Transition(ParserState.DcsEntry); return; } // 8-bit DCS
-            if (b == 0x9D)           { Transition(ParserState.OscString); _oscBuf.Clear(); return; } // 8-bit OSC
+            if (b == 0x9D)           { StartOsc(); return; } // 8-bit OSC
         }
 
         switch (_state)
@@ -111,9 +119,9 @@ public sealed class VtParser
 
     private void StartUtf8(byte b)
     {
-        if ((b & 0xE0) == 0xC0)      { _utf8Remaining = 1; _utf8Codepoint = b & 0x1F; }
-        else if ((b & 0xF0) == 0xE0) { _utf8Remaining = 2; _utf8Codepoint = b & 0x0F; }
-        else if ((b & 0xF8) == 0xF0) { _utf8Remaining = 3; _utf8Codepoint = b & 0x07; }
+        if ((b & 0xE0) == 0xC0)      { _utf8Remaining = 1; _utf8Codepoint = b & 0x1F; _utf8Smallest = 0x80; }
+        else if ((b & 0xF0) == 0xE0) { _utf8Remaining = 2; _utf8Codepoint = b & 0x0F; _utf8Smallest = 0x800; }
+        else if ((b & 0xF8) == 0xF0) { _utf8Remaining = 3; _utf8Codepoint = b & 0x07; _utf8Smallest = 0x10000; }
         else return; // not a valid lead byte
         _state = ParserState.Utf8;
     }
@@ -125,8 +133,11 @@ public sealed class VtParser
         if (--_utf8Remaining == 0)
         {
             _state = ParserState.Ground;
-            if (_utf8Codepoint <= 0x10FFFF)
-                _handler.PrintRune(_utf8Codepoint);
+            // Surrogates and values past the end of Unicode can't be drawn or copied, and a control character or
+            // newline written the long way round mustn't end up in a cell. Each shows as the replacement character.
+            _handler.PrintRune(_utf8Codepoint >= _utf8Smallest && Rune.IsValid(_utf8Codepoint)
+                ? _utf8Codepoint
+                : Rune.ReplacementChar.Value);
         }
     }
 
@@ -135,7 +146,7 @@ public sealed class VtParser
         _intermediateCount = 0;
         if (b >= 0x20 && b <= 0x2F)         { _intermediates[_intermediateCount++] = b; Transition(ParserState.EscapeIntermediate); }
         else if (b == 0x5B)                  { ClearParams(); Transition(ParserState.CsiEntry); }
-        else if (b == 0x5D)                  { _oscBuf.Clear(); Transition(ParserState.OscString); }
+        else if (b == 0x5D)                  { StartOsc(); }
         else if (b == 0x50)                  { Transition(ParserState.DcsEntry); }
         else if (b >= 0x30 && b <= 0x7E)     { EscDispatch(b); Transition(ParserState.Ground); }
         else if (b < 0x20)                   { Execute(b); }
@@ -198,8 +209,16 @@ public sealed class VtParser
         }
         else if (b >= 0x20)
         {
-            _oscBuf.Append((char)b);
+            if (_oscBuf.Length < MaxOscLength) _oscBuf.Append((char)b);
+            else _oscTooLong = true;
         }
+    }
+
+    private void StartOsc()
+    {
+        _oscBuf.Clear();
+        _oscTooLong = false;
+        Transition(ParserState.OscString);
     }
 
     private void Dcs(byte b)
@@ -222,6 +241,7 @@ public sealed class VtParser
 
     private void OscDispatch()
     {
+        if (_oscTooLong) return;
         var raw = _oscBuf.ToString();
         var semi = raw.IndexOf(';');
         if (semi < 0) { _handler.OscDispatch(0, raw); return; }
@@ -248,7 +268,7 @@ public sealed class VtParser
         }
         else if (b >= 0x30 && b <= 0x39) // '0'..'9'
         {
-            _params[_paramCount] = _params[_paramCount] * 10 + (b - 0x30);
+            _params[_paramCount] = Math.Min(_params[_paramCount] * 10 + (b - 0x30), MaxParam);
             _paramHasValue = true;
         }
         // Ignore '?' (private use) and ':' (sub-params) — stored via intermediate path

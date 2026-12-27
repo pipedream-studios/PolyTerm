@@ -575,6 +575,16 @@ public sealed class BitwardenApiClient : IDisposable
         {
             return new BitwardenAuthResult(false, $"Could not reach the vault server for prelogin: {ex.Message}");
         }
+        catch (Exception ex) when (ex is KeyNotFoundException or InvalidOperationException or FormatException)
+        {
+            // JSON, but without the settings, or with something else in their place.
+            _logger.LogDebug(ex, "Bitwarden prelogin returned an answer without usable key derivation settings.");
+            return new BitwardenAuthResult(false, "The vault server's answer had no usable key derivation settings.");
+        }
+
+        // Before the master password is used for anything: the server chooses these.
+        if (kdf.WhyRefused() is { } reason)
+            return new BitwardenAuthResult(false, $"The vault server's key derivation settings aren't safe to use: {reason}. Your password was not sent.");
 
         byte[] masterKey;
         try

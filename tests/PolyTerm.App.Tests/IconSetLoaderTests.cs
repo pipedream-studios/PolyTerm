@@ -135,6 +135,28 @@ public sealed class IconSetLoaderTests
     [InlineData("""{ "formatVersion": 1, "id": "test", "icons": { "a": { "style": { "x": { "y": { "z": { "w": { "v": { "u": {} } } } } } } } } }""", "depth")]
     public void ABrokenSet_IsRejected_WithALogLine(string json, string reason) => ShouldBeRejected(Load(json), reason);
 
+    /// <summary>
+    /// Avalonia's path parser never finishes with these (issue #770). If one gets through, this test hangs until the run's
+    /// own hang limit.
+    /// </summary>
+    [AvaloniaTheory]
+    [InlineData("z1")]
+    [InlineData("M0 0z1")]
+    [InlineData("M0 0Z 4-4")]
+    [InlineData("M0 0z,")]
+    [InlineData("M0 0z\\n-")]
+    [InlineData("M0 0z.")]
+    [InlineData("M0 0h1z\u0661")] // an Arabic-Indic digit, which the parser counts as one
+    public void AValueAfterClosingAPath_IsRejected(string path) =>
+        ShouldBeRejected(Load(Set($$""" "a": {{Paths(1, path)}} """)), "after \"z\"");
+
+    [AvaloniaTheory]
+    [InlineData("M0 0h4v4z")]
+    [InlineData("M0 0h4v4z M8 8h4v4Z ")]
+    [InlineData("M0 0h4v4zm8 8h4v4z")]
+    public void AClosedPath_IsAccepted(string path) =>
+        Load(Set($$""" "a": {{Paths(1, path)}} """)).Should().NotBeNull();
+
     [AvaloniaFact]
     public void OneBadIcon_RejectsTheWholeSet() =>
         ShouldBeRejected(Load(Set($$""" "good": {{Paths(1)}}, "bad": { "paths": ["nonsense"] } """)), "icon \"bad\"");

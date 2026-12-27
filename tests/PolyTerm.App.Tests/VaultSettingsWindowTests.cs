@@ -485,7 +485,7 @@ public sealed class VaultSettingsWindowTests
     {
         const string email = "me@example.com";
         const string password = "test-master-password";
-        var stretchedKey = BitwardenCrypto.StretchKey(BitwardenCrypto.DeriveMasterKey(password, email, new BitwardenKdfConfig(0, 5, null, null)));
+        var stretchedKey = BitwardenCrypto.StretchKey(BitwardenCrypto.DeriveMasterKey(password, email, new BitwardenKdfConfig(0, 5000, null, null)));
         var userKey = RandomNumberGenerator.GetBytes(64);
         using var aes = Aes.Create();
         aes.Key = stretchedKey[..32];
@@ -512,7 +512,7 @@ public sealed class VaultSettingsWindowTests
                 var body = await r.ReadToEndAsync(cts.Token).ConfigureAwait(false);
                 var (status, resp) = ctx.Request.Url!.AbsolutePath switch
                 {
-                    "/identity/accounts/prelogin" => (200, """{"kdf":0,"kdfIterations":5,"kdfMemory":null,"kdfParallelism":null}"""),
+                    "/identity/accounts/prelogin" => (200, """{"kdf":0,"kdfIterations":5000,"kdfMemory":null,"kdfParallelism":null}"""),
                     "/identity/connect/token" when body.Contains("grant_type=refresh_token") => (refreshStatus, """{"error":"invalid_grant"}"""),
                     "/identity/connect/token" => (200, $$"""{"access_token":"tok","refresh_token":"ref","Key":"{{keyEnc}}"}"""),
                     "/api/accounts/revision-date" => (revisionStatus, """{"RevisionDate":1700000000000}"""),

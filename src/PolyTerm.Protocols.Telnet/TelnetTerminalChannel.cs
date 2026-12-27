@@ -30,7 +30,8 @@ internal sealed class TelnetTerminalChannel : TcpSocketTerminalChannel
     protected override ReadOnlyMemory<byte> ProcessIncoming(ReadOnlyMemory<byte> data)
     {
         var span = data.Span;
-        List<byte>? output = null; // only allocated if this chunk actually contains IAC sequences
+        // Only allocated if this chunk contains IAC sequences, or starts inside one the last chunk began.
+        List<byte>? output = _state == State.Data ? null : new List<byte>(span.Length);
 
         for (var i = 0; i < span.Length; i++)
         {

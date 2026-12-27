@@ -239,6 +239,20 @@ public sealed class SvgEffectsPainterTests
         Clear(b, 8, 8);
     }
 
+    /// <summary>Skia has no filter for a negative size, which used to throw on the render thread (issue #770).</summary>
+    [Theory]
+    [InlineData("<feFlood flood-color=\"#00f\" height=\"-8\"/>")]
+    [InlineData("<feFlood flood-color=\"#00f\" width=\"-8\"/>")]
+    [InlineData("<feFlood flood-color=\"#00f\" width=\"0\"/>")]
+    [InlineData("<feFlood flood-color=\"#00f\" x=\"100\"/>")]
+    [InlineData("<feOffset dx=\"0\" dy=\"0\" width=\"-1\" height=\"-1\"/>")]
+    public void A_primitive_whose_rectangle_has_no_size_draws_nothing(string primitive)
+    {
+        using var b = Render(Filtered(primitive));
+        Clear(b, 16, 16);
+        Clear(b, 7, 7);
+    }
+
     [Fact]
     public void An_offset_moves_the_drawing()
     {

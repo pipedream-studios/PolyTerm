@@ -147,7 +147,7 @@ public sealed class IconPresenter : Decorator
     private static int s_warnedNoSkia;
 
     /// <summary>
-    /// An SVG icon that costs more to draw than the budget allows is a broken icon: the glyph fallback takes its
+    /// An SVG icon that costs more to draw than the budget allows, or that can't be drawn, is a broken icon: the glyph fallback takes its
     /// place, as for a PNG that won't decode. Told from the render thread, on every draw until it is replaced.
     /// A renderer that isn't Skia can draw no SVG at all, which no icon is to blame for, so that is only logged, once.
     /// </summary>
@@ -161,7 +161,7 @@ public sealed class IconPresenter : Decorator
         }
         Dispatcher.UIThread.Post(() =>
         {
-            control.File.MarkBroken();
+            control.File.MarkBroken(why);
             if (_following && ReferenceEquals(Child, control)) Rebuild();
         });
     }
