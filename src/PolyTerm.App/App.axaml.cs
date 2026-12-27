@@ -94,6 +94,10 @@ public sealed partial class App : Application
                     Services.GetRequiredService<UpdateChecker>(), FailedUpdate.Message(desktop.Args ?? []), quitting.Token),
                 Avalonia.Threading.DispatcherPriority.Background);
 
+            // Before the other Exit handlers, so that it also covers one that gets stuck (issue #797).
+            desktop.Exit += (_, e) => ExitWatchdog.Start(
+                Services.GetRequiredService<ILoggerFactory>().CreateLogger(typeof(ExitWatchdog)), () => e.ApplicationExitCode);
+
             // Everything is stopped on Exit and not on ShutdownRequested, which is raised before the main window
             // asks about open sessions: PolyTerm stays open if the answer is no (issue #701).
             desktop.Exit += (_, _) =>
