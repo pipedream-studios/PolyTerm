@@ -554,8 +554,8 @@ DLL lost them. It only reads the files, so it also works on an unpacked release 
   with the flags in 2026-12, and the results are in #791. Do that again before a new major version of either, or a new
   library with assembly code.
 - **OpenSSL doesn't work with Control Flow Guard** (3.5.10): the process ends when it uses Poly1305, which TLS does with
-  the ChaCha20 ciphers. RDP to Windows and xrdp worked in the tests because those servers chose AES. If a later version
-  supports it, run OpenSSL's whole test suite with `/guard:cf` before turning it on.
+  the ChaCha20 ciphers. Hands-on RDP tests don't show it, because servers normally choose AES. Before turning it on for
+  a later version, run OpenSSL's whole test suite with `/guard:cf`.
 - **A computer without CET can't show a CET fault,** and many virtual machines have none. GitHub's Windows runners do
   (checked 2026-12-27), and PolyTerm runs with shadow stacks on there. A program can look up its own state with
   `GetProcessMitigationPolicy` and `ProcessUserShadowStackPolicy`.
