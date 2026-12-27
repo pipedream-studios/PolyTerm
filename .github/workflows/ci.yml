@@ -1,12 +1,12 @@
 name: CI
 
-# Deliberately no `push: branches: [main]` trigger: every commit that lands on main got there via a
+# Deliberately no `push: branches: [main, "test/762-base"]` trigger: every commit that lands on main got there via a
 # squash-merged PR, so it already ran this exact workflow (content-identical) as the PR's own check -
 # a push-triggered re-run would just burn a second full run of the minute budget for nothing new. If
 # this repo ever allows direct pushes to main (bypassing a PR), that gap would need revisiting.
 on:
   pull_request:
-    branches: [main]
+    branches: [main, "test/762-base"]
     # No `paths` or `paths-ignore`: a workflow they skip leaves a required check pending for ever. The
     # `changes` job skips the build and test jobs of a docs-only PR instead, and `result` always
     # reports (issue #762). `closed` isn't here either: see ci-cancel.yml.

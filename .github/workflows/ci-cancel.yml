@@ -9,7 +9,7 @@ name: Cancel CI of a closed PR
 # required check, `CI result`, looking green before CI had finished (issue #762).
 on:
   pull_request:
-    branches: [main]
+    branches: [main, "test/762-base"]
     types: [closed]
 
 permissions: {}
