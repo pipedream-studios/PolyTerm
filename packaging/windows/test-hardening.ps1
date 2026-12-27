@@ -12,6 +12,9 @@
       compiled without /guard:cf has only those. The fewest in a protected one was 18 (2026-12-27).
     - The CET flag, which allows shadow stacks.
 
+    OpenSSL's DLLs must have CET but not Control Flow Guard, which ends the process when OpenSSL uses Poly1305.
+    The triplet says why.
+
     A DLL loses these when it isn't built with native/PolyTerm-rdp-shim/triplets/x64-windows.cmake, or when a
     library stops using vcpkg's flags.
 
@@ -38,13 +41,15 @@ $dlls = @(
     "freerdp3.dll"
     "freerdp-client3.dll"
     "winpr3.dll"
-    "libcrypto-3-x64.dll"
-    "libssl-3-x64.dll"
-    "legacy.dll"
     "turbojpeg.dll"
     "spng.dll"
     "libz.dll"
     "cjson.dll"
+)
+$openSslDlls = @(
+    "libcrypto-3-x64.dll"
+    "libssl-3-x64.dll"
+    "legacy.dll"
 )
 
 Add-Type -TypeDefinition @"
@@ -125,7 +130,7 @@ public sealed class PolyTermPeHardening
 "@
 
 $failed = @()
-foreach ($name in $dlls) {
+foreach ($name in $dlls + $openSslDlls) {
     $path = Join-Path $appDirPath $name
     if (-not (Test-Path -LiteralPath $path)) { $failed += "${name}: missing"; continue }
 
@@ -133,10 +138,14 @@ foreach ($name in $dlls) {
     Write-Host ("{0,-24} guard flag={1} functions={2} guarded calls={3} CET={4}" -f
         $name, $dll.GuardFlag, $dll.GuardFunctions, $dll.GuardedCalls, $dll.Cet)
 
-    if (-not $dll.GuardFlag -or $dll.GuardFunctions -eq 0) { $failed += "${name}: not linked with /guard:cf" }
-    if ($dll.GuardedCalls -lt 10) { $failed += "${name}: not compiled with /guard:cf" }
+    if ($openSslDlls -contains $name) {
+        if ($dll.GuardFlag) { $failed += "${name}: linked with /guard:cf, which OpenSSL's assembly doesn't support" }
+    } else {
+        if (-not $dll.GuardFlag -or $dll.GuardFunctions -eq 0) { $failed += "${name}: not linked with /guard:cf" }
+        if ($dll.GuardedCalls -lt 10) { $failed += "${name}: not compiled with /guard:cf" }
+    }
     if (-not $dll.Cet) { $failed += "${name}: not linked with /CETCOMPAT" }
 }
 
 if ($failed) { throw "Native hardening check failed for ${appDirPath}:`n  $($failed -join "`n  ")" }
-Write-Host "Native hardening check passed: $($dlls.Count) DLLs."
+Write-Host "Native hardening check passed: $($dlls.Count + $openSslDlls.Count) DLLs."
