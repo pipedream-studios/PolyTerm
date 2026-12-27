@@ -92,7 +92,8 @@ internal static class BitwardenCrypto
 {
     /// <summary>
     /// Derives the 256-bit Master Key from the master password and account email (used as salt,
-    /// lowercased/trimmed per Bitwarden convention), per the account's KDF config from prelogin.
+    /// lowercased/trimmed per Bitwarden convention; hashed with SHA-256 for Argon2id only), per
+    /// the account's KDF config from prelogin.
     /// </summary>
     public static byte[] DeriveMasterKey(string password, string email, BitwardenKdfConfig kdf)
     {
@@ -112,13 +113,16 @@ internal static class BitwardenCrypto
         if (kdf.MemoryMiB is not { } memoryMiB || kdf.Parallelism is not { } parallelism)
             throw new ArgumentException("Argon2id KDF requires Memory and Parallelism from prelogin.", nameof(kdf));
 
-        // Bitwarden's clients report memory in MiB but Argon2's own parameter is KiB (see
-        // DefaultKeyGenerationService.deriveKeyFromPassword's kdfConfig.toSdkConfig() call).
+        // Bitwarden's Argon2id KDF hashes the normalised email salt with SHA-256 before passing it
+        // to Argon2id v1.3, and reports memory in MiB while Argon2 takes KiB (verified against
+        // crates/bitwarden-crypto/src/keys/kdf.rs in bitwarden/sdk-internal, 2026-12-27; issue #793).
+        var hashedSalt = SHA256.HashData(salt);
         var parameters = new Argon2Parameters.Builder(Argon2Parameters.Argon2id)
+            .WithVersion(Argon2Parameters.Version13)
             .WithIterations(kdf.Iterations)
             .WithMemoryAsKB(memoryMiB * 1024)
             .WithParallelism(parallelism)
-            .WithSalt(salt)
+            .WithSalt(hashedSalt)
             .Build();
 
         var generator = new Argon2BytesGenerator();
