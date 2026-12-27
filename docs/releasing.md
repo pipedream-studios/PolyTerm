@@ -103,6 +103,15 @@ The AUR repository is separate from this one, so it has its own commit history. 
 committed back here: the copy of `PKGBUILD` in this repo keeps its placeholder, so a pull request can't
 leave a stale hash behind for the next release.
 
+## The WiX version
+
+WiX builds the MSI, at the version in `.config/dotnet-tools.json`. `packaging/windows/build-msi.ps1` restores that
+version and uses it whatever folder it's run from, so there's nothing to install. A pull request that changes the
+version runs the release dry run, which builds, validates and installs the MSI.
+
+**A new major version** has its own licence terms (EULA), so `build-msi.ps1` refuses it until somebody has read them
+and changed the script to accept them.
+
 ## The signing key
 
 PolyTerm trusts two Ed25519 public keys, both in `packaging/release-keys`. An update signed with either is accepted.
