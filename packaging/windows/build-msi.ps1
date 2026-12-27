@@ -213,6 +213,9 @@ if ($SmokeTest) {
     Write-Host "== Smoke-testing the extracted TurboJPEG library =="
     & "$PSScriptRoot/test-turbojpeg.ps1" -AppDir $extractedExe.DirectoryName
 
+    Write-Host "== Checking the extracted native DLLs for Control Flow Guard and CET =="
+    & "$PSScriptRoot/test-hardening.ps1" -AppDir $extractedExe.DirectoryName
+
     if (-not $InstallTest) {
         Write-Host "NOTE: this proves the MSI's files are right and that PolyTerm starts. It didn't install anything:" -ForegroundColor Yellow
         Write-Host "-InstallTest does that, on a throwaway computer." -ForegroundColor Yellow
