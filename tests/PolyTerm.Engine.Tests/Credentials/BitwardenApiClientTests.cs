@@ -45,6 +45,37 @@ public sealed class BitwardenApiClientTests
     }
 
     [Fact]
+    public async Task LoginAsync_Argon2idAccount_UnlocksAndDecrypts_UsingSdkReferenceVector()
+    {
+        // Master key from bitwarden/sdk-internal crates/bitwarden-crypto/src/keys/kdf.rs
+        // (test_master_key_derive_argon2) — hardcoded here so the test does not rely on
+        // BitwardenCrypto.DeriveMasterKey to produce the server's expected hash/key (issue #793).
+        byte[] sdkMasterKey =
+        [
+            207, 240, 225, 177, 162, 19, 163, 76, 98, 106, 179, 175, 224, 9, 17, 240,
+            20, 147, 237, 47, 246, 150, 141, 184, 62, 225, 131, 242, 51, 53, 225, 242,
+        ];
+        const string password = "67t9b5g67$%Dh89n";
+        const string email = "test_key";
+        var userKey = RandomNumberGenerator.GetBytes(64);
+        var keyEncString = EncryptForTest(userKey, BitwardenCrypto.StretchKey(sdkMasterKey));
+
+        using var server = new FakeVaultwardenServer
+        {
+            PreloginResponseBody = """{"kdf":1,"kdfIterations":4,"kdfMemory":32,"kdfParallelism":2}""",
+            MasterPasswordHash = BitwardenCrypto.ComputeMasterPasswordHash(sdkMasterKey, password),
+            TokenResponseBody = $$"""{"access_token":"fake-access-token","refresh_token":"fake-refresh-token","Key":"{{keyEncString}}"}""",
+        };
+
+        using var client = MakeClient(server.BaseUrl);
+        var result = await client.LoginAsync(email, password, null, TestContext.Current.CancellationToken);
+
+        result.Success.Should().BeTrue();
+        client.CheckStatus().Should().Be(BitwardenAuthStatus.Unlocked);
+        client.DecryptWithUserKey(EncryptForTest("argon2-secret", userKey)).Should().Be("argon2-secret");
+    }
+
+    [Fact]
     public async Task LoginAsync_TwoFactorRequired_ThenSucceedsOnRetryWithCode()
     {
         var (_, keyEncString) = BuildUserKeyEncString();

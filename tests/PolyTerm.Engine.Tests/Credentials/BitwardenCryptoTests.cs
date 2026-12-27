@@ -10,8 +10,9 @@ namespace PolyTerm.Engine.Tests.Credentials;
 /// reimplements what <c>bw</c>/<c>bw serve</c> used to do for us, so this is the security-critical
 /// piece verified independently of any real Bitwarden/Vaultwarden server. Where possible, expected
 /// values come from an independent, trusted reference (RFC 5869's own published test vectors for
-/// HKDF; Python's <c>hashlib.pbkdf2_hmac</c> for PBKDF2 — not hand-derived, not "whatever this code
-/// happens to produce").
+/// HKDF; Python's <c>hashlib.pbkdf2_hmac</c> for PBKDF2; Bitwarden's <c>sdk-internal</c>
+/// <c>crates/bitwarden-crypto/src/keys/kdf.rs</c> test vector for Argon2id — not hand-derived, not
+/// "whatever this code happens to produce").
 /// </summary>
 public sealed class BitwardenCryptoTests
 {
@@ -76,6 +77,25 @@ public sealed class BitwardenCryptoTests
         var hash = BitwardenCrypto.ComputeMasterPasswordHash(masterKey, "testpassword123");
 
         hash.Should().Be("lFEkEfjz08oSgLimCs5NBFasv5QqOzW7IG8Sx1gKeHk=");
+    }
+
+    [Fact]
+    public void DeriveMasterKey_Argon2id_MatchesBitwardenSdkVector()
+    {
+        // Known vector from bitwarden/sdk-internal crates/bitwarden-crypto/src/keys/kdf.rs
+        // (test_master_key_derive_argon2, checked 2026-12-27; issue #793).
+        byte[] expected =
+        [
+            207, 240, 225, 177, 162, 19, 163, 76, 98, 106, 179, 175, 224, 9, 17, 240,
+            20, 147, 237, 47, 246, 150, 141, 184, 62, 225, 131, 242, 51, 53, 225, 242,
+        ];
+        var kdf = new BitwardenKdfConfig(1, Iterations: 4, MemoryMiB: 32, Parallelism: 2);
+
+        var masterKey = BitwardenCrypto.DeriveMasterKey("67t9b5g67$%Dh89n", "test_key", kdf);
+        var mixedCase = BitwardenCrypto.DeriveMasterKey("67t9b5g67$%Dh89n", "  TEST_KEY  ", kdf);
+
+        masterKey.Should().Equal(expected, "Argon2id must hash the normalised email salt with SHA-256 to match Bitwarden's SDK");
+        mixedCase.Should().Equal(expected, "Argon2id must normalise the email before hashing the salt");
     }
 
     [Fact]
