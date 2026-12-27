@@ -578,3 +578,4 @@ its comments say what each is for. FreeRDP, OpenSSL and the other libraries keep
    chmod menu item, and the new MCP Rate Limit menu item — blocked on the same mouse-click gap noted
    in §2's FlaUI section until/unless that's root-caused; keyboard-only interaction paths remain
    viable for FlaUI in the meantime.
+
