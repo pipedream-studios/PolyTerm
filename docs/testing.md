@@ -534,7 +534,8 @@ python3 .github/scripts/vcpkg_advisories.py check --manifest <vcpkg.json>
 ### The native shims: warnings, hardening and sanitizers
 
 `native/cmake/PolyTermNative.cmake` sets the compiler and linker flags of both shims (issue #769), and
-its comments say what each is for. FreeRDP, OpenSSL and the other libraries keep their own flags.
+its comments say what each is for. FreeRDP, OpenSSL and the other libraries keep their own flags, except on
+Windows (below).
 
 - **A warning fails CI**, on Linux and macOS in `ci.yml` and on Windows in a release dry run. To see the
   same locally, add `-DCMAKE_COMPILE_WARNING_AS_ERROR=ON`, or `WARNINGS_AS_ERRORS=ON` for
@@ -542,6 +543,20 @@ its comments say what each is for. FreeRDP, OpenSSL and the other libraries keep
 - **`ci.yml` also runs the RDP tests with AddressSanitizer and UndefinedBehaviorSanitizer.** Its
   `native-sanitizers` job has the commands, which work on any Linux machine with GCC. These tests stop
   at the server's certificate, so the drawing and clipboard callbacks aren't covered.
+
+**The Windows libraries from vcpkg** (FreeRDP, OpenSSL, libjpeg-turbo and what they bring in) are built with Control
+Flow Guard and CET as well (issue #791). The flags are in our own copy of vcpkg's triplet,
+`native/PolyTerm-rdp-shim/triplets/x64-windows.cmake`. `packaging/windows/test-hardening.ps1` fails the packaging if a
+DLL lost them. It reads the files only, so it also works on an unpacked release zip.
+
+- **CET is a promise about assembly code too.** Marking a library compatible doesn't test it: if its code ever returned
+  to an address other than the caller's, Windows would end PolyTerm. OpenSSL's and libjpeg-turbo's x64 assembly were
+  checked in 2026-12 (the results are in #791). Look at this again when either gets a new major version, or a library
+  with assembly code of its own is added.
+- **A computer without CET can't show such a fault,** and many virtual machines have none. GitHub's Windows runners do
+  (checked 2026-12-27), so the packaging smoke tests run PolyTerm with shadow stacks on.
+- **OpenSSL's "uplink" functions, for programs that pass it their own `FILE` pointers, don't work with Control Flow
+  Guard.** PolyTerm doesn't have the `OPENSSL_Applink` they need, so they never worked in it.
 
 ## 3. Can't be automated in this environment — no tooling available for it
 

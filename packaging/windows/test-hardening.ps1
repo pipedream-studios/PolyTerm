@@ -8,8 +8,8 @@
 
     - The Control Flow Guard header flag, and a table of the functions that indirect calls may go to. The
       header flag alone protects nothing.
-    - Code that uses it. The C runtime brings a few checked calls into every DLL, so a DLL whose own code
-      was compiled without /guard:cf still has those few.
+    - Code that uses it. The C runtime brings about 7 checked calls into every DLL, so one whose own code was
+      compiled without /guard:cf has only those. The fewest in a protected one was 18 (2026-12-27).
     - The CET flag, which allows shadow stacks.
 
     A DLL loses these when it isn't built with native/PolyTerm-rdp-shim/triplets/x64-windows.cmake, or when a
@@ -134,6 +134,7 @@ foreach ($name in $dlls) {
         $name, $dll.GuardFlag, $dll.GuardFunctions, $dll.GuardedCalls, $dll.Cet)
 
     if (-not $dll.GuardFlag -or $dll.GuardFunctions -eq 0) { $failed += "${name}: not linked with /guard:cf" }
+    if ($dll.GuardedCalls -lt 10) { $failed += "${name}: not compiled with /guard:cf" }
     if (-not $dll.Cet) { $failed += "${name}: not linked with /CETCOMPAT" }
 }
 
