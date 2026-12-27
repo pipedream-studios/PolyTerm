@@ -91,7 +91,13 @@ internal sealed class MobaXtermImporter
             return;
         }
 
-        var parentId = string.IsNullOrEmpty(subRep) ? null : EnsureFolderChain(subRep, folderIds, profiles);
+        var folders = subRep?.Split('\\', StringSplitOptions.RemoveEmptyEntries) ?? [];
+        if (folders.Length > ImportResult.MaxFolderDepth)
+        {
+            skipped.Add($"{name} (more than {ImportResult.MaxFolderDepth} folders deep)");
+            return;
+        }
+        var parentId = EnsureFolderChain(folders, folderIds, profiles);
 
         var settings = new Dictionary<string, JsonElement>();
         if (!string.IsNullOrWhiteSpace(username))
@@ -161,14 +167,13 @@ internal sealed class MobaXtermImporter
         .Replace("_CurrentDrive_", "C:");
 
     /// <summary>
-    /// Creates (or reuses, keyed by full path) folder profiles for each segment of a <c>Folder1\Folder2</c>
-    /// SubRep path, depth-first so parents are always added to <paramref name="profiles"/> before
+    /// Creates (or reuses, keyed by full path) folder profiles for each segment of a SubRep path
+    /// (<c>Folder1\Folder2</c>), depth-first so parents are always added to <paramref name="profiles"/> before
     /// their children — required because <c>SaveAsync</c> uses ParentId as a foreign-key reference.
     /// Null, the top level, for a path with no names in it (<c>\</c>).
     /// </summary>
-    private static Guid? EnsureFolderChain(string subRep, Dictionary<string, Guid> folderIds, List<ConnectionProfile> profiles)
+    private static Guid? EnsureFolderChain(string[] segments, Dictionary<string, Guid> folderIds, List<ConnectionProfile> profiles)
     {
-        var segments  = subRep.Split('\\', StringSplitOptions.RemoveEmptyEntries);
         Guid? parentId = null;
         var pathSoFar = "";
 

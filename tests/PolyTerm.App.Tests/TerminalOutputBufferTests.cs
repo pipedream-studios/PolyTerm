@@ -89,4 +89,49 @@ public sealed class TerminalOutputBufferTests
     {
         Feed("a\tb\u0008c\u0000d\n").Should().Equal("a\tbcd");
     }
+
+    /// <summary>Each move used to clean everything since the last line again, so twice the output took four times as long (issue #770).</summary>
+    [Fact]
+    public void CursorMovesWithNoText_DoNotPileUp()
+    {
+        var buffer = new TerminalOutputBuffer();
+        var moves = Encoding.UTF8.GetBytes(string.Concat(Enumerable.Repeat("\x1B[H", 20_000)));
+
+        var before = GC.GetAllocatedBytesForCurrentThread();
+        buffer.Append(moves);
+
+        (GC.GetAllocatedBytesForCurrentThread() - before).Should().BeLessThan(32 * 1024 * 1024);
+        buffer.PendingLine.Should().BeEmpty();
+        buffer.TotalLinesWritten.Should().Be(0);
+    }
+
+    [Fact]
+    public void ALineThatNeverEnds_IsSplit_AndNothingIsLost()
+    {
+        var buffer = new TerminalOutputBuffer();
+        for (var i = 0; i < 3; i++) buffer.Append(Encoding.UTF8.GetBytes(new string('x', 50_000)));
+
+        var lines = buffer.GetRecentLines(10);
+        lines.Should().HaveCount(2).And.OnlyContain(line => line.Length == TerminalOutputBuffer.MaxLineLength);
+        (lines.Sum(line => line.Length) + buffer.PendingLine.Length).Should().Be(150_000);
+    }
+
+    [Fact]
+    public void AnEscapeStringTooLongForOneLine_IsStillStripped()
+    {
+        Feed("before\x1B]1337;", new string('x', TerminalOutputBuffer.MaxLineLength * 3), "\x07" + "after\n").Should().Equal("before", "after");
+    }
+
+    [Fact]
+    public void TheOldestLinesGo_WhenThereIsTooMuchText()
+    {
+        var buffer = new TerminalOutputBuffer();
+        var line = Encoding.UTF8.GetBytes(new string('x', 60_000) + "\n");
+        for (var i = 0; i < 300; i++) buffer.Append(line);
+
+        var kept = buffer.GetRecentLines(5000);
+        kept.Sum(text => (long)text.Length).Should().BeInRange(TerminalOutputBuffer.MaxChars - 60_000, TerminalOutputBuffer.MaxChars);
+        buffer.TotalLinesWritten.Should().Be(300);
+        buffer.GetLinesSince(298).Should().HaveCount(2);
+    }
 }

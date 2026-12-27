@@ -13,6 +13,25 @@ public sealed class MRemoteNgImporterTests
     private static ImportResult ImportXml(string xml) =>
         MRemoteNgImporter.Import(new MemoryStream(Encoding.UTF8.GetBytes(xml)));
 
+    private static string Nested(int depth) =>
+        "<Connections>" + string.Concat(Enumerable.Repeat("<Node Type=\"Container\">", depth)) +
+        string.Concat(Enumerable.Repeat("</Node>", depth)) + "</Connections>";
+
+    /// <summary>20,000 folders in each other used to run out of stack, which ends the app (issue #770).</summary>
+    [Theory]
+    [InlineData(ImportResult.MaxFolderDepth + 1)]
+    [InlineData(20_000)]
+    public void Import_FoldersNestedTooDeep_IsRefused(int depth)
+    {
+        var import = () => ImportXml(Nested(depth));
+
+        import.Should().Throw<FormatException>().WithMessage("*nested*");
+    }
+
+    [Fact]
+    public void Import_FoldersNestedToTheLimit_AreAllImported() =>
+        ImportXml(Nested(ImportResult.MaxFolderDepth)).Profiles.Should().HaveCount(ImportResult.MaxFolderDepth);
+
     [Fact]
     public void Import_RootLevelSshConnection_MapsCorrectly()
     {

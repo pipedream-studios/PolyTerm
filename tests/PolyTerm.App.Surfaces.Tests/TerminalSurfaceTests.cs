@@ -15,6 +15,16 @@ namespace PolyTerm.App.Surfaces.Tests;
 /// </summary>
 public sealed class TerminalSurfaceTests
 {
+    /// <summary>Drawing a cell must never throw: that ends the whole app (issue #770).</summary>
+    [Theory]
+    [InlineData('a', "a")]
+    [InlineData(0x1F680, "🚀")]
+    [InlineData(0xD800, "\uFFFD")]
+    [InlineData(0x110000, "\uFFFD")]
+    [InlineData(-1, "\uFFFD")]
+    public void CellText_IsAlwaysSomethingThatCanBeDrawn(int codepoint, string expected) =>
+        TerminalSurface.CellText(new Cell { Codepoint = codepoint }).Should().Be(expected);
+
     [Fact]
     public void ComputeHitTest_MapsPixelToCell_UsingRealCellSize()
     {

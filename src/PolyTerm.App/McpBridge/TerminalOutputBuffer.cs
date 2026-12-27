@@ -5,7 +5,8 @@ namespace PolyTerm.App.McpBridge;
 
 /// <summary>
 /// Thread-safe rolling buffer of decoded, ANSI-stripped terminal output lines.
-/// Caps at <see cref="MaxLines"/> (5000) lines, dropping the oldest as new ones arrive.
+/// Caps at <see cref="MaxLines"/> (5000) lines and <see cref="MaxChars"/> characters, dropping the oldest as new ones
+/// arrive. A line longer than <see cref="MaxLineLength"/> is split.
 /// Written by the engine thread via Append(); read by the MCP bridge pipe thread.
 /// </summary>
 internal sealed partial class TerminalOutputBuffer
@@ -13,6 +14,11 @@ internal sealed partial class TerminalOutputBuffer
     private readonly StringBuilder _partial = new();
     private readonly Queue<string>  _lines   = new();
     private const    int            MaxLines = 5000;
+    /// <summary>The longest unfinished line to hold, escape sequences included.</summary>
+    internal const   int            MaxLineLength = 64 * 1024;
+    /// <summary>The most characters to hold in finished lines.</summary>
+    internal const   int            MaxChars = 8 * 1024 * 1024;
+    private          long           _lineChars; // in _lines, and guarded by it
     private          long           _totalLinesWritten;
     private          long           _lastOutputTicks;
 
@@ -47,12 +53,14 @@ internal sealed partial class TerminalOutputBuffer
                 // repaint doesn't turn into a run of blank lines.
                 if (ch is 'H' or 'f' or 'd' or 'E' or 'F' && EndsWithRowMovingCsi())
                 {
-                    var line = Clean(_partial.ToString());
-                    if (line.Trim().Length > 0)
-                    {
-                        Enqueue(line);
-                        _partial.Clear();
-                    }
+                    // Cleared even with nothing visible in it: kept, it would be cleaned again at every
+                    // move, and a program that only moves the cursor would take ever longer.
+                    CommitVisible(_partial.ToString());
+                    _partial.Clear();
+                }
+                else if (_partial.Length >= MaxLineLength)
+                {
+                    SplitLongLine();
                 }
             }
         }
@@ -70,6 +78,28 @@ internal sealed partial class TerminalOutputBuffer
         return i >= 1 && _partial[i] == '[' && _partial[i - 1] == '\x1B';
     }
 
+    /// <summary>
+    /// Commits what there is of a line that has got too long. If it ends inside an escape string (ESC ] and the like),
+    /// the rest of that string still has to be stripped, so the next part starts with its opening.
+    /// </summary>
+    private void SplitLongLine()
+    {
+        var raw = _partial.ToString();
+        CommitVisible(raw);
+        _partial.Clear();
+
+        var esc = raw.LastIndexOf('\x1B');
+        if (esc >= 0 && esc + 1 < raw.Length && raw[esc + 1] is ']' or 'P' or 'X' or '^' or '_' && raw.IndexOf('\x07', esc) < 0)
+            _partial.Append(raw, esc, 2);
+    }
+
+    /// <summary>Cleans a line and enqueues it, unless nothing in it can be seen.</summary>
+    private void CommitVisible(string raw)
+    {
+        var line = Clean(raw);
+        if (line.Trim().Length > 0) Enqueue(line);
+    }
+
     /// <summary>Cleans a completed line and enqueues it.</summary>
     private void Commit(string raw) => Enqueue(Clean(raw));
 
@@ -81,8 +111,9 @@ internal sealed partial class TerminalOutputBuffer
     {
         lock (_lines)
         {
-            if (_lines.Count >= MaxLines) _lines.Dequeue();
             _lines.Enqueue(line);
+            _lineChars += line.Length;
+            while (_lines.Count > MaxLines || _lineChars > MaxChars) _lineChars -= _lines.Dequeue().Length;
             Interlocked.Increment(ref _totalLinesWritten);
         }
     }

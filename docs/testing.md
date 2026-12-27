@@ -451,7 +451,10 @@ The failure gives the shortest input it could find, as text and Base64. Put that
 | Parser | Test | What it may do with a bad input |
 |---|---|---|
 | SVG icons, read and drawn | `ParserFuzzTests` | `SvgRefusedException`, or stop at the drawing budget |
-| Themes, terminal schemes | `ParserFuzzTests` | Return null and log why |
+| Terminal output | `TerminalFuzzTests` | Nothing: the cursor stays on the screen and every cell can be drawn |
+| Terminal output for MCP clients | `ParserFuzzTests` | Nothing: no escapes are left, and the limits hold |
+| Telnet data | `TelnetFuzzTests` | Nothing: the text is the same however the data was split |
+| Themes, icon sets, terminal schemes | `ParserFuzzTests` | Return null and log why |
 | Theme and scheme zips | `ParserFuzzTests` | Return no theme, with the reason |
 | Themes index, newest release | `ParserFuzzTests` | `InvalidDataException` |
 | Release notes | `ParserFuzzTests` | Nothing: any text can be shown, and links are only `https` |

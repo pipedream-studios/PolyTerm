@@ -13,9 +13,12 @@ namespace PolyTerm.TestSupport;
 /// </summary>
 internal sealed class FakeVaultwardenServer : IDisposable
 {
-    // Deliberately tiny iteration count - correctness of PBKDF2 itself is BitwardenCryptoTests' job;
+    // The fewest iterations the client accepts - correctness of PBKDF2 itself is BitwardenCryptoTests' job;
     // this just needs to be fast and match what the tests' keys are derived against.
-    public static readonly BitwardenKdfConfig Kdf = new(0, 5, null, null);
+    public static readonly BitwardenKdfConfig Kdf = new(0, 5000, null, null);
+
+    /// <summary>What prelogin answers, if not <see cref="Kdf"/>.</summary>
+    public string? PreloginResponseBody { get; set; }
 
     private readonly HttpListener _listener;
     private readonly CancellationTokenSource _cts = new();
@@ -147,7 +150,7 @@ internal sealed class FakeVaultwardenServer : IDisposable
 
             var (status, response) = ctx.Request.Url!.AbsolutePath switch
             {
-                "/identity/accounts/prelogin" => (200, $$"""{"kdf":{{Kdf.KdfType}},"kdfIterations":{{Kdf.Iterations}},"kdfMemory":null,"kdfParallelism":null}"""),
+                "/identity/accounts/prelogin" => (200, PreloginResponseBody ?? $$"""{"kdf":{{Kdf.KdfType}},"kdfIterations":{{Kdf.Iterations}},"kdfMemory":null,"kdfParallelism":null}"""),
                 "/identity/connect/token" => HandleToken(body),
                 "/api/sync" => HandleSync(ctx.Request),
                 "/api/accounts/revision-date" => HandleRevisionDate(ctx.Request),

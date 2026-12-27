@@ -64,6 +64,48 @@ public sealed class BitwardenApiClientTests
         client.CheckStatus().Should().Be(BitwardenAuthStatus.Unlocked);
     }
 
+    /// <summary>
+    /// The server chooses how hard the password hash is to reverse, before it gets that hash (issue #770). Even a token
+    /// answer that would log in must not be reached.
+    /// </summary>
+    [Theory]
+    [InlineData("""{"kdf":0,"kdfIterations":1}""", "PBKDF2 iterations")]
+    [InlineData("""{"kdf":0,"kdfIterations":4999}""", "PBKDF2 iterations")]
+    [InlineData("""{"kdf":0,"kdfIterations":2147483647}""", "PBKDF2 iterations")]
+    [InlineData("""{"kdf":0,"kdfIterations":-5000}""", "PBKDF2 iterations")]
+    [InlineData("""{"kdf":1,"kdfIterations":1,"kdfMemory":64,"kdfParallelism":4}""", "Argon2 iterations")]
+    [InlineData("""{"kdf":1,"kdfIterations":1000000,"kdfMemory":64,"kdfParallelism":4}""", "Argon2 iterations")]
+    [InlineData("""{"kdf":1,"kdfIterations":3,"kdfMemory":1,"kdfParallelism":4}""", "Argon2 memory")]
+    [InlineData("""{"kdf":1,"kdfIterations":3,"kdfMemory":2000000,"kdfParallelism":4}""", "Argon2 memory")]
+    [InlineData("""{"kdf":1,"kdfIterations":3,"kdfParallelism":4}""", "Argon2 memory")]
+    [InlineData("""{"kdf":1,"kdfIterations":3,"kdfMemory":64,"kdfParallelism":0}""", "Argon2 parallelism")]
+    [InlineData("""{"kdf":7,"kdfIterations":600000}""", "type 7")]
+    [InlineData("{}", "no usable")]
+    [InlineData("[]", "no usable")]
+    [InlineData("""{"kdf":"0","kdfIterations":600000}""", "no usable")]
+    [InlineData("""{"kdf":0,"kdfIterations":99999999999}""", "no usable")]
+    public async Task LoginAsync_KdfSettingsThatAreNotSafe_AreRefused(string prelogin, string reason)
+    {
+        var (_, keyEncString) = BuildUserKeyEncString();
+        using var server = new FakeVaultwardenServer { PreloginResponseBody = prelogin };
+        server.TokenResponseBody = $$"""{"access_token":"fake-access-token","refresh_token":"fake-refresh-token","Key":"{{keyEncString}}"}""";
+
+        using var client = MakeClient(server.BaseUrl);
+        var result = await client.LoginAsync(Email, MasterPassword, null, TestContext.Current.CancellationToken);
+
+        result.Success.Should().BeFalse();
+        result.ErrorMessage.Should().Contain(reason);
+        client.CheckStatus().Should().Be(BitwardenAuthStatus.Unauthenticated);
+    }
+
+    [Theory]
+    [InlineData(0, 5000, null, null)]
+    [InlineData(0, 2_000_000, null, null)]
+    [InlineData(1, 2, 16, 1)]
+    [InlineData(1, 10, 1024, 16)]
+    public void KdfSettings_WithinBitwardensOwnLimits_AreAccepted(int type, int iterations, int? memory, int? parallelism) =>
+        new BitwardenKdfConfig(type, iterations, memory, parallelism).WhyRefused().Should().BeNull();
+
     [Fact]
     public async Task LoginAsync_WrongPassword_ReportsFailure_NotTwoFactorRequired()
     {

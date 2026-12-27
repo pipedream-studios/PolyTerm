@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Security.Cryptography;
 using System.Text;
 using Org.BouncyCastle.Crypto.Generators;
@@ -9,7 +10,26 @@ namespace PolyTerm.Engine.Credentials;
 /// KDF configuration for a Bitwarden/Vaultwarden account, as returned by
 /// <c>POST /identity/accounts/prelogin</c>. <see cref="KdfType"/> 0 = PBKDF2-SHA256, 1 = Argon2id.
 /// </summary>
-public readonly record struct BitwardenKdfConfig(int KdfType, int Iterations, int? MemoryMiB, int? Parallelism);
+public readonly record struct BitwardenKdfConfig(int KdfType, int Iterations, int? MemoryMiB, int? Parallelism)
+{
+    /// <summary>
+    /// Why a server's settings must not be used to log in, or null if they are fine. Too weak, and the password hash we
+    /// send could be turned back into the master password cheaply; too strong, and working it out would hang the app.
+    /// The lower limits are the ones Bitwarden's own clients apply at login, and the upper ones the most those clients
+    /// let anyone choose (<c>kdf-config.ts</c> in bitwarden/clients, checked 2026-12-27).
+    /// </summary>
+    internal string? WhyRefused() => KdfType switch
+    {
+        0 => Outside("PBKDF2 iterations", Iterations, 5000, 2_000_000),
+        1 => Outside("Argon2 iterations", Iterations, 2, 10)
+            ?? Outside("Argon2 memory in MiB", MemoryMiB, 16, 1024)
+            ?? Outside("Argon2 parallelism", Parallelism, 1, 16),
+        _ => $"it uses key derivation type {KdfType}, which PolyTerm doesn't know",
+    };
+
+    private static string? Outside(string what, int? value, int min, int max) =>
+        value >= min && value <= max ? null : $"{what} must be {min} to {max}, and it asked for {value?.ToString(CultureInfo.InvariantCulture) ?? "none"}";
+}
 
 /// <summary>A parsed Bitwarden "CipherString"/EncString: <c>type.iv|data|mac</c> for symmetric types, <c>type.data</c> for plain-RSA-OAEP types.</summary>
 internal readonly struct BitwardenEncString

@@ -98,6 +98,54 @@ public sealed class VtParserTests
         var d = _handler.CsiDispatches.Should().ContainSingle().Subject;
         d.Intermediates.Should().BeEmpty();
     }
+
+    [Theory]
+    [InlineData(new byte[] { 0xED, 0xA0, 0x80 })]       // U+D800, the first surrogate
+    [InlineData(new byte[] { 0xED, 0xBF, 0xBF })]       // U+DFFF, the last
+    [InlineData(new byte[] { 0xF4, 0x90, 0x80, 0x80 })] // one past the end of Unicode
+    [InlineData(new byte[] { 0xC0, 0x8A })]             // a newline written with one byte too many
+    [InlineData(new byte[] { 0xE0, 0x80, 0x9B })]       // ESC with two too many
+    [InlineData(new byte[] { 0xF0, 0x8F, 0xBF, 0xBF })] // U+FFFF with one too many
+    public void InvalidUtf8_PrintsTheReplacementCharacter(byte[] bytes)
+    {
+        _parser.Feed(bytes);
+        _handler.PrintedRunes.Should().Equal(0xFFFD);
+    }
+
+    [Theory]
+    [InlineData("\u0080")]
+    [InlineData("\u0800")]
+    [InlineData("\uD7FF")]
+    [InlineData("\uE000")]
+    [InlineData("\U00010000")]
+    [InlineData("\U0010FFFF")]
+    public void ValidUtf8_AtTheEdges_IsPrintedAsItIs(string text)
+    {
+        _parser.Feed(System.Text.Encoding.UTF8.GetBytes(text));
+        _handler.PrintedRunes.Should().Equal(char.ConvertToUtf32(text, 0));
+    }
+
+    [Fact]
+    public void CsiParameter_TooBigForAnInt_IsCappedAndNotNegative()
+    {
+        _parser.Feed("\x1b[99999999999999999999;7H"u8);
+        _handler.CsiDispatches.Should().ContainSingle().Which.Params.Should().Equal([65535, 7]);
+    }
+
+    [Fact]
+    public void OscThatNeverEnds_IsNotKept_AndTheNextOneWorks()
+    {
+        var chunk = new byte[1024 * 1024];
+        Array.Fill(chunk, (byte)'x');
+        _parser.Feed("\x1b]0;"u8);
+
+        var before = GC.GetAllocatedBytesForCurrentThread();
+        for (var i = 0; i < 8; i++) _parser.Feed(chunk);
+        (GC.GetAllocatedBytesForCurrentThread() - before).Should().BeLessThan(1024 * 1024);
+
+        _parser.Feed([0x07, .. "\x1b]0;short"u8, 0x07]);
+        _handler.OscDispatches.Should().Equal((0, "short"));
+    }
 }
 
 // ─── Test double ──────────────────────────────────────────────────────────────
