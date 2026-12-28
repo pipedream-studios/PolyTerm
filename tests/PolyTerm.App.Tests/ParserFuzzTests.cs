@@ -129,10 +129,12 @@ public sealed class ParserFuzzTests(ITestOutputHelper output)
     public void Theme_files()
     {
         var baseColors = ThemeTestHost.Base();
+        // Fuzzer.Run runs on its own thread, so load the cached built-in icon sets on the UI thread first (issue #806).
+        var builtInIcons = IconLibrary.BuiltIn;
         Fuzzer.Run("theme files", TestThemes(), 10_000, bytes =>
         {
             var log = new ListLogger();
-            var theme = ThemeLoader.Load(Stream(bytes), "fuzz", () => Stream(Bytes(Icons)), IconLibrary.BuiltIn, baseColors, log);
+            var theme = ThemeLoader.Load(Stream(bytes), "fuzz", () => Stream(Bytes(Icons)), builtInIcons, baseColors, log);
             if (theme is not null) return true;
             log.Warnings.Should().NotBeEmpty();
             return false;
@@ -180,6 +182,8 @@ public sealed class ParserFuzzTests(ITestOutputHelper output)
     public void Theme_and_scheme_packages()
     {
         var baseColors = ThemeTestHost.Base();
+        // ThemePackage.Read reads IconLibrary.BuiltIn; load the cached sets on the UI thread before Fuzzer.Run's worker starts (issue #806).
+        _ = IconLibrary.BuiltIn;
         var theme = Bytes(ThemeTestHost.Theme(dark: """ "colors": { "Fluent.ChromeBackground": "#202040" } """));
         (string, byte[])[] files = [("theme.json", theme), ("LICENSE.txt", Bytes("MIT"))];
         // Not compressed, so that the damage reaches the files' contents too.

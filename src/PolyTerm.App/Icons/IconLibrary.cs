@@ -1,4 +1,5 @@
 using Avalonia.Platform;
+using Avalonia.Threading;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 
@@ -44,6 +45,8 @@ internal static class IconLibrary
     /// </summary>
     public static void Use(IconSet? set)
     {
+        if (set is null && s_chosen is null) return;
+        Dispatcher.UIThread.VerifyAccess();
         if (set?.ReadSvgs() is { } why)
         {
             s_logger.LogWarning("Icon set {Set} can't be used, so the {Default} icons are used instead: {Reason}",
@@ -63,8 +66,13 @@ internal static class IconLibrary
         return BuiltIn.GetValueOrDefault(DefaultSetId)?.Icons.GetValueOrDefault(iconId);
     }
 
-    private static Dictionary<string, IconSet> LoadBuiltIn()
+    /// <summary>
+    /// Reads the built-in sets on the UI thread: their parsed <see cref="Avalonia.Media.StreamGeometry"/> paths belong
+    /// to the thread that parses them, so loading on another thread would break every later draw (issue #806).
+    /// </summary>
+    internal static Dictionary<string, IconSet> LoadBuiltIn()
     {
+        Dispatcher.UIThread.VerifyAccess();
         var sets = new Dictionary<string, IconSet>(StringComparer.Ordinal);
         foreach (var uri in AssetLoader.GetAssets(s_builtInFolder, null))
         {
