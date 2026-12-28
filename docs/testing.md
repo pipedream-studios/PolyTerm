@@ -51,7 +51,16 @@ Conventions:
 - **`CI result` is the check that sums up a pull request's CI run** (#762). It passes when every build
   and test job passed, or when they were skipped because only documentation changed: Markdown outside
   `src/` and `tests/`, anything in `docs/`, and `.github/dependabot.yml`. A failed or cancelled job
-  fails it.
+  fails it, with one exception: a macOS job that GitHub never found a runner for.
+  - **When no Mac was free, it passes with the warning "macOS was NOT tested".** GitHub gives up after
+    15 minutes without a runner. The macOS job still shows as cancelled. To test macOS, choose **Re-run
+    failed jobs** on the run's page, or use `gh run rerun <run id> --failed`; `CI result` runs again
+    too. If macOS already ran and didn't pass in an earlier attempt of the same run, a missing runner
+    doesn't excuse it.
+  - **The excuse needs proof from GitHub's record of the job:** no runner, and the message "The job was
+    not acquired by Runner of type hosted even after multiple attempts". If GitHub changes that message,
+    or the job is renamed in only one place in `ci.yml`, `CI result` fails when no Mac is free, as for
+    any cancelled job.
   - **Adding a job to `ci.yml`:** add it to the `needs` of `result` too, or its failures don't count.
   - **Only a check that every pull request gets can be required.** One from a workflow with a `paths` or
     `paths-ignore` filter, such as CodeQL or actionlint, would block the pull requests it skips.

@@ -308,6 +308,7 @@ jobs:
   # Both native shims are still built universal (x86_64 + arm64), and the App gets an osx-x64
   # publish as a compile/restore check. Tests themselves run arm64 only.
   portable-macos:
+    # The `result` job looks this job up by its name, so change both together.
     name: Build & test (macOS arm64, portable subset)
     runs-on: macos-15
     # Fork PRs get this leg too: unlike the self-hosted Mac (issue #211) a hosted runner is a fresh VM
@@ -405,22 +406,72 @@ jobs:
     if: always()
     runs-on: ubuntu-latest
     timeout-minutes: 5
+    # The macOS lookup below needs none: in a public repository, any token can read jobs and annotations.
     permissions: {}
     steps:
+      # GitHub often has no Mac free. It gives up on a job after 15 minutes without a runner, and that
+      # alone shouldn't block a PR (decided 2026-12-28). The job's result here is then `abandoned`, a
+      # value GitHub doesn't document, so the job's own record has to prove the reason: no runner, no
+      # steps, and one failure, with exactly this message. Without that proof, this step sets nothing and
+      # the next one fails as for any other job. A run that was cancelled or replaced by a newer one also
+      # has no runner, but another message. The "capacity constraints" notice proves nothing: jobs that
+      # did run have it too.
+      - name: Check whether macOS never got a runner
+        id: macos
+        if: contains(fromJSON('["abandoned", "cancelled"]'), needs.portable-macos.result)
+        env:
+          GH_TOKEN: ${{ github.token }}
+          JOB_NAME: Build & test (macOS arm64, portable subset)
+          REASON: The job was not acquired by Runner of type hosted even after multiple attempts
+        run: |
+          never_got_a_runner() {
+            local jobs id annotations
+            # Every attempt's jobs, because a re-run that gets no runner mustn't hide an earlier attempt
+            # in which macOS did run and didn't pass.
+            jobs=$(gh api --paginate --jq '.jobs[]' \
+              "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/jobs?filter=all&per_page=100") || return 1
+            id=$(jq -rs --arg name "$JOB_NAME" --argjson attempt "$GITHUB_RUN_ATTEMPT" '
+              map(select(.name == $name))
+              | map(select(.run_attempt == $attempt)) as $current
+              | if ($current | length) == 1
+                  and ($current[0] | .conclusion == "cancelled" and .runner_name == "" and .steps == [])
+                  and all(.[]; .runner_name == "" or .conclusion == "success")
+                then $current[0].id else empty end' <<< "$jobs") || return 1
+            [[ "$id" =~ ^[0-9]+$ ]] || return 1
+            annotations=$(gh api --paginate --jq '.[]' \
+              "repos/$GITHUB_REPOSITORY/check-runs/$id/annotations?per_page=100") || return 1
+            jq -es --arg reason "$REASON" \
+              'map(select(.annotation_level == "failure") | .message) == [$reason]' <<< "$annotations" > /dev/null
+          }
+          # Twice, in case the API fails or the record isn't complete yet.
+          if never_got_a_runner || { sleep 10; never_got_a_runner; }; then
+            echo "no_runner=true" >> "$GITHUB_OUTPUT"
+            run="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
+            text="macOS was NOT tested: GitHub had no Mac runner free."
+            how="To test it, choose \"Re-run failed jobs\" on the run's page, or use: gh run rerun $GITHUB_RUN_ID --failed"
+            echo "::warning title=macOS was NOT tested::$text $how ($run)"
+            printf '### :warning: %s\n\n%s\n\n%s\n' "$text" "$how" "$run" >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "Nothing proves that macOS never got a runner, so its result counts like any other."
+          fi
+
       # Every job has to have succeeded, or have been skipped if `changes` found only documentation.
-      # Anything else fails: failed, cancelled, timed out, or skipped for another reason.
+      # Anything else fails: failed, cancelled, timed out, or skipped for another reason. The one
+      # exception is a macOS job proven above never to have got a runner.
       - name: Check the result of every job
         env:
           NEEDS: ${{ toJSON(needs) }}
+          NO_MAC_RUNNER: ${{ steps.macos.outputs.no_runner }}
         run: |
           jq -r 'to_entries[] | "\(.key): \(.value.result)"' <<< "$NEEDS"
-          problems=$(jq -r '
+          problems=$(jq -r --arg no_mac_runner "$NO_MAC_RUNNER" '
             .changes as $changes
             | {"true": "success", "false": "skipped"}[$changes.outputs.code // ""] as $wanted
             | if $changes.result != "success" or $wanted == null then
                 "Could not tell what changed, so nothing was checked."
               else
                 del(.changes) | to_entries[] | select(.value.result != $wanted)
+                | select((.key == "portable-macos" and $no_mac_runner == "true") | not)
                 | "\(.key): \(.value.result), should be \($wanted)"
               end' <<< "$NEEDS")
           if [[ -n "$problems" ]]; then
