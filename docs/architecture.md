@@ -260,7 +260,7 @@ dispatch rather than assume it's already on the UI thread.
 
 ```
 MCP client (e.g. Claude Code)
-        | stdio, JSON-RPC 2024-11-05
+        | stdio, JSON-RPC: MCP 2026-07-28, or an earlier revision for older clients
   polyterm-mcp.exe (PolyTerm.Mcp — thin transport, no engine state of its own)
         | named pipe, one per user (name from McpPipe in Engine.Abstractions)
   McpBridgeService (PolyTerm.App/McpBridge — real tool logic lives here, not in PolyTerm.Mcp)
@@ -293,6 +293,32 @@ since `MainViewModel` subscribes to the same `SessionOpened` event. A connect th
 it, so the bridge also tells the window through `McpConnectionReporter` (#358): the status bar shows the
 attempt, and a failure shows in the error banner, marked `MCP:`. A later successful connection doesn't
 clear that banner.
+
+### Protocol versions (#823)
+
+`polyterm-mcp` is its own small MCP server rather than built on the C# SDK. It serves two kinds of client side
+by side, and `McpRequestContext.Read` decides for each request, not for each connection:
+
+| | Modern (2026-07-28) | Legacy (`initialize`) |
+|---|---|---|
+| Recognised by | The version and capabilities in the request's `_meta` | Anything else |
+| Versions | `server/discover` lists them; any other gets `-32022` | Agrees to 2024-11-05, 2025-06-18 and 2025-11-25, and answers 2024-11-05 to anything else |
+| Results | Add `resultType`, the server's name and version, and cache hints on lists | Unchanged |
+| A tool that fails, a denial included | A result with `isError` and the reason as text | JSON-RPC error `-32000` with the reason |
+| A message with no readable `id` | An error without an `id` | No answer |
+
+An unknown method (`-32601`), bad parameters or an unknown tool (`-32602`) and a malformed request
+(`-32600`) get the same codes in both. Only tools in `tools/list` can be called.
+
+Claude Code 2.1.358 sends `server/discover` first and then uses 2026-07-28 (tested 2026-12-28). If the answer
+takes too long, because `polyterm-mcp` was slow to start, it goes on with `initialize` and 2025-11-25 in the
+same process, so both have to work. It shows the agent the reason for a denial either way.
+
+**To add a capability or a protocol extension,** add an `McpFeature` to the list in `McpServer`'s
+constructor. It holds the methods and what's advertised for them. Legacy clients don't get it unless it
+says `ForLegacyClients`. Handlers get the `McpRequestContext`, whose `SupportsExtension` and
+`RequireExtension` say what this request's client declared. Nothing may be remembered from one request to the
+next.
 
 ### Web page tools (#750)
 
