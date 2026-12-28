@@ -21,6 +21,8 @@ public sealed class McpServerFuzzTests(ITestOutputHelper output)
             """{"jsonrpc":"2.0","id":"a","method":"tools/list"}""",
             """{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"terminal_read","arguments":{"session_id":"x","lines":50}}}""",
             """{"jsonrpc":"2.0","method":"notifications/cancelled","params":{"requestId":2}}""",
+            """{"jsonrpc":"2.0","id":3,"method":"server/discover","params":{"_meta":{"io.modelcontextprotocol/protocolVersion":"2026-07-28","io.modelcontextprotocol/clientCapabilities":{"extensions":{}}}}}""",
+            """{"jsonrpc":"2.0","id":4,"method":"tools/call","params":{"name":"terminal_read","_meta":{"io.modelcontextprotocol/protocolVersion":"2026-07-28","io.modelcontextprotocol/clientCapabilities":{}}}}""",
         ];
         var samples = requests.Append(string.Join('\n', requests)).Select(Encoding.UTF8.GetBytes).ToList();
         using var result = JsonDocument.Parse("""{"text":"done","exit_code":0,"approval":{"policy":"Prompt","decided_by":"user"}}""");
