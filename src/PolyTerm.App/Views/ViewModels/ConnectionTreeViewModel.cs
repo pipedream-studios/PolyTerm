@@ -49,6 +49,14 @@ public sealed partial class ConnectionTreeViewModel : ViewModelBase
     public Func<string, IDisposable>? BeginConnecting { get; set; }
 
     /// <summary>
+    /// Optional pre-connect check (for example, warning on Linux when the system's FreeRDP is older than
+    /// recommended, issue #811). Given the profile's protocol ID; returning false cancels the connect
+    /// without reporting an error. Runs under the same prompt queue as <see cref="AskForLogin"/> so
+    /// concurrent connects don't stack dialogs. Set by <see cref="Views.MainWindow"/>.
+    /// </summary>
+    public Func<string, Task<bool>>? ConfirmBeforeConnect { get; set; }
+
+    /// <summary>
     /// Asks the user for a login after a connect they started from the tree was missing one or had it rejected
     /// (issue #412); null from it means they cancelled. Set by <see cref="Views.MainWindow"/>. Only the tree asks:
     /// MCP and the CLI open sessions through <see cref="ISessionManager"/> themselves, so they can't.
@@ -226,6 +234,7 @@ public sealed partial class ConnectionTreeViewModel : ViewModelBase
     /// </summary>
     internal Task ConnectNodeAsync(ConnectionNodeViewModel node) => ConnectCoreAsync(
         node.Name,
+        node.Profile.ProtocolId,
         initialConnect: () => node.IsAdHoc ? _sessions.OpenDirectAsync(node.Profile) : _sessions.OpenAsync(node.Profile.Id),
         retryWithLogin: login => node.IsAdHoc ? _sessions.OpenDirectWithLoginAsync(node.Profile, login) : _sessions.OpenWithLoginAsync(node.Profile.Id, login),
         savedProfileId: node.IsAdHoc ? null : node.Profile.Id);
@@ -237,6 +246,7 @@ public sealed partial class ConnectionTreeViewModel : ViewModelBase
     /// </summary>
     internal Task ConnectDirectAsync(ConnectionProfile profile) => ConnectCoreAsync(
         profile.Name,
+        profile.ProtocolId,
         initialConnect: () => _sessions.OpenDirectAsync(profile),
         retryWithLogin: login => _sessions.OpenDirectWithLoginAsync(profile, login),
         savedProfileId: null);
@@ -250,16 +260,24 @@ public sealed partial class ConnectionTreeViewModel : ViewModelBase
         ? ConnectDirectAsync(profile)
         : ConnectCoreAsync(
             profile.Name,
+            profile.ProtocolId,
             initialConnect: () => _sessions.OpenAsync(profile.Id),
             retryWithLogin: login => _sessions.OpenWithLoginAsync(profile.Id, login),
             savedProfileId: profile.Id);
 
     private async Task ConnectCoreAsync(
         string name,
+        string protocolId,
         Func<Task> initialConnect,
         Func<TypedLogin, Task> retryWithLogin,
         Guid? savedProfileId)
     {
+        if (ConfirmBeforeConnect is { } confirm
+            && !await OneAtATimeAsync(() => confirm(protocolId)).ConfigureAwait(false))
+        {
+            return;
+        }
+
         var connect = initialConnect;
         LoginPromptResult? answer = null;
         var lastPasswordOnly = false;

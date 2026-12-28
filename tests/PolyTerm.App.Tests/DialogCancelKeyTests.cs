@@ -35,6 +35,7 @@ public sealed class DialogCancelKeyTests
         { typeof(ConfirmDialog), "Cancel" },
         { typeof(InputDialog), "Cancel" },
         { typeof(LoginDialog), "Cancel" },
+        { typeof(OldFreeRdpWarningDialog), "Cancel" },
         { typeof(UpdateQuestionDialog), "Don't Check" },
         { typeof(RemoveEveryoneCopyDialog), "Not Now" },
         { typeof(UpdateWindow), "Close" },

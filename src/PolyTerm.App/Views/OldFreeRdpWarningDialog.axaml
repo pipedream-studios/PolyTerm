@@ -1,0 +1,23 @@
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        x:Class="PolyTerm.App.Views.OldFreeRdpWarningDialog"
+        Title="Outdated FreeRDP"
+        Width="480" SizeToContent="Height"
+        CanResize="False"
+        ShowInTaskbar="False"
+        WindowStartupLocation="CenterOwner">
+  <StackPanel Margin="16" Spacing="12">
+    <TextBlock x:Name="HeadlineLabel" TextWrapping="Wrap" FontSize="16" FontWeight="SemiBold" />
+    <TextBlock x:Name="ExplanationLabel" TextWrapping="Wrap" FontSize="13" />
+    <TextBlock x:Name="GuidanceLabel" TextWrapping="Wrap" FontSize="13"
+               Text="Update FreeRDP through your distribution before connecting to untrusted servers. On Debian 13, install it from trixie-backports (libfreerdp3-3, libfreerdp-client3-3, and libwinpr3-3)." />
+    <CheckBox x:Name="DismissBox" Content="Don't show this warning again" FontSize="12"
+              AutomationProperties.AutomationId="OldFreeRdpDismissCheckBox" />
+    <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Spacing="8" Margin="0,4,0,0">
+      <Button x:Name="ConnectButton" Content="Connect Anyway" Click="Connect_Click"
+              AutomationProperties.AutomationId="OldFreeRdpConnectButton" />
+      <Button x:Name="CancelButton" Content="Cancel" Click="Cancel_Click" IsDefault="True" IsCancel="True"
+              AutomationProperties.AutomationId="OldFreeRdpCancelButton" />
+    </StackPanel>
+  </StackPanel>
+</Window>

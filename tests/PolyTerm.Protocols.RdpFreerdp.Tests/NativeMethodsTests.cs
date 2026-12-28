@@ -41,6 +41,20 @@ public sealed class NativeMethodsTests
     }
 
     [Fact]
+    public void FreeRdpVersion_ReturnsRuntimeVersion()
+    {
+        if (!NativeMethods.TryLoadLibrary())
+            Assert.Skip("The native RDP shim isn't built for this platform (see native/PolyTerm-rdp-shim).");
+
+        NativeMethods.prdp_freerdp_version(out var major, out var minor, out var revision);
+
+        major.Should().BeGreaterThanOrEqualTo(3);
+        minor.Should().BeGreaterThanOrEqualTo(0);
+        revision.Should().BeGreaterThanOrEqualTo(0);
+        FreeRdpVersion.TryGetRuntimeVersion().Should().Be(new Version(major, minor, revision));
+    }
+
+    [Fact]
     public void SetClipboardText_MarshalsAndReachesTheShim()
     {
         if (!NativeMethods.TryLoadLibrary())

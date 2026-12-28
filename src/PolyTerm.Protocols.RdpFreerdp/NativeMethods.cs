@@ -136,6 +136,10 @@ internal static partial class NativeMethods
     [LibraryImport(LibraryName)]
     public static partial int prdp_legacy_crypto_available();
 
+    /// <summary>Writes the runtime version of the loaded FreeRDP library (issue #811).</summary>
+    [LibraryImport(LibraryName)]
+    public static partial void prdp_freerdp_version(out int major, out int minor, out int revision);
+
     /// <summary>
     /// Probes whether the native shim can actually be loaded on this platform/RID — used by
     /// <see cref="RdpFreerdpProtocolDescriptor.IsAvailable"/> for capability gating (never throws).
