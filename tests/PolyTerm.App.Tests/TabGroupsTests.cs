@@ -257,14 +257,18 @@ public sealed class TabGroupsTests
         {
             SessionTabViewModel Any() => tabs[random.Next(tabs.Count)];
             TabGroup? group = random.Next(4) is var g && g < 3 ? groups.GetOrCreate($"g{g}") : null;
-            switch (random.Next(tabs.Count < 4 ? 1 : 7))
+            switch (random.Next(tabs.Count < 4 ? 1 : 10))
             {
                 case 0: groups.Add(Tab($"t{step}"), group); break;
                 case 1: tabs.Remove(Any()); break;
                 case 2: groups.Ungroup(groups.GetOrCreate("g0")); break;
                 case 3: groups.Rename(groups.GetOrCreate("g1"), "g2"); break;
                 case 4 when tabs[0] != tabs[^1]: groups.Replace(Any() is var old && old != tabs[^1] ? old : tabs[0], tabs[^1]); break;
-                default: groups.SetGroup(Any(), group); break;
+                case 5: groups.SetGroup(Any(), group); break;
+                case 6: groups.MoveTab(Any(), random.Next(-1, tabs.Count + 2), group); break;
+                case 7: groups.Step(Any(), random.Next(2) * 2 - 1); break;
+                case 8 when group is not null: groups.MoveGroup(group, random.Next(-1, tabs.Count + 2)); break;
+                case 9 when group is not null: groups.StepGroup(group, random.Next(2) * 2 - 1); break;
             }
             ShouldBeInOrder(tabs);
             active = tabs.Count > 0 ? Any() : null;

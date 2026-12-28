@@ -68,6 +68,7 @@ public sealed partial class MainWindow : Window
         SessionTabs.AddHandler(PointerPressedEvent, (_, e) => _pressedActiveTab = TabOf(e) is { IsSelected: true } tab ? tab : null,
             RoutingStrategies.Tunnel, handledEventsToo: true);
         SessionTabs.AddHandler(PointerPressedEvent, OnTabPressed, RoutingStrategies.Bubble, handledEventsToo: true);
+        TabDrag.AddTo(SessionTabs);
 
         // Bubbles up from whichever terminal tab did the copying.
         AddHandler(TerminalSurface.TextCopiedEvent, (_, e) => (DataContext as MainViewModel)?.ShowCopiedNotice(e.CharacterCount));
@@ -455,6 +456,10 @@ public sealed partial class MainWindow : Window
             Broadcast.UserActed();
             if (vm.ActiveTab is { } tab) vm.CloseTabCommand.Execute(tab);
         },
+        MoveTabLeft          = () => { if (vm.ActiveTab is { } tab) vm.Groups.Step(tab, -1); },
+        MoveTabRight         = () => { if (vm.ActiveTab is { } tab) vm.Groups.Step(tab, 1); },
+        MoveGroupLeft        = () => { if (vm.ActiveTab?.Group is { } group) vm.Groups.StepGroup(group, -1); },
+        MoveGroupRight       = () => { if (vm.ActiveTab?.Group is { } group) vm.Groups.StepGroup(group, 1); },
         SendCtrlAltDelete    = () =>
         {
             if (vm.ActiveTab is { CanSendCtrlAltDelete: true } tab)

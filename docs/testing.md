@@ -105,6 +105,7 @@ they describe what each suite covers rather than the current totals.
   search/selection/confirm state machine).
   `TabGroupsTests` (issue #723) covers tab groups, including a long random mix of changes that must keep
   each group together, and the real tab strip keeping the active tab and keyboard focus.
+  `TabDragTests` (issue #727) covers moving tabs and groups by hand, with real drags on the real tab strip.
   `SavedTabGroupsTests` (issue #724) covers a connection's default group: the saved list of groups, renaming
   one across saved connections (with some that can't be saved), and the connection dialog.
   `BroadcastTargetTests` (issue #725) checks, on a real `SessionManager`, that broadcast input reaches the target's

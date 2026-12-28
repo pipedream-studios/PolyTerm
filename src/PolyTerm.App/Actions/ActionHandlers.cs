@@ -30,6 +30,10 @@ public sealed record ActionHandlers
     public required Action McpRateLimit { get; init; }
     public required Action ToggleConnectionTree { get; init; }
     public required Action CloseActiveTab { get; init; }
+    public required Action MoveTabLeft { get; init; }
+    public required Action MoveTabRight { get; init; }
+    public required Action MoveGroupLeft { get; init; }
+    public required Action MoveGroupRight { get; init; }
     public required Action SendCtrlAltDelete { get; init; }
     public required Action DetachedSessions { get; init; }
     public required Action CommandPalette { get; init; }

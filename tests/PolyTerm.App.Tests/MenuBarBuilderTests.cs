@@ -79,7 +79,7 @@ public sealed class MenuBarBuilderTests : IDisposable
 
         Describe(TopMenu(menu, "_Session").Items).Should().Equal(
             "Start _Recording…", "_Pause Recording", "_Resume Recording", "Stop _Recording", "---",
-            "Toggle _SFTP Panel", "Send Ctrl+Alt+Delete", "---", "_Detached Sessions…");
+            "Toggle _SFTP Panel", "Send Ctrl+Alt+Delete", "---", "Move Tab _Left", "Move Tab Ri_ght", "---", "_Detached Sessions…");
 
         Describe(TopMenu(menu, "_Macros").Items).Should().Equal("_Manage Macros…");
 

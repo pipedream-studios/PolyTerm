@@ -24,6 +24,26 @@ Right-click the **group's name**:
 - **Close All Tabs:** closes them one by one, each by its connection's **On Close** setting. Cancelling
   one of the questions leaves the rest open.
 
+## Moving tabs and groups
+
+**Drag a tab** along the strip to move it. A line shows where it will go, and nothing moves until you let go.
+
+- **Into a group:** drop it on any of the group's tabs. The line takes the group's colour.
+- **Out of a group:** drop it on a tab outside the group, or in the empty space after the last tab.
+- **A group's only tab** keeps its group when it moves, unless you drop it in another group.
+- **Drag a group's name** to move the whole group. It doesn't go inside another group, but to the nearer end of it.
+- **To cancel,** press Escape or let go away from the strip.
+
+**With the keys,** these act on the active tab. They are also in the command palette, and the first two are in the
+**Session** menu.
+
+| Command | Key | What it does |
+| --- | --- | --- |
+| **Move Tab Left**, **Move Tab Right** | Ctrl+Shift+Page Up, Ctrl+Shift+Page Down (⌘ for Ctrl on macOS) | Moves the tab one step. Going into or out of a group is a step of its own, in which the tab stays where it is |
+| **Move Tab Group Left**, **Move Tab Group Right** | None | Moves the tab's group past the next tab, or past the whole of the next group |
+
+The order isn't saved.
+
 ## A connection's default group
 
 In New or Edit Connection, **Organization** has **Tab Group**: none, a group you have, or **New Group…**. The
@@ -65,7 +85,11 @@ terminals**, or one group. Next to it is how many sessions that reaches now.
 
 `TabGroups` (`Views/ViewModels/TabGroups.cs`, `MainViewModel.Groups`) owns the groups and decides where
 grouped tabs go. Add tabs with its `Add`, not `Tabs.Add`, and don't move the active tab with `Tabs.Move`:
-the `TabControl` drops its selection. `MembersChanged` and `Closed` tell of changes once they are complete.
+the `TabControl` drops its selection. `MoveTab`, `MoveGroup` and `Step` move tabs by hand. `MembersChanged` and `Closed` tell of changes once they are complete.
+
+`TabDrag` (`Views/TabDrag.cs`) turns a drag on the strip into one of those moves. It captures the pointer instead of
+starting a system drag, so headless tests can run real drags. It moves nothing before the drop, because moving the
+active tab builds its terminal control again.
 
 While someone types in the box, `BroadcastBar` sets `SurfaceFocus.HeldBack` on the window, so that a tab closing doesn't
 send the rest of a broadcast to one session. A surface that focuses itself when shown must check it, as `WebTabPages`
