@@ -115,6 +115,9 @@ if ($SmokeTest) {
 
         Write-Host "== Smoke-testing the packaged TurboJPEG library =="
         & "$PSScriptRoot/test-turbojpeg.ps1" -AppDir $stageDir
+
+        Write-Host "== Checking the packaged native DLLs for Control Flow Guard and CET =="
+        & "$PSScriptRoot/test-hardening.ps1" -AppDir $stageDir
     } else {
         $exe = Join-Path $stageDir "PolyTerm.exe"
         $cliExe = Join-Path $cliDir "polyterm.exe"

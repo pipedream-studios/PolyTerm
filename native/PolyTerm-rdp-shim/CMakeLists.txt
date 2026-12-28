@@ -1,4 +1,10 @@
 cmake_minimum_required(VERSION 3.16)
+
+# Our own x64-windows triplet instead of vcpkg's, for Control Flow Guard and CET in FreeRDP and the other
+# Windows libraries (issue #791). vcpkg's toolchain file reads this in project(). Its name is the same, so
+# commands and paths with "x64-windows" in them don't change. macOS and Linux don't use it.
+set(VCPKG_OVERLAY_TRIPLETS "${CMAKE_CURRENT_SOURCE_DIR}/triplets")
+
 project(polyterm_rdp_shim C)
 
 set(CMAKE_C_STANDARD 11)

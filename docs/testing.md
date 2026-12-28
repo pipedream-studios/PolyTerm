@@ -543,7 +543,8 @@ python3 .github/scripts/vcpkg_advisories.py check --manifest <vcpkg.json>
 ### The native shims: warnings, hardening and sanitizers
 
 `native/cmake/PolyTermNative.cmake` sets the compiler and linker flags of both shims (issue #769), and
-its comments say what each is for. FreeRDP, OpenSSL and the other libraries keep their own flags.
+its comments say what each is for. FreeRDP, OpenSSL and the other libraries keep their own flags, except on
+Windows (below).
 
 - **A warning fails CI**, on Linux and macOS in `ci.yml` and on Windows in a release dry run. To see the
   same locally, add `-DCMAKE_COMPILE_WARNING_AS_ERROR=ON`, or `WARNINGS_AS_ERRORS=ON` for
@@ -551,6 +552,22 @@ its comments say what each is for. FreeRDP, OpenSSL and the other libraries keep
 - **`ci.yml` also runs the RDP tests with AddressSanitizer and UndefinedBehaviorSanitizer.** Its
   `native-sanitizers` job has the commands, which work on any Linux machine with GCC. These tests stop
   at the server's certificate, so the drawing and clipboard callbacks aren't covered.
+
+**The Windows libraries from vcpkg** (FreeRDP, OpenSSL, libjpeg-turbo and what they bring in) get CET, and all but
+OpenSSL get Control Flow Guard (issue #791). The flags are in our own copy of vcpkg's triplet,
+`native/PolyTerm-rdp-shim/triplets/x64-windows.cmake`. `packaging/windows/test-hardening.ps1` fails the packaging if a
+DLL lost them. It only reads the files, so it also works on an unpacked release zip.
+
+- **CET is a promise about assembly code too.** Marking a library compatible doesn't test it: if its code ever returned
+  to an address other than the caller's, Windows would end PolyTerm. OpenSSL's and libjpeg-turbo's own tests were run
+  with the flags in 2026-12, and the results are in #791. Do that again before a new major version of either, or a new
+  library with assembly code.
+- **OpenSSL doesn't work with Control Flow Guard** (3.5.10): the process ends when it uses Poly1305, which TLS does with
+  the ChaCha20 ciphers. Hands-on RDP tests don't show it, because servers normally choose AES. Before turning it on for
+  a later version, run OpenSSL's whole test suite with `/guard:cf`.
+- **A computer without CET can't show a CET fault,** and many virtual machines have none. Most of GitHub's Windows
+  runners do, but not all (checked 2026-12-28), so a test has to look: `GetProcessMitigationPolicy` with
+  `ProcessUserShadowStackPolicy` says whether shadow stacks are on in a process.
 
 ## 3. Can't be automated in this environment — no tooling available for it
 
