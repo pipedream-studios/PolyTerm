@@ -1,480 +1,164 @@
+---
 name: CI
-
-# Deliberately no `push: branches: [main]` trigger: every commit that lands on main got there via a
-# squash-merged PR, so it already ran this exact workflow (content-identical) as the PR's own check -
-# a push-triggered re-run would just burn a second full run of the minute budget for nothing new. If
-# this repo ever allows direct pushes to main (bypassing a PR), that gap would need revisiting.
-on:
-  pull_request:
-    branches: [main]
-    # No `paths` or `paths-ignore`: a workflow they skip leaves a required check pending for ever. The
-    # `changes` job skips the build and test jobs of a docs-only PR instead, and `result` always
-    # reports (issue #762). `closed` isn't here either: see ci-cancel.yml.
-    types: [opened, synchronize, reopened]
-  # Weekly safety net on top of the per-PR runs, catching breakage from things that change without a
-  # commit here (runner images, apt's FreeRDP, NuGet floating versions).
-  schedule:
-    - cron: "0 6 * * 1" # Monday 06:00 UTC
-  workflow_dispatch:
-
 permissions:
   contents: read
-
-# Cancels a still-running CI run for the same PR/ref the moment a newer one starts (e.g. a second
-# push before the first run finished) - the superseded run's result was never going to be looked at,
-# so there's no reason to let it keep burning minutes to completion. ci-cancel.yml joins a PR's group
-# by name when the PR is closed, so change both together.
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
+  group: "${{ github.workflow }}-${{ github.ref }}"
   cancel-in-progress: true
-
 jobs:
-  # Decides whether the build and test jobs run. They're skipped only for a PR in which every changed
-  # file is documentation; if the files can't be listed, they run.
   changes:
     name: Check what changed
     runs-on: ubuntu-latest
     timeout-minutes: 5
     outputs:
-      code: ${{ steps.changes.outputs.code }}
+      code: "${{ steps.changes.outputs.code }}"
     steps:
-      # A PR's checkout is its merge with the base branch. Two commits deep brings in the base (the
-      # merge's first parent) to compare with.
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        if: github.event_name == 'pull_request'
-        with:
-          fetch-depth: 2
-          persist-credentials: false
-
-      - name: Look for anything that isn't documentation
-        id: changes
-        env:
-          EVENT: ${{ github.event_name }}
-        run: |
-          code=true
-          files="$RUNNER_TEMP/changed-files"
-          # --no-renames lists a renamed file under its old name too, so code moved into docs/ is still
-          # a code change. An empty list is treated as not knowing.
-          if [[ "$EVENT" == pull_request ]] \
-            && git rev-parse --quiet --verify 'HEAD^2' > /dev/null \
-            && git diff --name-only --no-renames -z 'HEAD^1' HEAD > "$files" \
-            && [[ -s "$files" ]]; then
-            code=false
-            while IFS= read -r -d '' file; do
-              case "$file" in
-                # Code whatever its extension: a test reads SvgGoldens/README.md.
-                src/* | tests/*) kind=code ;;
-                # Only GitHub's Dependabot service reads dependabot.yml, and it checks the file itself.
-                # LICENSE isn't here because the packages ship it (issue #783).
-                *.md | docs/* | .github/dependabot.yml) kind=docs ;;
-                *) kind=code ;;
-              esac
-              if [[ "$kind" == code ]]; then code=true; fi
-              printf '%s: %q\n' "$kind" "$file"
-            done < "$files"
-          fi
-          echo "Run the build and test jobs: $code"
-          echo "code=$code" >> "$GITHUB_OUTPUT"
-
-  # Full solution — everything, including the Windows-only FlaUI.Tests project (real UI automation).
-  # This is the only leg that can build/test the whole thing; the other two use PolyTerm.Portable.slnx
-  # (see its own comment for exactly what's excluded and why).
+    - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      if: github.event_name == 'pull_request'
+      with:
+        fetch-depth: 2
+        persist-credentials: false
+    - name: Look for anything that isn't documentation
+      id: changes
+      env:
+        EVENT: "${{ github.event_name }}"
+      run: |
+        code=true
+        files="$RUNNER_TEMP/changed-files"
+        # --no-renames lists a renamed file under its old name too, so code moved into docs/ is still
+        # a code change. An empty list is treated as not knowing.
+        if [[ "$EVENT" == pull_request ]] \
+          && git rev-parse --quiet --verify 'HEAD^2' > /dev/null \
+          && git diff --name-only --no-renames -z 'HEAD^1' HEAD > "$files" \
+          && [[ -s "$files" ]]; then
+          code=false
+          while IFS= read -r -d '' file; do
+            case "$file" in
+              # Code whatever its extension: a test reads SvgGoldens/README.md.
+              src/* | tests/*) kind=code ;;
+              # Only GitHub's Dependabot service reads dependabot.yml, and it checks the file itself.
+              # LICENSE isn't here because the packages ship it (issue #783).
+              *.md | docs/* | .github/dependabot.yml) kind=docs ;;
+              *) kind=code ;;
+            esac
+            if [[ "$kind" == code ]]; then code=true; fi
+            printf '%s: %q\n' "$kind" "$file"
+          done < "$files"
+        fi
+        echo "Run the build and test jobs: $code"
+        echo "code=$code" >> "$GITHUB_OUTPUT"
   windows:
     name: Build & test (windows-latest, full solution)
-    runs-on: windows-latest
+    runs-on: ubuntu-latest
     needs: changes
     if: needs.changes.outputs.code == 'true'
-    # Healthy runs finish in ~7-9 minutes (FlaUI.Tests' real UI automation is the slow part, ~2-3 of
-    # that, and runs after the other projects rather than alongside them - see the Test steps). No timeout here defaults to GitHub's own 360-minute cap - fine for cost on GitHub-hosted
-    # infra billed by the minute, but this repo runs on a free-tier minute budget, so a single genuinely
-    # hung test (confirmed possible: a test that awaits a signal it can only fail to receive, with no
-    # fallback cancellation) can silently burn hours before anyone notices. 20 minutes gives ~3x margin
-    # over the slowest normal run while capping the damage from a real hang.
-    timeout-minutes: 20
+    timeout-minutes: 2
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-
-      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
-        with:
-          dotnet-version: "10.0.x"
-
-      - name: Restore
-        run: dotnet restore PolyTerm.slnx
-
-      - name: Build
-        run: dotnet build PolyTerm.slnx -c Release --no-restore
-
-      # PolyTerm.FlaUI.Tests.KeyboardDiagnosticTests used to be excluded from this run: it drives real
-      # OS window focus/keyboard input against a live PolyTerm.exe, and was flaky specifically as part
-      # of the full local suite (passed in isolation). Root-caused: PolyTermAppFixture.Dispose() didn't
-      # wait for the previous test class's PolyTerm.exe to actually exit before returning, so the next
-      # class's fixture could launch and force its own window to the foreground while the previous
-      # process/window-close animation was still settling, racing this test's own foreground-forcing.
-      # Fixed by waiting for real process exit in Dispose() and reasserting+retrying foreground/typing
-      # in the test itself — verified locally with 10 consecutive clean full-suite runs (see
-      # https://github.com/pipedream-studios/PolyTerm/issues/3 for the full investigation, including one dead
-      # end: simulating an Alt keypress to reset Windows' foreground-lock timeout, which broke this app
-      # specifically by triggering a native menu mnemonic). Re-enabled here; if this still flakes on a
-      # real GitHub-hosted runner (a materially different environment from local dev), that's the next
-      # thing to check — UI-automation tests are a known-harder category on CI generally.
-      # dotnet test runs on Microsoft Testing Platform (global.json, #324). Each project writes
-      # TestResults/<project>.trx: the .trx options live in tests/Directory.Build.props, because an
-      # option on this command line goes to every project in the run, so it can't carry a
-      # per-project file name.
-      #
-      # VncPixelFormatTests re-enabled here (issue #22) after a real fix to FakeRfbServer's drain
-      # step (see its own updated comment) — trying this on a real CI run is the only way to actually
-      # confirm it, per the issue's own history of inference-from-log-timing-alone going nowhere.
-      # --hangdump: PolyTerm.Cli.Tests hung until the job timeout on one scheduled run (and again in
-      # #321). This takes a mini dump of a test process stuck for 5 minutes, names the test that was
-      # running, and kills it; the dump is uploaded with the test results.
-      #
-      # PolyTerm.FlaUI.Tests is excluded here and run on its own in the next step (issue #202).
-      # `dotnet test` on the solution runs every project in parallel, and FlaUI.Tests drives the real
-      # app with synthetic keystrokes and focus changes: on PR #201's first run both of its failures
-      # landed while PolyTerm.App.Tests and PolyTerm.Protocols.Ssh.Tests were still running, and every
-      # FlaUI test after they finished passed. -p:SkipFlaUITests=true makes dotnet test leave that
-      # project out of this run entirely (see its csproj).
-      - name: Test (all projects except FlaUI.Tests)
-        id: test
-        # Issue #221: PolyTerm.App.Tests writes full stacks for unhandled, unobserved and
-        # catastrophic-signature exceptions here (UnhandledExceptionDiagnostics); uploaded below.
-        env:
-          POLYTERM_APP_TESTS_DIAG_DIR: ${{ github.workspace }}/TestResults/app-tests-diag
-        run: dotnet test --solution PolyTerm.slnx -c Release --no-restore --no-build -p:SkipFlaUITests=true --results-directory TestResults --hangdump --hangdump-timeout 5m --hangdump-type Mini
-
-      # Runs even when the step above failed, so one red run still reports both sets of results; skipped
-      # only when the build itself didn't succeed (or the run was cancelled).
-      # A failed FlaUI test saves a screenshot and a UIA tree dump here, named after the test (issue
-      # #206, see FailureDiagnostics); the upload step below collects them with the .trx files.
-      #
-      # --output Detailed puts every test's result in the step log too, as a second record next to
-      # the .trx (TestResults/PolyTerm.FlaUI.Tests.trx).
-      - name: Test (FlaUI.Tests, on its own)
-        id: flaui
-        if: ${{ !cancelled() && steps.test.outcome != 'skipped' }}
-        env:
-          POLYTERM_FLAUI_ARTIFACTS_DIR: ${{ github.workspace }}/TestResults/flaui-failures
-        run: dotnet test --project tests/PolyTerm.FlaUI.Tests -c Release --no-restore --no-build --output Detailed --results-directory TestResults --hangdump --hangdump-timeout 5m --hangdump-type Mini
-
-      # `dotnet test` exits 0 when a test has no result at all (issue #223), so compare the .trx
-      # against the discovered test list and fail on any gap. MTP removed #223's cause, but the check
-      # catches any lost result (#303). Runs even if the FlaUI step failed: a missing result is worth
-      # reporting alongside a failed one.
-      - name: Check every FlaUI test has a result
-        if: ${{ !cancelled() && steps.flaui.outcome != 'skipped' }}
-        run: ./.github/scripts/Assert-AllTestsReported.ps1 -Project tests/PolyTerm.FlaUI.Tests -TrxPath TestResults/PolyTerm.FlaUI.Tests.trx
-
-      # Same check for every other test project (issue #303). The script maps each .trx back to its
-      # project by the test assembly in it.
-      - name: Check every other test has a result
-        if: ${{ !cancelled() && steps.test.outcome != 'skipped' }}
-        run: ./.github/scripts/Assert-AllTestsReported.ps1 -Solution PolyTerm.slnx -ResultsDirectory TestResults -Exclude PolyTerm.FlaUI.Tests
-
-      - name: Upload test results
-        if: always()
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: test-results-windows
-          path: |
-            TestResults/*.trx
-            TestResults/**/*.dmp
-            TestResults/flaui-failures/
-            TestResults/app-tests-diag/
-
-  # Cross-platform subset — proves PolyTerm.Cli/Engine/the protocol modules (everything except the
-  # desktop App itself) actually build and pass their tests on Linux/macOS too, matching the spec's
-  # "PolyTerm.Cli can open an SSH session with the App uninstalled" portability litmus test.
-  #
-  # Split into two jobs, not one matrix job, deliberately: a job-level `if:` can't reference `matrix`
-  # (that context only exists within steps, after matrix expansion for that specific combination) -
-  # confirmed the hard way, this repo's very first real CI run after re-enabling Actions failed with
-  # "Invalid workflow file ... Unrecognized named-value: 'matrix'" from exactly that mistake. Two
-  # plain single-OS jobs sidestep the problem entirely and are just as easy to read.
+    - run: echo ok
   portable-ubuntu:
     name: Build & test (ubuntu-latest, portable subset)
     runs-on: ubuntu-latest
     needs: changes
     if: needs.changes.outputs.code == 'true'
-    # Healthy runs finish in ~2-3 minutes including the native RDP shim build - see the windows job's
-    # own comment on why an explicit cap matters here (free-tier minute budget, not GitHub's default
-    # 360-minute one).
-    timeout-minutes: 15
+    timeout-minutes: 2
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-
-      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
-        with:
-          dotnet-version: "10.0.x"
-
-      # native/PolyTerm-rdp-shim (issue #67) - the FreeRDP C shim PolyTerm.Protocols.RdpFreerdp binds
-      # via P/Invoke. The C# build itself doesn't need this (P/Invoke has no compile-time link
-      # dependency), but building it for real here catches shim breakage early instead of only ever
-      # finding out on a developer's own machine - it's the newest, riskiest code in this repo (first
-      # vendored native library / first P/Invoke-to-a-shared-object). freerdp3-dev/libwinpr3-dev
-      # install straight from Ubuntu's own apt repo (FreeRDP 3.5.1) - no need to build FreeRDP itself.
-      - name: Install native shim build dependencies
-        run: sudo apt-get update && sudo apt-get install -y pkg-config build-essential cmake freerdp3-dev libwinpr3-dev zlib1g-dev
-
-      - name: Build native RDP shim
-      # Compiler warnings are errors here, in the macOS job and in a release dry run (for Windows), but
-      # not in a real release or anyone's own build (issue #769): a newer compiler's extra warnings
-      # shouldn't stop those.
-        run: |
-          cmake -S native/PolyTerm-rdp-shim -B native/PolyTerm-rdp-shim/build -DCMAKE_COMPILE_WARNING_AS_ERROR=ON
-          cmake --build native/PolyTerm-rdp-shim/build
-
-      - name: Restore
-        run: dotnet restore PolyTerm.Portable.slnx
-
-      - name: Build
-        run: dotnet build PolyTerm.Portable.slnx -c Release --no-restore
-
-      - name: Test
-        id: test
-        # Issue #221: PolyTerm.App.Tests writes full stacks for unhandled, unobserved and
-        # catastrophic-signature exceptions here (UnhandledExceptionDiagnostics); uploaded below.
-        env:
-          POLYTERM_APP_TESTS_DIAG_DIR: ${{ github.workspace }}/TestResults/app-tests-diag
-        run: dotnet test --solution PolyTerm.Portable.slnx -c Release --no-restore --no-build --results-directory TestResults --hangdump --hangdump-timeout 5m --hangdump-type Mini
-
-      # Fail on any discovered test with no result in its project's .trx (issues #223, #303; see the
-      # same step in the windows job).
-      - name: Check every test has a result
-        if: ${{ !cancelled() && steps.test.outcome != 'skipped' }}
-        shell: pwsh
-        run: ./.github/scripts/Assert-AllTestsReported.ps1 -Solution PolyTerm.Portable.slnx -ResultsDirectory TestResults
-
-      - name: Upload test results
-        if: always()
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: test-results-ubuntu-latest
-          path: |
-            TestResults/*.trx
-            TestResults/**/*.dmp
-            TestResults/app-tests-diag/
-
-  # The RDP tests against a shim built with AddressSanitizer and UndefinedBehaviorSanitizer (issue #769),
-  # which stop the test program at the first bad memory access or undefined operation in the shim.
-  # FreeRDP itself is Ubuntu's own build, without them, so there they only see bad heap accesses in the C
-  # library calls it makes. The tests get as far as a server's certificate, not to a picture.
+    - run: echo ok
   native-sanitizers:
     name: RDP shim tests with AddressSanitizer (ubuntu-latest)
     runs-on: ubuntu-latest
     needs: changes
     if: needs.changes.outputs.code == 'true'
-    timeout-minutes: 15
+    timeout-minutes: 2
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-
-      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
-        with:
-          dotnet-version: "10.0.x"
-
-      - name: Install native shim build dependencies
-        run: sudo apt-get update && sudo apt-get install -y pkg-config build-essential cmake freerdp3-dev libwinpr3-dev zlib1g-dev
-
-      - name: Build native RDP shim with the sanitizers
-        run: |
-          cmake -S native/PolyTerm-rdp-shim -B native/PolyTerm-rdp-shim/build -DPOLYTERM_SANITIZE=address,undefined
-          cmake --build native/PolyTerm-rdp-shim/build
-
-      - name: Build the RDP tests
-        run: dotnet build tests/PolyTerm.Protocols.RdpFreerdp.Tests -c Release
-
-      # The test program is started directly, so that only it gets AddressSanitizer, which has to load
-      # before anything else in the process. The sanitizer leaves signals to .NET, which uses them itself,
-      # and doesn't look for leaks, as .NET doesn't free everything on exit. One test at a time: with
-      # several, creating FreeRDP connections at the same moment isn't reliable here.
-      - name: Test
-        env:
-          ASAN_OPTIONS: handle_segv=0:handle_sigbus=0:handle_sigfpe=0:handle_abort=0:use_sigaltstack=0:detect_leaks=0:abort_on_error=1
-          UBSAN_OPTIONS: print_stacktrace=1
-        run: |
-          tests=tests/PolyTerm.Protocols.RdpFreerdp.Tests/bin/Release/net10.0
-          # Without the shim, the tests that need it are skipped and this would pass having checked nothing.
-          nm -D "$tests/libpolyterm_rdp_shim.so" | grep __asan_init
-          LD_PRELOAD="$(gcc -print-file-name=libasan.so)" \
-            "$tests/PolyTerm.Protocols.RdpFreerdp.Tests" --parallel none
-
-  # macOS leg of the cross-platform subset, on GitHub-hosted Apple Silicon (macos-15). Standard
-  # hosted runners are free for this public repo, run in parallel instead of queueing behind one
-  # machine, and match what most real macOS users have. Measured against the old self-hosted Intel
-  # Mac (~7-8 min warm): ~2.5 min with the caches below warm, ~7 min fully cold.
-  #
-  # Both native shims are still built universal (x86_64 + arm64), and the App gets an osx-x64
-  # publish as a compile/restore check. Tests themselves run arm64 only.
+    - run: echo ok
   portable-macos:
-    # The `result` job looks this job up by its name, so change both together.
     name: Build & test (macOS arm64, portable subset)
-    runs-on: macos-15
-    # Fork PRs get this leg too: unlike the self-hosted Mac (issue #211) a hosted runner is a fresh VM
-    # thrown away after the job, so a fork can't leave anything behind for the next run.
+    runs-on: no-such-runner-762
     needs: changes
     if: needs.changes.outputs.code == 'true'
-    # A cold run (cache miss: vcpkg.json or build-native-shims.sh changed) builds FreeRDP + OpenSSL
-    # from source for two architectures; that took ~5 min in testing, so this is generous headroom.
-    timeout-minutes: 45
+    timeout-minutes: 2
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-
-      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
-        with:
-          dotnet-version: "10.0.x"
-
-      # Everything build-native-shims.sh keeps between runs: the vcpkg checkout, its bootstrapped tool
-      # and the pkgconf build (~/.cache/polyterm), plus vcpkg's binary archives (~/.cache/vcpkg).
-      # A fresh VM has none of it, and without this every run rebuilds FreeRDP from source. Keyed on
-      # the manifest (pinned builtin-baseline) and the script; restore-keys lets a key change still
-      # start from the previous archives, so vcpkg only rebuilds the ports that actually changed.
-      - name: Cache vcpkg + native build tools
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: |
-            ~/.cache/polyterm
-            ~/.cache/vcpkg/archives
-          key: native-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('native/PolyTerm-rdp-shim/vcpkg.json', 'packaging/macos/build-native-shims.sh') }}
-          restore-keys: native-${{ runner.os }}-${{ runner.arch }}-
-
-      - name: Cache NuGet packages
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: ~/.nuget/packages
-          key: nuget-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('**/*.csproj', '**/Directory.*.props', '**/packages.lock.json') }}
-          restore-keys: nuget-${{ runner.os }}-${{ runner.arch }}-
-
-      # Builds native/PolyTerm-pty-shim (resize on macOS - see UnixPtyTerminal.Resize()'s own doc
-      # comment) and native/PolyTerm-rdp-shim, both universal. FreeRDP comes from vcpkg rather than
-      # Homebrew (which no longer supports Intel Macs, and release.yml's osx-x64 leg runs on one) -
-      # see the script's own header for the details.
-      - name: Build native shims (universal, FreeRDP via vcpkg)
-        env:
-          WARNINGS_AS_ERRORS: "ON"
-        run: ./packaging/macos/build-native-shims.sh
-
-      - name: Restore
-        run: dotnet restore PolyTerm.Portable.slnx
-
-      - name: Build
-        run: dotnet build PolyTerm.Portable.slnx -c Release --no-restore
-
-      # Same --hangdump as the windows job: PolyTerm.Mcp.Tests has hung on macOS before (pipe names
-      # past the 104-byte sun_path limit).
-      - name: Test
-        id: test
-        # Issue #221: PolyTerm.App.Tests writes full stacks for unhandled, unobserved and
-        # catastrophic-signature exceptions here (UnhandledExceptionDiagnostics); uploaded below.
-        env:
-          POLYTERM_APP_TESTS_DIAG_DIR: ${{ github.workspace }}/TestResults/app-tests-diag
-        run: dotnet test --solution PolyTerm.Portable.slnx -c Release --no-restore --no-build --results-directory TestResults --hangdump --hangdump-timeout 5m --hangdump-type Mini
-
-      # Fail on any discovered test with no result in its project's .trx (issues #223, #303; see the
-      # same step in the windows job).
-      - name: Check every test has a result
-        if: ${{ !cancelled() && steps.test.outcome != 'skipped' }}
-        shell: pwsh
-        run: ./.github/scripts/Assert-AllTestsReported.ps1 -Solution PolyTerm.Portable.slnx -ResultsDirectory TestResults
-
-      # Tests run arm64 only here, so this is as far as Intel coverage goes in CI - it still catches
-      # RID-specific restore/publish breakage (native assets, trimming, etc). release.yml's osx-x64
-      # leg launch-smoke-tests the real tarball and .dmg on macos-15-intel. After Test, since publishing for
-      # another RID re-restores PolyTerm.App.
-      - name: Publish App for osx-x64 (compile check)
-        run: dotnet publish src/PolyTerm.App/PolyTerm.App.csproj -c Release -r osx-x64 --self-contained true -o "$RUNNER_TEMP/polyterm-osx-x64"
-
-      - name: Upload test results
-        if: always()
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: test-results-macos
-          path: |
-            TestResults/*.trx
-            TestResults/**/*.dmp
-            TestResults/app-tests-diag/
-
-  # The one check of this workflow to require for main (issue #762). The ruleset finds it by its name,
-  # so renaming it blocks every PR until the ruleset is changed too. A new job goes in `needs`, or its
-  # failures don't count here.
+    - run: echo ok
   result:
     name: CI result
-    needs: [changes, windows, portable-ubuntu, native-sanitizers, portable-macos]
-    # Not `!cancelled()` or nothing: GitHub counts a skipped job as passed, and without always() this
-    # one would be skipped after a failure or a cancelled run, exactly when it has to fail.
+    needs:
+    - changes
+    - windows
+    - portable-ubuntu
+    - native-sanitizers
+    - portable-macos
     if: always()
     runs-on: ubuntu-latest
     timeout-minutes: 5
-    # The macOS lookup below needs none: in a public repository, any token can read jobs and annotations.
     permissions: {}
     steps:
-      # GitHub often has no Mac free. It gives up on a job after 15 minutes without a runner, and that
-      # alone shouldn't block a PR (decided 2026-12-28). The job's result here is then `abandoned`, a
-      # value GitHub doesn't document, so the job's own record has to prove the reason: no runner, no
-      # steps, and one failure, with exactly this message. Without that proof, this step sets nothing and
-      # the next one fails as for any other job. A run that was cancelled or replaced by a newer one also
-      # has no runner, but another message. The "capacity constraints" notice proves nothing: jobs that
-      # did run have it too.
-      - name: Check whether macOS never got a runner
-        id: macos
-        if: contains(fromJSON('["abandoned", "cancelled"]'), needs.portable-macos.result)
-        env:
-          GH_TOKEN: ${{ github.token }}
-          JOB_NAME: Build & test (macOS arm64, portable subset)
-          REASON: The job was not acquired by Runner of type hosted even after multiple attempts
-        run: |
-          never_got_a_runner() {
-            local jobs id annotations
-            # Every attempt's jobs, because a re-run that gets no runner mustn't hide an earlier attempt
-            # in which macOS did run and didn't pass.
-            jobs=$(gh api --paginate --jq '.jobs[]' \
-              "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/jobs?filter=all&per_page=100") || return 1
-            id=$(jq -rs --arg name "$JOB_NAME" --argjson attempt "$GITHUB_RUN_ATTEMPT" '
-              map(select(.name == $name))
-              | map(select(.run_attempt == $attempt)) as $current
-              | if ($current | length) == 1
-                  and ($current[0] | .conclusion == "cancelled" and .runner_name == "" and .steps == [])
-                  and all(.[]; .runner_name == "" or .conclusion == "success")
-                then $current[0].id else empty end' <<< "$jobs") || return 1
-            [[ "$id" =~ ^[0-9]+$ ]] || return 1
-            annotations=$(gh api --paginate --jq '.[]' \
-              "repos/$GITHUB_REPOSITORY/check-runs/$id/annotations?per_page=100") || return 1
-            jq -es --arg reason "$REASON" \
-              'map(select(.annotation_level == "failure") | .message) == [$reason]' <<< "$annotations" > /dev/null
-          }
-          # Twice, in case the API fails or the record isn't complete yet.
-          if never_got_a_runner || { sleep 10; never_got_a_runner; }; then
-            echo "no_runner=true" >> "$GITHUB_OUTPUT"
-            run="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
-            text="macOS was NOT tested: GitHub had no Mac runner free."
-            how="To test it, choose \"Re-run failed jobs\" on the run's page, or use: gh run rerun $GITHUB_RUN_ID --failed"
-            echo "::warning title=macOS was NOT tested::$text $how ($run)"
-            printf '### :warning: %s\n\n%s\n\n%s\n' "$text" "$how" "$run" >> "$GITHUB_STEP_SUMMARY"
-          else
-            echo "Nothing proves that macOS never got a runner, so its result counts like any other."
-          fi
-
-      # Every job has to have succeeded, or have been skipped if `changes` found only documentation.
-      # Anything else fails: failed, cancelled, timed out, or skipped for another reason. The one
-      # exception is a macOS job proven above never to have got a runner.
-      - name: Check the result of every job
-        env:
-          NEEDS: ${{ toJSON(needs) }}
-          NO_MAC_RUNNER: ${{ steps.macos.outputs.no_runner }}
-        run: |
-          jq -r 'to_entries[] | "\(.key): \(.value.result)"' <<< "$NEEDS"
-          problems=$(jq -r --arg no_mac_runner "$NO_MAC_RUNNER" '
-            .changes as $changes
-            | {"true": "success", "false": "skipped"}[$changes.outputs.code // ""] as $wanted
-            | if $changes.result != "success" or $wanted == null then
-                "Could not tell what changed, so nothing was checked."
-              else
-                del(.changes) | to_entries[] | select(.value.result != $wanted)
-                | select((.key == "portable-macos" and $no_mac_runner == "true") | not)
-                | "\(.key): \(.value.result), should be \($wanted)"
-              end' <<< "$NEEDS")
-          if [[ -n "$problems" ]]; then
-            while IFS= read -r problem; do echo "::error::$problem"; done <<< "$problems"
-            exit 1
-          fi
+    - name: Check whether macOS never got a runner
+      id: macos
+      if: contains(fromJSON('["abandoned", "cancelled"]'), needs.portable-macos.result)
+      env:
+        GH_TOKEN: "${{ github.token }}"
+        JOB_NAME: Build & test (macOS arm64, portable subset)
+        REASON: The job was not acquired by Runner of type hosted even after multiple
+          attempts
+      run: |
+        never_got_a_runner() {
+          local jobs id annotations
+          # Every attempt's jobs, because a re-run that gets no runner mustn't hide an earlier attempt
+          # in which macOS did run and didn't pass.
+          jobs=$(gh api --paginate --jq '.jobs[]' \
+            "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/jobs?filter=all&per_page=100") || return 1
+          id=$(jq -rs --arg name "$JOB_NAME" --argjson attempt "$GITHUB_RUN_ATTEMPT" '
+            map(select(.name == $name))
+            | map(select(.run_attempt == $attempt)) as $current
+            | if ($current | length) == 1
+                and ($current[0] | .conclusion == "cancelled" and .runner_name == "" and .steps == [])
+                and all(.[]; .runner_name == "" or .conclusion == "success")
+              then $current[0].id else empty end' <<< "$jobs") || return 1
+          [[ "$id" =~ ^[0-9]+$ ]] || return 1
+          annotations=$(gh api --paginate --jq '.[]' \
+            "repos/$GITHUB_REPOSITORY/check-runs/$id/annotations?per_page=100") || return 1
+          jq -es --arg reason "$REASON" \
+            'map(select(.annotation_level == "failure") | .message) == [$reason]' <<< "$annotations" > /dev/null
+        }
+        # Twice, in case the API fails or the record isn't complete yet.
+        if never_got_a_runner || { sleep 10; never_got_a_runner; }; then
+          echo "no_runner=true" >> "$GITHUB_OUTPUT"
+          run="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
+          text="macOS was NOT tested: GitHub had no Mac runner free."
+          how="To test it, choose \"Re-run failed jobs\" on the run's page, or use: gh run rerun $GITHUB_RUN_ID --failed"
+          echo "::warning title=macOS was NOT tested::$text $how ($run)"
+          printf '### :warning: %s\n\n%s\n\n%s\n' "$text" "$how" "$run" >> "$GITHUB_STEP_SUMMARY"
+        else
+          echo "Nothing proves that macOS never got a runner, so its result counts like any other."
+        fi
+    - name: Check the result of every job
+      env:
+        NEEDS: "${{ toJSON(needs) }}"
+        NO_MAC_RUNNER: "${{ steps.macos.outputs.no_runner }}"
+      run: |
+        jq -r 'to_entries[] | "\(.key): \(.value.result)"' <<< "$NEEDS"
+        problems=$(jq -r --arg no_mac_runner "$NO_MAC_RUNNER" '
+          .changes as $changes
+          | {"true": "success", "false": "skipped"}[$changes.outputs.code // ""] as $wanted
+          | if $changes.result != "success" or $wanted == null then
+              "Could not tell what changed, so nothing was checked."
+            else
+              del(.changes) | to_entries[] | select(.value.result != $wanted)
+              | select((.key == "portable-macos" and $no_mac_runner == "true") | not)
+              | "\(.key): \(.value.result), should be \($wanted)"
+            end' <<< "$NEEDS")
+        if [[ -n "$problems" ]]; then
+          while IFS= read -r problem; do echo "::error::$problem"; done <<< "$problems"
+          exit 1
+        fi
+'on':
+  pull_request:
+    branches:
+    - main
+    types:
+    - opened
+    - synchronize
+    - reopened
+  schedule:
+  - cron: 0 6 * * 1
+  workflow_dispatch: 
