@@ -12,9 +12,10 @@ still tints its title. Screen readers get the group with the tab's name: "web-1,
 Right-click a **connection folder**:
 
 - **Open All in Tab Group:** opens every available connection directly inside the folder (not subfolders) in a
-  group named after the folder. If a group with that name already exists, the tabs join it with its existing
-  colour; capitals don't matter. Connections that have their own default group still join the folder's group
-  for those tabs, without changing their saved settings. Folders with more than 5 connections ask first.
+  group named after the folder. The tabs are placed in the folder's order, even when some connections take longer
+  to open. If a group with that name already exists, the tabs join it after any already open there, with its
+  existing colour; capitals don't matter. Connections that have their own default group still join the folder's
+  group for those tabs, without changing their saved settings. Folders with more than 5 connections ask first.
 
 Right-click a **tab**:
 

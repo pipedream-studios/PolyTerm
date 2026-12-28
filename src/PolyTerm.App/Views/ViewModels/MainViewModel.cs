@@ -77,27 +77,31 @@ public sealed partial class MainViewModel : ViewModelBase
     private sealed class FolderGroupBatch(string folderName)
     {
         public string FolderName { get; } = folderName;
-        // UI thread only once set.
+        // UI thread only once accessed from OnSessionOpened's UI post.
         public TabGroup? Group { get; set; }
+        public Dictionary<SessionTabViewModel, int> PlacedOrders { get; } = [];
+        public SessionTabViewModel? ActivatedTab { get; set; }
+        public int ActivatedOrder { get; set; } = int.MaxValue;
         private int _hasFailure;
         public bool HasFailure => Volatile.Read(ref _hasFailure) != 0;
         public void MarkFailure() => Interlocked.Exchange(ref _hasFailure, 1);
     }
 
-    private sealed class PendingTabGroup(FolderGroupBatch batch)
+    private sealed class PendingTabGroup(FolderGroupBatch batch, int order)
     {
         public FolderGroupBatch Batch { get; } = batch;
+        public int Order { get; } = order;
     }
 
     private sealed class FolderTabGroupScope(MainViewModel owner, FolderGroupBatch batch) : IFolderTabGroupScope
     {
-        public IDisposable Track(Guid profileId) => owner.TrackFolderTabGroup(profileId, batch);
+        public IDisposable Track(Guid profileId, int order) => owner.TrackFolderTabGroup(profileId, batch, order);
         public void MarkFailure() => batch.MarkFailure();
     }
 
-    private IDisposable TrackFolderTabGroup(Guid profileId, FolderGroupBatch batch)
+    private IDisposable TrackFolderTabGroup(Guid profileId, FolderGroupBatch batch, int order)
     {
-        var entry = new LinkedListNode<PendingTabGroup>(new PendingTabGroup(batch));
+        var entry = new LinkedListNode<PendingTabGroup>(new PendingTabGroup(batch, order));
         lock (_pendingGroupLock)
         {
             if (!_pendingTabGroups.TryGetValue(profileId, out var list))
@@ -138,7 +142,28 @@ public sealed partial class MainViewModel : ViewModelBase
     {
         if (batch.Group is null)
             return batch.Group = Groups.GetOrCreate(batch.FolderName);
-        return Groups.All.Contains(batch.Group) ? batch.Group : Groups.Restore(batch.Group);
+        return Groups.All.Contains(batch.Group) ? batch.Group : batch.Group = Groups.Restore(batch.Group);
+    }
+
+    private SessionTabViewModel? FindBatchInsertBefore(FolderGroupBatch batch, TabGroup group, int order)
+    {
+        foreach (var existing in Tabs)
+        {
+            if (existing.Group == group
+                && !existing.MovedByHand
+                && batch.PlacedOrders.TryGetValue(existing, out var existingOrder)
+                && existingOrder > order)
+            {
+                return existing;
+            }
+        }
+        return null;
+    }
+
+    private bool ShouldActivateBatchTab(FolderGroupBatch batch, int order)
+    {
+        if (batch.ActivatedTab is null || ActiveTab is null) return true;
+        return ReferenceEquals(ActiveTab, batch.ActivatedTab) && order < batch.ActivatedOrder;
     }
 
     /// <summary>When true, the broadcast bar is shown and <see cref="BroadcastAsync"/> sends the submitted text to <see cref="BroadcastTarget"/>.</summary>
@@ -614,11 +639,25 @@ public sealed partial class MainViewModel : ViewModelBase
         Avalonia.Threading.Dispatcher.UIThread.Post(() =>
         {
             if (!_keepConnectionError && pendingGroup?.Batch.HasFailure != true) ConnectionError = null;
-            var group = pendingGroup is not null
-                ? ResolveBatchGroup(pendingGroup.Batch)
-                : Groups.ForConnection(e.Session.Profile.Settings.GetTabGroup());
-            Groups.Add(tab, group);
-            ActiveTab = tab;
+            if (pendingGroup is null)
+            {
+                Groups.Add(tab, Groups.ForConnection(e.Session.Profile.Settings.GetTabGroup()));
+                ActiveTab = tab;
+                return;
+            }
+
+            var batch = pendingGroup.Batch;
+            var group = ResolveBatchGroup(batch);
+            var before = FindBatchInsertBefore(batch, group, pendingGroup.Order);
+            Groups.Add(tab, group, before);
+            batch.PlacedOrders[tab] = pendingGroup.Order;
+
+            if (ShouldActivateBatchTab(batch, pendingGroup.Order))
+            {
+                ActiveTab = tab;
+                batch.ActivatedTab = tab;
+                batch.ActivatedOrder = pendingGroup.Order;
+            }
         });
     }
 

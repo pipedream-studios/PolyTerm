@@ -138,6 +138,7 @@ public sealed class TabGroups
     public void SetGroup(SessionTabViewModel tab, TabGroup? group)
     {
         if (tab.Group == group || !_tabs.Contains(tab)) return;
+        tab.MovedByHand = true;
         Change(() => Place(tab, group));
     }
 
@@ -153,6 +154,7 @@ public sealed class TabGroups
         group = GroupAt(tab, gap, group);
         var to = gap > from ? gap - 1 : gap;
         if (to == from && group == tab.Group) return;
+        tab.MovedByHand = true;
         Change(() =>
         {
             tab.Group = group;
@@ -240,10 +242,18 @@ public sealed class TabGroups
 
     private int PastGroup(TabGroup group, int by) => LastIndexOf(group) + 1 - (by < 0 ? TabsIn(group).Count : 0);
 
-    /// <summary>Adds a new tab: after its group's last one, or at the end of the strip.</summary>
-    internal void Add(SessionTabViewModel tab, TabGroup? group = null) => Change(() =>
+    /// <summary>
+    /// Adds a new tab: before <paramref name="before"/> if it is in <paramref name="group"/>, otherwise after its
+    /// group's last one, or at the end of the strip.
+    /// </summary>
+    internal void Add(SessionTabViewModel tab, TabGroup? group = null, SessionTabViewModel? before = null) => Change(() =>
     {
         tab.Group = group;
+        if (group is not null && before is not null && before.Group == group && _tabs.IndexOf(before) is >= 0 and var at)
+        {
+            _tabs.Insert(at, tab);
+            return;
+        }
         var last = LastIndexOf(group);
         _tabs.Insert(last < 0 ? _tabs.Count : last + 1, tab);
     });
