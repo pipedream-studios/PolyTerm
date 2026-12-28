@@ -64,6 +64,26 @@ public sealed class TerminalSurfaceReadOnlyTests
     }
 
     [AvaloniaFact]
+    public void OnlyCtrlC_IsAnnounced_ForTheTerminalItWasSentTo()
+    {
+        var (window, _, channel) = Show(readOnly: false);
+        using var _ = Disposable.Create(window.Close);
+        var announced = new List<ITerminalChannel>();
+        void OnCtrlC(ITerminalChannel c) { if (ReferenceEquals(c, channel)) announced.Add(c); }
+        TerminalInput.CtrlCSent += OnCtrlC;
+        using var unsubscribe = Disposable.Create(() => TerminalInput.CtrlCSent -= OnCtrlC);
+
+        window.KeyTextInput("c");
+        window.KeyPressQwerty(PhysicalKey.D, RawInputModifiers.Control);
+        announced.Should().BeEmpty();
+        window.KeyPressQwerty(PhysicalKey.C, RawInputModifiers.Control);
+        Dispatcher.UIThread.RunJobs();
+
+        announced.Should().ContainSingle();
+        channel.Sent.Should().EndWith("\x03");
+    }
+
+    [AvaloniaFact]
     public void ReadOnly_TypingGoesNowhere_AndStaysUnhandled()
     {
         var (window, _, channel) = Show(readOnly: true);

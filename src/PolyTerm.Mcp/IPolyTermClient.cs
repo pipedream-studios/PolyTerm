@@ -14,4 +14,10 @@ internal interface IPolyTermClient
     /// Throws if the bridge returns an error.
     /// </summary>
     Task<JsonElement> CallAsync(string method, object? args = null, CancellationToken ct = default);
+
+    /// <summary>
+    /// Like <see cref="CallAsync"/>, for a call whose client understands tasks: if it takes long, the result has a
+    /// <c>task</c> instead of what was asked for (issue #825). An older PolyTerm answers as it always did.
+    /// </summary>
+    Task<JsonElement> CallAllowingTaskAsync(string method, object? args = null, CancellationToken ct = default);
 }

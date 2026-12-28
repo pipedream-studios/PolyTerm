@@ -8,7 +8,9 @@ using Microsoft.Extensions.Logging.Abstractions;
 using Moq;
 using PolyTerm.App.McpBridge;
 using PolyTerm.App.McpBridge.Approval;
+using PolyTerm.App.Surfaces.Terminal;
 using PolyTerm.Engine;
+using PolyTerm.Mcp;
 using Xunit;
 
 namespace PolyTerm.App.Tests;
@@ -169,6 +171,8 @@ public sealed class McpBridgeServiceTaskTests
             _sessions.Raise(s => s.SessionOpened += null, _sessions.Object, new SessionEventArgs { Session = _session.Object });
             Service.Start();
         }
+
+        public string PipeName => _pipeName;
 
         public Task<Client> ConnectAsync() => Client.ConnectAsync(_pipeName);
 
@@ -451,6 +455,80 @@ public sealed class McpBridgeServiceTaskTests
         result.GetProperty("text").GetString().Should().Be("halfway");
         result.GetProperty("timed_out").GetBoolean().Should().BeFalse();
         h.Terminal.Sent.Should().NotContain(CtrlC);
+    }
+
+    [Fact]
+    public async Task CancellingTheRequest_JustAsItsTaskIsHandedOut_EndsTheTask()
+    {
+        await using var h = new Harness();
+        await using var client = await h.ConnectAsync();
+        var id = await h.StartTaskAsync(client, "make"); // request 1
+
+        await client.CancelAsync(1); // polyterm-mcp only sends this if it hasn't passed the answer on
+
+        Status(await client.EndedTaskAsync(id)).Should().Be("cancelled");
+        h.Terminal.Sent.Should().NotContain(CtrlC, "that's for cancelling a task, and this cancels a request");
+    }
+
+    /// <summary>The whole way: a modern MCP client, polyterm-mcp's server and pipe client, and the bridge.</summary>
+    [Fact]
+    public async Task AnMcpClient_GetsATask_PollsIt_AndGetsTheResult()
+    {
+        await using var h = new Harness();
+        using var toServer   = new AnonymousPipeServerStream(PipeDirection.Out);
+        using var fromServer = new AnonymousPipeServerStream(PipeDirection.In);
+        using var stdin  = new StreamReader(new AnonymousPipeClientStream(PipeDirection.In, toServer.ClientSafePipeHandle));
+        await using var stdout = new StreamWriter(new AnonymousPipeClientStream(PipeDirection.Out, fromServer.ClientSafePipeHandle));
+        using var bridge  = new PolyTermClient(h.PipeName);
+        using var stop    = CancellationTokenSource.CreateLinkedTokenSource(TestContext.Current.CancellationToken);
+        var server = new McpServer(bridge).RunAsync(stdin, stdout, stop.Token);
+        using var answers = new StreamReader(fromServer);
+        await using var requests = new StreamWriter(toServer) { AutoFlush = true };
+
+        async Task<JsonElement> AskAsync(string method, Dictionary<string, object> parameters)
+        {
+            parameters["_meta"] = JsonDocument.Parse("""
+                {"io.modelcontextprotocol/protocolVersion":"2026-07-28",
+                 "io.modelcontextprotocol/clientCapabilities":{"extensions":{"io.modelcontextprotocol/tasks":{}}}}
+                """).RootElement;
+            await requests.WriteLineAsync(JsonSerializer.Serialize(new { jsonrpc = "2.0", id = 1, method, @params = parameters }));
+            var line = await answers.ReadLineAsync(stop.Token).AsTask().WaitAsync(Soon, stop.Token);
+            using var doc = JsonDocument.Parse(line!);
+            return doc.RootElement.GetProperty("result").Clone();
+        }
+
+        var created = await AskAsync("tools/call", new() { ["name"] = "terminal_execute", ["arguments"] = h.Command("make") });
+        created.GetProperty("resultType").GetString().Should().Be("task");
+        var id = created.GetProperty("taskId").GetString()!;
+        await h.Terminal.ReceivedAsync("make");
+
+        Status(await AskAsync("tasks/get", new() { ["taskId"] = id })).Should().Be("working");
+        h.Terminal.Finish("make", "built", 2);
+        var task = await AskAsync("tasks/get", new() { ["taskId"] = id });
+        for (var i = 0; i < 100 && Status(task) == "working"; i++)
+        {
+            await Task.Delay(50, stop.Token);
+            task = await AskAsync("tasks/get", new() { ["taskId"] = id });
+        }
+
+        Status(task).Should().Be("completed");
+        task.GetProperty("result").GetProperty("content")[0].GetProperty("text").GetString()
+            .Should().Be("built\n[exit code 2]\n[approval: policy=Allow, decided_by=policy]");
+
+        requests.Close();
+        await server.WaitAsync(Soon, stop.Token);
+    }
+
+    [Fact]
+    public async Task CtrlCTypedInTheWindow_EndsTheTask()
+    {
+        await using var h = new Harness();
+        await using var client = await h.ConnectAsync();
+        var id = await h.StartTaskAsync(client, "make");
+
+        new TerminalInput([0x03]).SendTo(h.Terminal);
+
+        (await client.EndedTaskAsync(id)).GetProperty("result").GetProperty("interrupted").GetString().Should().Be("ctrl_c");
     }
 
     [Fact]

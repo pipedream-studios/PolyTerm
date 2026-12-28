@@ -2,6 +2,7 @@ using System.Collections.ObjectModel;
 using System.Text.Json;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
+using PolyTerm.App.Surfaces.Terminal;
 using PolyTerm.Engine;
 
 namespace PolyTerm.App.ViewModels;
@@ -498,7 +499,10 @@ public sealed partial class MainViewModel : ViewModelBase
         var targets = BroadcastTarget.Sessions();
         if (targets.Count == 0) return;
         var data = System.Text.Encoding.UTF8.GetBytes(text);
+        var terminals = Tabs.Where(t => targets.Contains(t.SessionId)).Select(t => t.Terminal).ToList();
         await _sessions.BroadcastInputAsync(data, targets).ConfigureAwait(false);
+        foreach (var terminal in terminals)
+            if (terminal is not null) TerminalInput.NoteSent(terminal, data);
     }
 
     /// <summary>

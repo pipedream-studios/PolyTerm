@@ -9,6 +9,7 @@ using Avalonia.Platform;
 using Avalonia.Threading;
 using Microsoft.Extensions.Logging;
 using PolyTerm.App.McpBridge.Approval;
+using PolyTerm.App.Surfaces.Terminal;
 using PolyTerm.Engine;
 
 namespace PolyTerm.App.McpBridge;
@@ -105,13 +106,15 @@ internal sealed class McpBridgeService : IDisposable, IAsyncDisposable
 
         private int _ctrlCs;
 
-        /// <summary>How many times a client has sent Ctrl+C.</summary>
+        /// <summary>How many times a client, or someone at the window, has sent Ctrl+C.</summary>
         public int CtrlCs => Volatile.Read(ref _ctrlCs);
 
         public void NoteKeys(string keys)
         {
-            if (keys.Contains('\x03')) Interlocked.Increment(ref _ctrlCs);
+            if (keys.Contains('\x03')) NoteCtrlC();
         }
+
+        public void NoteCtrlC() => Interlocked.Increment(ref _ctrlCs);
 
         private TaskCompletionSource<string> _lost = new();
 
@@ -145,6 +148,7 @@ internal sealed class McpBridgeService : IDisposable, IAsyncDisposable
 
         _sessions.SessionOpened += OnSessionOpened;
         _sessions.SessionClosed += OnSessionClosed;
+        TerminalInput.CtrlCSent += OnCtrlCSentFromWindow;
     }
 
     /// <summary>Starts accepting pipe connections on <see cref="MaxConcurrentClients"/> background tasks, so that many clients can be connected at once.</summary>
@@ -224,6 +228,7 @@ internal sealed class McpBridgeService : IDisposable, IAsyncDisposable
         _cts?.Dispose();
         _sessions.SessionOpened -= OnSessionOpened;
         _sessions.SessionClosed -= OnSessionClosed;
+        TerminalInput.CtrlCSent -= OnCtrlCSentFromWindow;
     }
 
     // ── Session tracking ────────────────────────────────────────────────────
@@ -315,6 +320,13 @@ internal sealed class McpBridgeService : IDisposable, IAsyncDisposable
         if (entry is null || session.Terminal is not { } terminal) return;
 
         terminal.RegisterOutputSink(data => entry.Buffer.Append(data));
+    }
+
+    private void OnCtrlCSentFromWindow(ITerminalChannel channel)
+    {
+        SessionEntry? entry;
+        lock (_lock) { entry = _tracked.Values.FirstOrDefault(e => ReferenceEquals(e.Session.Terminal, channel)); }
+        entry?.NoteCtrlC();
     }
 
     /// <summary>Looks up a tracked session by its string session ID, or throws if it's not (or no longer) tracked.</summary>
@@ -456,6 +468,7 @@ internal sealed class McpBridgeService : IDisposable, IAsyncDisposable
         using var clientGone = new CancellationTokenSource();
         var activeLock  = new object();
         var activeCalls = new Dictionary<int, CancelSlot>();
+        var answeredWithTask = new Dictionary<int, string>();
         var running     = new List<Task>();
 
         try
@@ -485,6 +498,13 @@ internal sealed class McpBridgeService : IDisposable, IAsyncDisposable
                         CancelSlot? target;
                         lock (activeLock) { activeCalls.TryGetValue(targetId, out target); }
                         target?.Cancel();
+
+                        // The request was cancelled just as its answer, a task, was on its way. Nobody will ask about
+                        // that task, so it ends as the call would have. Looked up last: by the time cancelling the
+                        // call has no effect, its task is in here.
+                        string? taskId;
+                        lock (activeLock) { answeredWithTask.TryGetValue(targetId, out taskId); }
+                        if (taskId is not null) Tasks.Find(taskId)?.Drop();
                     }
                     continue;
                 }
@@ -524,7 +544,7 @@ internal sealed class McpBridgeService : IDisposable, IAsyncDisposable
                     try
                     {
                         var response = call.AllowTask && Tasks.TryCreate(TaskRunLimit(call.Params)) is { } task
-                            ? await RunCallAsTaskAsync(call, task, turn, clientGone.Token, ct, cancelSlot.Token).ConfigureAwait(false)
+                            ? await RunCallAsTaskAsync(call, task, turn, OnAnsweredWithTask, clientGone.Token, ct, cancelSlot.Token).ConfigureAwait(false)
                             : await RunCallAsync(call, turn, clientGone.Token, ct, cancelSlot.Token).ConfigureAwait(false);
                         await SendResponseAsync(writer, writeLock, response, ct).ConfigureAwait(false);
                     }
@@ -536,6 +556,11 @@ internal sealed class McpBridgeService : IDisposable, IAsyncDisposable
                                 activeCalls.Remove(call.Id);
                         }
                         cancelSlot.Dispose();
+                    }
+
+                    void OnAnsweredWithTask(McpTask task)
+                    {
+                        lock (activeLock) { answeredWithTask[call.Id] = task.Id; }
                     }
                 }, CancellationToken.None)); // not ct: a task that never started would never leave its session's queue
             }
@@ -648,7 +673,7 @@ internal sealed class McpBridgeService : IDisposable, IAsyncDisposable
     /// answers with <paramref name="task"/> and leaves the call running. Until then it belongs to its request, and
     /// ends with it like any other. After that only <c>task_cancel</c>, the session or the app ending stops it.
     /// </summary>
-    private async Task<string> RunCallAsTaskAsync(PendingCall call, McpTask task, McpSessionQueue.Ticket? turn, CancellationToken clientGone, CancellationToken ct, CancellationToken callCancelled)
+    private async Task<string> RunCallAsTaskAsync(PendingCall call, McpTask task, McpSessionQueue.Ticket? turn, Action<McpTask> onAnsweredWithTask, CancellationToken clientGone, CancellationToken ct, CancellationToken callCancelled)
     {
         // Not disposed here, because the call may outlive this method. It has no timer or linked token to release.
         var gone     = new CancellationTokenSource();
@@ -667,6 +692,9 @@ internal sealed class McpBridgeService : IDisposable, IAsyncDisposable
             await Task.WhenAny(running, Task.Delay(TaskGrace, finished.Token)).ConfigureAwait(false);
             await finished.CancelAsync().ConfigureAwait(false);
         }
+
+        // Before the links go, so that at no moment is a cancelled request missed.
+        onAnsweredWithTask(task);
 
         // Disposing waits for a callback that has begun, so after this the request can't affect the call any more.
         await goneLink.DisposeAsync().ConfigureAwait(false);

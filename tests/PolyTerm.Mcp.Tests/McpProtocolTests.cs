@@ -49,7 +49,7 @@ public sealed class McpProtocolTests
         var result = answer.GetProperty("result");
         result.GetProperty("supportedVersions").EnumerateArray().Select(v => v.GetString()).Should().Equal("2026-07-28");
         result.GetProperty("capabilities").GetRawText()
-            .Should().Be("""{"tools":{},"resources":{},"extensions":{"io.modelcontextprotocol/skills":{}}}""");
+            .Should().Be("""{"tools":{},"resources":{},"extensions":{"io.modelcontextprotocol/skills":{},"io.modelcontextprotocol/tasks":{}}}""");
         result.GetProperty("resultType").GetString().Should().Be("complete");
         result.GetProperty("ttlMs").GetInt64().Should().BePositive();
         result.GetProperty("cacheScope").GetString().Should().Be("public");
@@ -139,7 +139,7 @@ public sealed class McpProtocolTests
     [InlineData("resources/directory/read")] // optional, and not advertised
     [InlineData("resources/templates/list")]
     [InlineData("subscriptions/listen")]
-    [InlineData("tasks/get")]
+    [InlineData("tasks/list")] // not part of the Tasks extension
     public async Task AMethodThatIsNotOffered_IsNotFound(string method) =>
         ErrorCode(await AskAsync(Server(), Request(method))).Should().Be(-32601);
 
@@ -268,7 +268,7 @@ public sealed class McpProtocolTests
         var legacy     = await AskAsync(server, """{"jsonrpc":"2.0","id":1,"method":"test/get"}""");
 
         discovered.GetProperty("result").GetProperty("capabilities").GetRawText()
-            .Should().Be("""{"tools":{},"resources":{},"prompts":{},"extensions":{"io.modelcontextprotocol/skills":{},"io.example/test":{"limit":5}}}""");
+            .Should().Be("""{"tools":{},"resources":{},"prompts":{},"extensions":{"io.modelcontextprotocol/skills":{},"io.modelcontextprotocol/tasks":{},"io.example/test":{"limit":5}}}""");
         answer.GetProperty("result").GetProperty("x").GetInt32().Should().Be(1);
         answer.GetProperty("result").GetProperty("ttlMs").GetInt32().Should().Be(1000);
         answer.GetProperty("result").GetProperty("cacheScope").GetString().Should().Be("private");
