@@ -10,7 +10,8 @@ on:
     branches: [main]
   pull_request:
     branches: [main]
-    # The same files ci.yml ignores: none of them is scanned.
+    # None of these is scanned. A PR that changes nothing else never gets these checks, so they can't be
+    # made required: it would wait for them for ever (issue #762).
     paths-ignore:
       - "**.md"
       - "docs/**"
