@@ -552,6 +552,8 @@ Windows (below).
 - **`ci.yml` also runs the RDP tests with AddressSanitizer and UndefinedBehaviorSanitizer.** Its
   `native-sanitizers` job has the commands, which work on any Linux machine with GCC. These tests stop
   at the server's certificate, so the drawing and clipboard callbacks aren't covered.
+- **On Windows only the release workflow runs the RDP tests with the real library,** in its portable zip job. The
+  Windows job in `ci.yml` has no library, so it skips them.
 
 **The Windows libraries from vcpkg** (FreeRDP, OpenSSL, libjpeg-turbo and what they bring in) get CET, and all but
 OpenSSL get Control Flow Guard (issue #791). The flags are in our own copy of vcpkg's triplet,
