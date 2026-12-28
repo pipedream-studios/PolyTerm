@@ -121,6 +121,24 @@ jobs:
       - name: Build portable zip (App + CLI + MCP server, self-contained win-x64)
         run: ./packaging/windows/build-portable-zip.ps1 -SmokeTest
 
+      # CI's own Windows job has no RDP library, so its tests are skipped there (issue #810). After the zip
+      # is built, so that building the tests can't change what goes into it.
+      - name: Test RDP with the native library
+        run: dotnet test --project tests/PolyTerm.Protocols.RdpFreerdp.Tests -c Release --results-directory TestResults --hangdump --hangdump-timeout 5m --hangdump-type Mini
+
+      # Tests that can't load the library are skipped, which would pass having checked nothing. Only the
+      # ones that need a real RDP server may be.
+      - name: Check that the RDP tests ran
+        run: |
+          [xml]$trx = Get-Content TestResults/PolyTerm.Protocols.RdpFreerdp.Tests.trx -Raw
+          $results = @($trx.TestRun.Results.UnitTestResult)
+          $skipped = @($results | Where-Object { $_.outcome -eq 'NotExecuted' -and $_.testName -notlike '*.RdpFreerdpRealServerTests.*' })
+          if ($results.Count -eq 0 -or $skipped.Count -gt 0) {
+            $skipped | ForEach-Object { Write-Host "Skipped: $($_.testName)" }
+            throw "$($skipped.Count) of $($results.Count) RDP tests were skipped that shouldn't have been. Is the native library, or one it needs, missing from the test's folder?"
+          }
+          Write-Host "$($results.Count) RDP tests ran, or need a real RDP server."
+
       - name: Upload build artifact
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
