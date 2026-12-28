@@ -48,6 +48,7 @@ internal sealed class McpServer
                 },
                 ForLegacyClients = true,
             },
+            SkillsFeature.Create(SkillCatalog.Embedded),
             .. extraFeatures,
         ];
         var legacyFeatures = features.Where(f => f.ForLegacyClients).ToArray();
@@ -314,14 +315,16 @@ internal sealed class McpServer
                  required: ["session_id"], readOnly: true),
 
             Tool("terminal_execute",
-                 "Send a command to a terminal session, wait for it to finish, and return its output " +
-                 "(text), exit_code, timed_out and the shell used. Completion and the exit code come " +
+                 "Send a command to a terminal session, wait for it to finish, and return its output, " +
+                 "followed by a line with its exit code: [exit code 0]. Completion and the exit code come " +
                  "from a marker appended to the command, after a one-off probe identifies the session's " +
                  "shell (bash/zsh/sh, fish, PowerShell or cmd). Other shells and CLIs fall back to " +
-                 "waiting for output to settle, with exit_code null, and text ends with the prompt left " +
-                 "after the command. If timeout_seconds passes first, " +
-                 "timed_out is true and text ends with the current unfinished line (e.g. a password " +
-                 "prompt) - answer it with terminal_send_keys. " +
+                 "waiting for output to settle: there is no exit code line, and the output ends with the " +
+                 "prompt left after the command. If timeout_seconds passes first, a [timed out - ...] line " +
+                 "follows the output, which ends with the current unfinished line. The command is still " +
+                 "running or waiting for input: follow it with terminal_read and answer a prompt with " +
+                 "terminal_send_keys. Never send a password that way: ask the user to type it in " +
+                 "PolyTerm instead. " +
                  "May require human approval depending on the session's MCP policy.",
                  Schema(
                      Prop("session_id",      "string",  "Session ID from session_list"),

@@ -48,7 +48,8 @@ public sealed class McpProtocolTests
         answer.GetProperty("id").GetString().Should().Be("r");
         var result = answer.GetProperty("result");
         result.GetProperty("supportedVersions").EnumerateArray().Select(v => v.GetString()).Should().Equal("2026-07-28");
-        result.GetProperty("capabilities").GetRawText().Should().Be("""{"tools":{}}""", "nothing else is implemented yet");
+        result.GetProperty("capabilities").GetRawText()
+            .Should().Be("""{"tools":{},"resources":{},"extensions":{"io.modelcontextprotocol/skills":{}}}""");
         result.GetProperty("resultType").GetString().Should().Be("complete");
         result.GetProperty("ttlMs").GetInt64().Should().BePositive();
         result.GetProperty("cacheScope").GetString().Should().Be("public");
@@ -135,7 +136,8 @@ public sealed class McpProtocolTests
 
     [Theory]
     [InlineData("ping")] // removed in 2026-07-28
-    [InlineData("resources/list")]
+    [InlineData("resources/directory/read")] // optional, and not advertised
+    [InlineData("resources/templates/list")]
     [InlineData("subscriptions/listen")]
     [InlineData("tasks/get")]
     public async Task AMethodThatIsNotOffered_IsNotFound(string method) =>
@@ -250,7 +252,7 @@ public sealed class McpProtocolTests
 
     private static McpFeature Extension(McpHandler handler) => new()
     {
-        Capabilities = { ["resources"] = new { } },
+        Capabilities = { ["prompts"] = new { } },
         Extensions   = { [TestExtension] = new { limit = 5 } },
         Methods      = { ["test/get"] = new(handler, new McpCacheHint(TimeSpan.FromSeconds(1), Public: false)) },
     };
@@ -266,7 +268,7 @@ public sealed class McpProtocolTests
         var legacy     = await AskAsync(server, """{"jsonrpc":"2.0","id":1,"method":"test/get"}""");
 
         discovered.GetProperty("result").GetProperty("capabilities").GetRawText()
-            .Should().Be("""{"tools":{},"resources":{},"extensions":{"io.example/test":{"limit":5}}}""");
+            .Should().Be("""{"tools":{},"resources":{},"prompts":{},"extensions":{"io.modelcontextprotocol/skills":{},"io.example/test":{"limit":5}}}""");
         answer.GetProperty("result").GetProperty("x").GetInt32().Should().Be(1);
         answer.GetProperty("result").GetProperty("ttlMs").GetInt32().Should().Be(1000);
         answer.GetProperty("result").GetProperty("cacheScope").GetString().Should().Be("private");
