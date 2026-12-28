@@ -128,6 +128,33 @@ public sealed class McpTaskStoreTests
         late.CancelRequested.Should().BeFalse("it can be asked again");
     }
 
+    /// <summary>Whichever comes first, cancelling or the client having the result, decides (issue #826).</summary>
+    [Theory]
+    [InlineData("cancelled before commit", false, 0, "working")] // the call undoes it itself
+    [InlineData("cancelled before complete", true, 1, "cancelled")]
+    [InlineData("cancelled after complete", true, 1, "cancelled")]
+    [InlineData("dropped after complete", true, 1, "cancelled")]
+    [InlineData("cancelled after collect", true, 0, "completed")]
+    public void AResultNobodyHasYet_IsUndoneByCancelling(string when, bool committed, int undone, string status)
+    {
+        var undos = 0;
+        var task = new McpTaskStore(_clock).TryCreate(RunLimit)!;
+
+        if (when == "cancelled before commit") task.RequestCancel();
+        task.TryCommitUntilCollected("Undone.", () => undos++).Should().Be(committed);
+        if (when == "cancelled before complete") task.RequestCancel();
+        if (committed) task.Complete("session");
+        if (when == "cancelled after collect") task.Collect().Result.Should().Be("session");
+        if (when == "dropped after complete") task.Drop(); else task.RequestCancel();
+        task.RequestCancel();
+
+        undos.Should().Be(undone);
+        var snapshot = task.Snapshot();
+        snapshot.Status.Should().Be(status);
+        snapshot.Result.Should().Be(status == "completed" ? "session" : null);
+        snapshot.StatusMessage.Should().Be(status == "cancelled" ? "Undone." : null);
+    }
+
     [Theory]
     [InlineData(true)]
     [InlineData(false)]
