@@ -70,6 +70,8 @@ The name: *poly* (many) + *term* (terminal/protocol endpoint) — one client, ev
   screenshot/click/type/key), and embedded web page (get address/navigate/run script) tools,
   capability-scoped rather than protocol-scoped — any new protocol module gets terminal/file-transfer
   MCP support for free
+- A built-in skill that teaches an agent how to use those tools, for clients that support MCP's Skills extension.
+  Claude Code asks before loading it
 - Human-in-the-loop approval gate in front of every state-changing tool, with a configurable
   per-connection or global policy (prompt / allow / deny) and rate limiting
 - No network-exposed endpoint — local named pipe / stdio only
