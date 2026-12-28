@@ -51,6 +51,7 @@ The name: *poly* (many) + *term* (terminal/protocol endpoint) — one client, ev
 - Session recording to asciicast v2 or raw log, with pause/resume
 - Multi-session broadcast — send the same input to every open terminal session at once, or to one
   [tab group](docs/tab-groups.md) (serial consoles are left out)
+- [Multiview](docs/multiview.md) — every open terminal, or one tab group's, tiled on screen at once
 
 **Connection management**
 - Hierarchical connection tree with folders and per-property inheritance (a profile can defer any

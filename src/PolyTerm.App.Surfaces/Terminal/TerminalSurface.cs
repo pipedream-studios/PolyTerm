@@ -245,6 +245,8 @@ public sealed class TerminalSurface : Control
             _pendingRender = true;
             // Size may differ from when the emulator was created (e.g. different tab layout).
             ApplyGridSize(Bounds.Size);
+            // The title too, once the bindings are in place. An ended session's tab says that it ended instead.
+            Dispatcher.UIThread.Post(() => { if (_state == state && !IsReadOnly) EmulatorTitle = state.Title; });
         }
         else
         {

@@ -61,7 +61,7 @@ public sealed class ActionRegistryTests : IDisposable
             "action.help.checkForUpdates", "action.help.logFolder", "action.help.removeEveryoneCopy",
             "action.import.mobaxterm", "action.import.mremoteng", "action.macros.manage", "action.macros.run",
             "action.mcp.policyAllow", "action.mcp.policyDeny",
-            "action.mcp.policyPrompt", "action.mcp.rateLimit", "action.palette.open", "action.recording.pause",
+            "action.mcp.policyPrompt", "action.mcp.rateLimit", "action.multiview.toggle", "action.palette.open", "action.recording.pause",
             "action.recording.resume", "action.recording.start", "action.recording.stop", "action.recording.toggle",
             "action.session.ctrlAltDelete", "action.session.detached", "action.session.keepEndedTabs",
             "action.sftp.customiseToolbar",
@@ -108,6 +108,7 @@ public sealed class ActionRegistryTests : IDisposable
     [InlineData("action.recording.pause", "ToggleRecordingPause")]
     [InlineData("action.recording.resume", "ToggleRecordingPause")]
     [InlineData("action.broadcast.toggle", "ToggleBroadcast")]
+    [InlineData("action.multiview.toggle", "ToggleMultiview")]
     [InlineData("action.macros.manage", "ManageMacros")]
     [InlineData("action.folder.new", "NewFolder")]
     [InlineData("action.import.mremoteng", "ImportMRemoteNg")]
@@ -343,6 +344,7 @@ public sealed class ActionRegistryTests : IDisposable
             ("MCP", "MCP Approval Policy: Deny", null),
             ("MCP", "MCP Rate Limit…", null),
             ("View", "Toggle Connection Tree", null),
+            ("View", "Toggle Multiview", null), // Added since (issue #607).
             ("Session", "Toggle Broadcast Mode", null),
             ("Session", "Close Active Tab", null),
             ("Help", "Check for Updates…", null)); // Added since (issue #687).
@@ -387,14 +389,14 @@ public sealed class ActionRegistryTests : IDisposable
     }
 
     [Fact]
-    public void DefaultLayout_IsTheToolbarAsItWas()
+    public void DefaultLayout_HasTheseButtons()
     {
         var layout = ToolbarLayout.Build(_registry, ToolbarLayout.DefaultMain);
 
         Describe(layout.Left).Should().Equal(
             "action.connection.new", "action.connection.quick", "action.shell.new", "separator",
             "action.sftp.toggle", "action.recording.start", "action.recording.pause", "action.recording.resume",
-            "action.recording.stop", "separator", "action.broadcast.toggle", "action.macros.manage");
+            "action.recording.stop", "separator", "action.multiview.toggle", "action.broadcast.toggle", "action.macros.manage");
         Describe(layout.Right).Should().Equal("action.app.exit");
 
         static IEnumerable<string> Describe(IEnumerable<object> items) =>

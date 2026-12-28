@@ -64,6 +64,7 @@ public sealed partial class MainWindow : Window
         _sidebarColumn = new CollapsibleColumn(sidebar, sidebar.Width.Value, sidebar.MinWidth);
 
         WebTabPages.AddTo(SessionTabs);
+        MultiviewHost.AddTo(SessionTabs);
         SessionTabs.ContainerClearing += (_, _) => Dispatcher.UIThread.Post(FocusActiveSurfaceIfNothingIs, DispatcherPriority.Input);
         SessionTabs.AddHandler(PointerPressedEvent, (_, e) => _pressedActiveTab = TabOf(e) is { IsSelected: true } tab ? tab : null,
             RoutingStrategies.Tunnel, handledEventsToo: true);
@@ -439,6 +440,11 @@ public sealed partial class MainWindow : Window
         StopRecording        = () => vm.ActiveTab?.StopRecording(),
         ToggleRecordingPause = ToggleRecordingPause,
         ToggleBroadcast      = () => vm.ToggleBroadcastCommand.Execute(null),
+        ToggleMultiview      = () =>
+        {
+            Broadcast.UserActed();
+            vm.Multiview.Toggle();
+        },
         ManageMacros         = OpenMacrosWindow,
         NewFolder            = () => RunAction(NewFolderAsync, "New Folder"),
         ImportMRemoteNg      = () => RunAction(ImportMRemoteNgAsync, "Import mRemoteNG"),
@@ -541,6 +547,8 @@ public sealed partial class MainWindow : Window
 
     internal static void FocusActiveSurface(TopLevel host)
     {
+        // With several terminals on show, the first one found needn't be the active one.
+        if (host.GetVisualDescendants().OfType<MultiviewView>().FirstOrDefault() is { } multiview && multiview.FocusActive()) return;
         var surface = host.GetVisualDescendants()
             .OfType<Control>()
             .FirstOrDefault(c => c is TerminalSurface or FramebufferSurface or WebSurface && c.IsEffectivelyVisible);

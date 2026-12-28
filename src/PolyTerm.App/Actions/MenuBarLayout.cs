@@ -107,6 +107,7 @@ public static class MenuBarLayout
             Sep,
             new MenuActionEntry("action.tree.toggle"),
             new MenuActionEntry("action.sftp.toggle", Header: "_SFTP Sidebar"),
+            new MenuActionEntry("action.multiview.toggle", Checkable: true),
             Sep,
             new MenuSlotEntry("_Theme", ThemeSlot),
             new MenuActionEntry("action.terminal.appearance"),

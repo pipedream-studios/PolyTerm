@@ -62,7 +62,7 @@ public sealed class ToolbarOverflowTests : IDisposable
 
         rig.More.IsEffectivelyVisible.Should().BeFalse();
         rig.Panel.Overflowed.Should().BeEmpty();
-        rig.VisibleLabels.Should().Equal("New", "Quick", "Shell", "SFTP", "Record", "Broadcast", "Macros", "Exit");
+        rig.VisibleLabels.Should().Equal("New", "Quick", "Shell", "SFTP", "Record", "Multiview", "Broadcast", "Macros", "Exit");
     }
 
     [AvaloniaFact]
@@ -101,7 +101,7 @@ public sealed class ToolbarOverflowTests : IDisposable
 
         rig.More.IsEffectivelyVisible.Should().BeFalse();
         rig.Panel.Overflowed.Should().BeEmpty();
-        rig.VisibleLabels.Should().Equal("New", "Quick", "Shell", "SFTP", "Record", "Broadcast", "Macros", "Exit");
+        rig.VisibleLabels.Should().Equal("New", "Quick", "Shell", "SFTP", "Record", "Multiview", "Broadcast", "Macros", "Exit");
     }
 
     [AvaloniaFact]

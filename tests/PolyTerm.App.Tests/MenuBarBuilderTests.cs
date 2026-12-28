@@ -88,7 +88,7 @@ public sealed class MenuBarBuilderTests : IDisposable
             "_Prompt (default)", "_Allow", "_Deny");
 
         Describe(TopMenu(menu, "_View").Items).Should().Equal(
-            "_Command Palette…", "---", "_Connection Tree", "_SFTP Sidebar", "---",
+            "_Command Palette…", "---", "_Connection Tree", "_SFTP Sidebar", "_Multiview", "---",
             "_Theme", "Terminal _Appearance…", "Customise Tool_bar…", "Customise SFTP Toolbar…",
             "C_opy on Select", "_Keep Ended Sessions Open", "Ask _Before Quitting", "_Vault Provider…", "Vault _Login…");
 

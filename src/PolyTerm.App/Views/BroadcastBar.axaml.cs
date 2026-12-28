@@ -24,13 +24,7 @@ public partial class BroadcastBar : UserControl
     /// <summary>Tab does nothing: it would focus a button, for the rest of the typing to press. Escape gives it back.</summary>
     private bool _holdingTab;
 
-    public BroadcastBar()
-    {
-        InitializeComponent();
-        // A focused picker takes the mouse wheel as "the next one", which is too easy a way to change the target.
-        TargetPicker.AddHandler(PointerWheelChangedEvent, (_, e) => e.Handled |= !TargetPicker.IsDropDownOpen,
-            RoutingStrategies.Tunnel);
-    }
+    public BroadcastBar() => InitializeComponent();
 
     /// <summary>
     /// The user ran a command or clicked. With the bar gone, that ends the guard, so a session the command opens gets

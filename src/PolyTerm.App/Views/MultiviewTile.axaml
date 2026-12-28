@@ -1,0 +1,34 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:PolyTerm.App.ViewModels"
+             xmlns:views="using:PolyTerm.App.Views"
+             x:Class="PolyTerm.App.Views.MultiviewTile"
+             x:DataType="vm:SessionTabViewModel"
+             AutomationProperties.AutomationId="MultiviewTile"
+             AutomationProperties.Name="{Binding AccessibleName}">
+
+  <UserControl.Styles>
+    <Style Selector="Border#Frame">
+      <Setter Property="BorderBrush" Value="{DynamicResource SystemControlBackgroundBaseLowBrush}" />
+    </Style>
+    <Style Selector="Border#Frame.active">
+      <Setter Property="BorderBrush" Value="{DynamicResource SystemControlHighlightAccentBrush}" />
+    </Style>
+  </UserControl.Styles>
+
+  <Border x:Name="Frame" BorderThickness="2">
+    <DockPanel>
+      <Border x:Name="TitleBar" DockPanel.Dock="Top" Padding="6,2"
+              Background="{DynamicResource PolyTerm.Toolbar.HoverBackground}"
+              ToolTip.Tip="{Binding Title}"
+              AutomationProperties.AutomationId="MultiviewTileTitle">
+        <TextBlock Text="{Binding Title}" FontSize="12" TextTrimming="CharacterEllipsis" VerticalAlignment="Center"
+                   views:ThemeResource.ForegroundKey="{Binding TabColorKey}"
+                   FontFamily="{DynamicResource TerminalFontFamily}" />
+      </Border>
+      <views:SessionEndedBar DockPanel.Dock="Top" IsVisible="{Binding IsEnded}" />
+      <ContentControl x:Name="SurfaceHost" Content="{Binding}" />
+    </DockPanel>
+  </Border>
+
+</UserControl>

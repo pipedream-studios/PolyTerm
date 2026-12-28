@@ -24,6 +24,7 @@ internal sealed class ActionTestHost : IDisposable
         StopRecording = Note(nameof(ActionHandlers.StopRecording)),
         ToggleRecordingPause = Note(nameof(ActionHandlers.ToggleRecordingPause)),
         ToggleBroadcast = Note(nameof(ActionHandlers.ToggleBroadcast)),
+        ToggleMultiview = Note(nameof(ActionHandlers.ToggleMultiview)),
         ManageMacros = Note(nameof(ActionHandlers.ManageMacros)),
         NewFolder = Note(nameof(ActionHandlers.NewFolder)),
         ImportMRemoteNg = Note(nameof(ActionHandlers.ImportMRemoteNg)),

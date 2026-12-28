@@ -29,6 +29,7 @@
     "action.mcp.rateLimit":         { "glyph": "⏱" },
     "action.tree.toggle":           { "glyph": "🌳" },
     "action.broadcast.toggle":      { "glyph": "📢" },
+    "action.multiview.toggle":      { "glyph": "🔲" },
     "action.tab.close":             { "glyph": "✖" },
     "action.tab.moveLeft":          { "glyph": "⬅️" },
     "action.tab.moveRight":         { "glyph": "➡️" },

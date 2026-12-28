@@ -28,7 +28,7 @@ public sealed class ActionRegistry
     private readonly Dictionary<string, UiAction> _byId;
     private readonly List<BoundEntry> _bound = [];
     private readonly UiAction _sftp, _recordStart, _recordPause, _recordResume, _recordStop, _recordToggle,
-        _broadcast, _tree, _ctrlAltDelete, _themeDark, _themeLight, _themeSystem,
+        _broadcast, _multiview, _tree, _ctrlAltDelete, _themeDark, _themeLight, _themeSystem,
         _sftpCustomiseToolbar, _copyOnSelect, _keepEndedTabs, _askBeforeQuitting, _vaultLogIn, _automaticUpdateChecks, _removeEveryoneCopy,
         _moveTabLeft, _moveTabRight, _moveGroupLeft, _moveGroupRight;
     private readonly UiAction _sftpUp, _sftpRefresh, _sftpNewFolder, _sftpEdit, _sftpRename, _sftpPermissions,
@@ -87,6 +87,10 @@ public sealed class ActionRegistry
         _broadcast = new("action.broadcast.toggle", "Broadcast", "Toggle Broadcast Mode", "📢", handlers.ToggleBroadcast)
         {
             PaletteTitle = "Toggle Broadcast Mode", Category = "Session",
+        };
+        _multiview = new("action.multiview.toggle", "Multiview", "Show several terminals at once", "🔲", handlers.ToggleMultiview)
+        {
+            MenuHeader = "_Multiview", PaletteTitle = "Toggle Multiview", Category = "View",
         };
         _tree = new("action.tree.toggle", "Tree", "Toggle Connection Tree", "🌳", handlers.ToggleConnectionTree)
         {
@@ -297,6 +301,7 @@ public sealed class ActionRegistry
                 OfferedOnToolbar = false,
             },
             _tree,
+            _multiview,
             _broadcast,
             new("action.tab.close", "Close Tab", "Close Active Tab", "✖", handlers.CloseActiveTab)
             {
@@ -402,6 +407,7 @@ public sealed class ActionRegistry
 
         _viewModel.PropertyChanged += OnViewModelPropertyChanged;
         _viewModel.BroadcastTarget.PropertyChanged += OnBroadcastTargetChanged;
+        _viewModel.Multiview.PropertyChanged += OnMultiviewChanged;
         _viewModel.ConnectionTree.PropertyChanged += OnConnectionTreePropertyChanged;
         _viewModel.Tabs.CollectionChanged += OnTabsChanged;
         MacroStore.Changed += OnMacrosChanged;
@@ -538,6 +544,7 @@ public sealed class ActionRegistry
     {
         _viewModel.PropertyChanged -= OnViewModelPropertyChanged;
         _viewModel.BroadcastTarget.PropertyChanged -= OnBroadcastTargetChanged;
+        _viewModel.Multiview.PropertyChanged -= OnMultiviewChanged;
         _viewModel.ConnectionTree.PropertyChanged -= OnConnectionTreePropertyChanged;
         _viewModel.Tabs.CollectionChanged -= OnTabsChanged;
         MacroStore.Changed -= OnMacrosChanged;
@@ -625,6 +632,11 @@ public sealed class ActionRegistry
     private bool CanRunMacro() => _viewModel.BroadcastEnabled
         ? _viewModel.BroadcastTarget.Sessions().Count > 0
         : _tab is { IsEnded: false, Terminal: not null };
+
+    private void OnMultiviewChanged(object? sender, PropertyChangedEventArgs e)
+    {
+        if (e.PropertyName is nameof(Multiview.IsOn) or nameof(Multiview.CanStart)) UpdateState();
+    }
 
     private void OnBroadcastTargetChanged(object? sender, PropertyChangedEventArgs e)
     {
@@ -752,6 +764,8 @@ public sealed class ActionRegistry
 
         _broadcast.IsChecked = _viewModel.BroadcastEnabled;
         _tree.IsChecked      = _viewModel.ConnectionTreeVisible;
+        _multiview.IsChecked = _viewModel.Multiview.IsOn;
+        _multiview.IsEnabled = _viewModel.Multiview.CanStart;
 
         _ctrlAltDelete.IsEnabled        = _tab?.CanSendCtrlAltDelete == true;
         _sftpCustomiseToolbar.IsEnabled = _tab?.SftpPanelOpen == true;

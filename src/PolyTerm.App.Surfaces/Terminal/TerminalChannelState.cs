@@ -28,12 +28,17 @@ internal sealed class TerminalChannelState
     /// <summary>Raised when the remote sets an OSC title (any thread).</summary>
     public event Action<string>? TitleChanged;
 
+    /// <summary>The last title the remote set, also while no surface showed it; empty if none.</summary>
+    public string Title => _title;
+
+    private volatile string _title = "";
+
     private TerminalChannelState(ITerminalChannel channel, int cols, int rows)
     {
         Emulator = new TerminalEmulator(cols, rows, 5000,
             Microsoft.Extensions.Logging.Abstractions.NullLogger<TerminalEmulator>.Instance);
         Emulator.ScreenUpdated += (_, _) => ScreenUpdated?.Invoke();
-        Emulator.TitleChanged  += (_, title) => TitleChanged?.Invoke(title);
+        Emulator.TitleChanged  += (_, title) => { _title = title; TitleChanged?.Invoke(title); };
         channel.OutputReceived += OnOutput;
     }
 
