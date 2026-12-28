@@ -6,6 +6,7 @@ using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.Threading;
 using PolyTerm.App.Surfaces;
+using PolyTerm.App.Surfaces.Terminal;
 using PolyTerm.App.ViewModels;
 
 namespace PolyTerm.App.Views;
@@ -29,6 +30,7 @@ public partial class MultiviewView : UserControl
         _vm = vm;
         ((INotifyCollectionChanged)vm.Multiview.Tiles).CollectionChanged += OnTilesChanged;
         vm.PropertyChanged += OnViewModelPropertyChanged;
+        vm.Multiview.PropertyChanged += OnMultiviewPropertyChanged;
         ShowTiles();
     }
 
@@ -38,6 +40,7 @@ public partial class MultiviewView : UserControl
         if (_vm is null) return;
         ((INotifyCollectionChanged)_vm.Multiview.Tiles).CollectionChanged -= OnTilesChanged;
         _vm.PropertyChanged -= OnViewModelPropertyChanged;
+        _vm.Multiview.PropertyChanged -= OnMultiviewPropertyChanged;
         _vm = null;
         Grid.Children.Clear();
     }
@@ -50,6 +53,14 @@ public partial class MultiviewView : UserControl
         MarkActive();
         Dispatcher.UIThread.Post(FocusActiveIfAllowed, DispatcherPriority.Loaded);
     }
+
+    private void OnMultiviewPropertyChanged(object? sender, PropertyChangedEventArgs e)
+    {
+        if (e.PropertyName == nameof(Multiview.Receivers)) MarkActive();
+    }
+
+    // It is switched on to type, so the keyboard goes back to the terminal.
+    private void LiveSwitch_Click(object? sender, RoutedEventArgs e) => FocusActive();
 
     // Tiles that stay are moved, not taken out and put back, so they keep their zoom and scroll position.
     private void ShowTiles()
@@ -76,6 +87,11 @@ public partial class MultiviewView : UserControl
             tile.FocusSurface();
         };
         tile.Title.DoubleTapped += (_, _) => _vm?.Multiview.Leave(tab);
+        tile.AddHandler(TerminalSurface.TypedEvent, (_, e) =>
+        {
+            if (_vm is null) return;
+            foreach (var other in _vm.Multiview.OthersFor(tab)) e.Input.SendTo(other);
+        });
         return tile;
     }
 
@@ -86,7 +102,11 @@ public partial class MultiviewView : UserControl
 
     private void MarkActive()
     {
-        foreach (var tile in Tiles) tile.IsActive = tile.Tab == _vm?.ActiveTab;
+        foreach (var tile in Tiles)
+        {
+            tile.IsActive = tile.Tab == _vm?.ActiveTab;
+            tile.IsLive   = _vm?.Multiview.Receivers.Contains(tile.Tab!) == true;
+        }
     }
 
     /// <summary>Gives the active tile the keyboard. False if there is none.</summary>

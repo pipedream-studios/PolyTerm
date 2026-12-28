@@ -17,6 +17,7 @@ namespace PolyTerm.App.Views;
 public partial class BroadcastBar : UserControl
 {
     private TopLevel? _window;
+    private Multiview? _multiview;
 
     /// <summary>The last thing focused in the window was in this bar. A menu or dialog open over it doesn't change that.</summary>
     private bool _hadFocus;
@@ -32,8 +33,19 @@ public partial class BroadcastBar : UserControl
     /// </summary>
     internal void UserActed()
     {
-        if (!IsVisible) Guard(false);
+        if (!IsVisible || !_hadFocus) Guard(false);
     }
+
+    protected override void OnDataContextChanged(EventArgs e)
+    {
+        base.OnDataContextChanged(e);
+        if (_multiview is not null) _multiview.LiveLost -= OnLiveTypingLost;
+        _multiview = (DataContext as MainViewModel)?.Multiview;
+        if (_multiview is not null) _multiview.LiveLost += OnLiveTypingLost;
+    }
+
+    // The same goes for typing into all the tiles of the multiview at once: say, "exit" in each (issue #818).
+    private void OnLiveTypingLost(object? sender, EventArgs e) => Guard(true, holdTab: true);
 
     /// <summary>Says whether sessions may have the keyboard without the user asking for it.</summary>
     private void Guard(bool on, bool holdTab = false)
@@ -70,7 +82,8 @@ public partial class BroadcastBar : UserControl
         base.OnPropertyChanged(change);
         if (change.Property != IsVisibleProperty) return;
         // Turned off by the user, the bar has nothing more to say about the focus. Having lost its target, it does.
-        var lost = !IsVisible && _hadFocus && DataContext is MainViewModel { BroadcastLostTarget: true };
+        var lost = !IsVisible && DataContext is MainViewModel { BroadcastLostTarget: true };
+        if (lost && !_hadFocus) return; // Leaves alone what live typing may have set as the same group went.
         Guard(lost, holdTab: lost);
         _hadFocus = false;
     }

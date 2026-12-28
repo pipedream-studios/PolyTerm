@@ -278,7 +278,8 @@ public sealed partial class MainViewModel : ViewModelBase
         SavedGroups    = new SavedTabGroups(Groups, tree, groupStore);
         BroadcastTarget = new BroadcastTarget(Tabs, Groups, sessions);
         BroadcastTarget.Lost += OnBroadcastTargetLost;
-        Multiview = new Multiview(Tabs, Groups, () => ActiveTab, tab => ActiveTab = tab);
+        Multiview = new Multiview(Tabs, Groups, _sessions, () => ActiveTab, tab => ActiveTab = tab);
+        Multiview.LiveLost += (_, _) => ShowStatusNotice("Typing in all tiles turned off: there are no tiles left");
 
         _sessions.SessionOpened += OnSessionOpened;
         _sessions.SessionClosed += OnSessionClosed;
@@ -470,7 +471,9 @@ public sealed partial class MainViewModel : ViewModelBase
         if (tab == ActiveTab)
         {
             var at = Tabs.IndexOf(tab);
-            ActiveTab = Multiview.NextTile(tab) ?? Tabs.ElementAtOrDefault(at + 1) ?? Tabs.ElementAtOrDefault(at - 1);
+            var tile = Multiview.NextTile(tab);
+            if (tile is null) Multiview.LoseLive();
+            ActiveTab = tile ?? Tabs.ElementAtOrDefault(at + 1) ?? Tabs.ElementAtOrDefault(at - 1);
         }
         Tabs.Remove(tab);
         tab.Dispose();

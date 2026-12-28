@@ -309,13 +309,23 @@ public sealed class TerminalSurface : Control
 
     // ─── Input handling ───────────────────────────────────────────────────────
 
+    /// <summary>Raised after something typed or pasted here was sent to the session, for whoever sends it to others too.</summary>
+    public static readonly RoutedEvent<TerminalTypedEventArgs> TypedEvent =
+        RoutedEvent.Register<TerminalSurface, TerminalTypedEventArgs>("Typed", RoutingStrategies.Bubble);
+
+    private void Type(ITerminalChannel channel, TerminalInput input)
+    {
+        SnapToBottom();
+        input.SendTo(channel);
+        RaiseEvent(new TerminalTypedEventArgs(input));
+    }
+
     protected override void OnTextInput(TextInputEventArgs e)
     {
         base.OnTextInput(e);
         if (SendTarget is not { } channel || string.IsNullOrEmpty(e.Text)) return;
         e.Handled = true;
-        SnapToBottom();
-        _ = channel.SendInputAsync(Encoding.UTF8.GetBytes(e.Text)).AsTask();
+        Type(channel, new TerminalInput(Encoding.UTF8.GetBytes(e.Text)));
     }
 
     protected override void OnKeyDown(KeyEventArgs e)
@@ -354,20 +364,17 @@ public sealed class TerminalSurface : Control
         if (e.KeyModifiers == KeyModifiers.Control && e.Key is >= Key.A and <= Key.Z)
         {
             e.Handled = true;
-            SnapToBottom();
             var ctrl = (byte)((int)e.Key - (int)Key.A + 1);
-            _ = channel.SendInputAsync(new[] { ctrl }).AsTask();
+            Type(channel, new TerminalInput([ctrl]));
             return;
         }
 
         // A shortcut of the window's on a key that sends something, such as Ctrl+Shift+PageUp, goes on to the window.
         if (SurfaceShortcuts.GetTable(this)?.Applies(e.Key, e.KeyModifiers) == true) return;
 
-        var bytes = KeyToBytes(e, _emulator?.CursorKeyApplicationMode ?? false);
-        if (bytes is null) return;
+        if (KeyToBytes(e) is not { } bytes) return;
         e.Handled = true;
-        SnapToBottom();
-        _ = channel.SendInputAsync(bytes).AsTask();
+        Type(channel, new TerminalInput(bytes, KeyToBytes(e, applicationCursorKeys: true)));
     }
 
     protected override void OnSizeChanged(SizeChangedEventArgs e)
@@ -646,11 +653,11 @@ public sealed class TerminalSurface : Control
 
     private async Task PasteFromClipboardAsync()
     {
+        // Back on the UI thread, as whoever listens for what is typed needs it.
         var text = await (TopLevel.GetTopLevel(this)?.Clipboard?.TryGetTextAsync()
-            ?? Task.FromResult<string?>(null)).ConfigureAwait(false);
+            ?? Task.FromResult<string?>(null)).ConfigureAwait(true);
         if (string.IsNullOrEmpty(text) || SendTarget is not { } channel) return;
-        SnapToBottom();
-        await channel.SendInputAsync(Encoding.UTF8.GetBytes(text)).ConfigureAwait(false);
+        Type(channel, new TerminalInput(Encoding.UTF8.GetBytes(text)));
     }
 
     // ─── Render ───────────────────────────────────────────────────────────────

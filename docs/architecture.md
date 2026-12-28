@@ -147,7 +147,8 @@ ended terminal tab open, read-only, when View → Keep Ended Sessions Open is en
 
 `MainViewModel` keeps the open tabs, but adds, groups and replaces them through `TabGroups`, which keeps
 each [tab group](tab-groups.md)'s tabs together (issue #723). The engine knows nothing of groups: `BroadcastTarget` turns the group picked in the broadcast bar into
-session IDs for `BroadcastInputAsync` as it sends (issue #725).
+session IDs for `BroadcastInputAsync` as it sends (issue #725). [Multiview](multiview.md) shows several terminals at once
+(issue #607): `MultiviewHost` swaps the tab control's content for the tiles, as a terminal must never be on show twice.
 
 Quitting ends every session. `MainWindow.OnClosing` is where every way to quit meets, so it asks there first when
 sessions are open (issue #701), unless View → Ask Before Quitting is off, an update has already asked, or the computer

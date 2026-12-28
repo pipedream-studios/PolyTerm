@@ -1,4 +1,5 @@
 using Avalonia.Controls;
+using Avalonia.Media;
 using Avalonia.VisualTree;
 using PolyTerm.App.Surfaces;
 using PolyTerm.App.Surfaces.Terminal;
@@ -38,8 +39,20 @@ public partial class MultiviewTile : UserControl
         {
             _isActive = value;
             Frame.Classes.Set("active", value);
+            TitleText.FontWeight = value ? FontWeight.Bold : FontWeight.Normal;
             if (value) ClearValue(SurfaceFocus.HeldBackProperty);
             else SurfaceFocus.SetHeldBack(this, true);
+        }
+    }
+
+    /// <summary>Whether it gets what is typed in the active tile. Marked in words too, not only by colour.</summary>
+    internal bool IsLive
+    {
+        get => LiveMark.IsVisible;
+        set
+        {
+            LiveMark.IsVisible = value;
+            Frame.Classes.Set("live", value);
         }
     }
 

@@ -6,9 +6,20 @@
              x:DataType="vm:MainViewModel"
              AutomationProperties.AutomationId="Multiview">
 
+  <UserControl.Styles>
+    <!-- While what is typed goes to more than the active tile, nobody should have to look for that. -->
+    <Style Selector="Border#Bar">
+      <Setter Property="BorderBrush" Value="Transparent" />
+    </Style>
+    <Style Selector="Border#Bar.live">
+      <Setter Property="Background" Value="{DynamicResource PolyTerm.Status.Warning.Background}" />
+      <Setter Property="BorderBrush" Value="{DynamicResource PolyTerm.Status.Warning.Text}" />
+    </Style>
+  </UserControl.Styles>
+
   <DockPanel>
-    <Border DockPanel.Dock="Top" Padding="6,3">
-      <Grid ColumnDefinitions="Auto,Auto,Auto,*,Auto" ColumnSpacing="8">
+    <Border x:Name="Bar" Classes.live="{Binding Multiview.IsLive}" DockPanel.Dock="Top" Padding="6,3" BorderThickness="3">
+      <Grid ColumnDefinitions="Auto,Auto,Auto,Auto,*,Auto" ColumnSpacing="8">
         <TextBlock Text="Multiview" VerticalAlignment="Center" />
         <views:TabScopePicker x:Name="ScopePicker" Grid.Column="1" DataContext="{Binding Multiview}"
                               ToolTip.Tip="Which terminals to show: all of them, or one tab group's"
@@ -16,7 +27,15 @@
                               AutomationProperties.AutomationId="MultiviewPicker" />
         <TextBlock Grid.Column="2" Text="{Binding Multiview.CountText}" VerticalAlignment="Center"
                    AutomationProperties.LiveSetting="Polite" />
-        <Button Grid.Column="4" Content="Leave" Command="{Binding Multiview.ToggleCommand}"
+        <CheckBox x:Name="LiveSwitch" Grid.Column="3" Content="Type in all tiles" Click="LiveSwitch_Click"
+                  IsChecked="{Binding Multiview.IsLive}"
+                  ToolTip.Tip="Send each key you press, and what you paste, to every tile at once, Ctrl+C included. Serial consoles are left out."
+                  AutomationProperties.AutomationId="MultiviewLiveSwitch" />
+        <TextBlock x:Name="LiveText" Grid.Column="4" Text="{Binding Multiview.LiveText}" FontWeight="Bold"
+                   Foreground="{DynamicResource PolyTerm.Status.Warning.Text}"
+                   TextTrimming="CharacterEllipsis" VerticalAlignment="Center" ToolTip.Tip="{Binding Multiview.LiveText}"
+                   AutomationProperties.LiveSetting="Assertive" />
+        <Button Grid.Column="5" Content="Leave" Command="{Binding Multiview.ToggleCommand}"
                 ToolTip.Tip="Go back to one terminal at a time"
                 AutomationProperties.AutomationId="MultiviewLeaveButton" />
       </Grid>

@@ -14,6 +14,9 @@
     <Style Selector="Border#Frame.active">
       <Setter Property="BorderBrush" Value="{DynamicResource SystemControlHighlightAccentBrush}" />
     </Style>
+    <Style Selector="Border#Frame.live">
+      <Setter Property="BorderBrush" Value="{DynamicResource PolyTerm.Status.Warning.Text}" />
+    </Style>
   </UserControl.Styles>
 
   <Border x:Name="Frame" BorderThickness="2">
@@ -22,9 +25,14 @@
               Background="{DynamicResource PolyTerm.Toolbar.HoverBackground}"
               ToolTip.Tip="{Binding Title}"
               AutomationProperties.AutomationId="MultiviewTileTitle">
-        <TextBlock Text="{Binding Title}" FontSize="12" TextTrimming="CharacterEllipsis" VerticalAlignment="Center"
-                   views:ThemeResource.ForegroundKey="{Binding TabColorKey}"
-                   FontFamily="{DynamicResource TerminalFontFamily}" />
+        <DockPanel>
+          <!-- With the active tile framed in the same colour as the rest, its title is what shows which it is. -->
+          <TextBlock x:Name="LiveMark" DockPanel.Dock="Right" Text="⌨ typing" FontSize="12" Margin="8,0,0,0"
+                     IsVisible="False" VerticalAlignment="Center" AutomationProperties.Name="Gets the typing" />
+          <TextBlock x:Name="TitleText" Text="{Binding Title}" FontSize="12" TextTrimming="CharacterEllipsis" VerticalAlignment="Center"
+                     views:ThemeResource.ForegroundKey="{Binding TabColorKey}"
+                     FontFamily="{DynamicResource TerminalFontFamily}" />
+        </DockPanel>
       </Border>
       <views:SessionEndedBar DockPanel.Dock="Top" IsVisible="{Binding IsEnded}" />
       <ContentControl x:Name="SurfaceHost" Content="{Binding}" />

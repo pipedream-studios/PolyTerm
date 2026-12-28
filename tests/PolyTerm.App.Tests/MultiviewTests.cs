@@ -4,6 +4,8 @@ using Avalonia.Controls;
 using Avalonia.Headless;
 using Avalonia.Headless.XUnit;
 using Avalonia.Input;
+using Avalonia.Input.Platform;
+using Avalonia.Media;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
 using AwesomeAssertions;
@@ -60,15 +62,17 @@ public sealed class MultiviewTests : IDisposable
             new ConnectionTreeViewModel(store.Object, _sessions.Object, Mock.Of<IProtocolRegistry>(), ports));
         _window = new MainWindow { Width = 1400, Height = 900, OpenSessions = () => 0 };
         _window.FindControl<Grid>("MainContentGrid")!.DataContext = _vm;
+        _window.FindControl<BroadcastBar>("Broadcast")!.DataContext = _vm;
         _window.Show();
     }
 
     public void Dispose() => _window.Close();
 
-    private SessionTabViewModel Open(string name, string? group = null, bool desktop = false)
+    private SessionTabViewModel Open(string name, string? group = null, bool desktop = false, bool serial = false)
     {
         var id = Guid.NewGuid();
-        var profile = new ConnectionProfile { Name = name, ProtocolId = desktop ? "vnc" : "ssh" };
+        var profile = new ConnectionProfile { Name = name, ProtocolId = desktop ? "vnc" : serial ? "serial" : "ssh" };
+        _sessions.Setup(s => s.AcceptsBroadcast(id)).Returns(() => !serial && !desktop);
         var terminal = desktop ? null : new FakeTerminal();
         var session = Mock.Of<IProtocolSession>(s => s.SessionId == id && s.Profile == profile
             && s.State == SessionState.Connected && s.Terminal == terminal
@@ -381,6 +385,205 @@ public sealed class MultiviewTests : IDisposable
         Shown().Should().Be("a*", "the active tab's group has no terminals to show");
         _vm.ActiveTab.Should().Be(a);
         _vm.Multiview.Choices.Should().ContainSingle("a group with no terminals isn't offered");
+    }
+
+    // ─── Typing in all tiles (issue #818) ─────────────────────────────────────
+
+    private void TypeInAll()
+    {
+        Click(All<CheckBox>().Single(c => c.Name == "LiveSwitch"));
+        _vm.Multiview.IsLive.Should().BeTrue();
+    }
+
+    private void Press(Key key, RawInputModifiers modifiers = RawInputModifiers.None)
+    {
+        _window.KeyPress(key, modifiers, PhysicalKey.None, null);
+        Settle();
+    }
+
+    private void Text(string text)
+    {
+        _window.KeyTextInput(text);
+        Settle();
+    }
+
+    /// <summary>The tiles marked as getting the typing.</summary>
+    private string Marked() => string.Join(" ", All<MultiviewTile>().Where(t => t.IsLive).Select(t => t.Tab!.Profile.Name));
+
+    [AvaloniaFact]
+    public void Typing_StaysInTheActiveTile_UntilItIsSwitchedOn()
+    {
+        var a = Open("a");
+        var b = Open("b");
+        Toggle();
+        _vm.Multiview.IsLive.Should().BeFalse();
+        Text("1");
+
+        TypeInAll();
+        Keyboard.Should().Be("b", "switching it on is done to type");
+        Marked().Should().Be("a b");
+        _vm.Multiview.LiveText.Should().Be("Typing goes to both terminals at once");
+        Text("2");
+
+        Click(All<CheckBox>().Single(c => c.Name == "LiveSwitch"));
+        Marked().Should().BeEmpty();
+        Text("3");
+
+        _terminals[a].Sent.Should().Be("2");
+        _terminals[b].Sent.Should().Be("123");
+    }
+
+    [AvaloniaFact]
+    public void WhileItIsOn_TheBarAndEachTileThatGetsTheTyping_AreFramedInTheWarningColour()
+    {
+        Open("a");
+        var console = Open("console", serial: true);
+        var b = Open("b");
+        Toggle();
+        IBrush? Frame(Visual within, string name) => within.GetVisualDescendants().OfType<Border>().Single(x => x.Name == name).BorderBrush;
+        var before = Frame(Tile(b), "Frame");
+
+        TypeInAll();
+
+        _window.TryFindResource("PolyTerm.Status.Warning.Text", _window.ActualThemeVariant, out var found).Should().BeTrue();
+        var warning = ((ISolidColorBrush)found!).Color;
+        ((ISolidColorBrush)Frame(_window, "Bar")!).Color.Should().Be(warning);
+        ((ISolidColorBrush)Frame(Tile(b), "Frame")!).Color.Should().Be(warning);
+        ((ISolidColorBrush)Frame(Tile(console), "Frame")!).Color.Should().NotBe(warning);
+        ((ISolidColorBrush)before!).Color.Should().NotBe(warning);
+    }
+
+    [AvaloniaFact]
+    public async Task EveryKeyGoesToThemAll_AsEachExpectsIt()
+    {
+        var a = Open("a");
+        var b = Open("b");
+        Toggle();
+        TypeInAll();
+        _terminals[a].Print("\u001b[?1h"); // A full-screen program in the other one: application cursor keys.
+        Settle();
+
+        Text("ls");
+        Press(Key.Enter);
+        Press(Key.Tab);
+        Press(Key.C, RawInputModifiers.Control);
+        Press(Key.Up);
+        await _window.Clipboard!.SetTextAsync("pasted");
+        Press(Key.V, OperatingSystem.IsMacOS() ? RawInputModifiers.Meta : RawInputModifiers.Control | RawInputModifiers.Shift);
+
+        _terminals[b].Sent.Should().Be("ls\r\t\u0003\u001b[Apasted");
+        _terminals[a].Sent.Should().Be("ls\r\t\u0003\u001bOApasted");
+    }
+
+    [AvaloniaFact]
+    public void ASerialConsole_IsLeftOut_AndTypingInItStaysThere()
+    {
+        var a = Open("a");
+        var b = Open("b");
+        var console = Open("console", serial: true);
+        Activate(a);
+        Toggle();
+        TypeInAll();
+        Marked().Should().Be("a b");
+        _vm.Multiview.LiveText.Should().Be("Typing goes to 2 of the 3 terminals at once");
+        Text("1");
+
+        Click(Surface(Tile(console)));
+        Marked().Should().BeEmpty();
+        _vm.Multiview.LiveText.Should().Be("Typing goes to this terminal only");
+        Text("2");
+
+        Click(Surface(Tile(b)));
+        Marked().Should().Be("a b");
+        Text("3");
+
+        _terminals[a].Sent.Should().Be("13");
+        _terminals[b].Sent.Should().Be("13");
+        _terminals[console].Sent.Should().Be("2");
+    }
+
+    [AvaloniaFact]
+    public void OnlyTilesOnShow_GetTheTyping()
+    {
+        var other = Open("other");
+        var a = Open("a", "prod");
+        var b = Open("b", "prod");
+        Toggle();
+        TypeInAll();
+        Text("1");
+
+        _terminals[a].Sent.Should().Be("1");
+        _terminals[b].Sent.Should().Be("1");
+        _terminals[other].Sent.Should().BeEmpty();
+    }
+
+    [AvaloniaFact]
+    public void ItGoesOffWithTheTiles_AndDoesNotComeBack()
+    {
+        var a = Open("a");
+        Open("b");
+        var desktop = Open("desktop", desktop: true);
+        Activate(a);
+        Toggle();
+        TypeInAll();
+
+        Activate(desktop);
+        _vm.Multiview.IsLive.Should().BeFalse();
+        Activate(a);
+        _vm.Multiview.IsShown.Should().BeTrue();
+        _vm.Multiview.IsLive.Should().BeFalse();
+
+        TypeInAll();
+        Toggle();
+        Toggle();
+        _vm.Multiview.IsLive.Should().BeFalse();
+        Keyboard.Should().Be("a", "turning it off is the user's doing, so nothing is held back");
+    }
+
+    [AvaloniaTheory]
+    [InlineData(false)]
+    [InlineData(true)] // The broadcast bar goes at the same moment, having had the same group.
+    public void WhenTheLastTileGoes_TheRestOfTheTypingGoesNowhere(bool broadcasting)
+    {
+        var other = Open("other");
+        var a = Open("a", "prod");
+        var b = Open("b", "prod");
+        Toggle();
+        if (broadcasting) _vm.BroadcastEnabled = true;
+        TypeInAll();
+        Text("exit");
+
+        Close(b);
+        Keyboard.Should().Be("a");
+        Text("1");
+        Close(a);
+        _vm.ActiveTab.Should().Be(other);
+        Text("2");
+        Press(Key.Enter);
+
+        _terminals[a].Sent.Should().Be("exit1");
+        _terminals[other].Sent.Should().BeEmpty();
+
+        Click(All<TerminalSurface>().Single());
+        Text("3");
+        _terminals[other].Sent.Should().Be("3");
+    }
+
+    [AvaloniaFact]
+    public void WhenTheGroupIsUngrouped_TheRestOfTheTypingGoesNowhere()
+    {
+        var a = Open("a", "prod");
+        var b = Open("b", "prod");
+        Toggle();
+        TypeInAll();
+
+        _vm.Groups.Ungroup(a.Group!);
+        Settle();
+        Text("1");
+
+        _vm.Multiview.IsLive.Should().BeFalse();
+        _terminals[a].Sent.Should().BeEmpty();
+        _terminals[b].Sent.Should().BeEmpty();
     }
 }
 

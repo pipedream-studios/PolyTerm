@@ -46,6 +46,10 @@ internal sealed class TerminalChannelState
     public static TerminalChannelState For(ITerminalChannel channel, int cols, int rows) =>
         s_states.GetValue(channel, c => new TerminalChannelState(c, cols, rows));
 
+    /// <summary>The state for <paramref name="channel"/>, or null if no surface has shown it yet.</summary>
+    public static TerminalChannelState? Find(ITerminalChannel channel) =>
+        s_states.TryGetValue(channel, out var state) ? state : null;
+
     private void OnOutput(object? sender, ReadOnlyMemory<byte> data)
     {
         lock (Lock)

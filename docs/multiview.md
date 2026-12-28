@@ -29,6 +29,24 @@ The bar above the tiles has a picker: **All terminals**, or one [tab group](tab-
 
 Whether multiview is on isn't saved.
 
+## Typing in all tiles
+
+**Type in all tiles** in the bar sends each key you press to every tile at once: letters, Enter, Tab, the arrows, Ctrl+C
+and other Ctrl keys, and text you paste. There is no undo, so look at the bar before you type.
+
+- **While it is on,** the bar and each tile that gets the typing have a warning-coloured frame. The bar says how many
+  terminals that is, and those tiles say **typing** next to their title. The active tile's title is in bold.
+- **Only the tiles get it,** never a terminal that isn't on show. A terminal that opens while it is on, and gets a tile,
+  gets the typing too.
+- **Serial consoles are left out,** as they are from broadcast, and so is a session that has ended or is reconnecting.
+  What you type in a serial console's own tile goes to that one alone.
+- **Copying, selecting, scrolling and clearing** stay in the tile you do them in. So do macros.
+- **It is off to begin with,** and turns off whenever the tiles stop showing.
+- **If the last tile closes while you type,** as when you type `exit` in them all, the rest of what you type goes nowhere.
+  Click a terminal to go on.
+
+The broadcast bar is separate, and has its own choice of terminals: it sends a whole line, when you press Enter.
+
 ## In the code
 
 `Multiview` (`Views/ViewModels/Multiview.cs`, `MainViewModel.Multiview`) decides which tabs have a tile. It shares its
@@ -40,6 +58,11 @@ session to itself. For the same reason the tiles leave the window when they aren
 
 A `TerminalSurface` takes the keyboard when it appears. `MultiviewTile` sets `SurfaceFocus.HeldBack` on every tile but
 the active one, so that only that one does.
+
+A `TerminalSurface` raises `TypedEvent` after sending what was typed to its own session. `MultiviewView` sends it on to
+`Multiview.OthersFor`, which works out who gets it at that moment by broadcast's rule (`ISessionManager.AcceptsBroadcast`).
+`TerminalInput` sends each terminal the arrow keys as the program in it expects them. When the tiles go by themselves,
+`Multiview.LiveLost` has `BroadcastBar` hold the keyboard back, as it does when a broadcast loses its group.
 
 `TileGrid` lays the tiles out. `TileScroller` tells it how high the scroll viewer is before it is measured, so that each
 terminal is only sized once.

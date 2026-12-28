@@ -51,7 +51,8 @@ The name: *poly* (many) + *term* (terminal/protocol endpoint) — one client, ev
 - Session recording to asciicast v2 or raw log, with pause/resume
 - Multi-session broadcast — send the same input to every open terminal session at once, or to one
   [tab group](docs/tab-groups.md) (serial consoles are left out)
-- [Multiview](docs/multiview.md) — every open terminal, or one tab group's, tiled on screen at once
+- [Multiview](docs/multiview.md) — every open terminal, or one tab group's, tiled on screen at once,
+  with a switch to type in them all
 
 **Connection management**
 - Hierarchical connection tree with folders and per-property inheritance (a profile can defer any
@@ -381,6 +382,7 @@ notarized, so the first launch needs System Settings → Privacy & Security → 
 | [`docs/icon-sets.md`](docs/icon-sets.md) | The icon set format, its limits, and updating the Lucide set |
 | [`docs/toolbars.md`](docs/toolbars.md) | The saved toolbar layout format and its rules |
 | [`docs/tab-groups.md`](docs/tab-groups.md) | Grouping tabs under a name and a colour |
+| [`docs/multiview.md`](docs/multiview.md) | Showing several terminals at once, and typing in them all |
 | [`docs/status-bar.md`](docs/status-bar.md) | What the status bar shows, and the credential vault item |
 | [`docs/testing.md`](docs/testing.md) | Testing strategy and what's verified vs. still open |
 | [`docs/packaging.md`](docs/packaging.md) | For packagers: the marker file that leaves updates to the package manager, and how PolyTerm knows how it was installed |
