@@ -52,6 +52,9 @@ internal sealed class McpBridgeService : IDisposable, IAsyncDisposable
     private readonly object _lock = new();
     private readonly McpSessionQueue _sessionQueue = new();
 
+    // Calls that may become tasks. They outlive the connection they came from, so the bridge waits for them itself.
+    private readonly HashSet<Task> _taskCalls = [];
+
     // Set for each call to the token for its client disconnecting, so that GateCheckAsync can cancel an approval
     // prompt if the client leaves, without every tool method having to pass it along.
     private readonly AsyncLocal<CancellationToken> _clientGone = new();
@@ -71,6 +74,17 @@ internal sealed class McpBridgeService : IDisposable, IAsyncDisposable
     /// <summary>The longest an accept loop waits between attempts to create its pipe.</summary>
     internal TimeSpan MaxPipeRetryDelay { get; init; } = TimeSpan.FromMinutes(1);
 
+    /// <summary>How long a call that may become a task has to finish first, so that quick commands answer directly (issue #825).</summary>
+    internal TimeSpan TaskGrace { get; init; } = TimeSpan.FromSeconds(5);
+
+    /// <summary>How long a call that may become a task follows its command, if the client gives no <c>timeout_seconds</c>.</summary>
+    internal static readonly TimeSpan DefaultTaskRunLimit = TimeSpan.FromHours(1);
+
+    /// <summary>How long a cancelled command has to stop after Ctrl+C before the session's next call may start.</summary>
+    private static readonly TimeSpan StopTimeout = TimeSpan.FromSeconds(5);
+
+    internal McpTaskStore Tasks { get; init; } = new(TimeProvider.System);
+
     private sealed record SessionEntry(IProtocolSession Session, TerminalOutputBuffer Buffer, FramebufferVersionTracker FramebufferVersion)
     {
         /// <summary>
@@ -88,6 +102,17 @@ internal sealed class McpBridgeService : IDisposable, IAsyncDisposable
         /// command may have switched shells or a marker never arrived.
         /// </summary>
         public ShellKind? Shell { get; set; }
+
+        private TaskCompletionSource<string> _lost = new();
+
+        /// <summary>Completes, saying why, when what's running in the session's shell now can't be followed any more.</summary>
+        public Task<string> ShellLost => Volatile.Read(ref _lost).Task;
+
+        /// <summary>The connection dropped, so the shell is gone. Reconnecting starts another.</summary>
+        public void ShellReplaced() => Interlocked.Exchange(ref _lost, new()).TrySetResult("connection_lost");
+
+        /// <summary>The session closed, for good.</summary>
+        public void ShellClosed() => Volatile.Read(ref _lost).TrySetResult("session_closed");
     }
 
     /// <summary>
@@ -149,6 +174,7 @@ internal sealed class McpBridgeService : IDisposable, IAsyncDisposable
         try { await _loops.ConfigureAwait(false); }
         catch (OperationCanceledException) { }
         catch (Exception ex) { _logger.LogWarning(ex, "MCP bridge: pipe server loop faulted during shutdown"); }
+        await TaskCallsEnded().ConfigureAwait(false);
     }
 
     public async ValueTask DisposeAsync()
@@ -168,11 +194,18 @@ internal sealed class McpBridgeService : IDisposable, IAsyncDisposable
         _cts?.Cancel();
         try
         {
-            if (!_loops.Wait(SyncDisposeTimeout))
+            // The loops first: they can still start a call until they end.
+            if (!_loops.ContinueWith(_ => TaskCallsEnded(), TaskScheduler.Default).Unwrap().Wait(SyncDisposeTimeout))
                 _logger.LogWarning("MCP bridge: pipe server loops did not exit within {Timeout}", SyncDisposeTimeout);
         }
         catch (AggregateException) { /* cancelled or faulted loops have still exited */ }
         DisposeCore();
+    }
+
+    /// <summary>Completes when the calls that may be tasks have ended. They never throw.</summary>
+    private Task TaskCallsEnded()
+    {
+        lock (_lock) { return Task.WhenAll([.. _taskCalls]); }
     }
 
     private void DisposeCore()
@@ -229,6 +262,8 @@ internal sealed class McpBridgeService : IDisposable, IAsyncDisposable
             _attached.Remove(e.Session.SessionId);
         }
 
+        entry?.ShellClosed();
+
         if (entry?.FramebufferRegionHandler is not null && e.Session.Framebuffer is { } fb)
             fb.RegionUpdated -= entry.FramebufferRegionHandler;
 
@@ -253,11 +288,20 @@ internal sealed class McpBridgeService : IDisposable, IAsyncDisposable
         // never fires for a framebuffer-capable session today. If a future protocol change gives
         // RDP/VNC reconnect-with-channel-swap semantics, this will need a branch that re-subscribes
         // RegionUpdated on the new channel, mirroring the terminal case below.
-        if (e.Previous != SessionState.Reconnecting || e.Current != SessionState.Connected) return;
+        var reconnected = e.Previous == SessionState.Reconnecting && e.Current == SessionState.Connected;
+        if (!reconnected && e.Current != SessionState.Reconnecting) return;
         if (sender is not IProtocolSession session) return;
 
         SessionEntry? entry;
         lock (_lock) { _tracked.TryGetValue(session.SessionId, out entry); }
+
+        // The shell the running command was in went with the old connection.
+        if (!reconnected)
+        {
+            entry?.ShellReplaced();
+            return;
+        }
+
         if (entry is null || session.Terminal is not { } terminal) return;
 
         terminal.RegisterOutputSink(data => entry.Buffer.Append(data));
@@ -453,7 +497,7 @@ internal sealed class McpBridgeService : IDisposable, IAsyncDisposable
                 // The call takes its place and registers for cancellation here, not in the task below, so that
                 // ordering and cancel lookups follow the exact order lines were read from the pipe.
                 var turn = NeedsSessionTurn(call.Method) && Guid.TryParse(call.SessionId, out var queueId)
-                    ? _sessionQueue.Enter(queueId)
+                    ? _sessionQueue.Enter(queueId, mayRunBeside: call.Method != "terminal_execute")
                     : null;
 
                 var cancelSlot = new CancelSlot();
@@ -469,7 +513,9 @@ internal sealed class McpBridgeService : IDisposable, IAsyncDisposable
                 {
                     try
                     {
-                        var response = await RunCallAsync(call, turn, clientGone.Token, ct, cancelSlot.Token).ConfigureAwait(false);
+                        var response = call.AllowTask && Tasks.TryCreate(TaskRunLimit(call.Params)) is { } task
+                            ? await RunCallAsTaskAsync(call, task, turn, clientGone.Token, ct, cancelSlot.Token).ConfigureAwait(false)
+                            : await RunCallAsync(call, turn, clientGone.Token, ct, cancelSlot.Token).ConfigureAwait(false);
                         await SendResponseAsync(writer, writeLock, response, ct).ConfigureAwait(false);
                     }
                     finally
@@ -496,7 +542,14 @@ internal sealed class McpBridgeService : IDisposable, IAsyncDisposable
     }
 
     /// <summary>One request read from the pipe, with what the audit log needs, captured as it arrived.</summary>
-    internal sealed record PendingCall(int Id, string Method, JsonElement Params, string? SessionId, string? Profile, string Detail);
+    internal sealed record PendingCall(int Id, string Method, JsonElement Params, string? SessionId, string? Profile, string Detail)
+    {
+        /// <summary>
+        /// Whether the call may be answered with a task (issue #825). It's beside <c>params</c> in the request, not in
+        /// them, because an agent chooses those and only the MCP client can say that it understands tasks.
+        /// </summary>
+        public bool AllowTask { get; init; }
+    }
 
     private (PendingCall? Call, int? CancelTargetId) ReadMessage(string requestJson)
     {
@@ -533,7 +586,11 @@ internal sealed class McpBridgeService : IDisposable, IAsyncDisposable
         var @params = root.TryGetProperty("params", out var p) ? p.Clone() : default;
 
         var sessionId = TryGetSessionId(@params);
-        return new PendingCall(id, method, @params, sessionId, TryGetProfileName(sessionId), RedactParamsForAudit(@params));
+        return new PendingCall(id, method, @params, sessionId, TryGetProfileName(sessionId), RedactParamsForAudit(@params))
+        {
+            AllowTask = method == "terminal_execute"
+                && root.TryGetProperty("allow_task", out var allow) && allow.ValueKind == JsonValueKind.True,
+        };
     }
 
     /// <summary>
@@ -541,7 +598,8 @@ internal sealed class McpBridgeService : IDisposable, IAsyncDisposable
     /// a long <c>terminal_execute</c> can be watched while it runs. The rest of the list doesn't act on a session.
     /// </summary>
     internal static bool NeedsSessionTurn(string method) =>
-        method is not ("session_list" or "connection_list" or "connection_open" or "terminal_read" or "framebuffer_screenshot");
+        method is not ("session_list" or "connection_list" or "connection_open" or "terminal_read" or "framebuffer_screenshot"
+            or "task_get" or "task_cancel");
 
     private async Task SendResponseAsync(StreamWriter writer, SemaphoreSlim writeLock, string response, CancellationToken ct)
     {
@@ -564,15 +622,85 @@ internal sealed class McpBridgeService : IDisposable, IAsyncDisposable
     /// result (or an error response on failure), and records a redacted audit entry either way (spec §4.7 rule 5).
     /// Never throws. Rate limiting (rule 4) is done as each request is read, before this.
     /// </summary>
-    internal async Task<string> RunCallAsync(PendingCall call, McpSessionQueue.Ticket? turn, CancellationToken clientGone, CancellationToken ct, CancellationToken callCancelled = default)
+    internal async Task<string> RunCallAsync(PendingCall call, McpSessionQueue.Ticket? turn, CancellationToken clientGone, CancellationToken ct, CancellationToken callCancelled = default) =>
+        Respond(call.Id, await RunCallCoreAsync(call, turn, task: null, clientGone, ct, callCancelled).ConfigureAwait(false));
+
+    /// <summary>How a call ended: with a result, an error, or cancelled (and then <see cref="Error"/> says at what point).</summary>
+    private readonly record struct CallOutcome(object? Result, string? Error, bool Cancelled = false);
+
+    private static string Respond(int id, CallOutcome outcome) =>
+        outcome.Cancelled ? BuildError(id, "Request cancelled.")
+        : outcome.Error is { } error ? BuildError(id, error)
+        : JsonSerializer.Serialize(new { id, result = outcome.Result });
+
+    /// <summary>
+    /// Runs a call as <see cref="RunCallAsync"/> does, but if it hasn't finished within <see cref="TaskGrace"/>
+    /// answers with <paramref name="task"/> and leaves the call running. Until then it belongs to its request, and
+    /// ends with it like any other. After that only <c>task_cancel</c>, the session or the app ending stops it.
+    /// </summary>
+    private async Task<string> RunCallAsTaskAsync(PendingCall call, McpTask task, McpSessionQueue.Ticket? turn, CancellationToken clientGone, CancellationToken ct, CancellationToken callCancelled)
     {
-        var (id, method, @params, sessionId, profile, detail) = call;
+        // Not disposed here, because the call may outlive this method. It has no timer or linked token to release.
+        var gone     = new CancellationTokenSource();
+        var goneLink = clientGone.Register(gone.Cancel);
+        var dropLink = callCancelled.Register(task.Drop);
+
+        if (turn is not null)
+            task.RunningInBackground = turn.LetOthersRunBeside;
+
+        var running = Task.Run(RunToEndAsync, CancellationToken.None);
+        lock (_lock) { _taskCalls.Add(running); }
+        _ = running.ContinueWith(_ => { lock (_lock) { _taskCalls.Remove(running); } }, TaskScheduler.Default);
+
+        using (var finished = CancellationTokenSource.CreateLinkedTokenSource(ct))
+        {
+            await Task.WhenAny(running, Task.Delay(TaskGrace, finished.Token)).ConfigureAwait(false);
+            await finished.CancelAsync().ConfigureAwait(false);
+        }
+
+        // Disposing waits for a callback that has begun, so after this the request can't affect the call any more.
+        await goneLink.DisposeAsync().ConfigureAwait(false);
+        await dropLink.DisposeAsync().ConfigureAwait(false);
+
+        if (running.IsCompleted || task.Dropped.IsCancellationRequested || ct.IsCancellationRequested)
+        {
+            Tasks.Remove(task);
+            return Respond(call.Id, await running.ConfigureAwait(false));
+        }
+
+        task.Publish();
+        return JsonSerializer.Serialize(new { id = call.Id, result = new { task = task.Snapshot() } });
+
+        async Task<CallOutcome> RunToEndAsync()
+        {
+            var outcome = await RunCallCoreAsync(call, turn, task, gone.Token, ct, task.Dropped).ConfigureAwait(false);
+            if (outcome.Cancelled)
+                task.MarkCancelled(outcome.Error ?? "Cancelled.");
+            else if (outcome.Error is { } error)
+                task.Fail(error);
+            else
+                task.Complete(outcome.Result is TerminalExecuteResult executed ? executed.ForKeeping() : outcome.Result!);
+            return outcome;
+        }
+    }
+
+    /// <summary>The longest a call that may become a task will follow its command: see <see cref="TerminalExecuteAsync"/>.</summary>
+    private static TimeSpan TaskRunLimit(JsonElement @params) =>
+        @params.ValueKind == JsonValueKind.Object && @params.TryGetProperty("timeout_seconds", out var t)
+        && t.ValueKind == JsonValueKind.Number && t.TryGetInt32(out var seconds)
+            ? TimeSpan.FromSeconds(Math.Max(0, seconds))
+            : DefaultTaskRunLimit;
+
+    private async Task<CallOutcome> RunCallCoreAsync(PendingCall call, McpSessionQueue.Ticket? turn, McpTask? task, CancellationToken clientGone, CancellationToken ct, CancellationToken callCancelled)
+    {
+        var (_, method, @params, sessionId, profile, detail) = call;
         _clientGone.Value = clientGone;
 
         try
         {
             if (turn is { HadToWait: true })
             {
+                task?.Report("Waiting for earlier calls on this session.");
                 using (var waiting = CancellationTokenSource.CreateLinkedTokenSource(ct, clientGone, callCancelled))
                     await turn.WaitAsync(waiting.Token).ConfigureAwait(false);
             }
@@ -594,8 +722,10 @@ internal sealed class McpBridgeService : IDisposable, IAsyncDisposable
                 "connection_open"    => await ConnectionOpenAsync(@params, callCt).ConfigureAwait(false),
                 "connection_close"   => await ConnectionCloseAsync(@params, ct).ConfigureAwait(false),
                 "terminal_read"      => TerminalRead(@params),
-                "terminal_execute"   => await TerminalExecuteAsync(@params, callCt).ConfigureAwait(false),
+                "terminal_execute"   => await TerminalExecuteAsync(@params, task, callCt).ConfigureAwait(false),
                 "terminal_send_keys" => await TerminalSendKeysAsync(@params, callCt).ConfigureAwait(false),
+                "task_get"           => TaskGet(@params),
+                "task_cancel"        => TaskCancel(@params),
                 "attach_start"       => await AttachStartAsync(@params, ct).ConfigureAwait(false),
                 "attach_stop"        => AttachStop(@params),
                 "attach_read"        => AttachRead(@params),
@@ -621,17 +751,22 @@ internal sealed class McpBridgeService : IDisposable, IAsyncDisposable
                 _ => throw new InvalidOperationException($"Unknown method '{method}'."),
             };
             _audit.Log(method, sessionId, profile, detail, success: true);
-            return JsonSerializer.Serialize(new { id, result });
+            return new CallOutcome(result, null);
+        }
+        catch (CommandStoppedException ex)
+        {
+            _audit.Log(method, sessionId, profile, detail, success: false, error: "Cancelled by client.");
+            return new CallOutcome(null, ex.Message, Cancelled: true);
         }
         catch (OperationCanceledException) when (callCancelled.IsCancellationRequested)
         {
             _audit.Log(method, sessionId, profile, detail, success: false, error: "Cancelled by client.");
-            return BuildError(id, "Request cancelled.");
+            return new CallOutcome(null, "Cancelled before the command was sent to the terminal.", Cancelled: true);
         }
         catch (Exception ex)
         {
             _audit.Log(method, sessionId, profile, detail, success: false, error: ex.Message);
-            return BuildError(id, ex.Message);
+            return new CallOutcome(null, ex.Message);
         }
         finally
         {
@@ -687,6 +822,9 @@ internal sealed class McpBridgeService : IDisposable, IAsyncDisposable
             // it can carry anything the attached human types, passwords included.
             if (prop.Name is "content" or "text" or "data" && prop.Value.ValueKind == JsonValueKind.String)
                 return $"{prop.Name}=<{prop.Value.GetString()!.Length} chars redacted>";
+            // Enough to follow one task through the log, but not to fetch its result.
+            if (prop.Name is "task_id" && prop.Value.ValueKind == JsonValueKind.String && prop.Value.GetString() is { Length: > 8 } taskId)
+                return $"{prop.Name}={taskId[..8]}...";
             return $"{prop.Name}={prop.Value}";
         });
 
@@ -851,20 +989,25 @@ internal sealed class McpBridgeService : IDisposable, IAsyncDisposable
     /// (<see cref="ShellSentinel.SwitchesShell"/>) it falls back to waiting for output to settle - polling
     /// every 150 ms until 500 ms pass with no new lines - with no exit code. Either way it gives up after
     /// <c>timeout_seconds</c>, returning what has arrived so far plus the current unfinished line (a prompt for
-    /// input, say) with <c>timed_out: true</c>.
+    /// input, say) with <c>timed_out: true</c>. A call that may become a task (<paramref name="task"/>) and gives no
+    /// <c>timeout_seconds</c> is followed for <see cref="DefaultTaskRunLimit"/> instead of 30 seconds, and also ends
+    /// when its shell does.
     /// </summary>
-    private async Task<object> TerminalExecuteAsync(JsonElement @params, CancellationToken ct)
+    private async Task<TerminalExecuteResult> TerminalExecuteAsync(JsonElement @params, McpTask? task, CancellationToken ct)
     {
         var sessionId = GetSessionId(@params);
         var command   = @params.GetProperty("command").GetString()!;
-        var timeout   = @params.TryGetProperty("timeout_seconds", out var t) ? t.GetInt32() : 30;
+        var timeout   = @params.TryGetProperty("timeout_seconds", out var t) ? t.GetInt32()
+                      : task is null ? 30 : (int)DefaultTaskRunLimit.TotalSeconds;
         var shellArg  = @params.TryGetProperty("shell", out var sh) ? sh.GetString() : null;
 
         var entry = GetEntry(sessionId);
         if (entry.Session.Terminal is null)
             throw new InvalidOperationException("Session has no terminal.");
 
+        task?.Report("Waiting for approval in PolyTerm.");
         var approval = await GateCheckAsync(McpAction.TerminalExecute, entry, command, ct).ConfigureAwait(false);
+        task?.Report("Running.");
 
         var deadline = DateTime.UtcNow.AddSeconds(timeout);
         var switches = ShellSentinel.SwitchesShell(command);
@@ -874,50 +1017,150 @@ internal sealed class McpBridgeService : IDisposable, IAsyncDisposable
         var wrapped  = ShellSentinel.Wrap(command, shell, token);
 
         var startLine = entry.Buffer.TotalLinesWritten;
+        var shellLost = entry.ShellLost;
+
+        if (task is not null && shellLost.IsCompleted)
+            throw new InvalidOperationException("The session closed before the command was sent.");
+
+        // From here a cancelled task has to stop a command, not just drop a call.
+        if (task is not null && !task.TryCommit())
+            throw new OperationCanceledException(task.Dropped);
         await SendLineAsync(entry, wrapped.Text, ct).ConfigureAwait(false);
+        task?.MarkUnderWay();
 
         if (switches)
             entry.Shell = null;
 
+        // With no marker, output going quiet is the only sign that the command has finished.
+        var isDone = shell == ShellKind.Unknown ? QuietFor(entry, TimeSpan.FromMilliseconds(500)) : MarkerArrived(entry, startLine, token);
+        FollowEnd end;
         try
         {
-            if (shell == ShellKind.Unknown)
-            {
-                // With no marker, the prompt left after the command is the only sign it finished (or that it's
-                // waiting for input instead) - include it, as the timeout path below does (#233).
-                var settled = await WaitForQuietAsync(entry, deadline, ct).ConfigureAwait(false);
-                var output  = entry.Buffer.GetLinesSince(startLine).ToList();
-                if (entry.Buffer.VisiblePendingLine is { } prompt)
-                    output.Add(prompt);
-                return new { text = string.Join('\n', output), exit_code = (int?)null, timed_out = !settled, shell = "unknown", approval = approval.ToResponse() };
-            }
-
-            while (DateTime.UtcNow < deadline)
-            {
-                await Task.Delay(100, ct).ConfigureAwait(false);
-                var lines = entry.Buffer.GetLinesSince(startLine);
-                if (ShellSentinel.TryFindMarker(lines, token, out var exitCode, out var markerLine, out var before))
-                {
-                    var output = ShellSentinel.CleanOutput(lines, markerLine, before, wrapped.Suffix, token);
-                    return new { text = string.Join('\n', output), exit_code = (int?)exitCode, timed_out = false, shell = ShellName(shell), approval = approval.ToResponse() };
-                }
-            }
+            end = await FollowCommandAsync(entry, command, isDone, deadline, shellLost, task, ct).ConfigureAwait(false);
         }
         catch (OperationCanceledException)
         {
             // The command may have entered a different shell or REPL (e.g. python3 -q); probe again next time
-            // just as the timeout path below does (issue #423).
+            // just as when it times out below (issue #423).
             entry.Shell = null;
             throw;
         }
 
+        if (end == FollowEnd.Done && shell != ShellKind.Unknown)
+        {
+            var lines = entry.Buffer.GetLinesSince(startLine);
+            if (ShellSentinel.TryFindMarker(lines, token, out var exitCode, out var markerLine, out var before))
+            {
+                return Result(ShellSentinel.CleanOutput(lines, markerLine, before, wrapped.Suffix, token)) with { ExitCode = exitCode };
+            }
+        }
+
         // Still running, waiting for input, or the marker was rejected by a shell other than the one probed -
         // probe again next time rather than trusting the cached kind.
-        entry.Shell = null;
-        var sofar   = entry.Buffer.GetLinesSince(startLine).Select(l => ShellSentinel.StripSuffix(l, wrapped.Suffix, token)).ToList();
+        if (shell != ShellKind.Unknown)
+            entry.Shell = null;
+
+        // The prompt left after the command shows that it finished, or that it's waiting for input instead (#233).
+        var sofar = entry.Buffer.GetLinesSince(startLine).Select(l => ShellSentinel.StripSuffix(l, wrapped.Suffix, token)).ToList();
         if (entry.Buffer.VisiblePendingLine is { } pending)
             sofar.Add(pending);
-        return new { text = string.Join('\n', sofar), exit_code = (int?)null, timed_out = true, shell = ShellName(shell), approval = approval.ToResponse() };
+        return Result(sofar) with
+        {
+            TimedOut    = end == FollowEnd.TimedOut,
+            Interrupted = end == FollowEnd.ShellLost ? await shellLost.ConfigureAwait(false) : null,
+        };
+
+        TerminalExecuteResult Result(IEnumerable<string> output) =>
+            new() { Text = string.Join('\n', output), Shell = ShellName(shell), Approval = approval.ToResponse() };
+    }
+
+    private enum FollowEnd { Done, TimedOut, ShellLost }
+
+    /// <summary>A task's command was sent Ctrl+C because the client cancelled the task. The message is for the client.</summary>
+    private sealed class CommandStoppedException(string message) : OperationCanceledException(message);
+
+    /// <summary>
+    /// Waits until <paramref name="isDone"/> or the deadline. For a task it also ends when the session's shell goes
+    /// away, and carries out <c>task_cancel</c>: Ctrl+C, if that is approved, and then
+    /// <see cref="CommandStoppedException"/>. The call still has its turn on the session then, so the Ctrl+C can't
+    /// reach a later call's command.
+    /// </summary>
+    private async Task<FollowEnd> FollowCommandAsync(SessionEntry entry, string command, Func<bool> isDone, DateTime deadline, Task<string> shellLost, McpTask? task, CancellationToken ct)
+    {
+        using var ended = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        Task<ApprovalDecision>? asking = null;
+        try
+        {
+            while (DateTime.UtcNow < deadline)
+            {
+                await Task.Delay(100, ct).ConfigureAwait(false);
+
+                // Read before the checks, so that none of them is older than the approval when Ctrl+C is sent.
+                var answered = asking is { IsCompleted: true };
+                if (isDone()) return FollowEnd.Done;
+                if (task is null) continue;
+                if (shellLost.IsCompleted) return FollowEnd.ShellLost;
+                if (!task.CancelRequested) continue;
+
+                if (asking is null)
+                {
+                    task.Report("Waiting for approval in PolyTerm to send Ctrl+C.");
+                    asking = GateCheckAsync(McpAction.TerminalSendKeys, entry, $"Ctrl+C, to stop: {command}", ended.Token);
+                }
+                else if (answered)
+                {
+                    try
+                    {
+                        await asking.ConfigureAwait(false);
+                        await entry.Session.Terminal!.SendInputAsync(new byte[] { 0x03 }, ct).ConfigureAwait(false);
+                        AuditCtrlC(null);
+                    }
+                    catch (Exception ex) when (!ct.IsCancellationRequested)
+                    {
+                        AuditCtrlC(ex.Message);
+                        task.CancelRefused($"Still running. It couldn't be cancelled: {ex.Message}");
+                        asking = null;
+                        continue;
+                    }
+
+                    // Whether a command heeds Ctrl+C can't be seen, only that its output has stopped.
+                    task.Report("Ctrl+C was sent.");
+                    var quiet = QuietFor(entry, TimeSpan.FromMilliseconds(500));
+                    var until = DateTime.UtcNow + StopTimeout;
+                    while (DateTime.UtcNow < until && !isDone() && !quiet() && !shellLost.IsCompleted)
+                        await Task.Delay(100, ct).ConfigureAwait(false);
+                    throw new CommandStoppedException("Cancelled: Ctrl+C was sent to the terminal. Use terminal_read to see what the command had written.");
+                }
+            }
+            return FollowEnd.TimedOut;
+        }
+        finally
+        {
+            // Closes a prompt that's still open. Its answer doesn't matter any more.
+            await ended.CancelAsync().ConfigureAwait(false);
+            _ = asking?.ContinueWith(t => _ = t.Exception, TaskScheduler.Default);
+        }
+
+        void AuditCtrlC(string? error) =>
+            _audit.Log("terminal_send_keys", entry.Session.SessionId.ToString(), entry.Session.Profile.Name,
+                "{keys=\\x03, to cancel a task}", success: error is null, error);
+    }
+
+    /// <summary>
+    /// A check for the command's marker that only searches lines it hasn't searched before, as a task's command can
+    /// write a lot for a long time.
+    /// </summary>
+    private static Func<bool> MarkerArrived(SessionEntry entry, long startLine, string token)
+    {
+        var searched = startLine;
+        return () =>
+        {
+            var written = entry.Buffer.TotalLinesWritten; // before the lines, so none are missed between the two
+            if (written == searched) return false;
+            if (ShellSentinel.TryFindMarker(entry.Buffer.GetLinesSince(searched), token, out _, out _, out _)) return true;
+            searched = written;
+            return false;
+        };
     }
 
     /// <summary>
@@ -940,7 +1183,12 @@ internal sealed class McpBridgeService : IDisposable, IAsyncDisposable
 
         // Let the next prompt arrive before the command is sent, so it doesn't land mid-redraw.
         if (kind is not null)
-            await WaitForQuietAsync(entry, DateTime.UtcNow.AddSeconds(1), ct, quietMs: 150).ConfigureAwait(false);
+        {
+            var isQuiet = QuietFor(entry, TimeSpan.FromMilliseconds(150));
+            var until   = DateTime.UtcNow.AddSeconds(1);
+            while (!isQuiet() && DateTime.UtcNow < until)
+                await Task.Delay(50, ct).ConfigureAwait(false);
+        }
 
         entry.Shell = kind ?? ShellKind.Unknown;
         return entry.Shell.Value;
@@ -953,21 +1201,13 @@ internal sealed class McpBridgeService : IDisposable, IAsyncDisposable
         entry.Session.Terminal!.SendInputAsync(Encoding.UTF8.GetBytes(line + "\r"), ct);
 
     /// <summary>
-    /// Waits until no output has arrived for <paramref name="quietMs"/>, counted from no earlier than the call
-    /// itself (so output from before a command was sent can't make it look finished already); false if
-    /// <paramref name="deadline"/> passes first.
+    /// A check for whether no output has arrived for <paramref name="quiet"/>, counted from no earlier than now (so
+    /// output from before a command was sent can't make it look finished already).
     /// </summary>
-    private static async Task<bool> WaitForQuietAsync(SessionEntry entry, DateTime deadline, CancellationToken ct, int quietMs = 500)
+    private static Func<bool> QuietFor(SessionEntry entry, TimeSpan quiet)
     {
         var since = DateTimeOffset.UtcNow;
-        while (DateTime.UtcNow < deadline)
-        {
-            await Task.Delay(Math.Min(150, quietMs), ct).ConfigureAwait(false);
-            var lastActivity = entry.Buffer.LastOutputAt > since ? entry.Buffer.LastOutputAt : since;
-            if ((DateTimeOffset.UtcNow - lastActivity).TotalMilliseconds >= quietMs)
-                return true;
-        }
-        return false;
+        return () => DateTimeOffset.UtcNow - (entry.Buffer.LastOutputAt > since ? entry.Buffer.LastOutputAt : since) >= quiet;
     }
 
     private static ShellKind? ParseShellArg(string? value) => value?.ToLowerInvariant() switch
@@ -982,6 +1222,27 @@ internal sealed class McpBridgeService : IDisposable, IAsyncDisposable
     };
 
     private static string ShellName(ShellKind kind) => kind.ToString().ToLowerInvariant();
+
+    // ── Tasks (issue #825) ───────────────────────────────────────────────────
+
+    /// <summary>The task as it stands, or null if it isn't known (any more), which polyterm-mcp has to tell apart from other errors.</summary>
+    private object TaskGet(JsonElement @params) => new { task = FindTask(@params)?.Snapshot() };
+
+    /// <summary>
+    /// Asks a task to stop and answers without waiting for it. Before its command has been sent the call is dropped,
+    /// after that <see cref="FollowCommandAsync"/> sends Ctrl+C. A finished task stays as it is.
+    /// </summary>
+    private object TaskCancel(JsonElement @params)
+    {
+        var task = FindTask(@params);
+        task?.RequestCancel();
+        return new { task = task?.Snapshot() };
+    }
+
+    private McpTask? FindTask(JsonElement @params) =>
+        @params.ValueKind == JsonValueKind.Object && @params.TryGetProperty("task_id", out var id) && id.ValueKind == JsonValueKind.String
+            ? Tasks.Find(id.GetString()!)
+            : throw new InvalidOperationException("Missing required parameter 'task_id'.");
 
     private async Task<object> TerminalSendKeysAsync(JsonElement @params, CancellationToken ct)
     {

@@ -377,6 +377,43 @@ unrelated ones, so nothing on the path handles one request at a time:
   an atomic press+release pair finishes rather than leaving partial remote state or a stuck key.
 - The rate limit stays one per pipe connection, so concurrent calls don't raise a client's limit.
 
+### Long commands as tasks (#825)
+
+A `terminal_execute` that takes long can be answered with a task, for the MCP Tasks extension
+(`io.modelcontextprotocol/tasks`). The app's side of it is built; `polyterm-mcp` doesn't offer it to clients yet.
+The app keeps the tasks (`McpTaskStore`, `McpTask`), so one survives its request, its pipe connection and
+`polyterm-mcp` itself. They are in memory only and end with the app.
+
+Over the pipe, all of it additions, so older and newer versions of either side still work together:
+
+| Request | Result |
+|---|---|
+| `terminal_execute` with `"allow_task": true` **beside** `params` | As without it, or `{"task": {…}}` if the call hasn't finished after 5 seconds |
+| `task_get` with `task_id` | `{"task": {…}}`, or `{"task": null}` if the ID isn't known (any more) |
+| `task_cancel` with `task_id` | The same, without waiting for the task to stop |
+
+A task has `task_id`, `status` (`working`, `completed` or `cancelled`), `status_message`, `created_at`,
+`last_updated_at`, `ttl_ms` and `poll_interval_ms`. A completed one also has either `result` or `error`: what a
+direct call would have answered. `allow_task` isn't in `params` because an agent chooses those, and only the MCP
+client can say that it understands tasks.
+
+- **It's the same call.** It goes through `RunCallCoreAsync` like any other, so approval, rate limit, audit log and
+  its turn on the session are no different. Until the task is handed out the call belongs to its request: cancelling
+  that stops the wait, and a client that leaves takes a waiting call with it. After that neither affects it.
+- **`timeout_seconds`** means what it always has. If it's left out, a call with `allow_task` is followed for an hour
+  instead of 30 seconds.
+- **Order.** The task keeps its turn, so another `terminal_execute` waits. Once the command has been typed and the
+  client has the task, calls that arrive for that session and don't start a command (`terminal_send_keys`, `sftp_*`,
+  `connection_close`) run beside it, in order among themselves (`Ticket.LetOthersRunBeside`). The next command
+  waits for those too, so keys meant for the task can't end up in it.
+- **Cancelling** drops a call that hasn't typed its command yet. After that it sends Ctrl+C, which goes through the
+  approval gate as `terminal_send_keys` does. The task still has its turn then, so it can't hit a later call's
+  command. PolyTerm can't see whether the command heeded it.
+- **If the session closes or its connection drops,** the task ends with the output so far and `interrupted` set to
+  `session_closed` or `connection_lost`.
+- **Limits:** 100 tasks, the last 256K characters of output each, and an hour after the command ends. A finished task
+  makes room for a new one; if all 100 are unfinished, the call blocks as it does without `allow_task`.
+
 The client matters too. Claude Code 2.1.332 only sends the calls in one message together when their
 tools are marked `readOnlyHint` (tested 2026-11-29), so the tools that change nothing are marked:
 `session_list`, `connection_list`, `terminal_read`, `sftp_list`, `sftp_read`,

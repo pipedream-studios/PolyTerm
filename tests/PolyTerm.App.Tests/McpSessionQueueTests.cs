@@ -84,4 +84,62 @@ public sealed class McpSessionQueueTests
         using var later = queue.Enter(session);
         Turn(later).IsCompleted.Should().BeTrue();
     }
+
+    [Fact]
+    public async Task BesideARunningTask_OnlyCallsThatMay_GoAhead_InOrder()
+    {
+        var queue = new McpSessionQueue();
+        var session = Guid.NewGuid();
+        var task        = queue.Enter(session);
+        var nextCommand = queue.Enter(session);
+
+        var tooEarly = queue.Enter(session, mayRunBeside: true);
+        task.LetOthersRunBeside();
+        var firstKeys  = queue.Enter(session, mayRunBeside: true);
+        var secondKeys = queue.Enter(session, mayRunBeside: true);
+        var command    = queue.Enter(session);
+
+        Turn(firstKeys).IsCompleted.Should().BeTrue();
+        var second = Turn(secondKeys);
+        second.IsCompleted.Should().BeFalse("keys are sent in the order they were asked for");
+        firstKeys.Dispose();
+        await second.WaitAsync(Soon, TestContext.Current.CancellationToken);
+
+        Turn(nextCommand).IsCompleted.Should().BeFalse();
+        Turn(tooEarly).IsCompleted.Should().BeFalse("it took its place before the task let others by");
+        Turn(command).IsCompleted.Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task TheNextCommand_AlsoWaitsForCallsBesideTheTask_AndNewOnesQueueBehindIt()
+    {
+        var queue = new McpSessionQueue();
+        var session = Guid.NewGuid();
+        var task        = queue.Enter(session);
+        var nextCommand = queue.Enter(session);
+        task.LetOthersRunBeside();
+        var keys = queue.Enter(session, mayRunBeside: true);
+
+        task.Dispose();
+        var next = Turn(nextCommand);
+        await Task.Delay(100, TestContext.Current.CancellationToken);
+        next.IsCompleted.Should().BeFalse("keys meant for the task's command mustn't reach the next one");
+
+        var lateKeys = queue.Enter(session, mayRunBeside: true);
+        keys.Dispose();
+        await next.WaitAsync(Soon, TestContext.Current.CancellationToken);
+        var late = Turn(lateKeys);
+        late.IsCompleted.Should().BeFalse("the task is over, so it's an ordinary call again");
+
+        nextCommand.LetOthersRunBeside();
+        nextCommand.Dispose();
+        await late.WaitAsync(Soon, TestContext.Current.CancellationToken);
+        lateKeys.Dispose();
+        lateKeys.LetOthersRunBeside(); // after leaving: nothing to open
+
+        using var after = queue.Enter(session, mayRunBeside: true);
+        await Turn(after).WaitAsync(Soon, TestContext.Current.CancellationToken);
+        using var last = queue.Enter(session, mayRunBeside: true);
+        Turn(last).IsCompleted.Should().BeFalse();
+    }
 }
