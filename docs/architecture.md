@@ -374,15 +374,15 @@ unrelated ones, so nothing on the path handles one request at a time:
   request's token and suppresses its JSON-RPC response, `PolyTermClient` sends a bridge `cancel`
   notification (`{"method":"cancel","params":{"id":<n>}}`, exempt from rate limiting), and
   `McpBridgeService` cancels that request's per-call token — dropping it if queued, closing its approval
-  dialog if open, aborting an in-progress `connection_open`, and stopping the wait on `terminal_execute`
-  (without sending Ctrl+C) so the session queue is freed. Once started, an SFTP upload/delete/rename or
+  dialog if open, aborting an in-progress `connection_open` (or closing its session, if it connects all the
+  same), and stopping the wait on `terminal_execute` (without sending Ctrl+C) so the session queue is freed. Once started, an SFTP upload/delete/rename or
   an atomic press+release pair finishes rather than leaving partial remote state or a stuck key.
 - The rate limit stays one per pipe connection, so concurrent calls don't raise a client's limit.
 
 ### Long commands as tasks (#825)
 
-A `terminal_execute` that takes long can be answered with a task, for the MCP Tasks extension
-(`io.modelcontextprotocol/tasks`). Only a request that declares the extension gets one, so legacy clients never do.
+A `terminal_execute` or `connection_open` (see below) that takes long can be answered with a task, for the MCP Tasks
+extension (`io.modelcontextprotocol/tasks`). Only a request that declares the extension gets one, so legacy clients never do.
 The app keeps the tasks (`McpTaskStore`, `McpTask`), so one survives its request, its pipe connection and
 `polyterm-mcp` itself. They are in memory only and end with the app.
 
@@ -390,8 +390,8 @@ Over the pipe, all of it additions, so older and newer versions of either side s
 
 | Request | Result |
 |---|---|
-| `terminal_execute` with `"allow_task": true` **beside** `params` | As without it, or `{"task": {…}}` if the call hasn't finished after 5 seconds |
-| `task_get` with `task_id` | `{"task": {…}}`, or `{"task": null}` if the ID isn't known (any more) |
+| `terminal_execute` or `connection_open` with `"allow_task": true` **beside** `params` | As without it, or `{"task": {…}}` if the call hasn't finished after 5 seconds |
+| `task_get` with `task_id` | `{"task": {…}}`, or `{"task": null}` if the ID isn't known (any more). With `"peek": true` the client isn't shown the answer, so it doesn't count as having the result |
 | `task_cancel` with `task_id` | The same, without waiting for the task to stop |
 
 A task has `task_id`, `status` (`working`, `completed` or `cancelled`), `status_message`, `created_at`,
@@ -411,7 +411,7 @@ client can say that it understands tasks.
   result or the reason for a denial. Stopping it sends `tasks/cancel`. Plain `claude -p` declares the extension but
   not for the call itself, so it waits as before (tested 2026-12-28 against a stand-in for the app).
 
-How the app runs one:
+How the app runs one, for a command:
 
 - **It's the same call.** It goes through `RunCallCoreAsync` like any other, so approval, rate limit, audit log and
   its turn on the session are no different. Until the task is handed out the call belongs to its request: cancelling
@@ -434,6 +434,20 @@ How the app runs one:
 - **Limits:** 100 tasks, the last 256K characters of output each (from the 5,000 lines the bridge
   keeps per session, as for a direct call), and an hour after the command ends. A finished task
   makes room for a new one; if all 100 are unfinished, the call blocks as it does without `allow_task`.
+
+A `connection_open` (#826) is the same call too, with these differences:
+
+- **`status_message`** says whether it's waiting for approval, connecting, or waiting for the user to answer PolyTerm's
+  question about a changed host key or certificate. That question is the only one a connect from MCP asks. The bridge
+  hears of it through `ConnectPromptQueue.Watch`, an `AsyncLocal`, so it can't mistake another connect's prompt for its
+  own; `CallerContextHostKeyPolicy` carries that to the threads protocols ask from. A vault that asks in its own
+  window, such as KeePassXC, isn't seen: the task says "Connecting."
+- **Cancelling** aborts the attempt and closes its prompt. No approval is needed.
+- **Cancelled as it connects,** or before the client has asked for the result: the session is closed again and the task
+  is `cancelled`, because the client doesn't know of the session and may never ask. Once a `task_get` has given it the
+  result, cancelling changes nothing (`McpTask.TryCommitUntilCollected`).
+- **Nothing ends it for taking long,** as for a direct call. Servers have 30 seconds to answer for SSH and RDP, but
+  people have no limit. Its lifetime counts 10 more minutes from each check, plus the hour a result is kept.
 
 The client matters too. Claude Code 2.1.332 only sends the calls in one message together when their
 tools are marked `readOnlyHint` (tested 2026-11-29), so the tools that change nothing are marked:
