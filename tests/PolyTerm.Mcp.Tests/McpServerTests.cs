@@ -362,14 +362,15 @@ public sealed class McpServerTests
         // None finishes until all have been made, so each one has to be started before the one ahead completes.
         var release = new TaskCompletionSource<JsonElement>();
         var client = new FakePolyTermClient { OnCallAsync = _ => release.Task };
-        var names = Enumerable.Range(1, 50).Select(i => $"tool_{i}").ToArray();
-        var input = string.Concat(names.Select((name, i) => JsonSerializer.Serialize(ToolCall(i + 1, name)) + "\n"));
+        var numbers = Enumerable.Range(1, 50).ToArray();
+        var input = string.Concat(numbers.Select(i => JsonSerializer.Serialize(
+            new { id = i, method = "tools/call", @params = new { name = "terminal_read", arguments = new { lines = i } } }) + "\n"));
 
         var running = new McpServer(client).RunAsync(new StringReader(input), new StringWriter(), TestContext.Current.CancellationToken);
         release.SetResult(EmptyResult());
         await running.WaitAsync(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken);
 
-        client.Calls.Select(c => c.Method).Should().Equal(names);
+        client.Calls.Select(c => c.Args!["lines"].GetInt32()).Should().Equal(numbers);
     }
 
     [Fact]
@@ -389,19 +390,6 @@ public sealed class McpServerTests
         slow.SetResult(EmptyResult());
         (await stdout.NextIdAsync()).Should().Be(1);
         await running.WaitAsync(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken);
-    }
-
-    [Fact]
-    public async Task MalformedJson_WithNoRecoverableId_ProducesNoResponse()
-    {
-        var server = new McpServer(new FakePolyTermClient());
-        using var stdin = new StringReader("this is not { json at all\n");
-        using var stdout = new StringWriter();
-        using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(5));
-
-        await server.RunAsync(stdin, stdout, cts.Token);
-
-        stdout.ToString().Should().BeEmpty("there's no id to reply to in genuinely unparseable input");
     }
 
     [Fact]
@@ -485,7 +473,7 @@ public sealed class McpServerTests
                 if (Interlocked.Increment(ref startedCount) == 2)
                     bothStarted.TrySetResult();
 
-                if (method == "first")
+                if (method == "connection_open")
                 {
                     try { await Task.Delay(Timeout.Infinite, ct); }
                     catch (OperationCanceledException) { firstCancelled.TrySetResult(); throw; }
@@ -497,8 +485,8 @@ public sealed class McpServerTests
         var stdout = new LiveOutput();
         var running = new McpServer(client).RunAsync(stdin, stdout, TestContext.Current.CancellationToken);
 
-        stdin.Send(ToolCall(1, "first"));
-        stdin.Send(ToolCall(2, "second"));
+        stdin.Send(ToolCall(1, "connection_open"));
+        stdin.Send(ToolCall(2, "terminal_read"));
         await bothStarted.Task.WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
 
         stdin.Send(new { jsonrpc = "2.0", method = "notifications/cancelled", @params = new { requestId = 1 } });

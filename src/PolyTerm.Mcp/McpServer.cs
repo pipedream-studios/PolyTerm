@@ -4,18 +4,68 @@ namespace PolyTerm.Mcp;
 
 /// <summary>
 /// Minimal MCP JSON-RPC 2.0 server over stdio.
-/// Implements the 2024-11-05 protocol version: initialize, tools/list, tools/call, ping.
+/// Serves modern clients (2026-07-28: each request says its own version, and <c>server/discover</c>) and legacy
+/// ones (an <c>initialize</c> handshake) side by side, choosing for each request. See <see cref="McpProtocol"/>.
 /// Tool calls are proxied to PolyTerm.App via <see cref="PolyTermClient"/>.
 /// </summary>
-internal sealed class McpServer(IPolyTermClient client)
+internal sealed class McpServer
 {
+    /// <summary>
+    /// For lists that only change when polyterm-mcp itself is replaced. A client may keep them across restarts, so
+    /// this is also how long one could go on using an old list after an update.
+    /// </summary>
+    private static readonly McpCacheHint FixedList = new(TimeSpan.FromHours(1), Public: true);
+
+    private static readonly HashSet<string> ToolNames =
+        [.. ((Dictionary<string, object>[])ToolsList()["tools"]!).Select(tool => (string)tool["name"])];
+
+    private readonly IPolyTermClient _client;
+    private readonly Dictionary<string, McpMethod> _modernMethods;
+    private readonly Dictionary<string, McpMethod> _legacyMethods;
+
     private readonly object _inFlightLock = new();
     private readonly Dictionary<object, CancelSlot> _inFlight = [];
+
+    // Set once a client has sent initialize, which makes this process's client a legacy one.
+    private volatile bool _initialized;
+
+    /// <param name="client">Runs the tool calls.</param>
+    /// <param name="extraFeatures">For tests: features to offer besides PolyTerm's own.</param>
+    public McpServer(IPolyTermClient client, params McpFeature[] extraFeatures)
+    {
+        _client = client;
+
+        // Everything the server offers. Add a protocol extension here.
+        McpFeature[] features =
+        [
+            new()
+            {
+                Capabilities     = { ["tools"] = new { } },
+                Methods          =
+                {
+                    ["tools/list"] = new((_, _) => Task.FromResult(ToolsList()), FixedList),
+                    ["tools/call"] = new(ToolsCallAsync),
+                },
+                ForLegacyClients = true,
+            },
+            .. extraFeatures,
+        ];
+        var legacyFeatures = features.Where(f => f.ForLegacyClients).ToArray();
+
+        var discovered = Discover(features);
+        _modernMethods = MethodsOf(features);
+        _modernMethods.Add("server/discover", new((_, _) => Task.FromResult(new Dictionary<string, object?>(discovered)), FixedList));
+
+        var legacyCapabilities = Merge(legacyFeatures.Select(f => f.Capabilities));
+        _legacyMethods = MethodsOf(legacyFeatures);
+        _legacyMethods.Add("initialize", new((request, _) => Task.FromResult(Initialize(request, legacyCapabilities))));
+        _legacyMethods.Add("ping", new((_, _) => Task.FromResult(new Dictionary<string, object?>())));
+    }
 
     /// <summary>
     /// Reads newline-delimited JSON-RPC requests from <paramref name="stdin"/> and writes responses
     /// to <paramref name="stdout"/> until the stream ends or <paramref name="ct"/> is cancelled.
-    /// Malformed requests get a JSON-RPC parse-error response rather than tearing down the loop;
+    /// Malformed requests get a JSON-RPC error response rather than tearing down the loop;
     /// notifications (messages with no <c>id</c>) produce no response, and <c>notifications/cancelled</c>
     /// cancels the matching in-flight request (issue #423).
     /// <para/>
@@ -51,9 +101,9 @@ internal sealed class McpServer(IPolyTermClient client)
     {
         string? response;
         try   { response = await HandleMessageAsync(line, ct).ConfigureAwait(false); }
-        catch (Exception ex) { response = TryBuildParseError(line, ex.Message); }
+        catch (Exception ex) { response = ErrorWithoutId(McpErrorCode.InvalidRequest, ex.Message); }
 
-        if (response is null) return; // notification — no response
+        if (response is null) return; // nothing to answer
 
         try
         {
@@ -70,8 +120,14 @@ internal sealed class McpServer(IPolyTermClient client)
 
     private async Task<string?> HandleMessageAsync(string line, CancellationToken ct)
     {
-        using var doc = JsonDocument.Parse(line);
+        JsonDocument parsed;
+        try { parsed = JsonDocument.Parse(line); }
+        catch (JsonException ex) { return ErrorWithoutId(McpErrorCode.ParseError, $"Parse error: {ex.Message}"); }
+
+        using var doc = parsed;
         var root = doc.RootElement;
+        if (root.ValueKind != JsonValueKind.Object)
+            return ErrorWithoutId(McpErrorCode.InvalidRequest, "A message has to be a JSON object");
 
         // Notifications (no id) — act on notifications/cancelled, never respond.
         if (!root.TryGetProperty("id", out var idProp))
@@ -80,11 +136,24 @@ internal sealed class McpServer(IPolyTermClient client)
             return null;
         }
 
-        var id     = ReadId(idProp);
-        var method = root.GetProperty("method").GetString()!;
-        root.TryGetProperty("params", out var @params);
+        var id = TryReadId(idProp);
+        if (id is null && idProp.ValueKind != JsonValueKind.Null)
+            return ErrorWithoutId(McpErrorCode.InvalidRequest, "\"id\" has to be a string or an integer");
 
-        // Per MCP 2024-11-05, initialize must not be cancelled.
+        if (McpRequestContext.AsString(McpRequestContext.Property(root, "method")) is not { } method)
+            return Error(id, new McpException(McpErrorCode.InvalidRequest, "\"method\" has to be a string"));
+
+        McpRequestContext request;
+        try { request = McpRequestContext.Read(method, root); }
+        catch (McpException ex) { return id is null ? ErrorWithoutId(ex.Code, ex.Message) : Error(id, ex); }
+
+        // Legacy clients can, as they always could, and get an answer with a null id.
+        if (id is null && request.IsModern)
+            return ErrorWithoutId(McpErrorCode.InvalidRequest, "\"id\" can't be null");
+
+        if (method == "initialize") _initialized = true;
+
+        // A legacy client mustn't cancel initialize.
         using var cancelSlot = id is not null && method != "initialize" ? RegisterInFlight(id) : null;
         try
         {
@@ -93,7 +162,7 @@ internal sealed class McpServer(IPolyTermClient client)
                 : null;
             var requestCt = linked?.Token ?? ct;
 
-            var result = await DispatchAsync(method, @params, requestCt).ConfigureAwait(false);
+            var result = await DispatchAsync(request, requestCt).ConfigureAwait(false);
             if (cancelSlot is { IsCancelled: true }) return null; // MCP: no response for a cancelled request
             return Serialize(new { jsonrpc = "2.0", id, result });
         }
@@ -104,7 +173,8 @@ internal sealed class McpServer(IPolyTermClient client)
         catch (Exception ex)
         {
             if (cancelSlot is { IsCancelled: true }) return null;
-            return Serialize(new { jsonrpc = "2.0", id, error = new { code = -32000, message = ex.Message } });
+            return Error(id, ex as McpException ?? new McpException(
+                request.IsModern ? McpErrorCode.InternalError : McpErrorCode.LegacyToolFailure, ex.Message));
         }
         finally
         {
@@ -115,19 +185,10 @@ internal sealed class McpServer(IPolyTermClient client)
 
     private void HandleNotification(JsonElement root)
     {
-        if (!root.TryGetProperty("method", out var methodProp) || methodProp.ValueKind != JsonValueKind.String)
+        if (McpRequestContext.AsString(McpRequestContext.Property(root, "method")) != "notifications/cancelled")
             return;
 
-        if (methodProp.GetString() != "notifications/cancelled")
-            return;
-
-        if (!root.TryGetProperty("params", out var @params) || @params.ValueKind != JsonValueKind.Object)
-            return;
-
-        if (!@params.TryGetProperty("requestId", out var reqIdProp))
-            return;
-
-        var requestId = TryReadId(reqIdProp);
+        var requestId = TryReadId(McpRequestContext.Property(McpRequestContext.Property(root, "params"), "requestId"));
         if (requestId is null) return;
 
         CancelSlot? target;
@@ -157,28 +218,64 @@ internal sealed class McpServer(IPolyTermClient client)
         }
     }
 
-    private async Task<object?> DispatchAsync(string method, JsonElement @params, CancellationToken ct) =>
-        method switch
+    private async Task<Dictionary<string, object?>> DispatchAsync(McpRequestContext request, CancellationToken ct)
+    {
+        if (!(request.IsModern ? _modernMethods : _legacyMethods).TryGetValue(request.Method, out var method))
+            throw new McpException(McpErrorCode.MethodNotFound, $"Method not found: {request.Method}");
+
+        var result = await method.Handle(request, ct).ConfigureAwait(false);
+        if (request.IsModern) AddModernFields(result, method.Cache);
+        return result;
+    }
+
+    /// <summary>Adds what every modern result has to carry, keeping whatever the handler set itself.</summary>
+    private static void AddModernFields(Dictionary<string, object?> result, McpCacheHint? cache)
+    {
+        result.TryAdd("resultType", McpProtocol.CompleteResult);
+
+        // Only a finished result can be cached.
+        if (cache is not null && result["resultType"] is McpProtocol.CompleteResult)
         {
-            "initialize"  => Initialize(),
-            "ping"        => new { },
-            "tools/list"  => ToolsList(),
-            "tools/call"  => await ToolsCallAsync(@params, ct).ConfigureAwait(false),
-            _ => throw new InvalidOperationException($"Method not found: {method}"),
-        };
+            result.TryAdd("ttlMs", (long)cache.TimeToLive.TotalMilliseconds);
+            result.TryAdd("cacheScope", cache.Public ? "public" : "private");
+        }
+
+        result.TryAdd("_meta", new Dictionary<string, object?>());
+        ((Dictionary<string, object?>)result["_meta"]!).TryAdd(McpProtocol.ServerInfoKey, McpProtocol.ServerInfo);
+    }
 
     // ── MCP protocol responses ────────────────────────────────────────────────
 
-    private static object Initialize() => new
-    {
-        protocolVersion = "2024-11-05",
-        capabilities    = new { tools = new { } },
-        serverInfo      = new { name = "PolyTerm", version = "1.0.0" },
-    };
+    private static Dictionary<string, McpMethod> MethodsOf(IEnumerable<McpFeature> features) => Merge(features.Select(f => f.Methods));
 
-    private static object ToolsList() => new
+    // Throws if two features claim the same name.
+    private static Dictionary<string, T> Merge<T>(IEnumerable<Dictionary<string, T>> parts) =>
+        parts.SelectMany(part => part).ToDictionary(entry => entry.Key, entry => entry.Value);
+
+    private static Dictionary<string, object?> Discover(McpFeature[] features)
     {
-        tools = new[]
+        var capabilities = Merge(features.Select(f => f.Capabilities));
+        var extensions   = Merge(features.Select(f => f.Extensions));
+        if (extensions.Count > 0) capabilities["extensions"] = extensions;
+
+        // Only modern versions: a client is meant to use one of these in _meta next, where a legacy one is refused.
+        return new() { ["supportedVersions"] = McpProtocol.ModernVersions, ["capabilities"] = capabilities };
+    }
+
+    private static Dictionary<string, object?> Initialize(McpRequestContext request, Dictionary<string, object> capabilities)
+    {
+        var requested = McpRequestContext.AsString(McpRequestContext.Property(request.Params, "protocolVersion"));
+        return new()
+        {
+            ["protocolVersion"] = McpProtocol.LegacyVersions.Contains(requested) ? requested : McpProtocol.FallbackLegacyVersion,
+            ["capabilities"]    = capabilities,
+            ["serverInfo"]      = McpProtocol.ServerInfo,
+        };
+    }
+
+    private static Dictionary<string, object?> ToolsList() => new()
+    {
+        ["tools"] = new[]
         {
             Tool("session_list",
                  "List all open terminal sessions in PolyTerm.",
@@ -363,24 +460,39 @@ internal sealed class McpServer(IPolyTermClient client)
 
     // ── Tool call dispatch ────────────────────────────────────────────────────
 
-    private async Task<object> ToolsCallAsync(JsonElement @params, CancellationToken ct)
+    private async Task<Dictionary<string, object?>> ToolsCallAsync(McpRequestContext request, CancellationToken ct)
     {
-        var name    = @params.GetProperty("name").GetString()!;
-        var hasArgs = @params.TryGetProperty("arguments", out var argsEl);
-        var args    = hasArgs && argsEl.ValueKind == JsonValueKind.Object
+        var name = McpRequestContext.AsString(McpRequestContext.Property(request.Params, "name"))
+            ?? throw new McpException(McpErrorCode.InvalidParams, "tools/call needs the tool's \"name\"");
+        if (!ToolNames.Contains(name))
+            throw new McpException(McpErrorCode.InvalidParams, $"Unknown tool: {name}");
+
+        var argsEl = McpRequestContext.Property(request.Params, "arguments");
+        if (request.IsModern && argsEl.ValueKind is not (JsonValueKind.Object or JsonValueKind.Undefined))
+            throw new McpException(McpErrorCode.InvalidParams, "\"arguments\" has to be an object");
+        var args = argsEl.ValueKind == JsonValueKind.Object
             ? JsonSerializer.Deserialize<Dictionary<string, JsonElement>>(argsEl)
             : null;
 
-        var result = await client.CallAsync(name, args, ct).ConfigureAwait(false);
+        JsonElement result;
+        try { result = await _client.CallAsync(name, args, ct).ConfigureAwait(false); }
+        catch (Exception ex) when (request.IsModern && !ct.IsCancellationRequested)
+        {
+            // The specification wants a failed tool reported as a result, which clients should show the agent. They
+            // only may show it a JSON-RPC error, and it has to learn why it was denied. Legacy clients keep the error.
+            var failure = TextContent(ex.Message);
+            failure["isError"] = true;
+            return failure;
+        }
 
         // framebuffer_screenshot returns an actual image content block (so the agent can see the
         // screenshot, not just a text description of it) rather than the generic text/raw-JSON
         // fallback every other tool uses.
         if (result.TryGetProperty("image_base64", out var img))
         {
-            return new
+            return new()
             {
-                content = new object[]
+                ["content"] = new object[]
                 {
                     new { type = "image", data = img.GetString() ?? "", mimeType = "image/png" },
                 },
@@ -390,15 +502,18 @@ internal sealed class McpServer(IPolyTermClient client)
         // Extract the human-readable text; fall back to raw JSON for structured results (which already
         // carry every field, "approval" included)
         if (!result.TryGetProperty("text", out var t))
-            return new { content = new[] { new { type = "text", text = result.GetRawText() } } };
+            return TextContent(result.GetRawText());
 
         var text = t.GetString() ?? "";
         foreach (var line in new[] { CommandStatus(result), ApprovalStatus(result) })
             if (line is not null)
                 text = text.Length == 0 ? line : $"{text}\n{line}";
 
-        return new { content = new[] { new { type = "text", text } } };
+        return TextContent(text);
     }
+
+    private static Dictionary<string, object?> TextContent(string text) =>
+        new() { ["content"] = new[] { new { type = "text", text } } };
 
     /// <summary>
     /// A gated tool's "approval" field (#228) as a closing line of the text block, since only "text" reaches the
@@ -478,32 +593,27 @@ internal sealed class McpServer(IPolyTermClient client)
 
     private static string Serialize(object o) => JsonSerializer.Serialize(o);
 
-    private static object? ReadId(JsonElement idProp)
-    {
-        if (idProp.ValueKind == JsonValueKind.Null) return null;
-        return TryReadId(idProp)
-            ?? throw new InvalidOperationException($"Unsupported JSON-RPC id kind: {idProp.ValueKind}");
-    }
-
     private static object? TryReadId(JsonElement idProp) => idProp.ValueKind switch
     {
         JsonValueKind.Number when idProp.TryGetInt32(out var i) => i,
         JsonValueKind.Number when idProp.TryGetInt64(out var l) => l,
-        JsonValueKind.String => idProp.GetString(),
+        JsonValueKind.String => McpRequestContext.AsString(idProp),
         _ => null,
     };
 
-    private static string? TryBuildParseError(string line, string message)
-    {
-        try
-        {
-            using var doc = JsonDocument.Parse(line);
-            if (!doc.RootElement.TryGetProperty("id", out var id)) return null;
-            var idVal = ReadId(id);
-            return Serialize(new { jsonrpc = "2.0", id = idVal, error = new { code = -32700, message } });
-        }
-        catch { return null; }
-    }
+    private static string Error(object? id, McpException ex) =>
+        Serialize(new { jsonrpc = "2.0", id, error = ErrorBody(ex) });
+
+    /// <summary>
+    /// Answers a message whose id can't be read. Null, so no answer, once the client has turned out to be a legacy
+    /// one: those revisions have no error without an id, and this server has always kept quiet.
+    /// </summary>
+    private string? ErrorWithoutId(int code, string message) =>
+        _initialized ? null : Serialize(new { jsonrpc = "2.0", error = ErrorBody(new McpException(code, message)) });
+
+    private static object ErrorBody(McpException ex) => ex.ErrorData is null
+        ? new { code = ex.Code, message = ex.Message }
+        : new { code = ex.Code, message = ex.Message, data = ex.ErrorData };
 
     /// <summary>
     /// Coordinates cancelling one in-flight request with disposing its <see cref="CancellationTokenSource"/> when
