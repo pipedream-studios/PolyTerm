@@ -2,6 +2,7 @@ using System.Text.Json;
 using Avalonia.Controls;
 using Avalonia.Headless.XUnit;
 using AwesomeAssertions;
+using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using PolyTerm.App.McpBridge.Approval;
 using PolyTerm.App.Views;
@@ -87,6 +88,33 @@ public sealed class ApprovalGateServiceTests
 
         decision.Should().Be(new ApprovalDecision(allowed, policy, Prompted: false));
         decision.DecidedBy.Should().Be("policy");
+    }
+
+    private sealed class GateLogger : ILogger<ApprovalGateService>
+    {
+        public List<string> Messages { get; } = [];
+        public IDisposable? BeginScope<TState>(TState state) where TState : notnull => null;
+        public bool IsEnabled(LogLevel logLevel) => true;
+        public void Log<TState>(LogLevel logLevel, EventId eventId, TState state, Exception? exception,
+            Func<TState, Exception?, string> formatter) => Messages.Add(formatter(state, exception));
+    }
+
+    [Fact]
+    public async Task CheckAsync_ShowsTheCommandInThePrompt_ButLeavesItOutOfTheLog()
+    {
+        var logger = new GateLogger();
+        string? shown = null;
+        var gate = new ApprovalGateService(logger, (_, _, detail, _) =>
+        {
+            shown = detail;
+            return Task.FromResult(new ApprovalDecision(true, "Prompt", Prompted: true));
+        });
+
+        await gate.CheckAsync(McpAction.TerminalExecute, ProfileWithPolicy("Prompt"), "login -p hunter2", TestContext.Current.CancellationToken);
+
+        shown.Should().Be("login -p hunter2", "the user has to see what they approve");
+        logger.Messages.Should().ContainSingle().Which.Should()
+            .Contain("TerminalExecute").And.Contain("allowed").And.NotContain("hunter2").And.NotContain("login");
     }
 
     /// <summary>A gate whose "dialogs" stay open until the test answers them (issue #414).</summary>

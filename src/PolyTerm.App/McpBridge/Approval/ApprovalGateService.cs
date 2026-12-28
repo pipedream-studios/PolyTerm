@@ -48,8 +48,9 @@ internal sealed class ApprovalGateService : IApprovalGate
             _       => await PromptInTurnAsync(action, profile, detail, ct).ConfigureAwait(false), // "Prompt" or anything unrecognized
         };
 
-        _logger.LogInformation("MCP approval: {Action} on '{Profile}' -> {Decision} (policy={Policy}, decided_by={DecidedBy}): {Detail}",
-            action, profile.Name, decision.Allowed ? "allowed" : "denied", decision.Policy, decision.DecidedBy, detail);
+        // Without the detail, which is the command or the keys themselves and can hold a password.
+        _logger.LogInformation("MCP approval: {Action} on '{Profile}' -> {Decision} (policy={Policy}, decided_by={DecidedBy})",
+            action, profile.Name, decision.Allowed ? "allowed" : "denied", decision.Policy, decision.DecidedBy);
 
         return decision;
     }

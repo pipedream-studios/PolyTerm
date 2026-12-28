@@ -140,6 +140,44 @@ public sealed class McpBridgeServiceAuditRateLimitTests
         finally { await service.DisposeAsync(); File.Delete(auditPath); }
     }
 
+    [Theory]
+    [InlineData("terminal_execute", "command", "<7 chars redacted>")]
+    [InlineData("terminal_send_keys", "keys", "<7 chars redacted>")]
+    [InlineData("attach_send_input", "data", "<7 chars redacted>")]
+    [InlineData("sftp_write", "content", "<7 chars redacted>")]
+    [InlineData("framebuffer_type", "text", "<7 chars redacted>")]
+    [InlineData("webview_invoke_script", "script", "<7 chars redacted>")]
+    [InlineData("framebuffer_key", "key", "<redacted>")]
+    [InlineData("attach_framebuffer_send_key", "keysym", "<redacted>")]
+    public async Task WhatACallTypesOrRuns_IsNotWrittenToTheAuditLog(string method, string parameter, string logged)
+    {
+        var (service, pipeName, auditPath) = MakeService(maxCallsPerMinute: 100);
+        try
+        {
+            service.Start();
+            await Task.Delay(200, TestContext.Current.CancellationToken);
+
+            var session = Guid.NewGuid().ToString();
+            await RoundTrip(pipeName, 1, method, new Dictionary<string, object> { ["session_id"] = session, [parameter] = "hunter2" });
+            await Task.Delay(200, TestContext.Current.CancellationToken);
+
+            var log = File.ReadAllText(auditPath);
+            log.Should().NotContain("hunter2");
+            using var doc = JsonDocument.Parse(log);
+            doc.RootElement.GetProperty("tool").GetString().Should().Be(method);
+            doc.RootElement.GetProperty("detail").GetString().Should().Be($"{{session_id={session}, {parameter}={logged}}}");
+        }
+        finally { await service.DisposeAsync(); File.Delete(auditPath); }
+    }
+
+    [Fact]
+    public void AValueThatIsNotText_IsHiddenToo_AndTheRestIsKept()
+    {
+        using var doc = JsonDocument.Parse("""{"keys":["hunter2"],"path":"/etc/hosts","timeout_seconds":30}""");
+
+        McpBridgeService.RedactParamsForAudit(doc.RootElement).Should().Be("{keys=<redacted>, path=/etc/hosts, timeout_seconds=30}");
+    }
+
     [Fact]
     public async Task SessionTool_WithNoSessionId_ReturnsAClearMissingParameterError()
     {

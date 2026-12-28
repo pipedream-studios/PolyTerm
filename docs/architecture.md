@@ -378,6 +378,10 @@ let it through with no prompt), so an agent can tell the user what actually happ
 (`terminal_execute`). A denial's error gives the reason: the user rejected the prompt, the policy is
 `Deny`, or there was no main window to show the prompt in (fail closed).
 
+**Logs**: every call is a line in `mcp-audit.log`, but what it types, runs or writes (commands, scripts, keys,
+file content) isn't, only its length, because any of it can hold a password (#831). For single keys not even
+that. The "MCP approval" line in the app log leaves the detail out for the same reason; only the prompt shows it.
+
 **Fixed, not architectural**: the named-pipe transport itself used to hang on every single call —
 both `McpBridgeService` and `PolyTermClient` built their `StreamWriter` with the BOM-carrying
 `Encoding.UTF8` singleton, and the preamble write on first `Flush()` (immediate, given `AutoFlush =

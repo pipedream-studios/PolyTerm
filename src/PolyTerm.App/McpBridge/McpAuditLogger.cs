@@ -8,7 +8,7 @@ namespace PolyTerm.App.McpBridge;
 /// directory — separate from the general app log so it's easy to review or ship independently.
 /// Deliberately not the same thing as the recorder's "everything on screen" capture (docs/todos.md's
 /// Security section) — this logs a redacted, structured summary of each *call*, not raw session
-/// output, and content-bearing parameters (SFTP write content, etc.) are never written verbatim (see
+/// output, and what a call types, runs or writes (commands, keys, file content) is never written verbatim (see
 /// <see cref="McpBridgeService.RedactParamsForAudit"/>) — the closest thing to §11 rule 3's "no
 /// plaintext secrets in logs" this call-metadata log can practically guarantee.
 /// </summary>

@@ -671,26 +671,30 @@ internal sealed class McpBridgeService : IDisposable, IAsyncDisposable
 
     /// <summary>
     /// Renders <paramref name="params"/> as a flat <c>key=value</c> summary for the audit log, with
-    /// bulk content-bearing fields ("content", "text" — i.e. sftp_write's payload) replaced by their
-    /// length rather than logged verbatim. This is a narrow, deterministic redaction of specific
-    /// known-bulk fields, not an attempt to pattern-match secrets inside arbitrary values (that
-    /// approach was already judged unreliable for the session-recording feature — see docs/todos.md's
-    /// Security section — and the same reasoning applies here).
+    /// everything that is typed, run or written on the other side replaced by its length, since any of it
+    /// can hold a password. This is a narrow, deterministic redaction of specific known fields, not an
+    /// attempt to pattern-match secrets inside arbitrary values (that approach was already judged
+    /// unreliable for the session-recording feature — see docs/todos.md's Security section — and the same
+    /// reasoning applies here).
     /// </summary>
     internal static string RedactParamsForAudit(JsonElement @params)
     {
         if (@params.ValueKind != JsonValueKind.Object) return "{}";
 
-        var parts = @params.EnumerateObject().Select(prop =>
+        var parts = @params.EnumerateObject().Select(prop => prop.Name switch
         {
-            // "data" (attach_send_input's raw keystrokes) redacted the same way as "content"/"text" —
-            // it can carry anything the attached human types, passwords included.
-            if (prop.Name is "content" or "text" or "data" && prop.Value.ValueKind == JsonValueKind.String)
-                return $"{prop.Name}=<{prop.Value.GetString()!.Length} chars redacted>";
-            return $"{prop.Name}={prop.Value}";
+            "content" or "text" or "data" or "keys" or "command" or "script" => $"{prop.Name}={Redacted(prop.Value)}",
+            // One key per call, so a password typed that way would be spelled out over several lines. Without the
+            // length too, which narrows down a key's name ("exclam") or number ("33").
+            "key" or "keysym" => $"{prop.Name}=<redacted>",
+            _ => $"{prop.Name}={prop.Value}",
         });
 
         return "{" + string.Join(", ", parts) + "}";
+
+        static string Redacted(JsonElement value) => value.ValueKind == JsonValueKind.String
+            ? $"<{value.GetString()!.Length} chars redacted>"
+            : "<redacted>";
     }
 
     // ── Tool implementations ─────────────────────────────────────────────────
