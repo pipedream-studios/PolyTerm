@@ -141,6 +141,105 @@ public sealed class TabGroups
         Change(() => Place(tab, group));
     }
 
+    /// <summary>
+    /// Moves an open tab by hand to <paramref name="gap"/>, the place before the tab now at that index, and into
+    /// <paramref name="group"/>, or out of its group (null). See <see cref="GroupAt"/> for which group it then gets.
+    /// </summary>
+    public void MoveTab(SessionTabViewModel tab, int gap, TabGroup? group)
+    {
+        var from = _tabs.IndexOf(tab);
+        if (from < 0) return;
+        gap   = Math.Clamp(gap, 0, _tabs.Count);
+        group = GroupAt(tab, gap, group);
+        var to = gap > from ? gap - 1 : gap;
+        if (to == from && group == tab.Group) return;
+        Change(() =>
+        {
+            tab.Group = group;
+            Move(from, to);
+        });
+    }
+
+    /// <summary>
+    /// The group <paramref name="tab"/> has once it is moved to <paramref name="gap"/>, if <paramref name="wanted"/> is
+    /// asked for. Between two tabs of a group it is always that one. A group's only tab keeps its group unless it joins
+    /// another, so that moving it doesn't end the group, and with it a broadcast to it.
+    /// </summary>
+    internal TabGroup? GroupAt(SessionTabViewModel tab, int gap, TabGroup? wanted)
+    {
+        var before = _tabs.Take(gap).LastOrDefault(t => t != tab)?.Group;
+        var after  = _tabs.Skip(gap).FirstOrDefault(t => t != tab)?.Group;
+        if (before is not null && before == after) return before;
+        if (wanted is not null && (wanted == before || wanted == after)) return wanted;
+        return IsAlone(tab) ? tab.Group : null;
+    }
+
+    /// <summary>
+    /// Moves a whole group to <paramref name="gap"/>, the place before the tab now at that index. Inside another group,
+    /// that is the nearer end of it.
+    /// </summary>
+    public void MoveGroup(TabGroup group, int gap)
+    {
+        var members = TabsIn(group);
+        if (members.Count == 0) return;
+        var first = _tabs.IndexOf(members[0]);
+        gap = GapForGroup(group, gap);
+        if (gap >= first && gap <= first + members.Count) return;
+        Change(() =>
+        {
+            if (gap < first)
+                for (var i = 0; i < members.Count; i++) Move(first + i, gap + i);
+            else
+                for (var i = 1; i <= members.Count; i++) Move(first + members.Count - i, gap - i);
+        });
+    }
+
+    /// <summary>Where <see cref="MoveGroup"/> puts a group that is moved to <paramref name="gap"/>.</summary>
+    internal int GapForGroup(TabGroup group, int gap)
+    {
+        gap = Math.Clamp(gap, 0, _tabs.Count);
+        if (gap == 0 || gap == _tabs.Count || _tabs[gap].Group is not { } around || around == group
+            || _tabs[gap - 1].Group != around) return gap;
+        var last  = LastIndexOf(around) + 1;
+        var first = last - TabsIn(around).Count;
+        return gap - first < last - gap ? first : last;
+    }
+
+    /// <summary>
+    /// Moves a tab one step along the strip. Going into or out of a group is a step of its own, in which the tab stays
+    /// where it is, so every place it can be dragged to can be reached this way.
+    /// </summary>
+    /// <param name="by">-1 for left, 1 for right.</param>
+    public void Step(SessionTabViewModel tab, int by)
+    {
+        var at = _tabs.IndexOf(tab);
+        if (at < 0) return;
+        var next  = _tabs.ElementAtOrDefault(at + by);
+        var here  = by < 0 ? at : at + 1;
+        var alone = IsAlone(tab);
+
+        if (tab.Group is not null && !alone && next?.Group != tab.Group) MoveTab(tab, here, null);
+        else if (next is null) return;
+        else if (alone && next.Group is not null) MoveGroup(tab.Group!, PastGroup(next.Group, by));
+        else if (tab.Group is null && next.Group is not null) MoveTab(tab, here, next.Group);
+        else MoveTab(tab, here + by, tab.Group);
+    }
+
+    /// <summary>Moves a group one step along the strip: past the next tab, or past all of the next group.</summary>
+    /// <param name="by">-1 for left, 1 for right.</param>
+    public void StepGroup(TabGroup group, int by)
+    {
+        var members = TabsIn(group);
+        if (members.Count == 0) return;
+        var next = _tabs.IndexOf(members[by < 0 ? 0 : ^1]) + by;
+        if (next < 0 || next >= _tabs.Count) return;
+        MoveGroup(group, _tabs[next].Group is { } passed ? PastGroup(passed, by) : by < 0 ? next : next + 1);
+    }
+
+    private bool IsAlone(SessionTabViewModel tab) => tab.Group is { } group && !_tabs.Any(t => t != tab && t.Group == group);
+
+    private int PastGroup(TabGroup group, int by) => LastIndexOf(group) + 1 - (by < 0 ? TabsIn(group).Count : 0);
+
     /// <summary>Adds a new tab: after its group's last one, or at the end of the strip.</summary>
     internal void Add(SessionTabViewModel tab, TabGroup? group = null) => Change(() =>
     {

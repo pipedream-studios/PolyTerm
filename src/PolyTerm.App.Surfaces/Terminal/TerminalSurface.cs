@@ -358,6 +358,9 @@ public sealed class TerminalSurface : Control
             return;
         }
 
+        // A shortcut of the window's on a key that sends something, such as Ctrl+Shift+PageUp, goes on to the window.
+        if (SurfaceShortcuts.GetTable(this)?.Applies(e.Key, e.KeyModifiers) == true) return;
+
         var bytes = KeyToBytes(e, _emulator?.CursorKeyApplicationMode ?? false);
         if (bytes is null) return;
         e.Handled = true;

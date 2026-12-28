@@ -29,7 +29,8 @@ public sealed class ActionRegistry
     private readonly List<BoundEntry> _bound = [];
     private readonly UiAction _sftp, _recordStart, _recordPause, _recordResume, _recordStop, _recordToggle,
         _broadcast, _tree, _ctrlAltDelete, _themeDark, _themeLight, _themeSystem,
-        _sftpCustomiseToolbar, _copyOnSelect, _keepEndedTabs, _askBeforeQuitting, _vaultLogIn, _automaticUpdateChecks, _removeEveryoneCopy;
+        _sftpCustomiseToolbar, _copyOnSelect, _keepEndedTabs, _askBeforeQuitting, _vaultLogIn, _automaticUpdateChecks, _removeEveryoneCopy,
+        _moveTabLeft, _moveTabRight, _moveGroupLeft, _moveGroupRight;
     private readonly UiAction _sftpUp, _sftpRefresh, _sftpNewFolder, _sftpEdit, _sftpRename, _sftpPermissions,
         _sftpDelete, _sftpDownload, _sftpUpload;
     private SessionTabViewModel? _tab;
@@ -139,6 +140,25 @@ public sealed class ActionRegistry
         _vaultLogIn = new("action.vault.bitwardenLogin", "Vault", "Vault Login…", "🔑", handlers.VaultLogIn)
         {
             MenuHeader = "Vault _Login…", IsVisible = false, OfferedOnToolbar = false,
+        };
+        // The keyboard's way to do what dragging a tab, or a group's name, does (issue #727).
+        _moveTabLeft = new("action.tab.moveLeft", "Tab Left", "Move Tab Left", "⬅️", handlers.MoveTabLeft)
+        {
+            MenuHeader = "Move Tab _Left", PaletteTitle = "Move Tab Left", Category = "Session",
+            Shortcut = "Ctrl+Shift+PageUp", PaletteOnlyWhenEnabled = true, OfferedOnToolbar = false,
+        };
+        _moveTabRight = new("action.tab.moveRight", "Tab Right", "Move Tab Right", "➡️", handlers.MoveTabRight)
+        {
+            MenuHeader = "Move Tab Ri_ght", PaletteTitle = "Move Tab Right", Category = "Session",
+            Shortcut = "Ctrl+Shift+PageDown", PaletteOnlyWhenEnabled = true, OfferedOnToolbar = false,
+        };
+        _moveGroupLeft = new("action.tabGroup.moveLeft", "Group Left", "Move Tab Group Left", "⏪", handlers.MoveGroupLeft)
+        {
+            PaletteTitle = "Move Tab Group Left", Category = "Session", PaletteOnlyWhenEnabled = true, OfferedOnToolbar = false,
+        };
+        _moveGroupRight = new("action.tabGroup.moveRight", "Group Right", "Move Tab Group Right", "⏩", handlers.MoveGroupRight)
+        {
+            PaletteTitle = "Move Tab Group Right", Category = "Session", PaletteOnlyWhenEnabled = true, OfferedOnToolbar = false,
         };
         // These pick between a theme's two variants, so a theme with one has no use for them.
         _themeDark = new("action.theme.dark", "Dark", "Theme: Dark", "🌙", handlers.ThemeDark)
@@ -282,6 +302,7 @@ public sealed class ActionRegistry
             {
                 PaletteTitle = "Close Active Tab", Category = "Session", OfferedOnToolbar = false, // every tab has its own close button
             },
+            _moveTabLeft, _moveTabRight, _moveGroupLeft, _moveGroupRight,
             _ctrlAltDelete,
             new("action.session.detached", "Detached",
                 "Sessions kept running in the background when their tab was closed - reopen one here.", "📌",
@@ -382,6 +403,7 @@ public sealed class ActionRegistry
         _viewModel.PropertyChanged += OnViewModelPropertyChanged;
         _viewModel.BroadcastTarget.PropertyChanged += OnBroadcastTargetChanged;
         _viewModel.ConnectionTree.PropertyChanged += OnConnectionTreePropertyChanged;
+        _viewModel.Tabs.CollectionChanged += OnTabsChanged;
         MacroStore.Changed += OnMacrosChanged;
         WatchActiveTab();
         UpdateState();
@@ -517,6 +539,7 @@ public sealed class ActionRegistry
         _viewModel.PropertyChanged -= OnViewModelPropertyChanged;
         _viewModel.BroadcastTarget.PropertyChanged -= OnBroadcastTargetChanged;
         _viewModel.ConnectionTree.PropertyChanged -= OnConnectionTreePropertyChanged;
+        _viewModel.Tabs.CollectionChanged -= OnTabsChanged;
         MacroStore.Changed -= OnMacrosChanged;
         if (_tab is not null) _tab.PropertyChanged -= OnTabPropertyChanged;
         _tab = null;
@@ -531,6 +554,19 @@ public sealed class ActionRegistry
     }
 
     private void OnMacrosChanged(object? sender, EventArgs e) => RefreshParameterised();
+
+    private void OnTabsChanged(object? sender, EventArgs e) => UpdateMoveState();
+
+    /// <summary>
+    /// The moves apply while there is another tab to move past. At the end of the strip they stay enabled and do nothing,
+    /// as a key pressed once too often shouldn't go to the terminal instead.
+    /// </summary>
+    private void UpdateMoveState()
+    {
+        var several = _viewModel.Tabs.Count > 1;
+        _moveTabLeft.IsEnabled   = _moveTabRight.IsEnabled   = several && _tab is not null;
+        _moveGroupLeft.IsEnabled = _moveGroupRight.IsEnabled = several && _tab?.Group is not null;
+    }
 
     private IEnumerable<(ConnectionNodeViewModel Node, string? FolderPath)> SavedConnectionNodes() =>
         FlattenSavedNodes(_viewModel.ConnectionTree.RootNodes, folderPath: null);
@@ -643,6 +679,7 @@ public sealed class ActionRegistry
     {
         // A tab also raises changes such as its title, often and for nothing here.
         if (e.PropertyName == nameof(SessionTabViewModel.SftpBrowser)) WatchBrowser(_tab?.SftpBrowser);
+        if (e.PropertyName == nameof(SessionTabViewModel.Group)) UpdateMoveState();
         if (e.PropertyName is nameof(SessionTabViewModel.IsEnded)
             or nameof(SessionTabViewModel.IsRecording)
             or nameof(SessionTabViewModel.SftpBrowser)
@@ -719,6 +756,7 @@ public sealed class ActionRegistry
         _ctrlAltDelete.IsEnabled        = _tab?.CanSendCtrlAltDelete == true;
         _sftpCustomiseToolbar.IsEnabled = _tab?.SftpPanelOpen == true;
 
+        UpdateMoveState();
         UpdateSftpState();
         RefreshParameterised();
     }

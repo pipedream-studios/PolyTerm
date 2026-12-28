@@ -68,6 +68,7 @@ public sealed partial class MainWindow : Window
         SessionTabs.AddHandler(PointerPressedEvent, (_, e) => _pressedActiveTab = TabOf(e) is { IsSelected: true } tab ? tab : null,
             RoutingStrategies.Tunnel, handledEventsToo: true);
         SessionTabs.AddHandler(PointerPressedEvent, OnTabPressed, RoutingStrategies.Bubble, handledEventsToo: true);
+        TabDrag.AddTo(SessionTabs);
 
         // Bubbles up from whichever terminal tab did the copying.
         AddHandler(TerminalSurface.TextCopiedEvent, (_, e) => (DataContext as MainViewModel)?.ShowCopiedNotice(e.CharacterCount));
@@ -287,7 +288,8 @@ public sealed partial class MainWindow : Window
             _actions = new ActionRegistry(vm, ActionHandlersFor(vm));
             SurfaceShortcuts.SetTable(this, new ShortcutTable(
                 _actions.Actions.Where(static a => a.Gesture is not null).Select(static a => a.Gesture!),
-                (key, modifiers) => { if (_actions is not null) TryRunShortcut(_actions, key, modifiers); }));
+                (key, modifiers) => { if (_actions is not null) TryRunShortcut(_actions, key, modifiers); },
+                (key, modifiers) => _actions is not null && FindShortcut(_actions, key, modifiers) is not null));
             // Only shown when the vault this run uses has a log-in; one chosen in settings but waiting for a
             // restart has nothing running to log in to.
             _actions.SetVaultLogIn(vm.Vault?.Active is { LogInAction: not null } vault ? vault.Definition.DisplayName : null);
@@ -366,17 +368,14 @@ public sealed partial class MainWindow : Window
 
     internal static bool TryRunShortcut(ActionRegistry actions, Key key, KeyModifiers modifiers)
     {
-        foreach (var action in actions.Actions)
-        {
-            if (action.IsEnabled && action.Gesture is { } gesture && gesture.Key == key && gesture.KeyModifiers == modifiers)
-            {
-                action.Execute();
-                return true;
-            }
-        }
-
-        return false;
+        if (FindShortcut(actions, key, modifiers) is not { } action) return false;
+        action.Execute();
+        return true;
     }
+
+    /// <summary>The first enabled action with this shortcut, or null.</summary>
+    internal static UiAction? FindShortcut(ActionRegistry actions, Key key, KeyModifiers modifiers) =>
+        actions.Actions.FirstOrDefault(a => a.IsEnabled && a.Gesture is { } g && g.Key == key && g.KeyModifiers == modifiers);
 
     /// <summary>
     /// Runs an async UI action from a synchronous handler (menu, toolbar or shortcut) and observes any
@@ -457,6 +456,10 @@ public sealed partial class MainWindow : Window
             Broadcast.UserActed();
             if (vm.ActiveTab is { } tab) vm.CloseTabCommand.Execute(tab);
         },
+        MoveTabLeft          = () => { if (vm.ActiveTab is { } tab) vm.Groups.Step(tab, -1); },
+        MoveTabRight         = () => { if (vm.ActiveTab is { } tab) vm.Groups.Step(tab, 1); },
+        MoveGroupLeft        = () => { if (vm.ActiveTab?.Group is { } group) vm.Groups.StepGroup(group, -1); },
+        MoveGroupRight       = () => { if (vm.ActiveTab?.Group is { } group) vm.Groups.StepGroup(group, 1); },
         SendCtrlAltDelete    = () =>
         {
             if (vm.ActiveTab is { CanSendCtrlAltDelete: true } tab)

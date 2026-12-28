@@ -68,6 +68,7 @@ public sealed class ActionRegistryTests : IDisposable
             "action.sftp.delete", "action.sftp.download", "action.sftp.edit", "action.sftp.newFolder",
             "action.sftp.permissions", "action.sftp.refresh", "action.sftp.rename", "action.sftp.toggle",
             "action.sftp.up", "action.sftp.upload", "action.shell.new", "action.tab.close",
+            "action.tab.moveLeft", "action.tab.moveRight", "action.tabGroup.moveLeft", "action.tabGroup.moveRight",
             "action.terminal.appearance", "action.terminal.copyOnSelect", "action.theme.dark", "action.theme.light",
             "action.theme.system", "action.toolbar.customise", "action.tree.toggle", "action.vault.bitwardenLogin",
             "action.vault.settings",
@@ -120,6 +121,10 @@ public sealed class ActionRegistryTests : IDisposable
     [InlineData("action.mcp.rateLimit", "McpRateLimit")]
     [InlineData("action.tree.toggle", "ToggleConnectionTree")]
     [InlineData("action.tab.close", "CloseActiveTab")]
+    [InlineData("action.tab.moveLeft", "MoveTabLeft")]
+    [InlineData("action.tab.moveRight", "MoveTabRight")]
+    [InlineData("action.tabGroup.moveLeft", "MoveGroupLeft")]
+    [InlineData("action.tabGroup.moveRight", "MoveGroupRight")]
     [InlineData("action.session.ctrlAltDelete", "SendCtrlAltDelete")]
     [InlineData("action.session.detached", "DetachedSessions")]
     [InlineData("action.palette.open", "CommandPalette")]
