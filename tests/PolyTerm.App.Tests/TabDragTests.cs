@@ -10,6 +10,7 @@ using AwesomeAssertions;
 using Moq;
 using PolyTerm.App.Actions;
 using PolyTerm.App.Serial;
+using PolyTerm.App.Surfaces;
 using PolyTerm.App.Surfaces.Terminal;
 using PolyTerm.App.ViewModels;
 using PolyTerm.App.Views;
@@ -192,6 +193,35 @@ public sealed class TabDragTests
         Tabs().Should().BeFalse();
         Group().Should().BeFalse();
         registry.Detach();
+    }
+
+    [AvaloniaTheory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void TheKeys_ReachTheWindowFromATerminal_OnlyWhileTheActionApplies(bool applies)
+    {
+        var sent = new List<string>();
+        var terminal = new Mock<ITerminalChannel>();
+        terminal.Setup(t => t.SendInputAsync(It.IsAny<ReadOnlyMemory<byte>>(), It.IsAny<CancellationToken>()))
+            .Callback((ReadOnlyMemory<byte> data, CancellationToken _) => sent.Add(System.Text.Encoding.ASCII.GetString(data.Span)));
+        var surface = new TerminalSurface { Channel = terminal.Object };
+        var window = new Window { Width = 600, Height = 300, Content = surface };
+        SurfaceShortcuts.SetTable(window, new ShortcutTable([KeyGesture.Parse("Ctrl+Shift+PageUp")], (_, _) => { }, (_, _) => applies));
+        var reached = 0;
+        window.KeyDown += (_, e) => { if (e.Key == Key.PageUp && !e.Handled) reached++; };
+        window.Show();
+        Dispatcher.UIThread.RunJobs();
+        surface.Focus();
+        sent.Clear();
+
+        window.KeyPressQwerty(PhysicalKey.PageUp, RawInputModifiers.Control | RawInputModifiers.Shift);
+        reached.Should().Be(applies ? 1 : 0);
+        sent.Should().Equal(applies ? [] : ["\x1b[5~"]);
+
+        sent.Clear();
+        window.KeyPressQwerty(PhysicalKey.PageUp, RawInputModifiers.None);
+        sent.Should().Equal("\x1b[5~");
+        window.Close();
     }
 
     // ─── Real drags ────────────────────────────────────────────────────────

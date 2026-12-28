@@ -42,6 +42,9 @@ Right-click the **group's name**:
 | **Move Tab Left**, **Move Tab Right** | Ctrl+Shift+Page Up, Ctrl+Shift+Page Down (⌘ for Ctrl on macOS) | Moves the tab one step. Going into or out of a group is a step of its own, in which the tab stays where it is |
 | **Move Tab Group Left**, **Move Tab Group Right** | None | Moves the tab's group past the next tab, or past the whole of the next group |
 
+In a remote desktop, Ctrl+Shift+Page Up and Page Down go to the remote computer, as PolyTerm's other Ctrl shortcuts
+do. Use the menu there.
+
 The order isn't saved.
 
 ## A connection's default group

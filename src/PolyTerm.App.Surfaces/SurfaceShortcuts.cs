@@ -12,9 +12,13 @@ public sealed class ShortcutTable
 {
     private readonly (Key Key, KeyModifiers Modifiers)[] _gestures;
     private readonly Action<Key, KeyModifiers> _execute;
+    private readonly Func<Key, KeyModifiers, bool>? _applies;
 
-    public ShortcutTable(IEnumerable<KeyGesture> gestures, Action<Key, KeyModifiers> execute)
+    /// <param name="applies">Whether a registered shortcut would do something now. Null means it always does.</param>
+    public ShortcutTable(IEnumerable<KeyGesture> gestures, Action<Key, KeyModifiers> execute,
+        Func<Key, KeyModifiers, bool>? applies = null)
     {
+        _applies = applies;
         _gestures = gestures.Select(static g => (g.Key, g.KeyModifiers)).ToArray();
         _execute = execute;
     }
@@ -28,6 +32,12 @@ public sealed class ShortcutTable
         }
         return false;
     }
+
+    /// <summary>
+    /// Whether the window would act on this key now, so a surface that would use it itself should leave it (issue #727).
+    /// Must be called on Avalonia's UI thread.
+    /// </summary>
+    public bool Applies(Key key, KeyModifiers modifiers) => Matches(key, modifiers) && _applies?.Invoke(key, modifiers) != false;
 
     /// <summary>Executes the matching shortcut. Must be called on Avalonia's UI thread.</summary>
     public void Execute(Key key, KeyModifiers modifiers) => _execute(key, modifiers);
