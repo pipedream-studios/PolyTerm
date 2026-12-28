@@ -264,23 +264,7 @@
             <views:SessionContentGrid SftpPanelOpen="{Binding SftpPanelOpen}">
               <!-- The surface, under a bar when the session has ended and its tab was kept (issue #351). -->
               <DockPanel Grid.Row="0">
-                <Border DockPanel.Dock="Top" IsVisible="{Binding IsEnded}"
-                        Background="{DynamicResource PolyTerm.Status.Warning.Background}" Padding="8,4"
-                        AutomationProperties.AutomationId="SessionEndedBar">
-                  <DockPanel>
-                    <Button DockPanel.Dock="Right" Content="Close" FontSize="12" Padding="8,2" Margin="4,0,0,0"
-                            VerticalAlignment="Center"
-                            Command="{Binding CloseCommand}"
-                            AutomationProperties.AutomationId="SessionEndedCloseButton" />
-                    <Button DockPanel.Dock="Right" Content="Reconnect" FontSize="12" Padding="8,2" Margin="8,0,0,0"
-                            VerticalAlignment="Center"
-                            Command="{Binding ReconnectCommand}"
-                            AutomationProperties.AutomationId="SessionEndedReconnectButton" />
-                    <SelectableTextBlock Text="{Binding EndedReason}"
-                                         Foreground="{DynamicResource PolyTerm.Status.Warning.Text}"
-                                         FontSize="12" VerticalAlignment="Center" TextWrapping="Wrap" />
-                  </DockPanel>
-                </Border>
+                <views:SessionEndedBar DockPanel.Dock="Top" IsVisible="{Binding IsEnded}" />
                 <ContentControl Content="{Binding}"
                                 ContentTemplate="{StaticResource SessionSurfaceTemplateSelector}" />
               </DockPanel>

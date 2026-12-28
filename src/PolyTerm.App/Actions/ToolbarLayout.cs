@@ -32,7 +32,7 @@ public sealed class ToolbarLayout : IDisposable
         "action.connection.new", "action.connection.quick", "action.shell.new", Separator,
         "action.sftp.toggle", "action.recording.start", "action.recording.pause", "action.recording.resume",
         "action.recording.stop", Separator,
-        "action.broadcast.toggle", "action.macros.manage",
+        "action.multiview.toggle", "action.broadcast.toggle", "action.macros.manage",
         Spacer, "action.app.exit",
     ];
 

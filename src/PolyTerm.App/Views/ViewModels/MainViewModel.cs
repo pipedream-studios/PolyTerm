@@ -74,6 +74,11 @@ public sealed partial class MainViewModel : ViewModelBase
     /// <summary>Where broadcasts go (issue #725): starts as the active tab's group, or every terminal if it has none.</summary>
     public BroadcastTarget BroadcastTarget { get; }
 
+    /// <summary>Several terminals on show at once (issue #607).</summary>
+    public Multiview Multiview { get; }
+
+    partial void OnActiveTabChanged(SessionTabViewModel? value) => Multiview.OnActiveTabChanged();
+
     partial void OnBroadcastEnabledChanged(bool value)
     {
         if (!value)
@@ -273,6 +278,8 @@ public sealed partial class MainViewModel : ViewModelBase
         SavedGroups    = new SavedTabGroups(Groups, tree, groupStore);
         BroadcastTarget = new BroadcastTarget(Tabs, Groups, sessions);
         BroadcastTarget.Lost += OnBroadcastTargetLost;
+        Multiview = new Multiview(Tabs, Groups, _sessions, () => ActiveTab, tab => ActiveTab = tab);
+        Multiview.LiveLost += (_, _) => ShowStatusNotice("Typing in all tiles turned off: there are no tiles left");
 
         _sessions.SessionOpened += OnSessionOpened;
         _sessions.SessionClosed += OnSessionClosed;
@@ -455,7 +462,8 @@ public sealed partial class MainViewModel : ViewModelBase
 
     /// <summary>
     /// Takes <paramref name="tab"/> out of the strip and disposes it. If it was the active tab, the one on its right
-    /// becomes active, or the one on its left if it was the last; otherwise the active tab stays (issue #729).
+    /// becomes active, or the one on its left if it was the last; otherwise the active tab stays (issue #729). While the
+    /// multiview shows, that goes by its tiles, so that closing one doesn't leave the rest for a tab without a tile.
     /// </summary>
     private void TakeOut(SessionTabViewModel tab)
     {
@@ -463,7 +471,9 @@ public sealed partial class MainViewModel : ViewModelBase
         if (tab == ActiveTab)
         {
             var at = Tabs.IndexOf(tab);
-            ActiveTab = Tabs.ElementAtOrDefault(at + 1) ?? Tabs.ElementAtOrDefault(at - 1);
+            var tile = Multiview.NextTile(tab);
+            if (tile is null) Multiview.LoseLive();
+            ActiveTab = tile ?? Tabs.ElementAtOrDefault(at + 1) ?? Tabs.ElementAtOrDefault(at - 1);
         }
         Tabs.Remove(tab);
         tab.Dispose();

@@ -334,7 +334,7 @@ public sealed class BroadcastTargetTests
                 case 7: rig.Session(name).Become(rig.Session(name).State == SessionState.Connected ? SessionState.Reconnecting : SessionState.Connected); break;
             }
             // By itself the target only ever stays, or goes.
-            rig.Vm.BroadcastTarget.Selected.Should().Match<BroadcastChoice?>(now => now == wasOn || now == null);
+            rig.Vm.BroadcastTarget.Selected.Should().Match<TabScopeChoice?>(now => now == wasOn || now == null);
             rig.Vm.BroadcastEnabled.Should().Be(rig.Vm.BroadcastTarget.Selected is not null);
 
             var target = rig.Vm.BroadcastTarget.Selected;

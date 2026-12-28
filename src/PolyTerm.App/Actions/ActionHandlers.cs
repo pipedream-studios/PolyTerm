@@ -17,6 +17,7 @@ public sealed record ActionHandlers
     public required Action StopRecording { get; init; }
     public required Action ToggleRecordingPause { get; init; }
     public required Action ToggleBroadcast { get; init; }
+    public required Action ToggleMultiview { get; init; }
     public required Action ManageMacros { get; init; }
     public required Action NewFolder { get; init; }
     public required Action ImportMRemoteNg { get; init; }

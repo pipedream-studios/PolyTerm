@@ -1,0 +1,25 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:PolyTerm.App.ViewModels"
+             x:Class="PolyTerm.App.Views.SessionEndedBar"
+             x:DataType="vm:SessionTabViewModel">
+
+  <!-- Over a terminal whose session has ended and whose tab was kept (issue #351). -->
+  <Border Background="{DynamicResource PolyTerm.Status.Warning.Background}" Padding="8,4"
+          AutomationProperties.AutomationId="SessionEndedBar">
+    <DockPanel>
+      <Button DockPanel.Dock="Right" Content="Close" FontSize="12" Padding="8,2" Margin="4,0,0,0"
+              VerticalAlignment="Center"
+              Command="{Binding CloseCommand}"
+              AutomationProperties.AutomationId="SessionEndedCloseButton" />
+      <Button DockPanel.Dock="Right" Content="Reconnect" FontSize="12" Padding="8,2" Margin="8,0,0,0"
+              VerticalAlignment="Center"
+              Command="{Binding ReconnectCommand}"
+              AutomationProperties.AutomationId="SessionEndedReconnectButton" />
+      <SelectableTextBlock Text="{Binding EndedReason}"
+                           Foreground="{DynamicResource PolyTerm.Status.Warning.Text}"
+                           FontSize="12" VerticalAlignment="Center" TextWrapping="Wrap" />
+    </DockPanel>
+  </Border>
+
+</UserControl>
