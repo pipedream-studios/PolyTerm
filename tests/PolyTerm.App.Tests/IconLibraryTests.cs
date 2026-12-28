@@ -202,4 +202,28 @@ public sealed class IconLibraryTests : IDisposable
         path.Fill.Should().BeSameAs(Brushes.Teal);
         path.Stroke.Should().BeNull();
     }
+
+    [AvaloniaFact]
+    public void LoadingOrSwitchingSets_OffTheUiThread_IsRefused()
+    {
+        var lucide = IconLibrary.BuiltIn["lucide"];
+        Exception? loadError = null;
+        Exception? useError = null;
+
+        // A new thread inherits Avalonia's ExecutionContext (as Fuzzer.Run does), so without the UI-thread check
+        // LoadBuiltIn would parse StreamGeometries owned by the worker thread and break later draws (issue #806).
+        var worker = new Thread(() =>
+        {
+            try { IconLibrary.LoadBuiltIn(); }
+            catch (Exception ex) { loadError = ex; }
+
+            try { IconLibrary.Use(lucide); }
+            catch (Exception ex) { useError = ex; }
+        }) { IsBackground = true };
+        worker.Start();
+        worker.Join();
+
+        loadError.Should().BeOfType<InvalidOperationException>();
+        useError.Should().BeOfType<InvalidOperationException>();
+    }
 }

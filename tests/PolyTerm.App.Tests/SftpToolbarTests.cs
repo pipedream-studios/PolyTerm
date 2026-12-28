@@ -601,7 +601,7 @@ public sealed class SftpToolbarTests : IDisposable
         store.Get(ToolbarLayoutStore.Sftp, ToolbarLayout.DefaultSftp).Should().Equal(ToolbarLayout.DefaultSftp);
     }
 
-    [Fact]
+    [AvaloniaFact]
     public void EverySftpAction_HasAnIcon_InBothBuiltInSets()
     {
         foreach (var set in IconLibrary.BuiltIn.Values)
