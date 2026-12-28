@@ -93,8 +93,10 @@ public sealed class RdpCertificateCheckTests
 
         var result = await ConnectAsync(certificate, policy, connectTimeout);
 
+        // Had the timeout run out, the question would have been withdrawn and nothing sent. The error it ends with
+        // says nothing about that: once the server hangs up, FreeRDP tries again, and Windows takes about 2 seconds
+        // to refuse that, by which time the timeout that starts after the answer has run out (issue #810).
         result.Sent.Take(1).Should().Equal([NlaMessageStart]);
-        result.Error.Should().NotBeOfType<TimeoutException>();
     }
 
     /// <summary>Cancelling has to reach the policy, which closes its dialog, or the connection is never freed.</summary>
