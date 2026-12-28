@@ -45,6 +45,7 @@ internal sealed class McpBridgeService : IDisposable, IAsyncDisposable
     private readonly ILogger<McpBridgeService> _logger;
     private readonly McpAuditLogger _audit;
     private readonly McpConnectionReporter? _reporter;
+    private readonly LinuxFreeRdpVersionCheck? _freeRdpVersionCheck;
 
     private readonly Dictionary<Guid, SessionEntry> _tracked = [];
     private readonly HashSet<Guid> _attached = [];
@@ -96,9 +97,10 @@ internal sealed class McpBridgeService : IDisposable, IAsyncDisposable
     /// <c>mcp-audit.log</c> in the app's config directory but can be overridden so tests don't write
     /// to it. <paramref name="reporter"/> is how <c>connection_open</c> shows its progress and failures in the window.
     /// </summary>
-    public McpBridgeService(ISessionManager sessions, IProfileStore profiles, IApprovalGate gate, ILogger<McpBridgeService> logger, string? pipeName = null, string? auditLogPath = null, McpConnectionReporter? reporter = null)
+    public McpBridgeService(ISessionManager sessions, IProfileStore profiles, IApprovalGate gate, ILogger<McpBridgeService> logger, string? pipeName = null, string? auditLogPath = null, McpConnectionReporter? reporter = null, LinuxFreeRdpVersionCheck? freeRdpVersionCheck = null)
     {
         _reporter = reporter;
+        _freeRdpVersionCheck = freeRdpVersionCheck;
         _sessions = sessions;
         _profiles = profiles;
         _gate     = gate;
@@ -766,6 +768,7 @@ internal sealed class McpBridgeService : IDisposable, IAsyncDisposable
     /// <summary>Opens a session for <paramref name="profile"/>, showing it in the window as in progress, and as an error if it fails.</summary>
     private async Task<IProtocolSession> OpenAndReportAsync(ConnectionProfile profile, CancellationToken ct)
     {
+        _freeRdpVersionCheck?.LogIfOldForMcp(profile.ProtocolId, profile.Name);
         using var connecting = _reporter?.Connecting(profile.Name);
         try
         {

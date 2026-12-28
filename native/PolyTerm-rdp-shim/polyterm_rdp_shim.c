@@ -593,3 +593,17 @@ void prdp_free(prdp_handle* handle)
 	WSACleanup();
 #endif
 }
+
+void prdp_freerdp_version(int32_t* major, int32_t* minor, int32_t* revision)
+{
+	int maj = 0;
+	int min = 0;
+	int rev = 0;
+	freerdp_get_version(&maj, &min, &rev);
+	if (major != NULL)
+		*major = (int32_t)maj;
+	if (minor != NULL)
+		*minor = (int32_t)min;
+	if (revision != NULL)
+		*revision = (int32_t)rev;
+}

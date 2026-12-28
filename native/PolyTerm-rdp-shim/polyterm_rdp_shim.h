@@ -165,6 +165,12 @@ void prdp_free(prdp_handle* handle);
  */
 int32_t prdp_legacy_crypto_available(void);
 
+/*
+ * Writes the runtime version of the loaded FreeRDP library (from freerdp_get_version, not the
+ * build-time headers) into major, minor and revision (issue #811). Any pointer may be NULL.
+ */
+void prdp_freerdp_version(int32_t* major, int32_t* minor, int32_t* revision);
+
 #ifdef __cplusplus
 }
 #endif

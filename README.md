@@ -214,6 +214,17 @@ When building from source, `./packaging/linux/build-portable-tarball.sh --instal
 `--system`) builds and installs in one step, and `--uninstall` removes it. For Arch-based distros,
 see [`packaging/linux/aur/README.md`](packaging/linux/aur/README.md).
 
+**RDP on Linux** uses your distribution's FreeRDP 3 libraries (`libfreerdp-client3` and `libwinpr3`)
+rather than bundling its own; without them, RDP shows as unavailable and every other protocol still
+works. Some distributions ship an older FreeRDP without important security fixes — on Debian 13,
+install it from `trixie-backports` (once `trixie-backports` is enabled):
+
+```bash
+sudo apt install -t trixie-backports libfreerdp3-3 libfreerdp-client3-3 libwinpr3-3
+```
+
+PolyTerm warns before an RDP connection if the system's FreeRDP is older than 3.33.1.
+
 ### Saving passwords on Linux
 
 To save passwords in the OS keychain, PolyTerm needs:
@@ -324,6 +335,7 @@ Requirements:
   unavailable and everything else still works)
 - Linux only, for the RDP shim: FreeRDP 3 dev packages. On Ubuntu/Debian:
   `sudo apt install pkg-config build-essential cmake freerdp3-dev libwinpr3-dev zlib1g-dev`
+  (on Debian 13, install `freerdp3-dev` and `libwinpr3-dev` from `trixie-backports`).
 
 ```bash
 git clone https://github.com/pipedream-studios/PolyTerm.git

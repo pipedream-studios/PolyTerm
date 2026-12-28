@@ -58,6 +58,11 @@ internal static class AppCompositionRoot
         services.AddPolyTermSerial();
         services.AddPolyTermVnc();
 
+        // Linux uses the distribution's FreeRDP; warn before RDP connects if it is old (issue #811).
+        services.AddSingleton(sp => new LinuxFreeRdpVersionCheck(
+            App.Settings, App.Settings.Save, OperatingSystem.IsLinux(), FreeRdpVersion.TryGetRuntimeVersion,
+            sp.GetRequiredService<ILogger<LinuxFreeRdpVersionCheck>>()));
+
         // MCP bridge (pipe server for polyterm-mcp.exe). The pipe name is the current user's own (McpPipe)
         // unless POLYTERM_MCP_PIPE_NAME or POLYTERM_PIPE overrides it. PolyTerm.FlaUI.Tests uses the former
         // so a test-launched instance never risks colliding with (or a test client connecting to) an

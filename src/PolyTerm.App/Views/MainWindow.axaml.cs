@@ -304,6 +304,8 @@ public sealed partial class MainWindow : Window
             vm.ConnectionTree.EditRequested  += OnEditRequested;
             vm.ConnectionTree.RenameRequested += OnRenameRequested;
             // A connect can fail off the UI thread; InvokeAsync brings the dialog back onto it.
+            if (App.Services?.GetService<LinuxFreeRdpVersionCheck>() is { } freeRdpCheck)
+                vm.ConnectionTree.ConfirmBeforeConnect = protocolId => ConfirmOldFreeRdpAsync(freeRdpCheck, protocolId);
             vm.ConnectionTree.AskForLogin = request => Avalonia.Threading.Dispatcher.UIThread.InvokeAsync(
                 () => new LoginDialog(request).ShowDialog<LoginPromptResult?>(this));
             vm.ConnectionTree.FixVault = problem => Avalonia.Threading.Dispatcher.UIThread.InvokeAsync(() => FixVaultAsync(problem));
@@ -1275,6 +1277,28 @@ public sealed partial class MainWindow : Window
     /// and Retry where it can't. Never throws: a failure counts as cancelled, and the connect shows its own error.
     /// </summary>
     /// <returns>True to try the connect again.</returns>
+    internal Task<bool> ConfirmOldFreeRdpAsync(LinuxFreeRdpVersionCheck check, string protocolId)
+    {
+        if (check.GetVersionRequiringWarning(protocolId) is not { } version)
+            return Task.FromResult(true);
+
+        return Dispatcher.UIThread.InvokeAsync(async () =>
+        {
+            // Re-check on the UI thread in case another connect dismissed it while waiting.
+            if (check.GetVersionRequiringWarning(protocolId) is not { } current)
+                return true;
+
+            var result = await new OldFreeRdpWarningDialog(current, LinuxFreeRdpVersionCheck.MinimumRecommended)
+                .ShowDialog<OldFreeRdpWarningResult?>(this);
+            if (result is not { Connect: true })
+                return false;
+
+            if (result.DismissForGood)
+                check.DismissForGood();
+            return true;
+        });
+    }
+
     internal async Task<bool> FixVaultAsync(VaultUnavailableException problem)
     {
         var monitor = (DataContext as MainViewModel)?.Vault;

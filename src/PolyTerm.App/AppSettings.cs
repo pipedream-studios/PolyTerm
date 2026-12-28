@@ -129,6 +129,11 @@ internal sealed class AppSettings : IJsonOnDeserialized, IJsonOnSerializing
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public bool OfferedToRemoveEveryoneCopy { get; set; }
 
+    /// <summary>The user dismissed the Linux warning about an old system FreeRDP library for good (issue #811).</summary>
+    [JsonPropertyName("dismissedOldFreeRdpWarning")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool DismissedOldFreeRdpWarning { get; set; }
+
     /// <summary>When a check for updates last got an answer.</summary>
     [JsonPropertyName("lastUpdateCheck")]
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
