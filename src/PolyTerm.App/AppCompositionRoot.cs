@@ -45,6 +45,8 @@ internal static class AppCompositionRoot
         // vault, not just settings/macros.
         // Registered before the engine so TofuHostKeyPolicy picks it up: changed SSH host keys get an
         // interactive trust-once / trust-permanently / disconnect dialog instead of a flat rejection.
+        // Shared with ConnectionTreeViewModel so concurrent connects queue all connect-time prompts one at a time.
+        services.AddSingleton<ConnectPromptQueue>();
         services.AddSingleton<IHostKeyChangePrompt, HostKeyChangePromptService>();
         var databasePath = Path.Combine(AppPaths.ConfigDirectory, "PolyTerm.db");
         services.AddPolyTermEngine(new EngineOptions { DatabasePath = databasePath });

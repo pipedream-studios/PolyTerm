@@ -68,6 +68,79 @@ public sealed partial class MainViewModel : ViewModelBase
     // Whether each open session came from a saved profile, so a tab can reconnect the right way (issue #351).
     private readonly System.Collections.Concurrent.ConcurrentDictionary<Guid, bool> _sessionIsSaved = new();
 
+    // Pending tab-group overrides for connections being opened via "Open All in Tab Group" (issue #726), keyed by
+    // profile id. OnSessionOpened dequeues the oldest entry synchronously before posting to the UI thread, so tabs
+    // join the folder's group directly without ever touching their saved default group.
+    private readonly object _pendingGroupLock = new();
+    private readonly Dictionary<Guid, LinkedList<PendingTabGroup>> _pendingTabGroups = [];
+
+    private sealed class FolderGroupBatch(string folderName)
+    {
+        public string FolderName { get; } = folderName;
+        // UI thread only once set.
+        public TabGroup? Group { get; set; }
+        private int _hasFailure;
+        public bool HasFailure => Volatile.Read(ref _hasFailure) != 0;
+        public void MarkFailure() => Interlocked.Exchange(ref _hasFailure, 1);
+    }
+
+    private sealed class PendingTabGroup(FolderGroupBatch batch)
+    {
+        public FolderGroupBatch Batch { get; } = batch;
+    }
+
+    private sealed class FolderTabGroupScope(MainViewModel owner, FolderGroupBatch batch) : IFolderTabGroupScope
+    {
+        public IDisposable Track(Guid profileId) => owner.TrackFolderTabGroup(profileId, batch);
+        public void MarkFailure() => batch.MarkFailure();
+    }
+
+    private IDisposable TrackFolderTabGroup(Guid profileId, FolderGroupBatch batch)
+    {
+        var entry = new LinkedListNode<PendingTabGroup>(new PendingTabGroup(batch));
+        lock (_pendingGroupLock)
+        {
+            if (!_pendingTabGroups.TryGetValue(profileId, out var list))
+            {
+                list = new LinkedList<PendingTabGroup>();
+                _pendingTabGroups[profileId] = list;
+            }
+            list.AddLast(entry);
+        }
+        return new ConnectingToken(() => RemovePendingTabGroup(profileId, entry));
+    }
+
+    private void RemovePendingTabGroup(Guid profileId, LinkedListNode<PendingTabGroup> entry)
+    {
+        lock (_pendingGroupLock)
+        {
+            if (entry.List is { } list)
+            {
+                list.Remove(entry);
+                if (list.Count == 0) _pendingTabGroups.Remove(profileId);
+            }
+        }
+    }
+
+    private PendingTabGroup? DequeuePendingTabGroup(Guid profileId)
+    {
+        lock (_pendingGroupLock)
+        {
+            if (!_pendingTabGroups.TryGetValue(profileId, out var list) || list.First is not { } first)
+                return null;
+            list.RemoveFirst();
+            if (list.Count == 0) _pendingTabGroups.Remove(profileId);
+            return first.Value;
+        }
+    }
+
+    private TabGroup ResolveBatchGroup(FolderGroupBatch batch)
+    {
+        if (batch.Group is null)
+            return batch.Group = Groups.GetOrCreate(batch.FolderName);
+        return Groups.All.Contains(batch.Group) ? batch.Group : Groups.Restore(batch.Group);
+    }
+
     /// <summary>When true, the broadcast bar is shown and <see cref="BroadcastAsync"/> sends the submitted text to <see cref="BroadcastTarget"/>.</summary>
     [ObservableProperty] private bool _broadcastEnabled;
 
@@ -285,6 +358,7 @@ public sealed partial class MainViewModel : ViewModelBase
         _sessions.SessionClosed += OnSessionClosed;
         ConnectionTree.ErrorOccurred += OnConnectionError;
         ConnectionTree.BeginConnecting = name => BeginConnecting($"Connecting to {name}");
+        ConnectionTree.BeginFolderTabGroup = folderName => new FolderTabGroupScope(this, new FolderGroupBatch(folderName));
         Tabs.CollectionChanged += OnTabsCollectionChanged;
 
         _ = ConnectionTree.LoadCommand.ExecuteAsync(null);
@@ -515,6 +589,10 @@ public sealed partial class MainViewModel : ViewModelBase
     /// <summary>Wraps the newly opened session in a tab, adds it to <see cref="Tabs"/>, and makes it the <see cref="ActiveTab"/>.</summary>
     private void OnSessionOpened(object? sender, SessionEventArgs e)
     {
+        // Consume any folder-open tab group override synchronously before returning or posting, so external-only
+        // sessions don't leak the token to a later connect and tabs land directly in the folder's group.
+        var pendingGroup = DequeuePendingTabGroup(e.Session.Profile.Id);
+
         // SurfaceKind.External sessions have no capability to render a tab for — this is now only
         // HTTP/S profiles with "openExternally" set (Process.Start already produced the session's
         // real "surface", the OS browser window) or any future genuinely surfaceless protocol.
@@ -535,8 +613,11 @@ public sealed partial class MainViewModel : ViewModelBase
         var tab = MakeTab(e.Session);
         Avalonia.Threading.Dispatcher.UIThread.Post(() =>
         {
-            if (!_keepConnectionError) ConnectionError = null;
-            Groups.Add(tab, Groups.ForConnection(e.Session.Profile.Settings.GetTabGroup()));
+            if (!_keepConnectionError && pendingGroup?.Batch.HasFailure != true) ConnectionError = null;
+            var group = pendingGroup is not null
+                ? ResolveBatchGroup(pendingGroup.Batch)
+                : Groups.ForConnection(e.Session.Profile.Settings.GetTabGroup());
+            Groups.Add(tab, group);
             ActiveTab = tab;
         });
     }

@@ -1,5 +1,4 @@
 using System.Collections.ObjectModel;
-using System.Diagnostics.CodeAnalysis;
 using System.Text.Json;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
@@ -11,18 +10,29 @@ using PolyTerm.Protocols.Serial;
 namespace PolyTerm.App.ViewModels;
 
 /// <summary>
+/// Tracks connections opened together as a folder's tab group (issue #726), so newly opened sessions land
+/// directly in the folder's group and sibling successes don't clear errors from sibling failures.
+/// </summary>
+internal interface IFolderTabGroupScope
+{
+    IDisposable Track(Guid profileId);
+    void MarkFailure();
+}
+
+/// <summary>
 /// Backs the connection list/tree panel: loads <see cref="ConnectionProfile"/> entries (and folders)
 /// from the profile store into a hierarchy of <see cref="ConnectionNodeViewModel"/> nodes, and opens
 /// sessions via <see cref="ISessionManager"/> when the user connects. Also appends dynamic,
 /// never-persisted nodes for detected USB COM ports at the bottom of the tree (issue #33) — see
 /// <see cref="BuildDetectedPortNodes"/>.
 /// </summary>
-[SuppressMessage("Design", "CA1001:Types that own disposable fields should be disposable",
-    Justification = "A SemaphoreSlim only holds something to dispose once AvailableWaitHandle is read, which nothing here does.")]
 public sealed partial class ConnectionTreeViewModel : ViewModelBase
 {
     /// <summary>Above this many detected ports, group them under one folder node instead of listing them flat.</summary>
     private const int InlineDetectedPortLimit = 4;
+
+    /// <summary>Above this many direct connections, ask for confirmation before opening a whole folder (issue #726).</summary>
+    internal const int ConfirmOpenFolderThreshold = 5;
 
     private readonly IProfileStore _store;
     private readonly ISessionManager _sessions;
@@ -72,22 +82,37 @@ public sealed partial class ConnectionTreeViewModel : ViewModelBase
     /// </summary>
     public Func<VaultUnavailableException, Task<bool>>? FixVault { get; set; }
 
-    // So that connections failing together don't stack their dialogs (login or vault) on top of each other.
-    private readonly SemaphoreSlim _loginPrompt = new(1, 1);
+    /// <summary>
+    /// Asks the user to confirm opening a folder that holds more than <see cref="ConfirmOpenFolderThreshold"/>
+    /// direct connections (issue #726). Given the folder's name and connection count; returning false cancels
+    /// without opening anything. Set by <see cref="Views.MainWindow"/>.
+    /// </summary>
+    public Func<string, int, Task<bool>>? ConfirmOpenFolder { get; set; }
+
+    /// <summary>
+    /// Starts a folder-open tab-group scope (set by <see cref="MainViewModel"/>) so connections opened in the batch
+    /// join a group named after the folder instead of their own saved defaults (issue #726).
+    /// </summary>
+    internal Func<string, IFolderTabGroupScope>? BeginFolderTabGroup { get; set; }
+
+    // So that connections failing together don't stack their dialogs (login, vault, pre-connect, host key) on top of each other.
+    private readonly ConnectPromptQueue _promptQueue;
 
     /// <summary>Raises <see cref="ErrorOccurred"/>; called by child <see cref="ConnectionNodeViewModel"/> commands that can't raise it directly.</summary>
     internal void NotifyError(string message) =>
         ErrorOccurred?.Invoke(this, message);
 
     /// <param name="credentialWriter">Saves a login typed into the login dialog (issue #413). Without one, the dialog doesn't offer to.</param>
+    /// <param name="promptQueue">Shared prompt queue with <see cref="HostKeyChangePromptService"/> so connect-time dialogs never stack.</param>
     public ConnectionTreeViewModel(IProfileStore store, ISessionManager sessions, IProtocolRegistry registry, IComPortWatcher portWatcher,
-                                   ICredentialWriter? credentialWriter = null)
+                                   ICredentialWriter? credentialWriter = null, ConnectPromptQueue? promptQueue = null)
     {
-        _store       = store;
-        _sessions    = sessions;
-        _registry    = registry;
-        _portWatcher = portWatcher;
+        _store            = store;
+        _sessions         = sessions;
+        _registry         = registry;
+        _portWatcher      = portWatcher;
         _credentialWriter = credentialWriter;
+        _promptQueue      = promptQueue ?? new ConnectPromptQueue();
 
         // Raised on a background thread (ComPortWatcherService's poll timer) - LoadCommand.ExecuteAsync
         // is safe to fire-and-forget from there since LoadAsync's own RootNodes assignment already
@@ -265,17 +290,97 @@ public sealed partial class ConnectionTreeViewModel : ViewModelBase
             retryWithLogin: login => _sessions.OpenWithLoginAsync(profile.Id, login),
             savedProfileId: profile.Id);
 
+    /// <summary>
+    /// Opens every direct, available connection in <paramref name="folder"/> in parallel and puts their tabs into
+    /// a tab group named after the folder (issue #726). Subfolders are not opened, and connections with their own
+    /// saved default group join the folder's group for these tabs without changing their saved settings.
+    /// </summary>
+    internal async Task OpenFolderInTabGroupAsync(ConnectionNodeViewModel folder)
+    {
+        if (!folder.CanOpenAllInTabGroup) return;
+        var targets = folder.DirectConnectableChildren;
+        if (targets.Count == 0) return;
+
+        if (targets.Count > ConfirmOpenFolderThreshold
+            && ConfirmOpenFolder is { } confirm
+            && !await confirm(folder.Name, targets.Count).ConfigureAwait(false))
+        {
+            return;
+        }
+
+        var batch = new FolderOpenBatch(BeginFolderTabGroup?.Invoke(folder.Name));
+        var outcomes = await Task.WhenAll(targets.Select(node => ConnectFolderMemberAsync(node, batch)))
+            .ConfigureAwait(false);
+
+        var failures = outcomes.OfType<FolderConnectFailure>().ToList();
+        if (failures.Count > 0)
+            NotifyError(FormatFolderOpenErrors(folder.Name, targets.Count, failures));
+    }
+
+    private async Task<FolderConnectFailure?> ConnectFolderMemberAsync(ConnectionNodeViewModel node, FolderOpenBatch batch)
+    {
+        using var _ = batch.Scope?.Track(node.Profile.Id);
+        try
+        {
+            await ConnectCoreAsync(
+                node.Name,
+                node.Profile.ProtocolId,
+                initialConnect: () => node.IsAdHoc ? _sessions.OpenDirectAsync(node.Profile) : _sessions.OpenAsync(node.Profile.Id),
+                retryWithLogin: login => node.IsAdHoc ? _sessions.OpenDirectWithLoginAsync(node.Profile, login) : _sessions.OpenWithLoginAsync(node.Profile.Id, login),
+                savedProfileId: node.IsAdHoc ? null : node.Profile.Id,
+                batch: batch).ConfigureAwait(false);
+            return null;
+        }
+        catch (Exception ex)
+        {
+            batch.Scope?.MarkFailure();
+            return new FolderConnectFailure(node.Name, ex.Message);
+        }
+    }
+
+    internal static string FormatFolderOpenErrors(string folderName, int totalCount, IReadOnlyList<FolderConnectFailure> failures)
+    {
+        if (failures.Count == 1)
+            return $"Couldn't open {failures[0].Name} in {folderName}: {failures[0].Message}";
+
+        var allSameMessage = failures.All(f => string.Equals(f.Message, failures[0].Message, StringComparison.Ordinal));
+        if (allSameMessage)
+            return $"Couldn't open {failures.Count} of {totalCount} connections in {folderName} ({string.Join(", ", failures.Select(f => f.Name))}): {failures[0].Message}";
+
+        return $"Couldn't open {failures.Count} of {totalCount} connections in {folderName}: {string.Join("; ", failures.Select(f => $"{f.Name} ({f.Message})"))}";
+    }
+
+    internal sealed record FolderConnectFailure(string Name, string Message);
+
+    private sealed class FolderOpenBatch(IFolderTabGroupScope? scope)
+    {
+        public IFolderTabGroupScope? Scope { get; } = scope;
+
+        // Both collections are only accessed inside _promptQueue.RunAsync, so no extra lock is needed.
+        public Dictionary<string, bool> PreConnectDecisions { get; } = new(StringComparer.OrdinalIgnoreCase);
+        public HashSet<VaultProblem> DeclinedVaultProblems { get; } = [];
+    }
+
     private async Task ConnectCoreAsync(
         string name,
         string protocolId,
         Func<Task> initialConnect,
         Func<TypedLogin, Task> retryWithLogin,
-        Guid? savedProfileId)
+        Guid? savedProfileId,
+        FolderOpenBatch? batch = null)
     {
-        if (ConfirmBeforeConnect is { } confirm
-            && !await OneAtATimeAsync(() => confirm(protocolId)).ConfigureAwait(false))
+        if (ConfirmBeforeConnect is { } confirm)
         {
-            return;
+            var allowed = await OneAtATimeAsync(async () =>
+            {
+                if (batch is not null && batch.PreConnectDecisions.TryGetValue(protocolId, out var decided))
+                    return decided;
+                var result = await confirm(protocolId).ConfigureAwait(false);
+                if (batch is not null)
+                    batch.PreConnectDecisions[protocolId] = result;
+                return result;
+            }).ConfigureAwait(false);
+            if (!allowed) return;
         }
 
         var connect = initialConnect;
@@ -306,13 +411,25 @@ public sealed partial class ConnectionTreeViewModel : ViewModelBase
                     ShowDomain: lastShowDomain);
                 answer = await OneAtATimeAsync(() => ask(request)).ConfigureAwait(false);
                 if (answer is null)
+                {
+                    if (batch is not null) return;
                     throw;
+                }
                 var login = answer.Login;
                 connect = () => retryWithLogin(login);
             }
             catch (VaultUnavailableException ex) when (savedProfileId is not null && FixVault is { } fix && vaultProblemsOffered.Add(ex.Problem))
             {
-                if (!await OneAtATimeAsync(() => fix(ex)).ConfigureAwait(false))
+                var fixedVault = await OneAtATimeAsync(async () =>
+                {
+                    if (batch is not null && batch.DeclinedVaultProblems.Contains(ex.Problem))
+                        return false;
+                    var result = await fix(ex).ConfigureAwait(false);
+                    if (batch is not null && !result)
+                        batch.DeclinedVaultProblems.Add(ex.Problem);
+                    return result;
+                }).ConfigureAwait(false);
+                if (!fixedVault)
                     throw;
             }
         }
@@ -379,18 +496,7 @@ public sealed partial class ConnectionTreeViewModel : ViewModelBase
         }
     }
 
-    private async Task<T> OneAtATimeAsync<T>(Func<Task<T>> ask)
-    {
-        await _loginPrompt.WaitAsync().ConfigureAwait(false);
-        try
-        {
-            return await ask().ConfigureAwait(false);
-        }
-        finally
-        {
-            _loginPrompt.Release();
-        }
-    }
+    private Task<T> OneAtATimeAsync<T>(Func<Task<T>> ask) => _promptQueue.RunAsync(ask);
 
     /// <summary>
     /// Deletes the node's profile from the store, and its password from the OS keychain unless another profile
@@ -534,6 +640,17 @@ public sealed partial class ConnectionNodeViewModel : ViewModelBase
     public bool CanConnect   => !IsFolder && _tree.IsProtocolAvailable(Profile.ProtocolId, out _);
     public bool CanDuplicate => !IsFolder && !IsAdHoc;
 
+    /// <summary>Direct child connections whose protocol is usable here, in tree order (issue #726).</summary>
+    internal IReadOnlyList<ConnectionNodeViewModel> DirectConnectableChildren =>
+        Children.Where(c => c.CanConnect).ToList();
+
+    /// <summary>Whether "Open All in Tab Group" applies to this node: a saved folder with at least one direct available connection (issue #726).</summary>
+    public bool CanOpenAllInTabGroup =>
+        IsFolder && !IsAdHoc && !string.IsNullOrWhiteSpace(Name) && Children.Any(c => c.CanConnect);
+
+    /// <summary>Whether the context menu shows a connect action ("Connect" or "Open All in Tab Group") above the first separator.</summary>
+    public bool HasConnectAction => CanConnect || CanOpenAllInTabGroup;
+
     /// <summary>Whether Edit/Rename/Delete apply to this node — false for ad-hoc nodes (issue #33), which were never saved and have nothing to edit, rename, or delete.</summary>
     public bool CanModify => !IsAdHoc;
 
@@ -576,6 +693,10 @@ public sealed partial class ConnectionNodeViewModel : ViewModelBase
         try { await _tree.ConnectNodeAsync(this).ConfigureAwait(false); }
         catch (Exception ex) { _tree.NotifyError(ex.Message); }
     }
+
+    /// <summary>Opens every direct available connection in this folder as a tab group named after the folder (issue #726).</summary>
+    [RelayCommand]
+    private Task OpenAllInTabGroupAsync() => CanOpenAllInTabGroup ? _tree.OpenFolderInTabGroupAsync(this) : Task.CompletedTask;
 
     [RelayCommand]
     private Task DeleteAsync() => CanModify ? _tree.DeleteNodeAsync(this) : Task.CompletedTask;
