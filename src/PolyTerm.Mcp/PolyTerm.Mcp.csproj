@@ -10,5 +10,10 @@
     <ProjectReference Include="..\PolyTerm.Engine.Abstractions\PolyTerm.Engine.Abstractions.csproj" />
   </ItemGroup>
 
+  <ItemGroup>
+    <!-- Served to MCP clients by SkillCatalog, which finds them by this name. -->
+    <EmbeddedResource Include="Skills\**\*" LogicalName="Skills/%(RecursiveDir)%(Filename)%(Extension)" />
+  </ItemGroup>
+
   <Import Project="..\ThirdPartyNotices.targets" />
 </Project>
