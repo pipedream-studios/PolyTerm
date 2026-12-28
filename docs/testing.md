@@ -556,9 +556,9 @@ DLL lost them. It only reads the files, so it also works on an unpacked release 
 - **OpenSSL doesn't work with Control Flow Guard** (3.5.10): the process ends when it uses Poly1305, which TLS does with
   the ChaCha20 ciphers. Hands-on RDP tests don't show it, because servers normally choose AES. Before turning it on for
   a later version, run OpenSSL's whole test suite with `/guard:cf`.
-- **A computer without CET can't show a CET fault,** and many virtual machines have none. GitHub's Windows runners do
-  (checked 2026-12-27), and PolyTerm runs with shadow stacks on there. A program can look up its own state with
-  `GetProcessMitigationPolicy` and `ProcessUserShadowStackPolicy`.
+- **A computer without CET can't show a CET fault,** and many virtual machines have none. Most of GitHub's Windows
+  runners do, but not all (checked 2026-12-28), so a test has to look: `GetProcessMitigationPolicy` with
+  `ProcessUserShadowStackPolicy` says whether shadow stacks are on in a process.
 
 ## 3. Can't be automated in this environment — no tooling available for it
 
