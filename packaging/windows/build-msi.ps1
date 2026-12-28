@@ -10,7 +10,8 @@
     `wix build` against packaging/windows/msi/PolyTerm.wxs, which harvests every published file via a
     glob (no per-file list to maintain).
 
-    Requires the `wix` global dotnet tool: `dotnet tool install --global wix`.
+    WiX needs no installing: this restores the version pinned in .config/dotnet-tools.json and runs it through
+    wix.ps1, so a WiX installed with `--global` isn't used (issue #788). To try another version, change that file.
 
     WiX Toolset v7's "Open Source Maintenance Fee" EULA (https://wixtoolset.org/osmf/ - $10/month,
     waived for anyone earning under $10,000/year from the software) is accepted here via
@@ -60,13 +61,20 @@ $cliDir = Join-Path $stageDir "cli"
 $mcpDir = Join-Path $stageDir "mcp"
 $outDir = Join-Path $PSScriptRoot "publish/msi"
 
-$wixCmd = Get-Command wix -ErrorAction SilentlyContinue
-if (-not $wixCmd) {
-    throw "The 'wix' CLI isn't on PATH. Install it with: dotnet tool install --global wix"
+$wix = Join-Path $PSScriptRoot "wix.ps1"
+$toolManifest = Join-Path $repoRoot ".config/dotnet-tools.json"
+$wixVersion = (Get-Content $toolManifest -Raw | ConvertFrom-Json).tools.wix.version
+# Each major version of WiX has its own EULA. This stops an update PR until somebody has decided on the new one.
+if ($wixVersion -notlike "7.*") {
+    throw "$toolManifest has WiX $wixVersion, but only WiX 7's EULA has been agreed to. Read the new version's terms before changing this check and the 'wix eula accept' below."
 }
 
+Write-Host "== Restoring WiX $wixVersion =="
+dotnet tool restore --tool-manifest $toolManifest
+if ($LASTEXITCODE -ne 0) { throw "dotnet tool restore failed." }
+
 Write-Host "== Accepting the WiX Toolset OSMF EULA (wix7) - see this script's own doc comment =="
-wix eula accept wix7
+& $wix eula accept wix7
 if ($LASTEXITCODE -ne 0) { throw "wix eula accept failed." }
 
 Write-Host "== Reading version from Directory.Build.props =="
@@ -104,9 +112,8 @@ if ($LASTEXITCODE -ne 0) { throw "PolyTerm.Mcp publish failed." }
 Get-ChildItem -Path $stageDir -Filter "*.pdb" -Recurse | Remove-Item -Force
 
 # WiX's own screens (issue #715). The extension has to be the same version as the CLI.
-$wixVersion = (wix --version) -replace '\+.*$'
-Write-Host "== Adding WixToolset.UI.wixext $wixVersion =="
-wix extension add --global "WixToolset.UI.wixext/$wixVersion"
+Write-Host "== Adding WixToolset.UI.wixext $wixVersion, for WiX $(& $wix --version) =="
+& $wix extension add --global "WixToolset.UI.wixext/$wixVersion"
 if ($LASTEXITCODE -ne 0) { throw "wix extension add failed." }
 
 Write-Host "== Drawing the installer's artwork from app.ico =="
@@ -140,8 +147,8 @@ New-Artwork "dialog.bmp" -Width 493 -Height 312 -BandWidth 164 -IconX 34 -IconY 
 
 function Build-Msi([string]$ProductVersion, [string]$Path, [string]$Compression) {
     Write-Host "== Building $Path with wix =="
-    wix build "$PSScriptRoot/msi/PolyTerm.wxs" "$PSScriptRoot/msi/ScopeDlg.wxs" `
-        -ext WixToolset.UI.wixext `
+    & $wix build "$PSScriptRoot/msi/PolyTerm.wxs" "$PSScriptRoot/msi/ScopeDlg.wxs" `
+        -ext "WixToolset.UI.wixext/$wixVersion" `
         -d "ProductVersion=$ProductVersion" `
         -d "PublishDir=$stageDir" `
         -d "IconPath=$iconPath" `

@@ -21,6 +21,8 @@ on:
       # ci.yml already builds both shims on Linux and macOS, but nothing else builds the Windows
       # vcpkg RDP shim that the zip and MSI ship, so native changes get the dry run too.
       - "native/**"
+      # The WiX version that builds the MSI (issue #788). Nothing else tries an update to it.
+      - ".config/dotnet-tools.json"
 
 # Read-only by default; draft-release and sign-checksums (tag pushes only) ask for write themselves. A PR run never
 # gets a write token.
@@ -142,9 +144,6 @@ jobs:
       - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
         with:
           dotnet-version: "10.0.x"
-
-      - name: Install the wix CLI
-        run: dotnet tool install --global wix
 
       # See the windows-portable-zip job's own comment for why this has to run before dotnet publish.
       - uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0

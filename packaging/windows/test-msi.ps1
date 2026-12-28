@@ -91,7 +91,7 @@ function Update([hashtable]$Kind) {
 foreach ($kind in $kinds) { Assert-NotInstalled $kind }
 
 Write-Host "== Validating the MSI =="
-wix msi validate $Msi
+& "$PSScriptRoot/wix.ps1" msi validate (Resolve-Path -LiteralPath $Msi).ProviderPath
 if ($LASTEXITCODE -ne 0) { throw "wix msi validate failed." }
 
 foreach ($i in 0, 1) {
