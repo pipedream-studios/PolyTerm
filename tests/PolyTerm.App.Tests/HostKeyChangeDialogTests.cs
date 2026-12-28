@@ -125,4 +125,85 @@ public sealed class HostKeyChangeDialogTests
         choice.Should().Be(HostKeyChangeChoice.Disconnect);
         opened.Should().BeFalse();
     }
+
+    [Fact]
+    public async Task ConcurrentPrompts_AreShownOneAtATime()
+    {
+        var active = 0;
+        var maxActive = 0;
+        var firstEntered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var releaseFirst = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        var service = new HostKeyChangePromptService(async (info, _) =>
+        {
+            var now = Interlocked.Increment(ref active);
+            maxActive = Math.Max(maxActive, now);
+            try
+            {
+                if (info.Host == "first.test")
+                {
+                    firstEntered.SetResult();
+                    await releaseFirst.Task;
+                    return HostKeyChangeChoice.TrustOnce;
+                }
+                return HostKeyChangeChoice.TrustPermanently;
+            }
+            finally
+            {
+                Interlocked.Decrement(ref active);
+            }
+        });
+
+        var firstInfo = new HostKeyChangeInfo("first.test", 22, "ssh-ed25519", "ssh-ed25519", Known, DateTimeOffset.UtcNow, New);
+        var secondInfo = new HostKeyChangeInfo("second.test", 22, "ssh-ed25519", "ssh-ed25519", Known, DateTimeOffset.UtcNow, New);
+
+        var first = service.AskAsync(firstInfo, TestContext.Current.CancellationToken);
+        await firstEntered.Task.WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
+
+        var second = service.AskAsync(secondInfo, TestContext.Current.CancellationToken);
+        await Task.Delay(50, TestContext.Current.CancellationToken);
+        second.IsCompleted.Should().BeFalse("the second prompt waits while the first is open");
+        maxActive.Should().Be(1);
+
+        releaseFirst.SetResult();
+        (await first).Should().Be(HostKeyChangeChoice.TrustOnce);
+        (await second).Should().Be(HostKeyChangeChoice.TrustPermanently);
+        maxActive.Should().Be(1);
+    }
+
+    [Fact]
+    public async Task CancellingWhileQueued_ReturnsDisconnectWithoutShowingDialog()
+    {
+        var firstEntered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var releaseFirst = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var shownHosts = new List<string>();
+
+        var service = new HostKeyChangePromptService(async (info, _) =>
+        {
+            lock (shownHosts) shownHosts.Add(info.Host);
+            if (info.Host == "first.test")
+            {
+                firstEntered.SetResult();
+                await releaseFirst.Task;
+            }
+            return HostKeyChangeChoice.TrustOnce;
+        });
+
+        var firstInfo = new HostKeyChangeInfo("first.test", 22, "ssh-ed25519", "ssh-ed25519", Known, DateTimeOffset.UtcNow, New);
+        var secondInfo = new HostKeyChangeInfo("second.test", 22, "ssh-ed25519", "ssh-ed25519", Known, DateTimeOffset.UtcNow, New);
+
+        var first = service.AskAsync(firstInfo, TestContext.Current.CancellationToken);
+        await firstEntered.Task.WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
+
+        using var cts = new CancellationTokenSource();
+        var second = service.AskAsync(secondInfo, cts.Token);
+        cts.Cancel();
+
+        (await second.WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken))
+            .Should().Be(HostKeyChangeChoice.Disconnect);
+
+        releaseFirst.SetResult();
+        await first;
+        shownHosts.Should().Equal("first.test");
+    }
 }

@@ -154,7 +154,10 @@
                       <MenuItem Header="Connect"
                                 Command="{ReflectionBinding ConnectCommand}"
                                 IsVisible="{ReflectionBinding CanConnect}" />
-                      <Separator IsVisible="{ReflectionBinding CanConnect}" />
+                      <MenuItem Header="Open All in Tab Group"
+                                Command="{ReflectionBinding OpenAllInTabGroupCommand}"
+                                IsVisible="{ReflectionBinding CanOpenAllInTabGroup}" />
+                      <Separator IsVisible="{ReflectionBinding HasConnectAction}" />
                       <MenuItem Header="Edit…"    Command="{ReflectionBinding EditCommand}"
                                 IsVisible="{ReflectionBinding CanModify}" />
                       <MenuItem Header="Rename…"  Command="{ReflectionBinding RenameCommand}"

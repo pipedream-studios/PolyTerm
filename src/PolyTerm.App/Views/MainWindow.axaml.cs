@@ -311,6 +311,12 @@ public sealed partial class MainWindow : Window
             vm.ConnectionTree.AskForLogin = request => Avalonia.Threading.Dispatcher.UIThread.InvokeAsync(
                 () => new LoginDialog(request).ShowDialog<LoginPromptResult?>(this));
             vm.ConnectionTree.FixVault = problem => Avalonia.Threading.Dispatcher.UIThread.InvokeAsync(() => FixVaultAsync(problem));
+            vm.ConnectionTree.ConfirmOpenFolder = (folderName, count) => Avalonia.Threading.Dispatcher.UIThread.InvokeAsync(
+                () => new ConfirmDialog(
+                    "Open All in Tab Group",
+                    $"Open {count} connections in \"{folderName}\"?",
+                    "Open All",
+                    destructive: false).ShowDialog<bool>(this));
 
             _sidebarColumn.SetVisible(vm.ConnectionTreeVisible);
             vm.PropertyChanged += (_, args) =>
