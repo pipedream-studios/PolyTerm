@@ -13,8 +13,9 @@ internal sealed record TerminalExecuteResult
     [JsonPropertyName("timed_out")] public bool TimedOut { get; init; }
 
     /// <summary>
-    /// <c>session_closed</c> or <c>connection_lost</c> if that ended the wait. Only for calls that may become tasks,
-    /// which can wait for an hour. Others run to their timeout, as they always have.
+    /// <c>session_closed</c>, <c>connection_lost</c> or <c>ctrl_c</c> (a client sent it as keys) if that ended the
+    /// wait. Only for calls that may become tasks, which can wait for an hour. Others run to their timeout, as they
+    /// always have.
     /// </summary>
     [JsonPropertyName("interrupted")]
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]

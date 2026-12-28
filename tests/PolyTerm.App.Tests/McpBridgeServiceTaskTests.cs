@@ -454,6 +454,21 @@ public sealed class McpBridgeServiceTaskTests
     }
 
     [Fact]
+    public async Task CtrlCSentAsKeys_EndsTheTask_BecauseNoMarkerWillCome()
+    {
+        await using var h = new Harness();
+        await using var client = await h.ConnectAsync();
+        var id = await h.StartTaskAsync(client, "make");
+
+        await client.CallAsync("terminal_send_keys", h.Keys(CtrlC));
+        h.Terminal.Emit("^C\r\n$ ");
+
+        var result = (await client.EndedTaskAsync(id)).GetProperty("result");
+        result.GetProperty("interrupted").GetString().Should().Be("ctrl_c");
+        result.GetProperty("text").GetString().Should().Be("^C\n$ ");
+    }
+
+    [Fact]
     public async Task CancellingTheRequest_BeforeItBecomesATask_StopsWaitingWithoutCtrlC_AsForADirectCall()
     {
         await using var h = new Harness(graceMs: 8000);

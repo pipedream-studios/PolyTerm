@@ -103,6 +103,16 @@ internal sealed class McpBridgeService : IDisposable, IAsyncDisposable
         /// </summary>
         public ShellKind? Shell { get; set; }
 
+        private int _ctrlCs;
+
+        /// <summary>How many times a client has sent Ctrl+C.</summary>
+        public int CtrlCs => Volatile.Read(ref _ctrlCs);
+
+        public void NoteKeys(string keys)
+        {
+            if (keys.Contains('\x03')) Interlocked.Increment(ref _ctrlCs);
+        }
+
         private TaskCompletionSource<string> _lost = new();
 
         /// <summary>Completes, saying why, when what's running in the session's shell now can't be followed any more.</summary>
@@ -1007,7 +1017,7 @@ internal sealed class McpBridgeService : IDisposable, IAsyncDisposable
 
         task?.Report("Waiting for approval in PolyTerm.");
         var approval = await GateCheckAsync(McpAction.TerminalExecute, entry, command, ct).ConfigureAwait(false);
-        task?.Report("Running.");
+        task?.Report("Preparing the session's shell.");
 
         var deadline = DateTime.UtcNow.AddSeconds(timeout);
         var switches = ShellSentinel.SwitchesShell(command);
@@ -1026,6 +1036,7 @@ internal sealed class McpBridgeService : IDisposable, IAsyncDisposable
         if (task is not null && !task.TryCommit())
             throw new OperationCanceledException(task.Dropped);
         await SendLineAsync(entry, wrapped.Text, ct).ConfigureAwait(false);
+        task?.Report("Running.");
         task?.MarkUnderWay();
 
         if (switches)
@@ -1067,14 +1078,19 @@ internal sealed class McpBridgeService : IDisposable, IAsyncDisposable
         return Result(sofar) with
         {
             TimedOut    = end == FollowEnd.TimedOut,
-            Interrupted = end == FollowEnd.ShellLost ? await shellLost.ConfigureAwait(false) : null,
+            Interrupted = end switch
+            {
+                FollowEnd.ShellLost => await shellLost.ConfigureAwait(false),
+                FollowEnd.CtrlC     => "ctrl_c",
+                _                   => null,
+            },
         };
 
         TerminalExecuteResult Result(IEnumerable<string> output) =>
             new() { Text = string.Join('\n', output), Shell = ShellName(shell), Approval = approval.ToResponse() };
     }
 
-    private enum FollowEnd { Done, TimedOut, ShellLost }
+    private enum FollowEnd { Done, TimedOut, ShellLost, CtrlC }
 
     /// <summary>A task's command was sent Ctrl+C because the client cancelled the task. The message is for the client.</summary>
     private sealed class CommandStoppedException(string message) : OperationCanceledException(message);
@@ -1083,12 +1099,15 @@ internal sealed class McpBridgeService : IDisposable, IAsyncDisposable
     /// Waits until <paramref name="isDone"/> or the deadline. For a task it also ends when the session's shell goes
     /// away, and carries out <c>task_cancel</c>: Ctrl+C, if that is approved, and then
     /// <see cref="CommandStoppedException"/>. The call still has its turn on the session then, so the Ctrl+C can't
-    /// reach a later call's command.
+    /// reach a later call's command. A Ctrl+C sent beside the task ends it too, once the output has stopped: a shell
+    /// drops the rest of the line then, and the marker with it, so there would be nothing left to wait for.
     /// </summary>
     private async Task<FollowEnd> FollowCommandAsync(SessionEntry entry, string command, Func<bool> isDone, DateTime deadline, Task<string> shellLost, McpTask? task, CancellationToken ct)
     {
         using var ended = CancellationTokenSource.CreateLinkedTokenSource(ct);
         Task<ApprovalDecision>? asking = null;
+        var ctrlCs = entry.CtrlCs;
+        Func<bool>? quietAfterCtrlC = null;
         try
         {
             while (DateTime.UtcNow < deadline)
@@ -1100,6 +1119,14 @@ internal sealed class McpBridgeService : IDisposable, IAsyncDisposable
                 if (isDone()) return FollowEnd.Done;
                 if (task is null) continue;
                 if (shellLost.IsCompleted) return FollowEnd.ShellLost;
+
+                if (entry.CtrlCs != ctrlCs)
+                {
+                    ctrlCs = entry.CtrlCs;
+                    quietAfterCtrlC = QuietFor(entry, TimeSpan.FromSeconds(1));
+                }
+                if (quietAfterCtrlC?.Invoke() == true) return FollowEnd.CtrlC;
+
                 if (!task.CancelRequested) continue;
 
                 if (asking is null)
@@ -1258,6 +1285,7 @@ internal sealed class McpBridgeService : IDisposable, IAsyncDisposable
         await entry.Session.Terminal
             .SendInputAsync(Encoding.UTF8.GetBytes(keys), ct)
             .ConfigureAwait(false);
+        entry.NoteKeys(keys);
 
         return new { ok = true, approval = approval.ToResponse() };
     }
@@ -1364,6 +1392,7 @@ internal sealed class McpBridgeService : IDisposable, IAsyncDisposable
             throw new InvalidOperationException("Session has no terminal.");
 
         await entry.Session.Terminal.SendInputAsync(Encoding.UTF8.GetBytes(data), ct).ConfigureAwait(false);
+        entry.NoteKeys(data);
         return new { ok = true };
     }
 

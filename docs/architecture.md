@@ -411,7 +411,11 @@ client can say that it understands tasks.
   command. PolyTerm can't see whether the command heeded it.
 - **If the session closes or its connection drops,** the task ends with the output so far and `interrupted` set to
   `session_closed` or `connection_lost`.
-- **Limits:** 100 tasks, the last 256K characters of output each, and an hour after the command ends. A finished task
+- **Ctrl+C sent as keys** (`terminal_send_keys`, `polyterm attach`) ends the task once the output stops, with
+  `interrupted` set to `ctrl_c`: the shell drops the marker with the rest of the line. The bridge doesn't see one typed
+  in the window, so then the task waits for its timeout.
+- **Limits:** 100 tasks, the last 256K characters of output each (from the 5,000 lines the bridge
+  keeps per session, as for a direct call), and an hour after the command ends. A finished task
   makes room for a new one; if all 100 are unfinished, the call blocks as it does without `allow_task`.
 
 The client matters too. Claude Code 2.1.332 only sends the calls in one message together when their
