@@ -13,7 +13,7 @@
 # distributions without requiring users to install libturbojpeg0-dev (issue #371).
 #
 # The built library is cached under ~/.cache/polyterm/libjpeg-turbo-<version>-<rid> so repeat runs
-# skip compilation. Prerequisites: curl, tar, sha256sum, cmake, a C compiler, and make.
+# skip compilation. Prerequisites: curl, tar, sha256sum, cmake, a C compiler, binutils, and make.
 #
 # Usage:
 #   ./build-turbojpeg.sh [--rid linux-x64|linux-arm64]
@@ -53,6 +53,21 @@ LIBJPEG_TURBO_SHA256="c27ad72a68da151177929aa969ae773a2da5ac2af9ce946079314fdac8
 CACHE_DIR="$HOME/.cache/polyterm/libjpeg-turbo-$LIBJPEG_TURBO_VERSION-$RID"
 CACHED_LIB="$CACHE_DIR/libturbojpeg.so"
 
+# Prints a library's search path (RPATH or RUNPATH), if it has one. The loader reads an empty entry in it as
+# the current folder.
+search_path() {
+  LC_ALL=C readelf -dW "$1" | sed -n -E '/\((RPATH|RUNPATH)\)/p'
+}
+
+# Copies cached before #790 have a search path, and the cache folder is named only after the version.
+if [[ -f "$CACHED_LIB" ]]; then
+  cached_path="$(search_path "$CACHED_LIB")"
+  if [[ -n "$cached_path" ]]; then
+    echo "== The cached libturbojpeg.so has a library search path, so it will be rebuilt =="
+    rm -f "$CACHED_LIB"
+  fi
+fi
+
 if [[ ! -f "$CACHED_LIB" ]]; then
   echo "== Building libjpeg-turbo $LIBJPEG_TURBO_VERSION ($RID) into $CACHE_DIR =="
   WORK="$(mktemp -d)"
@@ -65,6 +80,7 @@ if [[ ! -f "$CACHED_LIB" ]]; then
 
   cmake -S "$WORK/libjpeg-turbo-$LIBJPEG_TURBO_VERSION" -B "$WORK/build" \
     -DCMAKE_BUILD_TYPE=Release \
+    -DCMAKE_SKIP_RPATH=ON \
     -DENABLE_SHARED=ON \
     -DENABLE_STATIC=OFF \
     -DWITH_TURBOJPEG=ON \
@@ -90,6 +106,13 @@ foreign="$(ldd "$OUT_LIB" | awk '/=>/ {print $1}' | grep -v -E '^(libc\.so|libm\
 if [[ -n "$foreign" ]]; then
   echo "libturbojpeg.so links unexpected non-system libraries:" >&2
   echo "$foreign" >&2
+  exit 1
+fi
+
+lib_path="$(search_path "$OUT_LIB")"
+if [[ -n "$lib_path" ]]; then
+  echo "libturbojpeg.so has a library search path, which it must not have:" >&2
+  echo "$lib_path" >&2
   exit 1
 fi
 
