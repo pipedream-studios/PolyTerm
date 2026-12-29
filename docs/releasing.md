@@ -55,10 +55,11 @@ updating themselves. It also refuses a release that has no signed `SHA256SUMS`.
    but only as an administrator and without the screens. Open the draft's MSI on a standard account and install it with
    "Just me": Windows mustn't ask for permission. Then do "Everyone", which must ask once.
 6. **Add the notes:** `gh release edit vX.Y.Z --notes-file <file>` (this doesn't trigger a build).
-7. **Publish it:** `gh release edit vX.Y.Z --draft=false`. **This can't be undone:** from then on its files and tag
-   can't be changed ([immutable releases](#if-the-release-is-already-published)). Then check that
-   `gh release view` (no tag, so the latest release) shows the new version, and that `gh release verify vX.Y.Z`
-   says it's immutable.
+7. **Publish it,** with a discussion for people to comment in:
+   `gh release edit vX.Y.Z --draft=false --discussion-category Announcements`. **This can't be undone:** from then on
+   its files and tag can't be changed ([immutable releases](#if-the-release-is-already-published)). Then check that
+   `gh release view` (no tag, so the latest release) shows the new version, that `gh release verify vX.Y.Z` says it's
+   immutable, and that the discussion is there: `gh api repos/{owner}/{repo}/releases/latest --jq .discussion_url`.
 
 Don't make the release on GitHub's website before pushing the tag. That publishes it with no files.
 
