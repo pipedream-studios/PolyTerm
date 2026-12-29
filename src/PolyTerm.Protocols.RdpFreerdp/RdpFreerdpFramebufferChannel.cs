@@ -87,8 +87,6 @@ internal sealed class RdpFreerdpFramebufferChannel : IFramebufferChannel, IDispo
 
     public FramebufferKeyboardMode KeyboardMode => _keyboardMode;
 
-    internal uint KeyboardLayout => _keyboardLayout;
-
     /// <summary>
     /// New text was copied on the remote (issue #389), with this platform's line endings. Raised on one
     /// of the shim's own threads, which <see cref="Dispose"/> waits for - so a handler must not block on
