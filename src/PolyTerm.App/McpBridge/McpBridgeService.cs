@@ -43,6 +43,7 @@ internal sealed class McpBridgeService : IDisposable, IAsyncDisposable
     private readonly ISessionManager _sessions;
     private readonly IProfileStore _profiles;
     private readonly IApprovalGate _gate;
+    private readonly IProtocolRegistry? _protocols;
     private readonly ILogger<McpBridgeService> _logger;
     private readonly McpAuditLogger _audit;
     private readonly McpConnectionReporter? _reporter;
@@ -146,9 +147,11 @@ internal sealed class McpBridgeService : IDisposable, IAsyncDisposable
     /// <c>mcp-audit.log</c> in the app's config directory but can be overridden so tests don't write
     /// to it. <paramref name="reporter"/> is how <c>connection_open</c> shows its progress and failures in the window,
     /// and <paramref name="connectPrompts"/> how its task knows that the user is being asked something.
+    /// <paramref name="protocols"/> are those <c>connection_create</c> offers.
     /// </summary>
-    public McpBridgeService(ISessionManager sessions, IProfileStore profiles, IApprovalGate gate, ILogger<McpBridgeService> logger, string? pipeName = null, string? auditLogPath = null, McpConnectionReporter? reporter = null, LinuxFreeRdpVersionCheck? freeRdpVersionCheck = null, ConnectPromptQueue? connectPrompts = null)
+    public McpBridgeService(ISessionManager sessions, IProfileStore profiles, IApprovalGate gate, ILogger<McpBridgeService> logger, string? pipeName = null, string? auditLogPath = null, McpConnectionReporter? reporter = null, LinuxFreeRdpVersionCheck? freeRdpVersionCheck = null, ConnectPromptQueue? connectPrompts = null, IProtocolRegistry? protocols = null)
     {
+        _protocols = protocols;
         _reporter = reporter;
         _connectPrompts = connectPrompts;
         _freeRdpVersionCheck = freeRdpVersionCheck;
@@ -634,9 +637,9 @@ internal sealed class McpBridgeService : IDisposable, IAsyncDisposable
         var @params = root.TryGetProperty("params", out var p) ? p.Clone() : default;
 
         var sessionId = TryGetSessionId(@params);
-        return new PendingCall(id, method, @params, sessionId, TryGetProfileName(sessionId), RedactParamsForAudit(@params))
+        return new PendingCall(id, method, @params, sessionId, TryGetProfileName(sessionId), RedactParamsForAudit(@params, method))
         {
-            AllowTask = method is "terminal_execute" or "connection_open"
+            AllowTask = method is "terminal_execute" or "connection_open" or "connection_create"
                 && root.TryGetProperty("allow_task", out var allow) && allow.ValueKind == JsonValueKind.True,
         };
     }
@@ -646,7 +649,7 @@ internal sealed class McpBridgeService : IDisposable, IAsyncDisposable
     /// a long <c>terminal_execute</c> can be watched while it runs. The rest of the list doesn't act on a session.
     /// </summary>
     internal static bool NeedsSessionTurn(string method) =>
-        method is not ("session_list" or "connection_list" or "connection_open" or "terminal_read" or "framebuffer_screenshot"
+        method is not ("session_list" or "connection_list" or "connection_open" or "connection_create" or "terminal_read" or "framebuffer_screenshot"
             or "task_get" or "task_cancel");
 
     private async Task SendResponseAsync(StreamWriter writer, SemaphoreSlim writeLock, string response, CancellationToken ct)
@@ -737,7 +740,7 @@ internal sealed class McpBridgeService : IDisposable, IAsyncDisposable
 
     /// <summary>The longest a call that may become a task will take, for a command as in <see cref="TerminalExecuteAsync"/>.</summary>
     private static TimeSpan TaskRunLimit(PendingCall call) =>
-        call.Method == "connection_open" ? OpenTaskRunLimit
+        call.Method is "connection_open" or "connection_create" ? OpenTaskRunLimit
         : call.Params.ValueKind == JsonValueKind.Object && call.Params.TryGetProperty("timeout_seconds", out var t)
         && t.ValueKind == JsonValueKind.Number && t.TryGetInt32(out var seconds)
             ? TimeSpan.FromSeconds(Math.Max(0, seconds))
@@ -772,6 +775,7 @@ internal sealed class McpBridgeService : IDisposable, IAsyncDisposable
                 "session_list"       => SessionList(),
                 "connection_list"    => await ConnectionListAsync(callCt).ConfigureAwait(false),
                 "connection_open"    => await ConnectionOpenAsync(@params, task, callCt).ConfigureAwait(false),
+                "connection_create"  => await ConnectionCreateAsync(@params, task, callCt).ConfigureAwait(false),
                 "connection_close"   => await ConnectionCloseAsync(@params, ct).ConfigureAwait(false),
                 "terminal_read"      => TerminalRead(@params),
                 "terminal_execute"   => await TerminalExecuteAsync(@params, task, callCt).ConfigureAwait(false),
@@ -813,7 +817,12 @@ internal sealed class McpBridgeService : IDisposable, IAsyncDisposable
         catch (OperationCanceledException) when (callCancelled.IsCancellationRequested)
         {
             _audit.Log(method, sessionId, profile, detail, success: false, error: "Cancelled by client.");
-            return new CallOutcome(null, method == "connection_open" ? "Cancelled before it connected." : CancelledBeforeCommand, Cancelled: true);
+            return new CallOutcome(null, method switch
+            {
+                "connection_open"   => "Cancelled before it connected.",
+                "connection_create" => "Cancelled. No connection was saved.",
+                _                   => CancelledBeforeCommand,
+            }, Cancelled: true);
         }
         catch (Exception ex)
         {
@@ -862,14 +871,17 @@ internal sealed class McpBridgeService : IDisposable, IAsyncDisposable
     /// length rather than logged verbatim. This is a narrow, deterministic redaction of specific
     /// known-bulk fields, not an attempt to pattern-match secrets inside arbitrary values (that
     /// approach was already judged unreliable for the session-recording feature — see docs/todos.md's
-    /// Security section — and the same reasoning applies here).
+    /// Security section — and the same reasoning applies here). What <c>connection_create</c> refuses to take is
+    /// left out too, because it could be a password.
     /// </summary>
-    internal static string RedactParamsForAudit(JsonElement @params)
+    internal static string RedactParamsForAudit(JsonElement @params, string? method = null)
     {
         if (@params.ValueKind != JsonValueKind.Object) return "{}";
 
         var parts = @params.EnumerateObject().Select(prop =>
         {
+            if (method == "connection_create" && !NewConnectionDraft.Accepts(prop.Name))
+                return $"{prop.Name}=<refused, not logged>";
             // "data" (attach_send_input's raw keystrokes) redacted the same way as "content"/"text" —
             // it can carry anything the attached human types, passwords included.
             if (prop.Name is "content" or "text" or "data" && prop.Value.ValueKind == JsonValueKind.String)
@@ -980,6 +992,38 @@ internal sealed class McpBridgeService : IDisposable, IAsyncDisposable
             protocol   = session.Profile.ProtocolId,
             state      = session.State.ToString(),
             approval   = approval.ToResponse(),
+        };
+    }
+
+    /// <summary>
+    /// Shows the user the New Connection dialog filled in with the agent's suggestion (issue #196), and returns what they
+    /// saved, which may differ from it. Opening it is a separate call, with its own approval.
+    /// </summary>
+    private async Task<object> ConnectionCreateAsync(JsonElement @params, McpTask? task, CancellationToken ct)
+    {
+        if (_protocols is null) throw new InvalidOperationException("connection_create isn't available.");
+        var draft = NewConnectionDraft.Read(@params, await _profiles.GetAllAsync(ct).ConfigureAwait(false), _protocols);
+
+        task?.Report("Waiting for the user to check and save the connection in PolyTerm.");
+        using var waiting = CancellationTokenSource.CreateLinkedTokenSource(ct, _clientGone.Value);
+        var (decision, saved) = await _gate.AskForConnectionAsync(draft, waiting.Token).ConfigureAwait(false);
+        if (saved is null)
+            throw new UnauthorizedAccessException(decision.Prompted
+                ? "The user closed the New Connection dialog without saving. No connection was created."
+                : $"Denied by MCP approval policy: {decision.DenialReason}. No connection was created.");
+
+        var byId = (await _profiles.GetAllAsync(CancellationToken.None).ConfigureAwait(false)).ToDictionary(p => p.Id);
+        var resolved = ProfileInheritance.Resolve(saved, byId);
+        return new
+        {
+            profile_id = saved.Id.ToString(),
+            name       = saved.Name,
+            protocol   = saved.ProtocolId,
+            host       = resolved.Host,
+            port       = resolved.Port,
+            username   = ProfileInheritance.TryGetNonEmptyUsername(saved.Settings, out var username) ? username : null,
+            folder     = FolderPath(saved, byId),
+            approval   = decision.ToResponse(),
         };
     }
 

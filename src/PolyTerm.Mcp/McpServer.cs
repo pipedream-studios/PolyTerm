@@ -304,6 +304,22 @@ internal sealed class McpServer
                      Prop("profile_id", "string", "Exact saved-connection ID (takes precedence over name)")),
                  required: []),
 
+            Tool("connection_create",
+                 "Suggest a new saved connection. Opens PolyTerm's New Connection dialog with these values filled in; " +
+                 "the user checks them, chooses the login and saves, or closes it. Nothing is saved until then. " +
+                 "Returns the profile_id for connection_open, and the details as the user saved them, which may " +
+                 "differ. It doesn't connect, and never takes a password or other login: the user sets that in the " +
+                 "dialog. Can't change an existing connection. If your client supports tasks, it becomes one while the user decides.",
+                 Schema(
+                     Prop("protocol", "string", "ssh, rdp, vnc, telnet, rlogin, raw, serial, http or https"),
+                     Prop("name",     "string", "Name to show in the connection list"),
+                     Prop("host",     "string", "Host name or IP address. For serial, the port's name, e.g. COM3 or /dev/ttyUSB0"),
+                     Prop("port",     "integer", "Port number (default: the protocol's own)"),
+                     Prop("username", "string", "User to log in as, for ssh, rdp, telnet, rlogin and raw"),
+                     Prop("folder",   "string", "Existing folder to put it in, as connection_list gives it, e.g. \"Production / Web\""),
+                     Prop("private_key_path", "string", "SSH only: path of a private key file on the user's computer. The path, never the key itself")),
+                 required: ["protocol", "name", "host"]),
+
             Tool("connection_close",
                  "Close an open session by ID.",
                  Schema(
@@ -487,7 +503,7 @@ internal sealed class McpServer
         try
         {
             // Only if this very request says so: a client that doesn't expect a task fails the call.
-            result = await (name is "terminal_execute" or "connection_open" && request.SupportsExtension(McpTasks.Extension)
+            result = await (name is "terminal_execute" or "connection_open" or "connection_create" && request.SupportsExtension(McpTasks.Extension)
                 ? _client.CallAllowingTaskAsync(name, args, ct)
                 : _client.CallAsync(name, args, ct)).ConfigureAwait(false);
         }

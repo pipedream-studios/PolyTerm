@@ -36,6 +36,7 @@ public sealed class McpTasksTests
     [Theory]
     [InlineData("terminal_execute")]
     [InlineData("connection_open")]
+    [InlineData("connection_create")]
     public async Task ALongCommandOrConnect_IsAnsweredWithATask(string tool)
     {
         var client = Answering(Bridge("working", ""","status_message":"Running." """));
@@ -72,6 +73,7 @@ public sealed class McpTasksTests
     [InlineData(Incapable, "terminal_execute")] // modern, but this request doesn't say it knows tasks
     [InlineData(null, "connection_open")]
     [InlineData(Incapable, "connection_open")]
+    [InlineData(null, "connection_create")]
     [InlineData(Capable, "connection_close")]
     public async Task OtherCalls_NeverAllowATask(string? meta, string tool)
     {

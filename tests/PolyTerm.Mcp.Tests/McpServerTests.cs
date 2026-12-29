@@ -70,7 +70,7 @@ public sealed class McpServerTests
             .EnumerateArray().Select(t => t.GetProperty("name").GetString()).ToList();
 
         names.Should().Contain([
-            "session_list", "connection_list", "connection_open", "connection_close",
+            "session_list", "connection_list", "connection_open", "connection_create", "connection_close",
             "terminal_read", "terminal_execute", "terminal_send_keys",
             "sftp_list", "sftp_read", "sftp_write", "sftp_delete", "sftp_rename",
             "framebuffer_screenshot", "framebuffer_click", "framebuffer_type", "framebuffer_key", "framebuffer_resize",

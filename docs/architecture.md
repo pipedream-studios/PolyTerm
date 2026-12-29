@@ -269,6 +269,7 @@ MCP client (e.g. Claude Code)
         |-- state-changing tools (connection_open, terminal_execute, terminal_send_keys,
         |   sftp_write/delete/rename, framebuffer_click/type/key/resize,
         |   webview_navigate/invoke_script) -------------> IApprovalGate.CheckAsync first
+        |-- connection_create --------------------------> IApprovalGate.AskForConnectionAsync (the dialog is the approval)
         v
   ApprovalGateService: per-connection Settings["mcpPolicy"], else AppSettings.McpApprovalPolicy,
   else Prompt (blocks on a real ConfirmDialog on the UI thread, one dialog at a time)
@@ -293,6 +294,25 @@ since `MainViewModel` subscribes to the same `SessionOpened` event. A connect th
 it, so the bridge also tells the window through `McpConnectionReporter` (#358): the status bar shows the
 attempt, and a failure shows in the error banner, marked `MCP:`. A later successful connection doesn't
 clear that banner.
+
+### Connections suggested by an agent (#196)
+
+`connection_create` stores nothing itself. It opens the New Connection dialog with the agent's values filled in, and the
+user saving it is the approval. It returns the connection as saved, which may differ from the suggestion.
+
+- **An agent can't choose the login,** not even by naming a vault entry. With a password login the server receives the
+  password, so an agent that chose both could send a saved password to any server. `NewConnectionDraft` takes only
+  protocol, name, host, port, username, an existing folder and a private key path. Anything else is an error, and its
+  value isn't written to the audit log.
+- **Nothing is inherited from the folder** unless the user ticks it, because a folder can supply a login.
+- **Policy.** There is no connection yet to have its own, so only the app-wide one counts. `Deny` refuses the call;
+  `Allow` shows the dialog like `Prompt` does.
+- **The dialog says that an agent filled it in,** and which fields. Enter doesn't save it, because it can open while the
+  user is typing somewhere else. It takes its turn with the approval prompts, one at a time.
+- **There is no `connection_update`** (decided 2026-12-30): changing the host of a connection that has a login would send
+  that login somewhere new.
+- **As a task** it works like `connection_open` (below). Cancelling closes the dialog, unless the user has just saved:
+  then the client gets the connection.
 
 ### Protocol versions (#823)
 
@@ -381,7 +401,7 @@ unrelated ones, so nothing on the path handles one request at a time:
 
 ### Long commands as tasks (#825)
 
-A `terminal_execute` or `connection_open` (see below) that takes long can be answered with a task, for the MCP Tasks
+A `terminal_execute`, `connection_open` or `connection_create` (see below) that takes long can be answered with a task, for the MCP Tasks
 extension (`io.modelcontextprotocol/tasks`). Only a request that declares the extension gets one, so legacy clients never do.
 The app keeps the tasks (`McpTaskStore`, `McpTask`), so one survives its request, its pipe connection and
 `polyterm-mcp` itself. They are in memory only and end with the app.
@@ -390,7 +410,7 @@ Over the pipe, all of it additions, so older and newer versions of either side s
 
 | Request | Result |
 |---|---|
-| `terminal_execute` or `connection_open` with `"allow_task": true` **beside** `params` | As without it, or `{"task": {…}}` if the call hasn't finished after 5 seconds |
+| `terminal_execute`, `connection_open` or `connection_create` with `"allow_task": true` **beside** `params` | As without it, or `{"task": {…}}` if the call hasn't finished after 5 seconds |
 | `task_get` with `task_id` | `{"task": {…}}`, or `{"task": null}` if the ID isn't known (any more). With `"peek": true` the client isn't shown the answer, so it doesn't count as having the result |
 | `task_cancel` with `task_id` | The same, without waiting for the task to stop |
 

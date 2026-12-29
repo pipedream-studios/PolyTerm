@@ -37,4 +37,11 @@ internal interface IApprovalGate
     /// is needed, so it should be safe and meaningful to display as-is.
     /// </summary>
     Task<ApprovalDecision> CheckAsync(McpAction action, ConnectionProfile profile, string detail, CancellationToken ct = default);
+
+    /// <summary>
+    /// Shows the New Connection dialog filled in with <paramref name="draft"/> (issue #196). The user saving it is the
+    /// approval, so it is shown under every policy but Deny, <c>Allow</c> included.
+    /// </summary>
+    /// <returns>The decision, and the connection as the user saved it, which is null unless they did.</returns>
+    Task<(ApprovalDecision Decision, ConnectionProfile? Saved)> AskForConnectionAsync(NewConnectionDraft draft, CancellationToken ct = default);
 }
