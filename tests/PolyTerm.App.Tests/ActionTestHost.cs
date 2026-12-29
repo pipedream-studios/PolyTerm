@@ -51,6 +51,7 @@ internal sealed class ActionTestHost : IDisposable
         ToggleCopyOnSelect = Note(nameof(ActionHandlers.ToggleCopyOnSelect)),
         ToggleKeepEndedTabs = Note(nameof(ActionHandlers.ToggleKeepEndedTabs)),
         ToggleAskBeforeQuitting = Note(nameof(ActionHandlers.ToggleAskBeforeQuitting)),
+        ToggleStartForAgents = Note(nameof(ActionHandlers.ToggleStartForAgents)),
         CheckForUpdates = Note(nameof(ActionHandlers.CheckForUpdates)),
         ToggleAutomaticUpdateChecks = Note(nameof(ActionHandlers.ToggleAutomaticUpdateChecks)),
         RemoveEveryoneCopy = Note(nameof(ActionHandlers.RemoveEveryoneCopy)),

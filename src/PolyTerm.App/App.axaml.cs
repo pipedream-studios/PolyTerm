@@ -224,6 +224,13 @@ public sealed partial class App : Application
         Settings.Save();
     }
 
+    /// <summary>Persists whether <c>polyterm-mcp</c> may start PolyTerm (issue #195), which reads it from the file.</summary>
+    internal static void SetStartForAgents(bool enabled)
+    {
+        Settings.StartForAgents = enabled;
+        Settings.Save();
+    }
+
     /// <summary>Publishes the resolved terminal font as <see cref="TerminalFontResourceKey"/> so tab headers can bind it with DynamicResource.</summary>
     internal static void ApplyTerminalFontResource()
     {

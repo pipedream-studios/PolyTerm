@@ -83,7 +83,8 @@ public sealed class MenuBarBuilderTests : IDisposable
 
         Describe(TopMenu(menu, "_Macros").Items).Should().Equal("_Manage Macros…");
 
-        Describe(TopMenu(menu, "_MCP").Items).Should().Equal("Default Approval Policy", "_Rate Limit…");
+        Describe(TopMenu(menu, "_MCP").Items).Should().Equal(
+            "Default Approval Policy", "_Rate Limit…", "_Start PolyTerm for Agents");
         Describe(FindItem(menu, "_MCP", "Default Approval Policy").Items).Should().Equal(
             "_Prompt (default)", "_Allow", "_Deny");
 

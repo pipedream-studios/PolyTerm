@@ -23,13 +23,19 @@ internal sealed class PolyTermClient : IPolyTermClient, IDisposable
 {
     private readonly string _pipeName;
     private readonly int _connectTimeoutMs;
+    private readonly IAppStarter? _starter;
+    private readonly int _startTimeoutMs;
     private readonly object _sendOrderLock = new();
     private Task _lastSend = Task.CompletedTask;
     private volatile Connection? _connection;
     private int _nextId;
 
-    public PolyTermClient(string pipeName, int connectTimeoutMs = 5_000)
+    /// <param name="starter">Starts PolyTerm if a call finds it isn't running and the user allows it. Null to never do that.</param>
+    /// <param name="startTimeoutMs">How long PolyTerm has to answer once it's being started. It normally takes a second or two.</param>
+    public PolyTermClient(string pipeName, int connectTimeoutMs = 5_000, IAppStarter? starter = null, int startTimeoutMs = 30_000)
     {
+        _starter = starter;
+        _startTimeoutMs = startTimeoutMs;
         _pipeName = pipeName;
         _connectTimeoutMs = connectTimeoutMs;
     }
@@ -190,29 +196,71 @@ internal sealed class PolyTermClient : IPolyTermClient, IDisposable
         _connection?.Close(new IOException("The pipe is no longer connected."));
         _connection = null;
 
+        var pipe = _starter is { IsEnabled: true } starter
+            ? await ConnectOrStartAsync(starter, ct).ConfigureAwait(false)
+            : await TryConnectAsync(_connectTimeoutMs, ct).ConfigureAwait(false);
+        if (pipe is null)
+            throw new InvalidOperationException(
+                $"PolyTerm isn't running (no response on pipe '{_pipeName}'). Start PolyTerm and try again.");
+
+        var connection = new Connection(pipe);
+        _connection = connection;
+        return (connection, false);
+    }
+
+    /// <summary>Connects to the pipe, or gives null if nothing answers on it in time.</summary>
+    private async Task<NamedPipeClientStream?> TryConnectAsync(int timeoutMs, CancellationToken ct)
+    {
         // A NamedPipeClientStream can't be reconnected once broken — always start from a fresh one.
         var pipe = McpPipe.CreateClient(_pipeName);
         try
         {
-            await pipe.ConnectAsync(_connectTimeoutMs, ct).ConfigureAwait(false);
+            await pipe.ConnectAsync(timeoutMs, ct).ConfigureAwait(false);
             McpPipe.EnsureServerIsCurrentUser(pipe);
+            return pipe;
         }
         catch (TimeoutException)
         {
             pipe.Dispose();
-            throw new InvalidOperationException(
-                $"PolyTerm isn't running (no response on pipe '{_pipeName}'). Start PolyTerm and try again.");
+            return null;
         }
         catch
         {
             pipe.Dispose();
             throw;
         }
-
-        var connection = new Connection(pipe);
-        _connection = connection;
-        return (connection, false);
     }
+
+    /// <summary>Connects to the pipe, first starting PolyTerm if it isn't running (issue #195).</summary>
+    private async Task<NamedPipeClientStream> ConnectOrStartAsync(IAppStarter starter, CancellationToken ct)
+    {
+        if (await TryConnectAsync(StartedCheckMs, ct).ConfigureAwait(false) is { } running) return running;
+
+        using var limit = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        limit.CancelAfter(_startTimeoutMs);
+        try
+        {
+            // Held until PolyTerm answers, so that two agents don't start one each.
+            using var turn = await starter.TakeTurnAsync(limit.Token).ConfigureAwait(false);
+            // Another agent may have started it while this one waited.
+            if (await TryConnectAsync(StartedCheckMs, limit.Token).ConfigureAwait(false) is { } started) return started;
+
+            // One that is running but doesn't answer may be starting up, because the user has just opened it.
+            if (!starter.IsRunning())
+            {
+                starter.Start();
+                await Console.Error.WriteLineAsync("[polyterm-mcp] PolyTerm wasn't running, so it is being started").ConfigureAwait(false);
+            }
+            if (await TryConnectAsync(_startTimeoutMs, limit.Token).ConfigureAwait(false) is { } pipe) return pipe;
+        }
+        catch (OperationCanceledException) when (!ct.IsCancellationRequested) { }
+
+        throw new InvalidOperationException(
+            $"PolyTerm was started or is already open, but it isn't answering on pipe '{_pipeName}'. Ask the user to check its window.");
+    }
+
+    /// <summary>Long enough for a PolyTerm that is running to answer, without holding up the start of one that isn't.</summary>
+    private const int StartedCheckMs = 500;
 
     /// <summary>Closes the underlying named pipe, if connected. Calls still waiting for a response fail.</summary>
     public void Dispose() => _connection?.Dispose();

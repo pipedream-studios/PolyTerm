@@ -100,6 +100,7 @@ public static class MenuBarLayout
                 new MenuActionEntry("action.mcp.policyDeny"),
             ]),
             new MenuActionEntry("action.mcp.rateLimit"),
+            new MenuActionEntry("action.mcp.startApp", Checkable: true),
         ]),
         new("_View",
         [

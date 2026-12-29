@@ -8,7 +8,7 @@ var pipeName = McpPipe.ResolveForClient();
 
 // No connect here — PolyTermClient connects on the first tool call, so the MCP host can start this
 // server before PolyTerm is running (and keep it across PolyTerm restarts).
-using var client = new PolyTermClient(pipeName);
+using var client = new PolyTermClient(pipeName, starter: new AppStarter(AppContext.BaseDirectory));
 await Console.Error.WriteLineAsync($"[polyterm-mcp] Ready; will connect to PolyTerm on pipe '{pipeName}' on first tool call");
 
 using var cts = new CancellationTokenSource();

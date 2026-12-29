@@ -27,6 +27,7 @@
     "action.mcp.policyAllow":       { "glyph": "✅" },
     "action.mcp.policyDeny":        { "glyph": "⛔" },
     "action.mcp.rateLimit":         { "glyph": "⏱" },
+    "action.mcp.startApp":          { "glyph": "🚀" },
     "action.tree.toggle":           { "glyph": "🌳" },
     "action.broadcast.toggle":      { "glyph": "📢" },
     "action.multiview.toggle":      { "glyph": "🔲" },

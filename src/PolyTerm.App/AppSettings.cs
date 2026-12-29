@@ -1,6 +1,7 @@
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using PolyTerm.App.Vault;
+using PolyTerm.Engine;
 
 namespace PolyTerm.App;
 
@@ -112,6 +113,13 @@ internal sealed class AppSettings : IJsonOnDeserialized, IJsonOnSerializing
     public int McpMaxCallsPerMinute { get; set; } = 120;
 
     /// <summary>
+    /// Whether <c>polyterm-mcp</c> may start PolyTerm when an agent uses a tool and it isn't running (MCP → Start
+    /// PolyTerm for Agents, issue #195). Off until chosen. Only <c>polyterm-mcp</c> reads it, from the file.
+    /// </summary>
+    [JsonPropertyName(McpStartApp.SettingName)]
+    public bool StartForAgents { get; set; }
+
+    /// <summary>
     /// Whether PolyTerm may check for a newer version by itself (issue #685). Null until the user has been asked,
     /// and until then it doesn't. Checking when the user asks for it always works.
     /// </summary>
@@ -213,7 +221,7 @@ internal sealed class AppSettings : IJsonOnDeserialized, IJsonOnSerializing
         }
     }
 
-    private static string SettingsPath => Path.Combine(AppPaths.ConfigDirectory, "settings.json");
+    private static string SettingsPath => Path.Combine(AppPaths.ConfigDirectory, McpStartApp.SettingsFileName);
 
     /// <summary>Loads settings from disk, falling back to defaults if the file is missing or invalid.</summary>
     public static AppSettings Load()
