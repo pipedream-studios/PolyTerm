@@ -39,8 +39,8 @@ public sealed partial class App : Application
     }
 
     /// <summary>
-    /// Builds the service provider, applies the saved theme, starts the MCP named-pipe bridge,
-    /// and shows the main window (desktop lifetime only).
+    /// Builds the service provider, applies the saved theme, shows the main window
+    /// and then starts the MCP named-pipe bridge (desktop lifetime only).
     /// </summary>
     public override void OnFrameworkInitializationCompleted()
     {
@@ -68,9 +68,6 @@ public sealed partial class App : Application
             // (issue #488), keeping the notice until the window is up.
             _ = Services.GetRequiredService<Vault.VaultStatusMonitor>().ReportStartUpAsync();
 
-            // Start the MCP named-pipe server so polyterm-mcp.exe can connect
-            Services.GetRequiredService<McpBridgeService>().Start();
-
             // Start USB COM port polling before MainViewModel/ConnectionTreeViewModel are constructed,
             // so the sidebar's first render already has a chance to see IComPortWatcher.CurrentPorts
             // populated (the first poll is async/non-blocking, so this isn't a hard guarantee - it can
@@ -82,6 +79,16 @@ public sealed partial class App : Application
                 DataContext = Services.GetRequiredService<MainViewModel>(),
             };
             desktop.MainWindow = mainWindow;
+
+            // The MCP pipe, for polyterm-mcp and "polyterm attach". Only once the window is open: a session opened before
+            // that gets no tab, and its terminal stays empty. An agent that started PolyTerm calls at once (issue #195).
+            var bridge = Services.GetRequiredService<McpBridgeService>();
+            mainWindow.Opened += StartBridge;
+            void StartBridge(object? sender, EventArgs e)
+            {
+                mainWindow.Opened -= StartBridge;
+                bridge.Start();
+            }
 
             if (OperatingSystem.IsMacOS())
                 InstallMacAppMenu(this);

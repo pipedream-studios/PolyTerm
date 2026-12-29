@@ -309,6 +309,7 @@ PolyTerm.Mcp). It is off by default, because opening a window is a visible side 
   Linux with `setsid`, macOS with `open`, or in a process group of its own when it's not in an `.app`.
 - **Environment:** the variables Claude Code sets for its child processes, a session token among them, are removed, or
   the user's local shells would get them.
+- **The app opens the pipe once its window is open.** A session opened before that would have no tab.
 - **Linux needs `DISPLAY`.** An MCP client that doesn't pass it on gets an error that says so.
 
 ### Connections suggested by an agent (#196)
