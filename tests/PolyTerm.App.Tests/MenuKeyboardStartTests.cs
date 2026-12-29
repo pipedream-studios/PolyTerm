@@ -136,7 +136,7 @@ public sealed class MenuKeyboardStartTests
         tree.ItemsSource = new[] { folder };
         rig.Settle();
 
-        var row = tree.GetVisualDescendants().OfType<StackPanel>().Single(p => p.ContextMenu is not null);
+        var row = tree.GetVisualDescendants().OfType<TreeViewItem>().Single();
         for (var time = 0; time < 2; time++)
         {
             rig.Click(row, MouseButton.Right);

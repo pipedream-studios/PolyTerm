@@ -338,9 +338,11 @@ public sealed partial class MainWindow : Window
     /// than a tree-wide "connect selected" command) so double-click shares the same busy-tracking and
     /// error-handling path as the context menu's "Connect" item.
     /// </summary>
-    private void ConnectionNode_DoubleTapped(object? sender, TappedEventArgs e)
+    private void ConnectionTree_DoubleTapped(object? sender, TappedEventArgs e)
     {
-        if (sender is StyledElement { DataContext: ConnectionNodeViewModel { CanConnect: true } node })
+        // Anywhere on the row counts, its indent and edges included (#844).
+        var row = (e.Source as Visual)?.FindAncestorOfType<TreeViewItem>(includeSelf: true);
+        if (row is { DataContext: ConnectionNodeViewModel { CanConnect: true } node })
             RunAction(() => node.ConnectCommand.ExecuteAsync(null), "Connect");
     }
 
