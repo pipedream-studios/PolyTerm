@@ -62,7 +62,7 @@ public sealed class McpBridgeServiceTaskTests
     }
 
     /// <summary>Allows everything, except actions the test answers itself.</summary>
-    private sealed class Gate : IApprovalGate
+    internal sealed class Gate : IApprovalGate
     {
         public ConcurrentQueue<(McpAction Action, string Detail, CancellationToken Token)> Asked { get; } = new();
         public ConcurrentDictionary<McpAction, TaskCompletionSource<ApprovalDecision>> Prompts { get; } = new();
@@ -79,7 +79,7 @@ public sealed class McpBridgeServiceTaskTests
         }
     }
 
-    private sealed class Client(NamedPipeClientStream pipe) : IAsyncDisposable
+    internal sealed class Client(NamedPipeClientStream pipe) : IAsyncDisposable
     {
         private readonly StreamReader _reader = new(pipe, new UTF8Encoding(false), leaveOpen: true);
         private int _lastId;
@@ -205,7 +205,7 @@ public sealed class McpBridgeServiceTaskTests
         }
     }
 
-    private static async Task UntilAsync(Func<bool> condition, string because)
+    internal static async Task UntilAsync(Func<bool> condition, string because)
     {
         var deadline = DateTime.UtcNow + Soon;
         while (!condition())
@@ -215,8 +215,8 @@ public sealed class McpBridgeServiceTaskTests
         }
     }
 
-    private static string? Status(JsonElement task) => task.GetProperty("status").GetString();
-    private static string? Message(JsonElement task) => task.TryGetProperty("status_message", out var m) ? m.GetString() : null;
+    internal static string? Status(JsonElement task) => task.GetProperty("status").GetString();
+    internal static string? Message(JsonElement task) => task.TryGetProperty("status_message", out var m) ? m.GetString() : null;
 
     [Fact]
     public async Task AQuickCommand_AnswersDirectly_AndLeavesNoTask()

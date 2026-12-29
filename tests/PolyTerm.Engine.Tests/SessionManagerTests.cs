@@ -329,6 +329,36 @@ public sealed class SessionManagerTests
         ended[onItsOwn.SessionId].Should().BeFalse("nothing asked for it");
     }
 
+    /// <summary>Protocols ask about host keys from threads that know nothing of who is connecting (issue #826).</summary>
+    [Fact]
+    public async Task AHostKeyQuestion_IsAskedInTheContextOfWhoeverOpensTheSession()
+    {
+        var connect = new AsyncLocal<string>();
+        string? asking = null;
+        var policy = new Mock<IHostKeyPolicy>();
+        policy.Setup(p => p.EvaluateAsync(It.IsAny<HostKeyInfo>(), It.IsAny<CancellationToken>()))
+            .Returns(() =>
+            {
+                asking = connect.Value;
+                return Task.FromResult(HostKeyDecision.Trust);
+            });
+        var key = new HostKeyInfo { Host = "h", Port = 22, Algorithm = "ssh-ed25519", FingerprintSha256 = "x", KeyBytes = [] };
+        var decision = HostKeyDecision.Reject;
+        var profile = new ConnectionProfile { Name = "box", ProtocolId = "ssh" };
+        var manager = ManagerFor(profile, Mock.Of<ICredentialProvider>(), ctx =>
+        {
+            var thread = new Thread(() => decision = ctx.HostKeyPolicy.EvaluateAsync(key).GetAwaiter().GetResult());
+            thread.UnsafeStart(); // without the context, like a native library's thread
+            thread.Join();
+        }, policy.Object);
+
+        connect.Value = "this one";
+        await manager.OpenAsync(profile.Id, TestContext.Current.CancellationToken);
+
+        asking.Should().Be("this one");
+        decision.Should().Be(HostKeyDecision.Trust);
+    }
+
     private static ConnectionProfile ProfileWithSavedLogin() => new()
     {
         Name = "win",
@@ -345,7 +375,7 @@ public sealed class SessionManagerTests
 
     /// <summary>A manager holding just <paramref name="profile"/>, whose sessions run <paramref name="onConnect"/> as they connect.</summary>
     private static SessionManager ManagerFor(
-        ConnectionProfile profile, ICredentialProvider provider, Action<SessionContext> onConnect)
+        ConnectionProfile profile, ICredentialProvider provider, Action<SessionContext> onConnect, IHostKeyPolicy? hostKeyPolicy = null)
     {
         var store = new Mock<IProfileStore>();
         store.Setup(s => s.ResolveAsync(profile.Id, It.IsAny<CancellationToken>())).ReturnsAsync(profile);
@@ -368,7 +398,7 @@ public sealed class SessionManagerTests
         var registry = new Mock<IProtocolRegistry>();
         registry.Setup(r => r.Find(profile.ProtocolId)).Returns(descriptor.Object);
 
-        return new SessionManager(registry.Object, store.Object, [provider], Mock.Of<IHostKeyPolicy>(),
+        return new SessionManager(registry.Object, store.Object, [provider], hostKeyPolicy ?? Mock.Of<IHostKeyPolicy>(),
             NullLogger<SessionManager>.Instance);
     }
 

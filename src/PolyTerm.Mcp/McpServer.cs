@@ -295,7 +295,9 @@ internal sealed class McpServer
                  "accepted if it's unambiguous. May require human approval depending on the " +
                  "connection's MCP policy — if denied, the error explains why. On success, the new " +
                  "session's ID is usable with terminal_*/sftp_* tools just like any session from " +
-                 "session_list, and it appears as a real tab in the running app.",
+                 "session_list, and it appears as a real tab in the running app. If your client supports tasks, " +
+                 "one that takes more than a few seconds becomes one, whose status says whether it's connecting " +
+                 "or the user has to answer something in PolyTerm.",
                  Schema(
                      Prop("name",       "string", "Connection name to search for (fuzzy)"),
                      Prop("profile_id", "string", "Exact saved-connection ID (takes precedence over name)")),
@@ -484,7 +486,7 @@ internal sealed class McpServer
         try
         {
             // Only if this very request says so: a client that doesn't expect a task fails the call.
-            result = await (name == "terminal_execute" && request.SupportsExtension(McpTasks.Extension)
+            result = await (name is "terminal_execute" or "connection_open" && request.SupportsExtension(McpTasks.Extension)
                 ? _client.CallAllowingTaskAsync(name, args, ct)
                 : _client.CallAsync(name, args, ct)).ConfigureAwait(false);
         }

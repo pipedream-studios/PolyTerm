@@ -42,6 +42,7 @@ internal sealed class McpTask
     private bool _cancelRequested;
     private bool _underWay;
     private bool _published;
+    private (string Message, Action Run)? _undo;
 
     internal McpTask(string id, TimeProvider time, TimeSpan runLimit, TimeSpan retention)
     {
@@ -99,6 +100,34 @@ internal sealed class McpTask
         }
     }
 
+    /// <summary>
+    /// The call has made something that's only of use to a client that hears of it, such as a session (issue #826).
+    /// Cancelling runs <paramref name="undo"/> and leaves <paramref name="message"/>, also once the call is complete,
+    /// until the client has the result (<see cref="Collect"/>). False if the call has been cancelled already: it has
+    /// to undo this itself, and <paramref name="undo"/> isn't run.
+    /// </summary>
+    public bool TryCommitUntilCollected(string message, Action undo)
+    {
+        lock (_lock)
+        {
+            if (_isDropped) return false;
+            _undo = (message, undo);
+            return _committed = true;
+        }
+    }
+
+    /// <summary>Marks the task cancelled if its result can still be undone, and returns what does that. Call it under the lock.</summary>
+    private Action? TakeUndo()
+    {
+        if (_undo is not { } undo) return null;
+        _undo      = null;
+        _status    = McpTaskStatus.Cancelled;
+        _message   = undo.Message;
+        _result    = null;
+        _updatedAt = _time.GetUtcNow();
+        return undo.Run;
+    }
+
     /// <summary>The call has started its work, so others may run beside it.</summary>
     public void MarkUnderWay() => Advance(ref _underWay);
 
@@ -119,24 +148,41 @@ internal sealed class McpTask
     /// <summary>Stops the call as when its request is cancelled, whatever it's doing. For before the task is published.</summary>
     public void Drop()
     {
-        lock (_lock) { _isDropped = true; }
-        _dropped.Cancel();
-    }
-
-    /// <summary>The client asked to stop the task. Does nothing if it has finished.</summary>
-    public void RequestCancel()
-    {
+        Action? undo;
         lock (_lock)
         {
-            if (_status != McpTaskStatus.Working) return;
-            if (_committed)
-            {
-                _cancelRequested = true;
-                return;
-            }
             _isDropped = true;
+            undo = TakeUndo();
         }
-        _dropped.Cancel(); // outside the lock, because it runs the call's own continuations
+        _dropped.Cancel();
+        undo?.Invoke();
+    }
+
+    /// <summary>
+    /// The client asked to stop the task. Does nothing if it has finished, unless its result can still be undone
+    /// (<see cref="TryCommitUntilCollected"/>).
+    /// </summary>
+    public void RequestCancel()
+    {
+        Action? undo;
+        lock (_lock)
+        {
+            undo = TakeUndo();
+            if (undo is null)
+            {
+                if (_status != McpTaskStatus.Working) return;
+                if (_committed)
+                {
+                    _cancelRequested = true;
+                    return;
+                }
+                _isDropped = true;
+            }
+        }
+
+        // Outside the lock, because either runs code that isn't this class's.
+        if (undo is not null) undo();
+        else _dropped.Cancel();
     }
 
     /// <summary>The request to cancel couldn't be carried out, so the task goes on. The client can ask again.</summary>
@@ -163,6 +209,16 @@ internal sealed class McpTask
             _result = result;
             _error = error;
             _updatedAt = _time.GetUtcNow();
+        }
+    }
+
+    /// <summary>The task for a client that asked how it stands. If it's over, the client knows its result from here on.</summary>
+    public McpTaskSnapshot Collect()
+    {
+        lock (_lock)
+        {
+            if (_status != McpTaskStatus.Working) _undo = null;
+            return Snapshot();
         }
     }
 

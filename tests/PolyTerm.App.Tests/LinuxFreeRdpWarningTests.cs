@@ -240,10 +240,10 @@ public sealed class LinuxFreeRdpWarningTests
         await using var service = new McpBridgeService(
             sessions.Object, store.Object, gate.Object, NullLogger<McpBridgeService>.Instance, freeRdpVersionCheck: check);
 
-        await service.ConnectionOpenAsync(JsonSerializer.SerializeToElement(new { name = "linux-ssh" }), TestContext.Current.CancellationToken);
+        await service.ConnectionOpenAsync(JsonSerializer.SerializeToElement(new { name = "linux-ssh" }), task: null, TestContext.Current.CancellationToken);
         logger.Entries.Should().BeEmpty("SSH does not use FreeRDP");
 
-        await service.ConnectionOpenAsync(JsonSerializer.SerializeToElement(new { name = "win-rdp" }), TestContext.Current.CancellationToken);
+        await service.ConnectionOpenAsync(JsonSerializer.SerializeToElement(new { name = "win-rdp" }), task: null, TestContext.Current.CancellationToken);
         logger.Entries.Should().ContainSingle(e =>
             e.Level == LogLevel.Warning
             && e.Message.Contains("win-rdp")

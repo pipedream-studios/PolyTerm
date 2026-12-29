@@ -33,14 +33,16 @@ public sealed class McpTasksTests
 
     private static JsonElement Error(JsonElement answer) => answer.GetProperty("error");
 
-    [Fact]
-    public async Task ALongCommand_IsAnsweredWithATask()
+    [Theory]
+    [InlineData("terminal_execute")]
+    [InlineData("connection_open")]
+    public async Task ALongCommandOrConnect_IsAnsweredWithATask(string tool)
     {
         var client = Answering(Bridge("working", ""","status_message":"Running." """));
 
-        var result = (await ExecuteAsync(client)).GetProperty("result");
+        var result = (await ExecuteAsync(client, name: tool)).GetProperty("result");
 
-        client.AllowedTasks.Should().Equal("terminal_execute");
+        client.AllowedTasks.Should().Equal(tool);
         result.GetProperty("resultType").GetString().Should().Be("task");
         result.GetProperty("taskId").GetString().Should().Be("abc");
         result.GetProperty("status").GetString().Should().Be("working");
@@ -59,12 +61,18 @@ public sealed class McpTasksTests
 
         result.GetProperty("resultType").GetString().Should().Be("complete");
         result.GetProperty("content")[0].GetProperty("text").GetString().Should().Be("ok\n[exit code 0]");
+
+        result = (await ExecuteAsync(Answering("""{"session_id":"s1","state":"Connected"}"""), name: "connection_open")).GetProperty("result");
+        result.GetProperty("resultType").GetString().Should().Be("complete");
+        result.GetProperty("content")[0].GetProperty("text").GetString().Should().Contain("s1");
     }
 
     [Theory]
     [InlineData(null, "terminal_execute")]      // legacy
     [InlineData(Incapable, "terminal_execute")] // modern, but this request doesn't say it knows tasks
-    [InlineData(Capable, "connection_open")]
+    [InlineData(null, "connection_open")]
+    [InlineData(Incapable, "connection_open")]
+    [InlineData(Capable, "connection_close")]
     public async Task OtherCalls_NeverAllowATask(string? meta, string tool)
     {
         var client = Answering("""{"text":"ok"}""");
@@ -122,6 +130,7 @@ public sealed class McpTasksTests
         var result = (await TaskAsync(client, method)).GetProperty("result");
 
         client.Calls.Should().ContainSingle().Which.Method.Should().Be(bridgeMethod);
+        client.Calls[0].Args!.ContainsKey("peek").Should().Be(method == "tasks/update", "its answer doesn't tell the client the outcome");
         result.EnumerateObject().Select(p => p.Name).Should().BeEquivalentTo("resultType", "_meta");
         result.GetProperty("resultType").GetString().Should().Be("complete");
     }

@@ -47,6 +47,7 @@ internal sealed class McpBridgeService : IDisposable, IAsyncDisposable
     private readonly McpAuditLogger _audit;
     private readonly McpConnectionReporter? _reporter;
     private readonly LinuxFreeRdpVersionCheck? _freeRdpVersionCheck;
+    private readonly ConnectPromptQueue? _connectPrompts;
 
     private readonly Dictionary<Guid, SessionEntry> _tracked = [];
     private readonly HashSet<Guid> _attached = [];
@@ -81,7 +82,17 @@ internal sealed class McpBridgeService : IDisposable, IAsyncDisposable
     /// <summary>How long a call that may become a task follows its command, if the client gives no <c>timeout_seconds</c>.</summary>
     internal static readonly TimeSpan DefaultTaskRunLimit = TimeSpan.FromHours(1);
 
-    /// <summary>How long a cancelled command has to stop after Ctrl+C before the session's next call may start.</summary>
+    /// <summary>
+    /// The longest a <c>connection_open</c> is expected to take. Nothing enforces it, as for a direct call: a server has
+    /// 30 seconds to answer (each jump host too) and KeePassXC 5 minutes, but a person can take as long as they like
+    /// over an approval or a changed host key. A task's lifetime counts from its last check, so it doesn't end early.
+    /// </summary>
+    internal static readonly TimeSpan OpenTaskRunLimit = TimeSpan.FromMinutes(10);
+
+    /// <summary>
+    /// How long a cancelled command has to stop after Ctrl+C before the session's next call may start, and a session
+    /// nobody wants any more to close before its call ends regardless.
+    /// </summary>
     private static readonly TimeSpan StopTimeout = TimeSpan.FromSeconds(5);
 
     internal McpTaskStore Tasks { get; init; } = new(TimeProvider.System);
@@ -133,11 +144,13 @@ internal sealed class McpBridgeService : IDisposable, IAsyncDisposable
     /// so <c>PolyTerm.App.Tests</c> can run a real instance on a private pipe name without conflicting
     /// with a live app. <paramref name="auditLogPath"/> similarly defaults to the real
     /// <c>mcp-audit.log</c> in the app's config directory but can be overridden so tests don't write
-    /// to it. <paramref name="reporter"/> is how <c>connection_open</c> shows its progress and failures in the window.
+    /// to it. <paramref name="reporter"/> is how <c>connection_open</c> shows its progress and failures in the window,
+    /// and <paramref name="connectPrompts"/> how its task knows that the user is being asked something.
     /// </summary>
-    public McpBridgeService(ISessionManager sessions, IProfileStore profiles, IApprovalGate gate, ILogger<McpBridgeService> logger, string? pipeName = null, string? auditLogPath = null, McpConnectionReporter? reporter = null, LinuxFreeRdpVersionCheck? freeRdpVersionCheck = null)
+    public McpBridgeService(ISessionManager sessions, IProfileStore profiles, IApprovalGate gate, ILogger<McpBridgeService> logger, string? pipeName = null, string? auditLogPath = null, McpConnectionReporter? reporter = null, LinuxFreeRdpVersionCheck? freeRdpVersionCheck = null, ConnectPromptQueue? connectPrompts = null)
     {
         _reporter = reporter;
+        _connectPrompts = connectPrompts;
         _freeRdpVersionCheck = freeRdpVersionCheck;
         _sessions = sessions;
         _profiles = profiles;
@@ -543,7 +556,7 @@ internal sealed class McpBridgeService : IDisposable, IAsyncDisposable
                 {
                     try
                     {
-                        var response = call.AllowTask && Tasks.TryCreate(TaskRunLimit(call.Params)) is { } task
+                        var response = call.AllowTask && Tasks.TryCreate(TaskRunLimit(call)) is { } task
                             ? await RunCallAsTaskAsync(call, task, turn, OnAnsweredWithTask, clientGone.Token, ct, cancelSlot.Token).ConfigureAwait(false)
                             : await RunCallAsync(call, turn, clientGone.Token, ct, cancelSlot.Token).ConfigureAwait(false);
                         await SendResponseAsync(writer, writeLock, response, ct).ConfigureAwait(false);
@@ -623,7 +636,7 @@ internal sealed class McpBridgeService : IDisposable, IAsyncDisposable
         var sessionId = TryGetSessionId(@params);
         return new PendingCall(id, method, @params, sessionId, TryGetProfileName(sessionId), RedactParamsForAudit(@params))
         {
-            AllowTask = method == "terminal_execute"
+            AllowTask = method is "terminal_execute" or "connection_open"
                 && root.TryGetProperty("allow_task", out var allow) && allow.ValueKind == JsonValueKind.True,
         };
     }
@@ -722,9 +735,10 @@ internal sealed class McpBridgeService : IDisposable, IAsyncDisposable
         }
     }
 
-    /// <summary>The longest a call that may become a task will follow its command: see <see cref="TerminalExecuteAsync"/>.</summary>
-    private static TimeSpan TaskRunLimit(JsonElement @params) =>
-        @params.ValueKind == JsonValueKind.Object && @params.TryGetProperty("timeout_seconds", out var t)
+    /// <summary>The longest a call that may become a task will take, for a command as in <see cref="TerminalExecuteAsync"/>.</summary>
+    private static TimeSpan TaskRunLimit(PendingCall call) =>
+        call.Method == "connection_open" ? OpenTaskRunLimit
+        : call.Params.ValueKind == JsonValueKind.Object && call.Params.TryGetProperty("timeout_seconds", out var t)
         && t.ValueKind == JsonValueKind.Number && t.TryGetInt32(out var seconds)
             ? TimeSpan.FromSeconds(Math.Max(0, seconds))
             : DefaultTaskRunLimit;
@@ -757,7 +771,7 @@ internal sealed class McpBridgeService : IDisposable, IAsyncDisposable
             {
                 "session_list"       => SessionList(),
                 "connection_list"    => await ConnectionListAsync(callCt).ConfigureAwait(false),
-                "connection_open"    => await ConnectionOpenAsync(@params, callCt).ConfigureAwait(false),
+                "connection_open"    => await ConnectionOpenAsync(@params, task, callCt).ConfigureAwait(false),
                 "connection_close"   => await ConnectionCloseAsync(@params, ct).ConfigureAwait(false),
                 "terminal_read"      => TerminalRead(@params),
                 "terminal_execute"   => await TerminalExecuteAsync(@params, task, callCt).ConfigureAwait(false),
@@ -791,7 +805,7 @@ internal sealed class McpBridgeService : IDisposable, IAsyncDisposable
             _audit.Log(method, sessionId, profile, detail, success: true);
             return new CallOutcome(result, null);
         }
-        catch (CommandStoppedException ex)
+        catch (CallCancelledException ex)
         {
             _audit.Log(method, sessionId, profile, detail, success: false, error: "Cancelled by client.");
             return new CallOutcome(null, ex.Message, Cancelled: true);
@@ -799,7 +813,7 @@ internal sealed class McpBridgeService : IDisposable, IAsyncDisposable
         catch (OperationCanceledException) when (callCancelled.IsCancellationRequested)
         {
             _audit.Log(method, sessionId, profile, detail, success: false, error: "Cancelled by client.");
-            return new CallOutcome(null, "Cancelled before the command was sent to the terminal.", Cancelled: true);
+            return new CallOutcome(null, method == "connection_open" ? "Cancelled before it connected." : CancelledBeforeCommand, Cancelled: true);
         }
         catch (Exception ex)
         {
@@ -922,15 +936,27 @@ internal sealed class McpBridgeService : IDisposable, IAsyncDisposable
     /// <see cref="OnSessionOpened"/> — the same handler used for GUI-opened ones — so no separate
     /// tracking step is needed here, and the session shows up as a real tab in the running app too.
     /// A failed connect gets no tab, so it's reported to the window through <see cref="McpConnectionReporter"/>
-    /// as well as being returned to the client. Internal (not private) so <c>PolyTerm.App.Tests</c> can call it directly.
+    /// as well as being returned to the client. If the call is cancelled as it connects, the session is closed again,
+    /// because the client doesn't know of it. For a call that may be a task (<paramref name="task"/>, issue #826) that
+    /// holds until the client has asked for the result. Internal (not private) so <c>PolyTerm.App.Tests</c> can call it directly.
     /// </summary>
-    internal async Task<object> ConnectionOpenAsync(JsonElement @params, CancellationToken ct)
+    internal async Task<object> ConnectionOpenAsync(JsonElement @params, McpTask? task, CancellationToken ct)
     {
         var profile = await ResolveProfileForOpenAsync(@params, ct).ConfigureAwait(false);
 
+        task?.Report("Waiting for approval in PolyTerm.");
         var approval = await GateCheckAsync(McpAction.ConnectionOpen, profile, $"open a new {profile.ProtocolId} session", ct).ConfigureAwait(false);
 
-        var session = await OpenAndReportAsync(profile, ct).ConfigureAwait(false);
+        var session = await OpenAndReportAsync(profile, task, ct).ConfigureAwait(false);
+
+        const string closedAgain = "Cancelled just as it connected, so the session was closed again.";
+        if (ct.IsCancellationRequested
+            || task?.TryCommitUntilCollected(closedAgain, () => _ = CloseUnwantedAsync(session)) == false)
+        {
+            await CloseUnwantedAsync(session).ConfigureAwait(false);
+            throw new CallCancelledException(closedAgain);
+        }
+
         return new
         {
             session_id = session.SessionId.ToString(),
@@ -942,10 +968,20 @@ internal sealed class McpBridgeService : IDisposable, IAsyncDisposable
     }
 
     /// <summary>Opens a session for <paramref name="profile"/>, showing it in the window as in progress, and as an error if it fails.</summary>
-    private async Task<IProtocolSession> OpenAndReportAsync(ConnectionProfile profile, CancellationToken ct)
+    private async Task<IProtocolSession> OpenAndReportAsync(ConnectionProfile profile, McpTask? task, CancellationToken ct)
     {
+        const string connectingMessage = "Connecting.";
         _freeRdpVersionCheck?.LogIfOldForMcp(profile.ProtocolId, profile.Name);
         using var connecting = _reporter?.Connecting(profile.Name);
+        if (task is not null)
+        {
+            task.Report(connectingMessage);
+            // The only question a connect from MCP asks. A login or an unlocked vault it does without, and fails.
+            _connectPrompts?.Watch(asking => task.Report(asking
+                ? "Waiting for the user: PolyTerm is asking them whether to trust the server's changed host key or certificate."
+                : connectingMessage));
+        }
+
         try
         {
             return await _sessions.OpenAsync(profile.Id, ct).ConfigureAwait(false);
@@ -957,6 +993,22 @@ internal sealed class McpBridgeService : IDisposable, IAsyncDisposable
             _reporter?.Failed(profile.Name, ex.Message);
             throw;
         }
+    }
+
+    /// <summary>Closes a session that opened for a call its client has cancelled. Never throws.</summary>
+    private async Task CloseUnwantedAsync(IProtocolSession session)
+    {
+        string? error = null;
+        try
+        {
+            await _sessions.CloseAsync(session.SessionId, CancellationToken.None).WaitAsync(StopTimeout).ConfigureAwait(false);
+        }
+        catch (Exception ex)
+        {
+            error = ex.Message;
+            _logger.LogWarning(ex, "MCP bridge: couldn't close the session of a cancelled connection_open");
+        }
+        _audit.Log("connection_close", session.SessionId.ToString(), session.Profile.Name, "{to cancel connection_open}", success: error is null, error);
     }
 
     /// <summary>Internal (not private) so <c>PolyTerm.App.Tests</c> can exercise the name-resolution logic directly without going through the named pipe.</summary>
@@ -1062,7 +1114,7 @@ internal sealed class McpBridgeService : IDisposable, IAsyncDisposable
 
         // From here a cancelled task has to stop a command, not just drop a call.
         if (task is not null && !task.TryCommit())
-            throw new OperationCanceledException(task.Dropped);
+            throw new CallCancelledException(CancelledBeforeCommand);
         await SendLineAsync(entry, wrapped.Text, ct).ConfigureAwait(false);
         task?.Report("Running.");
         task?.MarkUnderWay();
@@ -1120,13 +1172,18 @@ internal sealed class McpBridgeService : IDisposable, IAsyncDisposable
 
     private enum FollowEnd { Done, TimedOut, ShellLost, CtrlC }
 
-    /// <summary>A task's command was sent Ctrl+C because the client cancelled the task. The message is for the client.</summary>
-    private sealed class CommandStoppedException(string message) : OperationCanceledException(message);
+    private const string CancelledBeforeCommand = "Cancelled before the command was sent to the terminal.";
+
+    /// <summary>
+    /// The client cancelled the call, and whatever that takes has been done, such as sending Ctrl+C. The message says
+    /// what, for the client.
+    /// </summary>
+    private sealed class CallCancelledException(string message) : OperationCanceledException(message);
 
     /// <summary>
     /// Waits until <paramref name="isDone"/> or the deadline. For a task it also ends when the session's shell goes
     /// away, and carries out <c>task_cancel</c>: Ctrl+C, if that is approved, and then
-    /// <see cref="CommandStoppedException"/>. The call still has its turn on the session then, so the Ctrl+C can't
+    /// <see cref="CallCancelledException"/>. The call still has its turn on the session then, so the Ctrl+C can't
     /// reach a later call's command. A Ctrl+C sent beside the task ends it too, once the output has stopped: a shell
     /// drops the rest of the line then, and the marker with it, so there would be nothing left to wait for.
     /// </summary>
@@ -1184,7 +1241,7 @@ internal sealed class McpBridgeService : IDisposable, IAsyncDisposable
                     var until = DateTime.UtcNow + StopTimeout;
                     while (DateTime.UtcNow < until && !isDone() && !quiet() && !shellLost.IsCompleted)
                         await Task.Delay(100, ct).ConfigureAwait(false);
-                    throw new CommandStoppedException("Cancelled: Ctrl+C was sent to the terminal. Use terminal_read to see what the command had written.");
+                    throw new CallCancelledException("Cancelled: Ctrl+C was sent to the terminal. Use terminal_read to see what the command had written.");
                 }
             }
             return FollowEnd.TimedOut;
@@ -1280,12 +1337,21 @@ internal sealed class McpBridgeService : IDisposable, IAsyncDisposable
 
     // ── Tasks (issue #825) ───────────────────────────────────────────────────
 
-    /// <summary>The task as it stands, or null if it isn't known (any more), which polyterm-mcp has to tell apart from other errors.</summary>
-    private object TaskGet(JsonElement @params) => new { task = FindTask(@params)?.Snapshot() };
+    /// <summary>
+    /// The task as it stands, or null if it isn't known (any more), which polyterm-mcp has to tell apart from other
+    /// errors. With <c>peek</c> the client doesn't get to see it, so it doesn't count as having the result.
+    /// </summary>
+    private object TaskGet(JsonElement @params)
+    {
+        var task = FindTask(@params);
+        var peek = @params.TryGetProperty("peek", out var p) && p.ValueKind == JsonValueKind.True;
+        return new { task = peek ? task?.Snapshot() : task?.Collect() };
+    }
 
     /// <summary>
     /// Asks a task to stop and answers without waiting for it. Before its command has been sent the call is dropped,
-    /// after that <see cref="FollowCommandAsync"/> sends Ctrl+C. A finished task stays as it is.
+    /// after that <see cref="FollowCommandAsync"/> sends Ctrl+C. A finished task stays as it is, except for a
+    /// <c>connection_open</c> whose result nobody has asked for yet: that closes its session.
     /// </summary>
     private object TaskCancel(JsonElement @params)
     {

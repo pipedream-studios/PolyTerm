@@ -1,6 +1,7 @@
 using System.Text;
 using System.Text.Json;
 using Microsoft.Extensions.Logging;
+using PolyTerm.Engine.HostKeyPolicy;
 
 namespace PolyTerm.Engine;
 
@@ -168,7 +169,7 @@ internal sealed class SessionManager : ISessionManager
                 Profile       = profile,
                 Credential    = credential,
                 JumpChain     = jumpChain,
-                HostKeyPolicy = _hostKeyPolicy,
+                HostKeyPolicy = new CallerContextHostKeyPolicy(_hostKeyPolicy),
                 ApplicationStopping = ct,
                 RefreshCredentialsAsync = login is not null ? null : async rct =>
                 {
