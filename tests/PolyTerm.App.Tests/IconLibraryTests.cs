@@ -203,6 +203,40 @@ public sealed class IconLibraryTests : IDisposable
         path.Stroke.Should().BeNull();
     }
 
+    [AvaloniaTheory]
+    [InlineData(16)]
+    [InlineData(22)]
+    [InlineData(30)]
+    public void Presenter_HasTheSameBox_ForGlyphAndDrawnIcons(double size)
+    {
+        var drawn = IconLibrary.BuiltIn["lucide"].Icons["action.broadcast.toggle"];
+        IconLibrary.Use(new IconSet("partial", "Partial", new Dictionary<string, IconDefinition>
+        {
+            ["action.broadcast.toggle"] = drawn,
+        }));
+        var glyphPresenter = new IconPresenter { IconId = "action.multiview.toggle", Size = size };
+        var drawnPresenter = new IconPresenter { IconId = "action.broadcast.toggle", Size = size };
+        var row = new StackPanel
+        {
+            Orientation = Avalonia.Layout.Orientation.Horizontal,
+            VerticalAlignment = Avalonia.Layout.VerticalAlignment.Top,
+            Children = { glyphPresenter, drawnPresenter },
+        };
+        var window = new Window { Width = 300, Height = 100, Content = row };
+        window.Show();
+        Dispatcher.UIThread.RunJobs();
+
+        glyphPresenter.Child.Should().BeOfType<TextBlock>();
+        drawnPresenter.Child.Should().BeOfType<Viewbox>();
+        glyphPresenter.DesiredSize.Should().Be(new Avalonia.Size(size, size));
+        drawnPresenter.DesiredSize.Should().Be(new Avalonia.Size(size, size));
+        glyphPresenter.Bounds.Size.Should().Be(new Avalonia.Size(size, size));
+        drawnPresenter.Bounds.Size.Should().Be(new Avalonia.Size(size, size));
+        var glyph = (TextBlock)glyphPresenter.Child!;
+        glyph.Bounds.Width.Should().BeGreaterThanOrEqualTo(glyph.DesiredSize.Width, "the glyph isn't clipped by layout");
+        glyph.Bounds.Height.Should().BeGreaterThanOrEqualTo(glyph.DesiredSize.Height, "the glyph isn't clipped by layout");
+    }
+
     [AvaloniaFact]
     public void LoadingOrSwitchingSets_OffTheUiThread_IsRefused()
     {

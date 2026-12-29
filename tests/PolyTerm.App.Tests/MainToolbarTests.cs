@@ -357,6 +357,40 @@ public sealed class MainToolbarTests : IDisposable
         Icon(button).Opacity.Should().Be(0.35);
     }
 
+    [AvaloniaTheory]
+    [InlineData(ToolbarIconSize.Small, true)]
+    [InlineData(ToolbarIconSize.Small, false)]
+    [InlineData(ToolbarIconSize.Normal, true)]
+    [InlineData(ToolbarIconSize.Normal, false)]
+    [InlineData(ToolbarIconSize.Large, true)]
+    [InlineData(ToolbarIconSize.Large, false)]
+    public void Buttons_HaveTheSameHeight_AndAlignedLabels_WhenEmojiAndDrawnIconsMix(ToolbarIconSize size, bool showLabels)
+    {
+        // A set that lacks action.multiview.toggle (as Prism did, issue #821) falls back to Classic's emoji beside drawn icons.
+        var lucide = IconLibrary.BuiltIn["lucide"];
+        var partial = new IconSet("partial", "Partial",
+            lucide.Icons.Where(kv => kv.Key != "action.multiview.toggle").ToDictionary(kv => kv.Key, kv => kv.Value));
+        IconLibrary.Use(partial);
+
+        var rig = ShowLooking(new ToolbarOptions(ShowLabels: showLabels, IconSize: size),
+            "action.multiview.toggle", "action.broadcast.toggle");
+        var toolbar = (MainToolbar)rig.Window.Content!;
+        var multiview = rig.Button("ToolbarButton.action.multiview.toggle");
+        var broadcast = rig.Button("ToolbarButton.action.broadcast.toggle");
+
+        Icon(multiview).Child.Should().BeOfType<TextBlock>("Multiview falls back to the Classic emoji");
+        Icon(broadcast).Child.Should().BeOfType<Viewbox>("Broadcast comes from the drawn set");
+        multiview.Bounds.Height.Should().Be(broadcast.Bounds.Height);
+        multiview.TranslatePoint(default, toolbar)!.Value.Y.Should().Be(broadcast.TranslatePoint(default, toolbar)!.Value.Y);
+
+        if (showLabels)
+        {
+            var mvLabel = ((StackPanel)multiview.Content!).Children.OfType<TextBlock>().Single();
+            var bcLabel = ((StackPanel)broadcast.Content!).Children.OfType<TextBlock>().Single();
+            mvLabel.TranslatePoint(default, toolbar)!.Value.Y.Should().Be(bcLabel.TranslatePoint(default, toolbar)!.Value.Y);
+        }
+    }
+
     /// <summary>The fill and outline drawn behind a button, which is the presenter inside it.</summary>
     private static (Color Fill, Color Outline) Box(Button button)
     {

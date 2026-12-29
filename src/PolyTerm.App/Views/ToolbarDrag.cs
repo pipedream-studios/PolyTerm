@@ -191,7 +191,7 @@ internal static class ToolbarDrag
             BorderBrush = Brushes.Transparent,
             Background = Brushes.Transparent,
             Cursor = new Cursor(StandardCursorType.Hand),
-            Content = new StackPanel { Children = { icon, label } },
+            Content = new StackPanel { VerticalAlignment = VerticalAlignment.Center, Children = { icon, label } },
         };
         // The spacer's mark is a glyph that follows the icon size, so it doesn't hold the bar up when icons are small.
         var spacerMark = onToolbar && entry.IsSpacer
