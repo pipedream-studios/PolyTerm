@@ -905,7 +905,8 @@ internal sealed class McpBridgeService : IDisposable, IAsyncDisposable
 
     /// <summary>
     /// Lists all saved non-folder connections with folder inheritance resolved so inherited
-    /// <c>host</c> values appear instead of <c>null</c> (issue #591). Internal (not private) so
+    /// <c>host</c> values appear instead of <c>null</c> (issue #591), and with the folder they're in, because
+    /// names needn't be unique (issue #836). Internal (not private) so
     /// <c>PolyTerm.App.Tests</c> can call it directly without going through the named pipe.
     /// </summary>
     internal async Task<object> ConnectionListAsync(CancellationToken ct)
@@ -923,15 +924,29 @@ internal sealed class McpBridgeService : IDisposable, IAsyncDisposable
                     name     = resolved.Name,
                     protocol = resolved.ProtocolId,
                     host     = resolved.Host,
+                    folder   = FolderPath(p, byId),
                 };
             }).ToArray(),
         };
     }
 
+    /// <summary>The folders a connection is in, outermost first ("Production / Web"), or null if it isn't in one.</summary>
+    private static string? FolderPath(ConnectionProfile profile, IReadOnlyDictionary<Guid, ConnectionProfile> byId)
+    {
+        var folders = ProfileInheritance.GetAncestors(profile.ParentId, byId, profile.Id);
+        return folders.Count == 0 ? null : string.Join(" / ", folders.Reverse().Select(f => f.Name));
+    }
+
+    /// <summary>Host and port as shown to people, or null for a connection without a host, such as a local shell.</summary>
+    private static string? Address(ConnectionProfile resolved) =>
+        string.IsNullOrWhiteSpace(resolved.Host) ? null
+        : resolved.Port is { } port ? $"{resolved.Host}, port {port}"
+        : resolved.Host;
+
     /// <summary>
     /// Resolves the target profile by exact <c>profile_id</c> if given, else by <c>name</c>
-    /// (case-insensitive: an exact match wins outright, otherwise a substring match is only
-    /// accepted if it's unambiguous), gate-checks opening it, and opens it via
+    /// (case-insensitive: exact matches win over substring ones, and either is only accepted if
+    /// it's the only one), gate-checks opening it, and opens it via
     /// <see cref="ISessionManager.OpenAsync"/>. Newly opened sessions are picked up automatically by
     /// <see cref="OnSessionOpened"/> — the same handler used for GUI-opened ones — so no separate
     /// tracking step is needed here, and the session shows up as a real tab in the running app too.
@@ -945,7 +960,8 @@ internal sealed class McpBridgeService : IDisposable, IAsyncDisposable
         var profile = await ResolveProfileForOpenAsync(@params, ct).ConfigureAwait(false);
 
         task?.Report("Waiting for approval in PolyTerm.");
-        var approval = await GateCheckAsync(McpAction.ConnectionOpen, profile, $"open a new {profile.ProtocolId} session", ct).ConfigureAwait(false);
+        var detail   = await DescribeOpenAsync(profile, ct).ConfigureAwait(false);
+        var approval = await GateCheckAsync(McpAction.ConnectionOpen, profile, detail, ct).ConfigureAwait(false);
 
         var session = await OpenAndReportAsync(profile, task, ct).ConfigureAwait(false);
 
@@ -1011,6 +1027,24 @@ internal sealed class McpBridgeService : IDisposable, IAsyncDisposable
         _audit.Log("connection_close", session.SessionId.ToString(), session.Profile.Name, "{to cancel connection_open}", success: error is null, error);
     }
 
+    /// <summary>
+    /// What the approval prompt says is about to happen. The prompt gives the connection's name, and this says
+    /// where it goes, because another connection can have the same name (issue #836).
+    /// </summary>
+    private async Task<string> DescribeOpenAsync(ConnectionProfile profile, CancellationToken ct)
+    {
+        var detail = $"open a new {profile.ProtocolId} session";
+        if (Address(profile) is { } address)
+            detail += $" to {address}";
+        if (profile.ParentId is not null)
+        {
+            var byId = (await _profiles.GetAllAsync(ct).ConfigureAwait(false)).ToDictionary(p => p.Id);
+            if (FolderPath(profile, byId) is { } folder)
+                detail += $"\nFolder: {folder}";
+        }
+        return detail;
+    }
+
     /// <summary>Internal (not private) so <c>PolyTerm.App.Tests</c> can exercise the name-resolution logic directly without going through the named pipe.</summary>
     internal async Task<ConnectionProfile> ResolveProfileForOpenAsync(JsonElement @params, CancellationToken ct)
     {
@@ -1027,20 +1061,36 @@ internal sealed class McpBridgeService : IDisposable, IAsyncDisposable
         var all = await _profiles.GetAllAsync(ct).ConfigureAwait(false);
         var candidates = all.Where(p => !p.IsFolder).ToList();
 
-        var exact = candidates.FirstOrDefault(p => string.Equals(p.Name, name, StringComparison.OrdinalIgnoreCase));
-        if (exact is not null)
-            return await _profiles.ResolveAsync(exact.Id, ct).ConfigureAwait(false);
-
-        var matches = candidates.Where(p => p.Name.Contains(name, StringComparison.OrdinalIgnoreCase)).ToList();
+        // Names needn't be unique, so there can be several exact matches too (issue #836).
+        var matches = candidates.Where(p => string.Equals(p.Name, name, StringComparison.OrdinalIgnoreCase)).ToList();
+        if (matches.Count == 0)
+            matches = candidates.Where(p => p.Name.Contains(name, StringComparison.OrdinalIgnoreCase)).ToList();
         if (matches.Count == 1)
             return await _profiles.ResolveAsync(matches[0].Id, ct).ConfigureAwait(false);
         if (matches.Count > 1)
+        {
+            var byId = all.ToDictionary(p => p.Id);
             throw new InvalidOperationException(
                 $"'{name}' matches multiple connections: " +
-                string.Join(", ", matches.Select(p => $"\"{p.Name}\" ({p.Id})")) +
+                string.Join("; ", matches.Select(p => Describe(p, byId))) +
                 " — use profile_id to disambiguate.");
+        }
 
         throw new InvalidOperationException($"No connection found matching '{name}'. Use connection_list to see what's available.");
+    }
+
+    /// <summary>One of several matches, with what tells it from the others: <c>"web" (ssh, 10.0.0.1, folder Production, profile_id ...)</c>.</summary>
+    private static string Describe(ConnectionProfile profile, IReadOnlyDictionary<Guid, ConnectionProfile> byId)
+    {
+        var resolved = ProfileInheritance.Resolve(profile, byId);
+        string?[] details =
+        [
+            resolved.ProtocolId,
+            Address(resolved),
+            FolderPath(profile, byId) is { } folder ? $"folder {folder}" : null,
+            $"profile_id {profile.Id}",
+        ];
+        return $"\"{profile.Name}\" ({string.Join(", ", details.Where(d => !string.IsNullOrEmpty(d)))})";
     }
 
     private async Task<object> ConnectionCloseAsync(JsonElement @params, CancellationToken ct)

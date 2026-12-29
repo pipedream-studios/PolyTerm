@@ -65,6 +65,9 @@ public sealed class McpBridgeServiceConnectionListTests
         connections.Single(c => c.GetProperty("name").GetString() == "web-root-fallback")
             .GetProperty("host").GetString().Should().Be("root.example");
 
+        connections.Single(c => c.GetProperty("name").GetString() == "web-sub")
+            .GetProperty("folder").GetString().Should().Be("Root / Sub");
+
         // Store profiles must not be mutated in place.
         underSub.Host.Should().BeNull();
         underBlankSub.Host.Should().BeNull();
@@ -91,6 +94,7 @@ public sealed class McpBridgeServiceConnectionListTests
             ParentId = folder.Id,
             Inherit = InheritanceMask.None,
         };
+        var atTheRoot = new ConnectionProfile { Name = "at-the-root", ProtocolId = "ssh", Host = "root.example" };
         var missingAncestorHost = new ConnectionProfile
         {
             Name = "missing-host",
@@ -99,11 +103,13 @@ public sealed class McpBridgeServiceConnectionListTests
             Inherit = InheritanceMask.Host,
         };
 
-        var service = MakeService(folder, emptyFolder, withOwnHost, withoutFlag, missingAncestorHost);
+        var service = MakeService(folder, emptyFolder, withOwnHost, withoutFlag, missingAncestorHost, atTheRoot);
 
         var connections = ParseConnections(await service.ConnectionListAsync(TestContext.Current.CancellationToken));
 
-        connections.Should().HaveCount(3);
+        connections.Should().HaveCount(4);
+        connections.Single(c => c.GetProperty("name").GetString() == "at-the-root")
+            .GetProperty("folder").ValueKind.Should().Be(JsonValueKind.Null);
         connections.Single(c => c.GetProperty("name").GetString() == "own-host")
             .GetProperty("host").GetString().Should().Be("own.example");
         connections.Single(c => c.GetProperty("name").GetString() == "no-inherit")

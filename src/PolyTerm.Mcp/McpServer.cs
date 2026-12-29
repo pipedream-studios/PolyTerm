@@ -285,14 +285,15 @@ internal sealed class McpServer
 
             Tool("connection_list",
                  "List all saved connections in PolyTerm's vault (not just currently-open sessions). " +
-                 "Use this to discover what's available before calling connection_open.",
+                 "Use this to discover what's available before calling connection_open. Several can have the same " +
+                 "name: host and folder tell them apart.",
                  Schema(), readOnly: true),
 
             Tool("connection_open",
                  "Open a new session from a saved connection, by name or by exact profile_id " +
                  "(at least one required; profile_id wins if both are given). Name matching is " +
-                 "case-insensitive: an exact match wins outright, otherwise a substring match is only " +
-                 "accepted if it's unambiguous. May require human approval depending on the " +
+                 "case-insensitive: an exact match wins over a substring one. If several connections match, " +
+                 "nothing is opened and the error lists them. May require human approval depending on the " +
                  "connection's MCP policy — if denied, the error explains why. On success, the new " +
                  "session's ID is usable with terminal_*/sftp_* tools just like any session from " +
                  "session_list, and it appears as a real tab in the running app. If your client supports tasks, " +
