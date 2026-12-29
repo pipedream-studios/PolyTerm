@@ -59,6 +59,7 @@ internal sealed class RdpFreerdpFramebufferChannel : IFramebufferChannel, IDispo
     private readonly object _clipboardSendLock = new();
     private readonly ILogger _logger;
     private readonly FramebufferKeyboardMode _keyboardMode;
+    private readonly uint _keyboardLayout;
     private nint _handle;
     private bool _shareClipboard;
     private int _width;
@@ -106,12 +107,14 @@ internal sealed class RdpFreerdpFramebufferChannel : IFramebufferChannel, IDispo
     /// </summary>
     internal Task Released => _released.Task;
 
+    /// <param name="keyboardLayout">The layout to announce to the server, from <see cref="RdpKeyboardLayout"/>. 0 announces none.</param>
     public RdpFreerdpFramebufferChannel(ILogger? logger = null, TimeSpan? connectTimeout = null,
-        FramebufferKeyboardMode keyboardMode = FramebufferKeyboardMode.Unicode)
+        FramebufferKeyboardMode keyboardMode = FramebufferKeyboardMode.Unicode, uint keyboardLayout = RdpKeyboardLayout.None)
     {
         _logger = logger ?? NullLogger.Instance;
         _connectTimeout = connectTimeout ?? DefaultConnectTimeout;
         _keyboardMode = keyboardMode;
+        _keyboardLayout = keyboardLayout;
         // Kept as fields so these delegates - and the native thunks the CLR creates for them - stay
         // alive for the channel's whole lifetime; letting them get GC'd while the shim might still
         // call back would corrupt the process.
@@ -149,8 +152,8 @@ internal sealed class RdpFreerdpFramebufferChannel : IFramebufferChannel, IDispo
         // Started first: the certificate can arrive, and stop the clock, before Connect even returns.
         _deadline.CancelAfter(_connectTimeout);
         var handle = NativeMethods.Connect(host, port, username, password, domain ?? "", width, height,
-            driveNames, drivePaths, driveShares.Count, shareClipboard, _onFramebuffer, _onState, _onClipboard,
-            _onCertificate, 0);
+            driveNames, drivePaths, driveShares.Count, shareClipboard, _keyboardLayout, _onFramebuffer, _onState,
+            _onClipboard, _onCertificate, 0);
         if (handle == 0)
             throw new InvalidOperationException("The native RDP shim rejected the connection arguments.");
         _handle = handle;

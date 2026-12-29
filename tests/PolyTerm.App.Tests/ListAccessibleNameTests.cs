@@ -416,6 +416,7 @@ public sealed class ListAccessibleNameTests
             vm.Protocols.Select(p => p.ToString()).Should().Equal("RDP, Unavailable: FreeRDP shim not found.", "SSH");
             vm.FlowControlOptions.Select(f => f.ToString()).Should().NotBeEmpty().And.OnlyContain(s => !s.Contains("FlowControlItem"));
             vm.KeyboardModeOptions.Select(k => k.ToString()).Should().NotBeEmpty().And.OnlyContain(s => !s.Contains("KeyboardModeItem"));
+            vm.KeyboardLayoutOptions.Select(k => k.ToString()).Should().NotBeEmpty().And.OnlyContain(s => !s.Contains("KeyboardLayoutItem"));
             vm.Folders.Select(f => f.ToString()).Should().Contain("Production").And.OnlyContain(s => !s.Contains("FolderItem"));
             vm.JumpHosts.Select(j => j.ToString()).Should().Contain("bastion").And.OnlyContain(s => !s.Contains("JumpHostItem"));
 

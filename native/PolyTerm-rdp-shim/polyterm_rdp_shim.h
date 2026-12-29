@@ -102,6 +102,10 @@ int32_t prdp_set_log_callback(prdp_log_cb on_log, int32_t level);
  * either direction - on_clipboard never fires, prdp_set_clipboard_text sends nothing, and the remote
  * clipboard is left alone.
  *
+ * keyboard_layout (issue #447): the Windows layout ID to announce, such as 0x0807 for Swiss German; 0
+ * announces none. xrdp loads it when reconnecting to a session, and Windows when signing in to a new
+ * one. It decides what the keys sent with prdp_send_key type.
+ *
  * on_certificate decides whether the server is trusted; NULL trusts none. Only connections whose
  * certificate it can be asked about are made: legacy standard RDP security, which does without TLS and
  * so never gets that far, is turned off (issue #350).
@@ -109,7 +113,7 @@ int32_t prdp_set_log_callback(prdp_log_cb on_log, int32_t level);
 prdp_handle* prdp_connect(const char* host, int32_t port, const char* username,
                           const char* password, const char* domain, int32_t width, int32_t height,
                           const char* const* drive_names, const char* const* drive_paths,
-                          int32_t drive_count, int32_t share_clipboard,
+                          int32_t drive_count, int32_t share_clipboard, uint32_t keyboard_layout,
                           prdp_framebuffer_cb on_framebuffer, prdp_state_cb on_state,
                           prdp_clipboard_cb on_clipboard, prdp_certificate_cb on_certificate,
                           void* user_data);

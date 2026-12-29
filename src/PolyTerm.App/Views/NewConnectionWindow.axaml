@@ -290,6 +290,28 @@
               </ComboBox.ItemTemplate>
             </ComboBox>
 
+            <StackPanel IsVisible="{Binding IsScancodeSelected}">
+              <TextBlock Text="Keyboard Layout" FontSize="12"
+                         ToolTip.Tip="The keyboard layout to ask the remote desktop for. Choose the one that matches your keyboard. Linux (xrdp): set the desktop's own keyboard to the same layout, or reconnect after the first sign-in. Windows: a session that's already running keeps its layout until you sign out of it. Takes effect the next time you connect." />
+              <ComboBox ItemsSource="{Binding KeyboardLayoutOptions}"
+                        SelectedItem="{Binding SelectedKeyboardLayout}"
+                        HorizontalAlignment="Stretch"
+                        Margin="0,2,0,12"
+                        AutomationProperties.AutomationId="RdpKeyboardLayoutCombo"
+                        ToolTip.Tip="The keyboard layout to ask the remote desktop for. Choose the one that matches your keyboard. Linux (xrdp): set the desktop's own keyboard to the same layout, or reconnect after the first sign-in. Windows: a session that's already running keeps its layout until you sign out of it. Takes effect the next time you connect.">
+                <ComboBox.Styles>
+                  <Style Selector="ComboBoxItem" x:DataType="vm:KeyboardLayoutItem">
+                    <Setter Property="AutomationProperties.Name" Value="{Binding DisplayName}" />
+                  </Style>
+                </ComboBox.Styles>
+                <ComboBox.ItemTemplate>
+                  <DataTemplate x:DataType="vm:KeyboardLayoutItem">
+                    <TextBlock Text="{Binding DisplayName}" />
+                  </DataTemplate>
+                </ComboBox.ItemTemplate>
+              </ComboBox>
+            </StackPanel>
+
             <TextBlock Text="Shared Folders" FontSize="12"
                        ToolTip.Tip="Local folders the remote session can open. Each one shows up there as a drive named '&lt;share name&gt; on &lt;this computer&gt;'. Share nothing to turn drive redirection off." />
             <TextBlock Text="No folders shared."

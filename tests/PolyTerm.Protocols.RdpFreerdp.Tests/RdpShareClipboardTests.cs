@@ -29,7 +29,7 @@ public sealed class RdpShareClipboardTests
 
         using var listener = new TcpListener(IPAddress.Loopback, 0);
         listener.Start();
-        var channelList = ReadChannelListAsync(listener, timeout.Token);
+        var channelList = RdpStandInServer.ReadConnectInitialAsync(listener, timeout.Token);
 
         var settings = JsonSerializer.Deserialize<Dictionary<string, JsonElement>>(settingsJson)!;
         // A drive share, so there's always one channel whose presence proves the list was read.
@@ -83,40 +83,5 @@ public sealed class RdpShareClipboardTests
         await connect.Should().ThrowAsync<InvalidOperationException>();
 
         channel.SharesClipboard.Should().Be(shareClipboard);
-    }
-
-    /// <summary>Plays the server up to the client's MCS Connect Initial, which names the static channels it wants.</summary>
-    private static async Task<byte[]> ReadChannelListAsync(TcpListener listener, CancellationToken ct)
-    {
-        // FreeRDP may reconnect to retry with another security protocol, so keep serving until one gets that far.
-        while (true)
-        {
-            using var client = await listener.AcceptTcpClientAsync(ct);
-            var stream = client.GetStream();
-            try
-            {
-                await RdpStandInServer.ReadConnectionRequestAsync(stream, ct);
-                await RdpStandInServer.ConfirmAsync(stream, RdpStandInServer.SecurityProtocol.Tls, ct);
-                await using var tls = await RdpStandInServer.StartTlsAsync(stream, ct);
-                var connectInitial = await ReadPacketAsync(tls, ct);
-                // Before hanging up, so that FreeRDP's retry is refused rather than left waiting.
-                listener.Stop();
-                return connectInitial;
-            }
-            catch (IOException)
-            {
-                // The client dropped this attempt.
-            }
-        }
-    }
-
-    /// <summary>One TPKT packet: a 4-byte header whose last two bytes are the total length.</summary>
-    private static async Task<byte[]> ReadPacketAsync(Stream stream, CancellationToken ct)
-    {
-        var header = new byte[4];
-        await stream.ReadExactlyAsync(header, ct);
-        var body = new byte[((header[2] << 8) | header[3]) - header.Length];
-        await stream.ReadExactlyAsync(body, ct);
-        return body;
     }
 }
