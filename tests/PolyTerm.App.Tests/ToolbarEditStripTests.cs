@@ -722,6 +722,40 @@ public sealed class ToolbarEditStripTests : IDisposable
         palette.Close();
     }
 
+    [AvaloniaTheory]
+    [InlineData(ToolbarIconSize.Small, true)]
+    [InlineData(ToolbarIconSize.Small, false)]
+    [InlineData(ToolbarIconSize.Normal, true)]
+    [InlineData(ToolbarIconSize.Normal, false)]
+    [InlineData(ToolbarIconSize.Large, true)]
+    [InlineData(ToolbarIconSize.Large, false)]
+    public void EditTiles_HaveTheSameHeight_AndAlignedLabels_WhenEmojiAndDrawnIconsMix(ToolbarIconSize size, bool showLabels)
+    {
+        var lucide = IconLibrary.BuiltIn["lucide"];
+        var partial = new IconSet("partial", "Partial",
+            lucide.Icons.Where(kv => kv.Key != "action.multiview.toggle").ToDictionary(kv => kv.Key, kv => kv.Value));
+        IconLibrary.Use(partial);
+
+        var editor = Edit(["action.multiview.toggle", "action.broadcast.toggle"]);
+        editor.IconSize = size;
+        editor.ShowLabels = showLabels;
+        var strip = new ToolbarEditStrip(editor);
+        Show(strip);
+
+        var multiview = Tile(strip, "action.multiview.toggle");
+        var broadcast = Tile(strip, "action.broadcast.toggle");
+        multiview.GetVisualDescendants().OfType<IconPresenter>().Single().Child.Should().BeOfType<TextBlock>();
+        broadcast.GetVisualDescendants().OfType<IconPresenter>().Single().Child.Should().BeOfType<Viewbox>();
+        multiview.Bounds.Height.Should().Be(broadcast.Bounds.Height);
+
+        if (showLabels)
+        {
+            var mvLabel = multiview.GetVisualDescendants().OfType<TextBlock>().Single(t => t.Text == "Multiview");
+            var bcLabel = broadcast.GetVisualDescendants().OfType<TextBlock>().Single(t => t.Text == "Broadcast");
+            mvLabel.TranslatePoint(default, strip)!.Value.Y.Should().Be(bcLabel.TranslatePoint(default, strip)!.Value.Y);
+        }
+    }
+
     [AvaloniaFact]
     public void Done_Accepts_AndCancelAndClosingDoNot()
     {

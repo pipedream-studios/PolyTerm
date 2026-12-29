@@ -601,6 +601,34 @@ public sealed class SftpToolbarTests : IDisposable
         store.Get(ToolbarLayoutStore.Sftp, ToolbarLayout.DefaultSftp).Should().Equal(ToolbarLayout.DefaultSftp);
     }
 
+    [AvaloniaTheory]
+    [InlineData(ToolbarIconSize.Small, true)]
+    [InlineData(ToolbarIconSize.Small, false)]
+    [InlineData(ToolbarIconSize.Normal, true)]
+    [InlineData(ToolbarIconSize.Normal, false)]
+    [InlineData(ToolbarIconSize.Large, true)]
+    [InlineData(ToolbarIconSize.Large, false)]
+    public async Task Buttons_HaveTheSameHeight_AndIconBox_WhenEmojiAndDrawnIconsMix(ToolbarIconSize size, bool showLabels)
+    {
+        var lucide = IconLibrary.BuiltIn["lucide"];
+        IconLibrary.Use(new IconSet("partial", "Partial",
+            lucide.Icons.Where(kv => kv.Key != "action.sftp.up").ToDictionary(kv => kv.Key, kv => kv.Value)));
+
+        var (window, view) = ShowPanel(await OpenBrowser(), new ToolbarOptions(ShowLabels: showLabels, IconSize: size));
+        var left = Buttons(view, "LeftItems");
+        var up = left.Single(b => Name(b) == "Up");
+        var refresh = left.Single(b => Name(b) == "Refresh");
+        var upIcon = ((StackPanel)up.Content!).Children.OfType<IconPresenter>().Single();
+        var refreshIcon = ((StackPanel)refresh.Content!).Children.OfType<IconPresenter>().Single();
+
+        upIcon.Child.Should().BeOfType<TextBlock>("Up falls back to Classic");
+        refreshIcon.Child.Should().BeOfType<Viewbox>("Refresh comes from the drawn set");
+        up.Bounds.Height.Should().Be(ToolbarDrag.SftpHeight);
+        refresh.Bounds.Height.Should().Be(ToolbarDrag.SftpHeight);
+        upIcon.Bounds.Size.Should().Be(refreshIcon.Bounds.Size);
+        window.Close();
+    }
+
     [AvaloniaFact]
     public void EverySftpAction_HasAnIcon_InBothBuiltInSets()
     {

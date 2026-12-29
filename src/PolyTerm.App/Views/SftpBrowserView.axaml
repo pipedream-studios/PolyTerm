@@ -20,6 +20,7 @@
               AutomationProperties.Name="{Binding Action.Label}">
         <StackPanel Orientation="Horizontal" Spacing="4">
           <icons:IconPresenter IsVisible="{Binding ShowIcon}" Size="{Binding IconSize}"
+                               VerticalAlignment="Center"
                                IconId="{Binding Action.IconId}" FallbackText="{Binding Action.Glyph}" />
           <TextBlock IsVisible="{Binding ShowText}" Text="{Binding Action.Label}" VerticalAlignment="Center" />
         </StackPanel>

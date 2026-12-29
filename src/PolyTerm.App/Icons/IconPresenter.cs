@@ -9,6 +9,7 @@ using Avalonia.Styling;
 using Avalonia.Threading;
 using Microsoft.Extensions.Logging;
 using PolyTerm.App.Icons.Svg;
+using LayoutSize = Avalonia.Size;
 
 namespace PolyTerm.App.Icons;
 
@@ -72,6 +73,8 @@ public sealed class IconPresenter : Decorator
     private bool _following;
     private IDisposable? _ownBrushBinding;
 
+    static IconPresenter() => AffectsMeasure<IconPresenter>(SizeProperty);
+
     /// <summary>The icon's stable ID, such as <c>action.connection.new</c> or <c>protocol.ssh</c>.</summary>
     public string? IconId { get => GetValue(IconIdProperty); set => SetValue(IconIdProperty, value); }
 
@@ -95,6 +98,43 @@ public sealed class IconPresenter : Decorator
     /// define it, so switching theme, or between Dark and Light, changes the colour by itself.
     /// </summary>
     internal static string OwnColourKey(string iconId) => OwnColourPrefix + iconId;
+
+    /// <inheritdoc />
+    protected override LayoutSize MeasureOverride(LayoutSize availableSize)
+    {
+        if (Child is TextBlock glyph)
+        {
+            // A glyph's font line height is taller than Size; report the same Size × Size box as a drawn icon
+            // (issue #821) so buttons and labels line up whether an icon is an image, path or emoji. Measure the
+            // glyph unconstrained so Avalonia doesn't wrap or clip it.
+            glyph.Measure(LayoutSize.Infinity);
+            var size = Math.Max(0, Size);
+            var pad = Padding;
+            return new LayoutSize(
+                Math.Min(availableSize.Width, size + pad.Left + pad.Right),
+                Math.Min(availableSize.Height, size + pad.Top + pad.Bottom));
+        }
+        return base.MeasureOverride(availableSize);
+    }
+
+    /// <inheritdoc />
+    protected override LayoutSize ArrangeOverride(LayoutSize finalSize)
+    {
+        if (Child is TextBlock glyph)
+        {
+            // Arrange the TextBlock at its full DesiredSize, centred on the Size × Size slot, so Avalonia
+            // doesn't apply a layout clip to its extra font leading.
+            var inner = new Rect(finalSize).Deflate(Padding);
+            var w = Math.Max(inner.Width, glyph.DesiredSize.Width);
+            var h = Math.Max(inner.Height, glyph.DesiredSize.Height);
+            glyph.Arrange(new Rect(
+                inner.X + (inner.Width - w) / 2,
+                inner.Y + (inner.Height - h) / 2,
+                w, h));
+            return finalSize;
+        }
+        return base.ArrangeOverride(finalSize);
+    }
 
     /// <inheritdoc />
     protected override void OnAttachedToVisualTree(VisualTreeAttachmentEventArgs e)
@@ -206,7 +246,7 @@ public sealed class IconPresenter : Decorator
         // A picture that won't decode, or a drawing that is broken (logged when it failed), shows the fallback, as an ID no set has does.
         if (icon is null || icon.Glyph is not null || icon.Image is not null)
         {
-            // A TextBlock inherits the foreground by itself, and keeps its natural height.
+            // A TextBlock inherits the foreground by itself; MeasureOverride/ArrangeOverride give it the same Size × Size box as drawn icons.
             Child = new TextBlock
             {
                 Text = icon?.Glyph ?? (string.IsNullOrEmpty(FallbackText) ? NoFallback : FallbackText),
