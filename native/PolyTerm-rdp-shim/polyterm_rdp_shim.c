@@ -411,7 +411,7 @@ static DWORD prdp_thread_proc(LPVOID arg)
 prdp_handle* prdp_connect(const char* host, int32_t port, const char* username,
                           const char* password, const char* domain, int32_t width, int32_t height,
                           const char* const* drive_names, const char* const* drive_paths,
-                          int32_t drive_count, int32_t share_clipboard,
+                          int32_t drive_count, int32_t share_clipboard, uint32_t keyboard_layout,
                           prdp_framebuffer_cb on_framebuffer, prdp_state_cb on_state,
                           prdp_clipboard_cb on_clipboard, prdp_certificate_cb on_certificate,
                           void* user_data)
@@ -472,6 +472,7 @@ prdp_handle* prdp_connect(const char* host, int32_t port, const char* username,
 	             on, a server (or whatever is posing as it) could pick it and skip the check. */
 	          freerdp_settings_set_bool(settings, FreeRDP_RdpSecurity, FALSE) &&
 	          freerdp_settings_set_bool(settings, FreeRDP_RedirectClipboard, share_clipboard != 0) &&
+	          freerdp_settings_set_uint32(settings, FreeRDP_KeyboardLayout, keyboard_layout) &&
 	          /* The graphics pipeline (issue #348), off in FreeRDP unless a client asks for it, as
 	             xfreerdp does. Without it Windows 11 sends window movement very slowly, and some
 	             servers, such as GNOME Remote Desktop, close the connection. The frame markers go

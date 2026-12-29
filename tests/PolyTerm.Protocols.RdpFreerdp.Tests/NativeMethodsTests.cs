@@ -22,7 +22,7 @@ public sealed class NativeMethodsTests
         // thread - so this returns NULL straight away, having proved the call (and both UTF-8 arrays,
         // non-ASCII included) marshalled.
         var handle = NativeMethods.Connect("127.0.0.1", 3389, "user", "pass", "", 1024, 768,
-            ["Projects", "Données"], ["/tmp/projects", "/tmp/données"], -1, true,
+            ["Projects", "Données"], ["/tmp/projects", "/tmp/données"], -1, true, 0,
             (_, _, _, _, _, _, _, _, _) => { }, (_, _, _, _, _) => { }, (_, _, _) => { }, (_, _, _, _, _) => 0, 0);
 
         handle.Should().Be(0);
@@ -86,7 +86,7 @@ public sealed class NativeMethodsTests
         NativeMethods.CertificateCallback onCertificate = (_, _, _, _, _) => 0;
 
         var handle = NativeMethods.Connect("127.0.0.1", port, "someone", "not-a-real-password", "", 1024, 768,
-            [], [], 0, true, onFramebuffer, onState, onClipboard, onCertificate, 0);
+            [], [], 0, true, 0, onFramebuffer, onState, onClipboard, onCertificate, 0);
         handle.Should().NotBe(0);
         byte[][] texts = [[0x41, 0, 0, 0], [0x42, 0, 0x43, 0, 0, 0], [], [0x44, 0, 0, 0]];
         foreach (var text in texts)

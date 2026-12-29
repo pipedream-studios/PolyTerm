@@ -1,4 +1,5 @@
 using System.Net.Security;
+using System.Net.Sockets;
 using System.Security.Cryptography;
 using System.Security.Cryptography.X509Certificates;
 using PolyTerm.Engine;
@@ -58,6 +59,42 @@ internal static class RdpStandInServer
         var tls = new SslStream(stream);
         await tls.AuthenticateAsServerAsync(new SslServerAuthenticationOptions { ServerCertificate = certificate }, ct);
         return tls;
+    }
+
+    /// <summary>Plays the server up to the client's MCS Connect Initial, which carries its settings, such as
+    /// the static channels it wants and its keyboard layout. Returned without the TPKT header.</summary>
+    public static async Task<byte[]> ReadConnectInitialAsync(TcpListener listener, CancellationToken ct)
+    {
+        // FreeRDP may reconnect to retry with another security protocol, so keep serving until one gets that far.
+        while (true)
+        {
+            using var client = await listener.AcceptTcpClientAsync(ct);
+            var stream = client.GetStream();
+            try
+            {
+                await ReadConnectionRequestAsync(stream, ct);
+                await ConfirmAsync(stream, SecurityProtocol.Tls, ct);
+                await using var tls = await StartTlsAsync(stream, ct);
+                var connectInitial = await ReadPacketAsync(tls, ct);
+                // Before hanging up, so that FreeRDP's retry is refused rather than left waiting.
+                listener.Stop();
+                return connectInitial;
+            }
+            catch (IOException)
+            {
+                // The client dropped this attempt.
+            }
+        }
+    }
+
+    /// <summary>One TPKT packet: a 4-byte header whose last two bytes are the total length.</summary>
+    private static async Task<byte[]> ReadPacketAsync(Stream stream, CancellationToken ct)
+    {
+        var header = new byte[4];
+        await stream.ReadExactlyAsync(header, ct);
+        var body = new byte[((header[2] << 8) | header[3]) - header.Length];
+        await stream.ReadExactlyAsync(body, ct);
+        return body;
     }
 
     /// <summary>A policy that trusts any certificate, for tests that are about something else.</summary>

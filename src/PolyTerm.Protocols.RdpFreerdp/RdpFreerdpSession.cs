@@ -12,8 +12,8 @@ namespace PolyTerm.Protocols.RdpFreerdp;
 /// </summary>
 internal sealed class RdpFreerdpSession : IProtocolSession
 {
-    private const int DefaultWidth = 1024;
-    private const int DefaultHeight = 768;
+    internal const int DefaultWidth = 1024;
+    internal const int DefaultHeight = 768;
 
     internal delegate Task ConnectChannelAsync(
         RdpFreerdpFramebufferChannel channel, string host, int port, string username, string password,
@@ -92,7 +92,8 @@ internal sealed class RdpFreerdpSession : IProtocolSession
             if (_installLog)
                 FreeRdpLog.Install(_loggerFactory);
             var keyboardMode = RdpKeyboardMode.FromSettings(_ctx.Profile.Settings);
-            channel = new RdpFreerdpFramebufferChannel(_logger, keyboardMode: keyboardMode);
+            channel = new RdpFreerdpFramebufferChannel(_logger, keyboardMode: keyboardMode,
+                keyboardLayout: RdpKeyboardLayout.FromSettings(_ctx.Profile.Settings));
             // Subscribed before connecting so a server disconnect arriving right after state=1 isn't missed.
             channel.Disconnected += OnChannelDisconnected;
             await _connectChannel(channel, host, port, username, password, domain, DefaultWidth, DefaultHeight,

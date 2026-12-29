@@ -52,6 +52,12 @@ public sealed record KeyboardModeItem(string Value, string DisplayName)
     public override string ToString() => DisplayName;
 }
 
+/// <summary>An RDP "Keyboard Layout" choice (issue #447): the layout ID stored on the profile, empty for none, and the label shown for it.</summary>
+public sealed record KeyboardLayoutItem(string Value, string DisplayName)
+{
+    public override string ToString() => DisplayName;
+}
+
 /// <summary>
 /// One row in the RDP "Shared Folders" list: a local folder the remote session sees as a drive named
 /// <see cref="Name"/> (FreeRDP's <c>/drive:&lt;Name&gt;,&lt;Path&gt;</c>, shown remotely as "Name on &lt;client&gt;").
@@ -166,7 +172,9 @@ public sealed partial class NewConnectionViewModel : ViewModelBase
     /// RDP-only: how typed keys are sent to the remote desktop (issue #402). Defaults to Unicode; only
     /// "scancode" is saved, as <c>keyboardMode: "scancode"</c>.
     /// </summary>
-    [ObservableProperty] private KeyboardModeItem _selectedKeyboardMode = KeyboardModeChoices[0];
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(IsScancodeSelected))]
+    private KeyboardModeItem _selectedKeyboardMode = KeyboardModeChoices[0];
 
     public IReadOnlyList<KeyboardModeItem> KeyboardModeOptions { get; } = KeyboardModeChoices;
 
@@ -174,6 +182,43 @@ public sealed partial class NewConnectionViewModel : ViewModelBase
     [
         new("unicode", "Unicode (characters)"),
         new("scancode", "Scancode (physical keys)"),
+    ];
+
+    /// <summary>Whether the keyboard layout choice applies: nothing else uses the announced layout.</summary>
+    public bool IsScancodeSelected => SelectedKeyboardMode.Value == "scancode";
+
+    /// <summary>
+    /// RDP in Scancode mode only: the layout announced to the server (issue #447). None by default; any
+    /// other is saved as its Windows layout ID, such as <c>keyboardLayout: "0x0807"</c>.
+    /// </summary>
+    [ObservableProperty] private KeyboardLayoutItem _selectedKeyboardLayout = KeyboardLayoutChoices[0];
+
+    public IReadOnlyList<KeyboardLayoutItem> KeyboardLayoutOptions { get; } = KeyboardLayoutChoices;
+
+    // Only layouts in xrdp's own list (default_rdp_layouts in its xrdp_keyboard.ini, checked in 0.9.24):
+    // it treats any other as US. Japanese and Korean are left out: they need more than a layout ID.
+    private static readonly KeyboardLayoutItem[] KeyboardLayoutChoices =
+    [
+        new("", "None (server's default)"),
+        new("0x0813", "Belgian"),
+        new("0x0406", "Danish"),
+        new("0x0809", "English (UK)"),
+        new("0x0409", "English (US)"),
+        new("0x00010409", "English (US, Dvorak)"),
+        new("0x040B", "Finnish"),
+        new("0x040C", "French"),
+        new("0x0407", "German"),
+        new("0x0410", "Italian"),
+        new("0x0414", "Norwegian"),
+        new("0x0415", "Polish"),
+        new("0x0816", "Portuguese"),
+        new("0x0416", "Portuguese (Brazil)"),
+        new("0x0419", "Russian"),
+        new("0x040A", "Spanish"),
+        new("0x080A", "Spanish (Latin America)"),
+        new("0x041D", "Swedish"),
+        new("0x100C", "Swiss French"),
+        new("0x0807", "Swiss German"),
     ];
 
     /// <summary>HTTP/S-only: opens the connection in the OS default browser instead of an embedded WebView tab.</summary>
@@ -618,6 +663,9 @@ public sealed partial class NewConnectionViewModel : ViewModelBase
             var keyboardMode = GetSetting(existing.Settings, "keyboardMode");
             _selectedKeyboardMode = KeyboardModeChoices.FirstOrDefault(c => string.Equals(c.Value, keyboardMode, StringComparison.OrdinalIgnoreCase))
                                     ?? KeyboardModeChoices[0];
+            var keyboardLayout = GetSetting(existing.Settings, "keyboardLayout");
+            _selectedKeyboardLayout = KeyboardLayoutChoices.FirstOrDefault(c => string.Equals(c.Value, keyboardLayout, StringComparison.OrdinalIgnoreCase))
+                                      ?? KeyboardLayoutChoices[0];
             _tunnels        = existing.Settings.GetTunnels();
             _serialPortName = GetSetting(existing.Settings, "portName") ?? existing.Host ?? "";
             _baudRateText   = GetNumberSetting(existing.Settings, "baudRate")?.ToString(CultureInfo.InvariantCulture) ?? "9600";
@@ -1044,8 +1092,12 @@ public sealed partial class NewConnectionViewModel : ViewModelBase
             if (!string.IsNullOrWhiteSpace(Domain))
                 settings["domain"] = JsonSerializer.SerializeToElement(Domain.Trim());
 
-            if (string.Equals(SelectedKeyboardMode.Value, "scancode", StringComparison.OrdinalIgnoreCase))
+            if (IsScancodeSelected)
+            {
                 settings["keyboardMode"] = JsonSerializer.SerializeToElement("scancode");
+                if (SelectedKeyboardLayout.Value.Length > 0)
+                    settings["keyboardLayout"] = JsonSerializer.SerializeToElement(SelectedKeyboardLayout.Value);
+            }
 
             // Sharing at least one folder is what turns drive redirection on; there's no separate
             // master switch. The old redirectDrives/redirectedDrives keys aren't written back, so an

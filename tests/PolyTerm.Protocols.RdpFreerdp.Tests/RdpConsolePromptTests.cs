@@ -82,7 +82,7 @@ public sealed class RdpConsolePromptTests
 
         // The channel's own cancellation stops waiting for the shim, so this goes to the shim itself.
         var handle = NativeMethods.Connect("127.0.0.1", ((IPEndPoint)listener.LocalEndpoint).Port, "someone",
-            "not-a-real-password", "", 1024, 768, [], [], 0, false, onFramebuffer, onState, onClipboard,
+            "not-a-real-password", "", 1024, 768, [], [], 0, false, 0, onFramebuffer, onState, onClipboard,
             onCertificate, 0);
         handle.Should().NotBe(0);
         try

@@ -112,7 +112,7 @@ public sealed class RdpConnectCleanupTests
             var freed = Task.Factory.StartNew(() =>
             {
                 var handle = NativeMethods.Connect("127.0.0.1", port, "someone", "not-a-real-password", "", 1024, 768,
-                    [], [], 0, false, onFramebuffer, onState, onClipboard, onCertificate, 0);
+                    [], [], 0, false, 0, onFramebuffer, onState, onClipboard, onCertificate, 0);
                 // Spun, as a sleep can't be this short.
                 var watch = Stopwatch.StartNew();
                 while (watch.Elapsed.TotalMicroseconds < delay) { }

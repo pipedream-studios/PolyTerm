@@ -229,6 +229,21 @@ sudo apt install -t trixie-backports libfreerdp3-3 libfreerdp-client3-3 libwinpr
 
 PolyTerm warns before an RDP connection if the system's FreeRDP is older than 3.33.1.
 
+### Typing in an RDP session to Linux (xrdp)
+
+If accented letters don't arrive, or punctuation comes out wrong, edit the connection and open **Advanced**:
+
+1. Set **Keyboard Mode** to **Scancode (physical keys)**. The remote desktop's own keyboard layout then
+   decides what each key types.
+2. Set **Keyboard Layout** to the one that matches your keyboard. Without it, xrdp can put the desktop back on a
+   US keyboard when you reconnect.
+
+Set the Linux desktop's own keyboard to the same layout too. Until it is, the first connection after signing in
+types that desktop's layout instead, and reconnecting corrects it.
+
+Scancode works for Windows servers as well. Windows takes the layout when you sign in, so sign out of a session
+that's already running for a change to take effect.
+
 ### Saving passwords on Linux
 
 To save passwords in the OS keychain, PolyTerm needs:
