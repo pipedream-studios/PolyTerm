@@ -247,8 +247,17 @@ again in later sessions. Don't leave its password blank: GNOME then stores the k
 ## Updates
 
 The first time it starts, PolyTerm asks whether it may check for updates by itself. If you say yes, it asks
-GitHub for the latest release when it starts, at most once a day, and shows the highlights if there's a newer
-one. **Skip This Version** stops it mentioning that one again.
+GitHub for the latest release when it starts and while it's open, at most once a day. **Skip This Version** stops it
+mentioning that one again.
+
+- **When it starts,** it shows the highlights if there's a newer version.
+- **While it's open,** or if you've already opened a session, it says so in the status bar instead, for example
+  "PolyTerm 1.8.0 is available". Click that to see the highlights and update. It mentions each version once, until you
+  restart PolyTerm.
+- **If a check comes due while the computer is asleep,** it's made within about 10 minutes of waking.
+- **If a check fails,** for example because you're offline, PolyTerm tries again after about an hour.
+
+**Update** in that window installs the new version:
 
 - **On Windows, Update installs it:** PolyTerm downloads the new version, checks that it's signed by this project,
   closes, installs it and starts again. It asks first if sessions are open.

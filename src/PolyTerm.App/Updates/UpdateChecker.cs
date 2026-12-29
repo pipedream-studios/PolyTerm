@@ -49,6 +49,17 @@ internal sealed class UpdateChecker(
     /// <summary>How long after start-up the automatic check waits, so that it doesn't slow it down.</summary>
     public static readonly TimeSpan StartUpDelay = TimeSpan.FromSeconds(10);
 
+    /// <summary>
+    /// How often to look whether a check has come due while PolyTerm is open (issue #843). It's short because a timer may
+    /// not count the time the computer was asleep, so what's due goes by the clock.
+    /// </summary>
+    public static readonly TimeSpan LookEvery = TimeSpan.FromMinutes(10);
+
+    /// <summary>How long after an automatic check failed before the next one. GitHub's request limit is by the hour.</summary>
+    public static readonly TimeSpan RetryAfter = TimeSpan.FromHours(1);
+
+    private DateTimeOffset? _lastFailure;
+
     // An answer is about 20 kB. It has the release notes in it.
     private const long MaxBytes = 1024 * 1024;
 
@@ -82,7 +93,7 @@ internal sealed class UpdateChecker(
         }
     }
 
-    /// <summary>Stops the check at start-up from mentioning <paramref name="release"/>. It will still mention a newer one.</summary>
+    /// <summary>Stops automatic checks from mentioning <paramref name="release"/>. They will still mention a newer one.</summary>
     public void Skip(LatestRelease release)
     {
         settings.SkippedUpdateVersion = release.Version.ToString();
@@ -91,7 +102,7 @@ internal sealed class UpdateChecker(
 
     /// <summary>
     /// The check at start-up. It's only made if the user has said yes, and at most once in <see cref="Interval"/>.
-    /// Anything that goes wrong is only logged.
+    /// Anything that goes wrong is only logged. <see cref="KeepCheckingAsync"/> makes the ones after it.
     /// </summary>
     /// <returns>The newer version to tell the user about, or null for nothing, which includes one they chose to skip.</returns>
     /// <param name="delay">Null for <see cref="StartUpDelay"/>.</param>
@@ -105,17 +116,7 @@ internal sealed class UpdateChecker(
             if (!IsDue()) return null;
             await Task.Delay(delay ?? StartUpDelay, cancel);
             // They may have said no, or checked by hand, in the meantime.
-            if (!IsDue()) return null;
-
-            switch (await CheckAsync(cancel))
-            {
-                case UpdateCheckResult.Available { Release: var release }:
-                    if (ReleaseVersion.Parse(settings.SkippedUpdateVersion) != release.Version) return release;
-                    logger.LogInformation("PolyTerm {Version} is available, but the user chose to skip it.", release.Version);
-                    return null;
-                default:
-                    return null;
-            }
+            return await CheckIfDueAsync(cancel);
         }
         catch (OperationCanceledException) when (cancel.IsCancellationRequested)
         {
@@ -123,11 +124,60 @@ internal sealed class UpdateChecker(
         }
     }
 
+    /// <summary>
+    /// Makes the automatic checks that come due while PolyTerm is open (issue #843), until <paramref name="cancel"/>.
+    /// The setting can be switched on and off meanwhile. Anything that goes wrong is only logged.
+    /// </summary>
+    /// <param name="found">Told about a newer version the user hasn't chosen to skip, each time a check finds it.</param>
+    /// <param name="wait">Null for <see cref="Task.Delay(TimeSpan, CancellationToken)"/>. Tests pass one.</param>
+    public async Task KeepCheckingAsync(
+        Action<LatestRelease> found, CancellationToken cancel, Func<TimeSpan, CancellationToken, Task>? wait = null)
+    {
+        if (!AutomaticChecksPossible) return;
+        try
+        {
+            while (true)
+            {
+                await (wait ?? Task.Delay)(LookEvery, cancel);
+                if (await CheckIfDueAsync(cancel) is { } release) found(release);
+            }
+        }
+        catch (OperationCanceledException) when (cancel.IsCancellationRequested) { }
+    }
+
+    /// <summary>Makes an automatic check, if one is due.</summary>
+    /// <returns>The newer version to tell the user about, or null for nothing, which includes one they chose to skip.</returns>
+    private async Task<LatestRelease?> CheckIfDueAsync(CancellationToken cancel)
+    {
+        if (!IsDue()) return null;
+
+        UpdateCheckResult result;
+        try
+        {
+            result = await CheckAsync(cancel);
+        }
+        catch (Exception ex) when (!cancel.IsCancellationRequested)
+        {
+            // It mustn't stop the checks after it.
+            logger.LogWarning(ex, "Checking for updates failed.");
+            result = new UpdateCheckResult.Failed(ex.Message);
+        }
+        _lastFailure = result is UpdateCheckResult.Failed ? now() : null;
+
+        if (result is not UpdateCheckResult.Available { Release: var release }) return null;
+        if (ReleaseVersion.Parse(settings.SkippedUpdateVersion) != release.Version) return release;
+        logger.LogInformation("PolyTerm {Version} is available, but the user chose to skip it.", release.Version);
+        return null;
+    }
+
     private bool IsDue()
     {
         if (!AutomaticChecksPossible || settings.CheckForUpdates != true) return false;
+        return HasPassed(Interval, settings.LastUpdateCheck) && HasPassed(RetryAfter, _lastFailure);
+
         // A time in the future is from before the clock was put right, and mustn't stop checks until it comes.
-        return settings.LastUpdateCheck is not { } last || last > now() || now() - last >= Interval;
+        bool HasPassed(TimeSpan time, DateTimeOffset? since) =>
+            since is not { } start || start > now() || now() - start >= time;
     }
 
     /// <summary>Checks now, whatever the settings say. This is what the user asking for a check runs.</summary>
@@ -154,7 +204,7 @@ internal sealed class UpdateChecker(
             return new UpdateCheckResult.Failed($"GitHub's answer can't be used: {ex.Message}.");
         }
 
-        // Only a check that worked counts, so one made while offline is made again at the next start.
+        // Only a check that worked counts, so one made while offline is made again later.
         settings.LastUpdateCheck = now();
         save();
 

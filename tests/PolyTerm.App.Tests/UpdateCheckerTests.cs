@@ -17,6 +17,7 @@ public sealed class UpdateCheckerTests
     private readonly AppSettings _settings = new();
     private readonly List<HttpRequestMessage> _requests = [];
     private int _saves;
+    private DateTimeOffset _now = Now;
 
     private static CancellationToken Cancel => TestContext.Current.CancellationToken;
 
@@ -37,7 +38,7 @@ public sealed class UpdateCheckerTests
 
     private UpdateChecker Checker(
         Func<HttpResponseMessage> answer, bool automatic = true, string? running = "1.4.0", PackageInstall? package = null) =>
-        new(_settings, () => _saves++, ReleaseVersion.Parse(running), "osx-arm64", automatic, package, () => Now,
+        new(_settings, () => _saves++, ReleaseVersion.Parse(running), "osx-arm64", automatic, package, () => _now,
             NullLogger<UpdateChecker>.Instance, new Handler(request =>
             {
                 _requests.Add(request);
@@ -239,6 +240,126 @@ public sealed class UpdateCheckerTests
         await quit.CancelAsync();
 
         (await check).Should().BeNull();
+        _requests.Should().BeEmpty();
+    }
+
+    // While PolyTerm is open (issue #843).
+
+    /// <summary>
+    /// Runs the checks made while PolyTerm is open through <paramref name="looks"/>, one for each time it looks
+    /// whether one is due. Each sets the scene, such as moving the clock on.
+    /// </summary>
+    /// <returns>The versions it told the user about.</returns>
+    private static async Task<List<string>> WhileOpen(UpdateChecker checker, params Action[] looks)
+    {
+        var found = new List<string>();
+        using var quit = new CancellationTokenSource();
+        var look = 0;
+        await checker.KeepCheckingAsync(release => found.Add(release.Version.ToString()), quit.Token, (time, cancel) =>
+        {
+            time.Should().Be(UpdateChecker.LookEvery);
+            if (look == looks.Length) quit.Cancel();
+            else looks[look++]();
+            return Task.Delay(0, cancel);
+        });
+        look.Should().Be(looks.Length);
+        return found;
+    }
+
+    private Action After(double hours) => () => _now += TimeSpan.FromHours(hours);
+
+    [Fact]
+    public async Task WhileOpen_ACheckIsMade_WhenADayHasPassedSinceTheLast()
+    {
+        _settings.CheckForUpdates = true;
+        _settings.LastUpdateCheck = Now;
+
+        (await WhileOpen(Checker(ReleaseForMac("1.5.0")), After(12), After(11.9))).Should().BeEmpty();
+        _requests.Should().BeEmpty();
+
+        (await WhileOpen(Checker(ReleaseForMac("1.5.0")), After(0.1), After(0.2), After(23.7))).Should().Equal("1.5.0");
+        _requests.Should().ContainSingle();
+        (await WhileOpen(Checker(ReleaseForMac("1.5.0")), After(0.1))).Should().Equal("1.5.0");
+    }
+
+    [Fact]
+    public async Task WhileOpen_ALongSleep_MakesOneCheck()
+    {
+        _settings.CheckForUpdates = true;
+        _settings.LastUpdateCheck = Now;
+
+        (await WhileOpen(Checker(ReleaseForMac("1.5.0")), After(24 * 5), After(0), After(0.2))).Should().Equal("1.5.0");
+        _requests.Should().ContainSingle();
+    }
+
+    [Fact]
+    public async Task WhileOpen_AFailedCheck_IsMadeAgainAfterAnHour()
+    {
+        _settings.CheckForUpdates = true;
+        var works = false;
+        var checker = Checker(() => works
+            ? new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(ReleaseForMac("1.5.0")) }
+            : throw new HttpRequestException("No such host"));
+
+        (await StartUp(checker)).Should().BeNull();
+        await WhileOpen(checker, After(0.2), After(0.7));
+        _requests.Should().HaveCount(1, "an hour hasn't passed");
+
+        await WhileOpen(checker, After(0.1), After(0.2));
+        _requests.Should().HaveCount(2, "it failed again, and waits again");
+
+        works = true;
+        (await WhileOpen(checker, After(0.8), After(1))).Should().Equal("1.5.0");
+        _requests.Should().HaveCount(3);
+    }
+
+    [Fact]
+    public async Task WhileOpen_AnUnexpectedError_DoesNotStopTheChecks()
+    {
+        _settings.CheckForUpdates = true;
+        var checker = Checker(() => throw new InvalidOperationException("Unexpected"));
+
+        await WhileOpen(checker, After(0), After(1), After(1));
+
+        _requests.Should().HaveCount(3);
+    }
+
+    [Fact]
+    public async Task WhileOpen_TheSetting_CanBeSwitchedOnAndOff()
+    {
+        var checker = Checker(ReleaseForMac("1.5.0"));
+        _settings.CheckForUpdates = false;
+
+        await WhileOpen(checker, After(48));
+        _requests.Should().BeEmpty();
+
+        (await WhileOpen(checker, () => checker.ChecksAutomatically = true)).Should().Equal("1.5.0");
+
+        await WhileOpen(checker, () =>
+        {
+            checker.ChecksAutomatically = false;
+            _now += TimeSpan.FromHours(48);
+        });
+        _requests.Should().ContainSingle();
+    }
+
+    [Fact]
+    public async Task WhileOpen_ASkippedVersion_IsNotMentioned()
+    {
+        _settings.CheckForUpdates = true;
+        _settings.SkippedUpdateVersion = "1.5.0";
+
+        (await WhileOpen(Checker(ReleaseForMac("1.5.0")), After(0))).Should().BeEmpty();
+        _requests.Should().ContainSingle();
+    }
+
+    [Fact]
+    public async Task WhereAutomaticChecksArentPossible_NoneAreMadeWhileOpen()
+    {
+        _settings.CheckForUpdates = true;
+
+        await WhileOpen(Checker(ReleaseForMac("1.5.0"), automatic: false));
+
         _requests.Should().BeEmpty();
     }
 

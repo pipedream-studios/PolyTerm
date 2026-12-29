@@ -1125,7 +1125,10 @@ public sealed partial class MainWindow : Window
 
     // An update the check at start-up found. That window doesn't block this one.
     private UpdateWindow? _foundUpdate;
-    private bool _checkedForUpdates;
+    // What the status bar's notice is about (issue #843), with what found it.
+    private (UpdateChecker Updates, LatestRelease Release)? _updateNotice;
+    // The last version the user was told about in this run, by a check or by asking. They aren't told about it again.
+    private ReleaseVersion? _mentionedUpdate;
 
     /// <summary>Help → Check for Updates (issue #687).</summary>
     private async Task CheckForUpdatesAsync()
@@ -1136,8 +1139,49 @@ public sealed partial class MainWindow : Window
             open.Activate();
             return;
         }
-        _checkedForUpdates = true;
-        await MakeUpdateWindow(updates).ShowDialog(this);
+        await ShowUpdateWindowAsync(MakeUpdateWindow(updates));
+    }
+
+    /// <summary>Shows a window the user asked for. What it offers then needs no notice.</summary>
+    internal async Task ShowUpdateWindowAsync(UpdateWindow window)
+    {
+        await window.ShowDialog(this);
+        if (window.Offered is not { } release) return;
+        _mentionedUpdate = release.Version;
+        if (_updateNotice is { } notice && !notice.Release.Version.IsNewerThan(release.Version)) HideUpdateNotice();
+    }
+
+    /// <summary>Says in the status bar that there's a newer version, without getting in the way of a session (issue #843).</summary>
+    private void ShowUpdateNotice(UpdateChecker updates, LatestRelease release)
+    {
+        if (release.Version == _mentionedUpdate) return;
+        _mentionedUpdate = release.Version;
+        _updateNotice = (updates, release);
+        UpdateNotice.Content = $"PolyTerm {release.Version} is available";
+        UpdateNotice.IsVisible = true;
+    }
+
+    private void HideUpdateNotice()
+    {
+        _updateNotice = null;
+        UpdateNotice.IsVisible = false;
+    }
+
+    private void UpdateNotice_Click(object? sender, RoutedEventArgs e) => RunAction(OpenUpdateNoticeAsync, "Show Update");
+
+    private async Task OpenUpdateNoticeAsync()
+    {
+        if (_updateNotice is not { } notice) return;
+        if (_foundUpdate is { } open)
+        {
+            // It's about an older version, and may be downloading it. The notice stays for afterwards.
+            open.Activate();
+            return;
+        }
+        HideUpdateNotice();
+        await ShowUpdateWindowAsync(MakeUpdateWindow(notice.Updates, notice.Release));
+        // The click took the focus from the session, and the notice that had it is gone.
+        Dispatcher.UIThread.Post(() => FocusActiveSurface(this), DispatcherPriority.Input);
     }
 
     private UpdateWindow MakeUpdateWindow(UpdateChecker updates, LatestRelease? found = null) =>
@@ -1157,10 +1201,19 @@ public sealed partial class MainWindow : Window
     private void ShowAutomaticUpdateChecks() =>
         _actions?.SetAutomaticUpdateChecks(Updates is { AutomaticChecksPossible: true } updates ? updates.ChecksAutomatically : null);
 
-    /// <summary>Asks the first-launch question if it hasn't been answered, then makes the check at start-up (issue #687).</summary>
+    /// <summary>Asks the first-launch question if it hasn't been answered, then checks at start-up (issue #687) and while PolyTerm is open (issue #843).</summary>
     /// <param name="failure">Why the update PolyTerm closed for wasn't installed, to say so first (issue #691). Null otherwise.</param>
     internal void StartUpdateChecks(UpdateChecker updates, string? failure, CancellationToken cancel) =>
-        RunAction(() => CheckForUpdatesAtStartUpAsync(updates, cancel, failure: failure), "Checking for updates");
+        RunAction(async () =>
+        {
+            await CheckForUpdatesAtStartUpAsync(updates, cancel, failure: failure);
+            await KeepCheckingForUpdatesAsync(updates, cancel);
+        }, "Checking for updates");
+
+    /// <param name="wait">See <see cref="UpdateChecker.KeepCheckingAsync"/>.</param>
+    internal Task KeepCheckingForUpdatesAsync(
+        UpdateChecker updates, CancellationToken cancel, Func<TimeSpan, CancellationToken, Task>? wait = null) =>
+        updates.KeepCheckingAsync(release => ShowUpdateNotice(updates, release), cancel, wait);
 
     /// <param name="delay">Null for <see cref="UpdateChecker.StartUpDelay"/>.</param>
     internal async Task CheckForUpdatesAtStartUpAsync(
@@ -1189,8 +1242,16 @@ public sealed partial class MainWindow : Window
             await closed.Task.WaitAsync(cancel);
         }
         // They may have checked by hand in the meantime, and seen it.
-        if (_checkedForUpdates || cancel.IsCancellationRequested) return;
+        if (release.Version == _mentionedUpdate || cancel.IsCancellationRequested) return;
 
+        // Not over a session, if they were that quick to open one.
+        if (OpenSessions() > 0)
+        {
+            ShowUpdateNotice(updates, release);
+            return;
+        }
+
+        _mentionedUpdate = release.Version;
         // It comes up by itself, so it mustn't take the keys from someone typing in a session.
         _foundUpdate = MakeUpdateWindow(updates, release);
         _foundUpdate.ShowActivated = false;

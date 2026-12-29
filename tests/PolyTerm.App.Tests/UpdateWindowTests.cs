@@ -503,6 +503,129 @@ public sealed class UpdateWindowTests
         Open<UpdateWindow>(main).Should().NotBeNull();
     }
 
+    // While PolyTerm is open (issue #843).
+
+    /// <summary>Has a day pass, with GitHub giving <paramref name="answer"/>, and lets the window show what's found.</summary>
+    private async Task ADayLater(MainWindow main, string answer)
+    {
+        _settings.CheckForUpdates = true;
+        _settings.LastUpdateCheck = null;
+        using var quit = new CancellationTokenSource();
+        var looks = 0;
+        await main.KeepCheckingForUpdatesAsync(Checker(answer), quit.Token, (_, cancel) =>
+        {
+            if (looks++ == 1) quit.Cancel();
+            return Task.Delay(0, cancel);
+        });
+        Dispatcher.UIThread.RunJobs();
+    }
+
+    private static string? Notice(MainWindow main) =>
+        Find<Button>(main, "UpdateNotice") is { IsVisible: true } notice ? (string?)notice.Content : null;
+
+    [AvaloniaFact]
+    public async Task AnUpdateFoundWhileOpen_IsANotice_WhichOpensTheWindow()
+    {
+        var main = ShowMain();
+        var typing = new TextBox();
+        Find<DockPanel>(main, "StatusItems").Children.Insert(0, typing);
+        typing.Focus();
+
+        await ADayLater(main, Release("1.5.0"));
+
+        Notice(main).Should().Be("PolyTerm 1.5.0 is available");
+        main.OwnedWindows.Should().BeEmpty();
+        typing.IsFocused.Should().BeTrue();
+
+        Click(main, "UpdateNotice");
+        await Until(() => Open<UpdateWindow>(main) is not null);
+        Headline(Open<UpdateWindow>(main)!).Should().Be("PolyTerm 1.5.0 is available");
+        Notice(main).Should().BeNull();
+        _requests.Should().Be(1, "it shows what was found");
+    }
+
+    [AvaloniaFact]
+    public async Task AVersion_IsMentionedOnce_AndANewerOneReplacesIt()
+    {
+        var main = ShowMain();
+        await ADayLater(main, Release("1.5.0"));
+        await ADayLater(main, Release("1.5.1"));
+        Notice(main).Should().Be("PolyTerm 1.5.1 is available");
+
+        Click(main, "UpdateNotice");
+        await Until(() => Open<UpdateWindow>(main) is not null);
+        Open<UpdateWindow>(main)!.Close();
+        await ADayLater(main, Release("1.5.1"));
+        Notice(main).Should().BeNull();
+
+        await ADayLater(main, Release("1.5.2"));
+        Notice(main).Should().Be("PolyTerm 1.5.2 is available");
+    }
+
+    [AvaloniaFact]
+    public async Task AVersionShownAtStartUp_IsNotMentionedAgain()
+    {
+        _settings.CheckForUpdates = true;
+        var main = ShowMain();
+        await main.CheckForUpdatesAtStartUpAsync(Checker(Release("1.5.0")), Cancel, TimeSpan.Zero);
+        Open<UpdateWindow>(main)!.Close();
+
+        await ADayLater(main, Release("1.5.0"));
+
+        Notice(main).Should().BeNull();
+    }
+
+    [AvaloniaFact]
+    public async Task CheckingByHand_TakesTheNoticeAway_OnceItHasShownThatVersion()
+    {
+        var main = ShowMain();
+        await ADayLater(main, Release("1.5.0"));
+
+        await CheckByHand("not a release");
+        Notice(main).Should().NotBeNull("that check failed, so it showed nothing");
+
+        await CheckByHand(Release("1.5.0"));
+        Notice(main).Should().BeNull();
+
+        async Task CheckByHand(string answer)
+        {
+            var window = new UpdateWindow(Checker(answer));
+            var shown = main.ShowUpdateWindowAsync(window);
+            await Until(() => !Find<ProgressBar>(window, "Progress").IsVisible);
+            window.Close();
+            await shown;
+        }
+    }
+
+    [AvaloniaFact]
+    public async Task AtStartUp_WithASessionOpen_ItIsANotice()
+    {
+        _settings.CheckForUpdates = true;
+        var main = ShowMain();
+        main.OpenSessions = () => 1;
+
+        await main.CheckForUpdatesAtStartUpAsync(Checker(Release("1.5.0")), Cancel, TimeSpan.Zero);
+
+        main.OwnedWindows.Should().BeEmpty();
+        Notice(main).Should().Be("PolyTerm 1.5.0 is available");
+    }
+
+    [AvaloniaFact]
+    public async Task TheNotice_LeavesAnOpenUpdateWindowAlone()
+    {
+        _settings.CheckForUpdates = true;
+        var main = ShowMain();
+        await main.CheckForUpdatesAtStartUpAsync(Checker(Release("1.5.0")), Cancel, TimeSpan.Zero);
+        var window = Open<UpdateWindow>(main);
+        await ADayLater(main, Release("1.5.1"));
+
+        Click(main, "UpdateNotice");
+        Dispatcher.UIThread.RunJobs();
+
+        Open<UpdateWindow>(main).Should().BeSameAs(window, "it may be downloading");
+        Notice(main).Should().Be("PolyTerm 1.5.1 is available");
+    }
+
     private sealed class Handler(Func<HttpRequestMessage, CancellationToken, Task<HttpResponseMessage>> answer) : HttpMessageHandler
     {
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken) =>
