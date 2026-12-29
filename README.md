@@ -416,10 +416,10 @@ notarized, so the first launch needs System Settings → Privacy & Security → 
 
 ## Contributing
 
-Issues and PRs are tracked on GitHub. If you're picking up an open issue, check
-[`docs/polyterm-spec.md`](docs/polyterm-spec.md) for the design principles the codebase holds
-itself to (capability-scoped dispatch, no owned credential vault, headless engine) before
-proposing an approach that cuts across them.
+See [`CONTRIBUTING.md`](CONTRIBUTING.md) for how to report a bug, suggest a change or open a pull request.
+Questions, ideas and anything that needs deciding first go in
+[Discussions](https://github.com/pipedream-studios/PolyTerm/discussions). Issues are for bugs and work that's
+ready to start.
 
 Report security problems privately, not in an issue: see [`SECURITY.md`](SECURITY.md).
 
