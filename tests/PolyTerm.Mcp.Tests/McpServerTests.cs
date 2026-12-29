@@ -185,6 +185,10 @@ public sealed class McpServerTests
     [InlineData("""{"text":"[sudo] password for rob: ","exit_code":null,"timed_out":true,"shell":"posix"}""",
                 "[sudo] password for rob: \n[timed out - the command may still be running or waiting for input; see terminal_read / terminal_send_keys]")]
     [InlineData("""{"text":"router# ","exit_code":null,"timed_out":false,"shell":"unknown"}""", "router# ")]
+    [InlineData("""{"text":"half","exit_code":null,"timed_out":false,"interrupted":"session_closed","shell":"posix"}""",
+                "half\n[the session closed before the command was seen to finish]")]
+    [InlineData("""{"text":"half","exit_code":null,"timed_out":false,"interrupted":"ctrl_c","shell":"posix"}""",
+                "half\n[Ctrl+C was sent to the terminal, so PolyTerm stopped waiting - see terminal_read for whether the command stopped]")]
     public async Task ToolsCall_TerminalExecute_AppendsTheExitCodeOrTimeoutToTheText(string json, string expected)
     {
         var client = new FakePolyTermClient { OnCall = (_, _) => JsonDocument.Parse(json).RootElement.Clone() };

@@ -573,7 +573,9 @@ public sealed partial class MainWindow : Window
     {
         if (vm.ActiveTab?.Terminal is not { } terminal) return false;
         var text = ExpandMacroText(vm, macro);
-        await terminal.SendInputAsync(Encoding.UTF8.GetBytes(text));
+        var data = Encoding.UTF8.GetBytes(text);
+        await terminal.SendInputAsync(data);
+        TerminalInput.NoteSent(terminal, data);
         return true;
     }
 

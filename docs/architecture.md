@@ -333,7 +333,8 @@ clients only. Other clients have just the tool descriptions, so those have to st
 - **`SkillsFeature`** answers `skills/list`, `skills/get`, `resources/list` and `resources/read`. Their cache time is 0,
   so that nobody keeps the digests of a skill that an update has replaced.
 - **When a tool or its behaviour changes, change the skill too.** A test fails if the skill names a tool or
-  parameter that doesn't exist, but not if what it says about one is out of date.
+  parameter that doesn't exist, but not if what it says about one is out of date. That includes the status lines
+  that `McpServer.CommandStatus` adds, and how tasks behave, which it describes for clients with and without them.
 
 Claude Code lists the skill as `<server name>:polyterm`, in interactive sessions but not with `claude -p` (tested with
 2.1.358 on 2026-12-28). It asks the user before loading it, checks the digest, and refuses the skill if that
@@ -362,7 +363,8 @@ unrelated ones, so nothing on the path handles one request at a time:
   ends write whole lines under a lock.
 - `McpBridgeService` runs each request on its own task. `McpSessionQueue` makes calls on the same
   session run one at a time, in the order they were read, across all pipe clients. Calls on other
-  sessions, or naming none, don't wait.
+  sessions, or naming none, don't wait. A command that has become a task lets some calls run beside it
+  (see "Long commands as tasks" below).
 - Two reads skip that queue, so a long command can be watched: `terminal_read` and
   `framebuffer_screenshot`. `attach_*` calls skip it too (a person is typing), and each finishes before
   the next request on its connection is read.
@@ -376,6 +378,62 @@ unrelated ones, so nothing on the path handles one request at a time:
   (without sending Ctrl+C) so the session queue is freed. Once started, an SFTP upload/delete/rename or
   an atomic press+release pair finishes rather than leaving partial remote state or a stuck key.
 - The rate limit stays one per pipe connection, so concurrent calls don't raise a client's limit.
+
+### Long commands as tasks (#825)
+
+A `terminal_execute` that takes long can be answered with a task, for the MCP Tasks extension
+(`io.modelcontextprotocol/tasks`). Only a request that declares the extension gets one, so legacy clients never do.
+The app keeps the tasks (`McpTaskStore`, `McpTask`), so one survives its request, its pipe connection and
+`polyterm-mcp` itself. They are in memory only and end with the app.
+
+Over the pipe, all of it additions, so older and newer versions of either side still work together:
+
+| Request | Result |
+|---|---|
+| `terminal_execute` with `"allow_task": true` **beside** `params` | As without it, or `{"task": {…}}` if the call hasn't finished after 5 seconds |
+| `task_get` with `task_id` | `{"task": {…}}`, or `{"task": null}` if the ID isn't known (any more) |
+| `task_cancel` with `task_id` | The same, without waiting for the task to stop |
+
+A task has `task_id`, `status` (`working`, `completed` or `cancelled`), `status_message`, `created_at`,
+`last_updated_at`, `ttl_ms` and `poll_interval_ms`. A completed one also has either `result` or `error`: what a
+direct call would have answered. `allow_task` isn't in `params` because an agent chooses those, and only the MCP
+client can say that it understands tasks.
+
+`McpTasks` in `polyterm-mcp` only translates, and remembers nothing:
+
+- **`tasks/get`** gives the outcome as the direct call would have, from the same code (`McpServer.ToolResult`). A tool
+  error or a denial is a `completed` task whose result has `isError`; `failed` is only for JSON-RPC errors.
+- **`tasks/cancel`** is acknowledged at once. **`tasks/update`** is too, and changes nothing: a task never asks the
+  client for input, because approvals are only given in the app. A command waiting for input stays `working`.
+- **An ID that isn't known (any more)** is `-32602`, also from an app too old to have tasks. If the app can't be
+  asked, it's `-32603` instead, so a client doesn't take the task for gone.
+- **Claude Code 2.1.358** gives the agent a background task and polls every 2 seconds, then notifies the agent of the
+  result or the reason for a denial. Stopping it sends `tasks/cancel`. Plain `claude -p` declares the extension but
+  not for the call itself, so it waits as before (tested 2026-12-28 against a stand-in for the app).
+
+How the app runs one:
+
+- **It's the same call.** It goes through `RunCallCoreAsync` like any other, so approval, rate limit, audit log and
+  its turn on the session are no different. Until the task is handed out the call belongs to its request: cancelling
+  that stops the wait, and a client that leaves takes a waiting call with it. After that neither affects it, except
+  that a request cancelled just as its task is handed out still ends it: nobody would ask about that one.
+- **`timeout_seconds`** means what it always has. If it's left out, a call with `allow_task` is followed for an hour
+  instead of 30 seconds.
+- **Order.** The task keeps its turn, so another `terminal_execute` waits. Once the command has been typed and the
+  client has the task, calls that arrive for that session and don't start a command (`terminal_send_keys`, `sftp_*`,
+  `connection_close`) run beside it, in order among themselves (`Ticket.LetOthersRunBeside`). The next command
+  waits for those too, so keys meant for the task can't end up in it.
+- **Cancelling** drops a call that hasn't typed its command yet. After that it sends Ctrl+C, which goes through the
+  approval gate as `terminal_send_keys` does. The task still has its turn then, so it can't hit a later call's
+  command. PolyTerm can't see whether the command heeded it.
+- **If the session closes or its connection drops,** the task ends with the output so far and `interrupted` set to
+  `session_closed` or `connection_lost`.
+- **Ctrl+C sent as keys** (`terminal_send_keys`, `polyterm attach`) ends the task once the output stops, with
+  `interrupted` set to `ctrl_c`: the shell drops the marker with the rest of the line. So does one from the window,
+  which the bridge hears of through `TerminalInput.CtrlCSent`: typed, in multiview, broadcast or in a macro.
+- **Limits:** 100 tasks, the last 256K characters of output each (from the 5,000 lines the bridge
+  keeps per session, as for a direct call), and an hour after the command ends. A finished task
+  makes room for a new one; if all 100 are unfinished, the call blocks as it does without `allow_task`.
 
 The client matters too. Claude Code 2.1.332 only sends the calls in one message together when their
 tools are marked `readOnlyHint` (tested 2026-11-29), so the tools that change nothing are marked:

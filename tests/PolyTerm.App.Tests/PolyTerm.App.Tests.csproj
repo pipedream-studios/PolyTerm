@@ -12,6 +12,7 @@
   <ItemGroup>
     <ProjectReference Include="..\..\src\PolyTerm.Engine.Abstractions\PolyTerm.Engine.Abstractions.csproj" />
     <ProjectReference Include="..\..\src\PolyTerm.App\PolyTerm.App.csproj" />
+    <ProjectReference Include="..\..\src\PolyTerm.Mcp\PolyTerm.Mcp.csproj" />
   </ItemGroup>
 
   <ItemGroup>

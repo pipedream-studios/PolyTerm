@@ -40,10 +40,17 @@ internal sealed class PolyTermClient : IPolyTermClient, IDisposable
     /// is called in. Cancelling <paramref name="ct"/> stops waiting; if the request was already written to the
     /// pipe, it also sends a bridge <c>cancel</c> notification so PolyTerm can drop or stop it (issue #423).
     /// </summary>
-    public async Task<JsonElement> CallAsync(string method, object? args = null, CancellationToken ct = default)
+    public Task<JsonElement> CallAsync(string method, object? args = null, CancellationToken ct = default) =>
+        CallAsync(id => JsonSerializer.Serialize(new { id, method, @params = args ?? new { } }), method, ct);
+
+    /// <inheritdoc/>
+    public Task<JsonElement> CallAllowingTaskAsync(string method, object? args = null, CancellationToken ct = default) =>
+        CallAsync(id => JsonSerializer.Serialize(new { id, method, @params = args ?? new { }, allow_task = true }), method, ct);
+
+    private async Task<JsonElement> CallAsync(Func<int, string> request, string method, CancellationToken ct)
     {
         var id  = Interlocked.Increment(ref _nextId);
-        var req = JsonSerializer.Serialize(new { id, method, @params = args ?? new { } });
+        var req = request(id);
 
         var sent = await SendInTurnAsync(id, method, req, ct).ConfigureAwait(false);
         var sentCancel = new Lazy<Task>(

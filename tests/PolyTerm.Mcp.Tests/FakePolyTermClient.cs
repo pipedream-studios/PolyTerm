@@ -19,6 +19,15 @@ internal sealed class FakePolyTermClient : IPolyTermClient
     /// <summary>If set, used instead of <see cref="OnCallAsync"/> when a test needs to observe the call's <see cref="CancellationToken"/>.</summary>
     public Func<string, CancellationToken, Task<JsonElement>>? OnCallWithTokenAsync { get; set; }
 
+    /// <summary>The methods called with <see cref="CallAllowingTaskAsync"/>.</summary>
+    public List<string> AllowedTasks { get; } = [];
+
+    public Task<JsonElement> CallAllowingTaskAsync(string method, object? args = null, CancellationToken ct = default)
+    {
+        AllowedTasks.Add(method);
+        return CallAsync(method, args, ct);
+    }
+
     public Task<JsonElement> CallAsync(string method, object? args = null, CancellationToken ct = default)
     {
         var dict = args as Dictionary<string, JsonElement>;

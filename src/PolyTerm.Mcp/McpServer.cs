@@ -49,6 +49,7 @@ internal sealed class McpServer
                 ForLegacyClients = true,
             },
             SkillsFeature.Create(SkillCatalog.Embedded),
+            McpTasks.Feature(client),
             .. extraFeatures,
         ];
         var legacyFeatures = features.Where(f => f.ForLegacyClients).ToArray();
@@ -321,15 +322,17 @@ internal sealed class McpServer
                  "shell (bash/zsh/sh, fish, PowerShell or cmd). Other shells and CLIs fall back to " +
                  "waiting for output to settle: there is no exit code line, and the output ends with the " +
                  "prompt left after the command. If timeout_seconds passes first, a [timed out - ...] line " +
-                 "follows the output, which ends with the current unfinished line. The command is still " +
-                 "running or waiting for input: follow it with terminal_read and answer a prompt with " +
+                 "follows the output, which ends with the current unfinished line, and the command is still " +
+                 "running or waiting for input. If your client supports tasks, a command that takes more than " +
+                 "a few seconds becomes one, and you get its result when it ends; one waiting for input stays " +
+                 "'working'. Either way, follow the command with terminal_read and answer a prompt with " +
                  "terminal_send_keys. Never send a password that way: ask the user to type it in " +
                  "PolyTerm instead. " +
                  "May require human approval depending on the session's MCP policy.",
                  Schema(
                      Prop("session_id",      "string",  "Session ID from session_list"),
                      Prop("command",         "string",  "Shell command to run"),
-                     Prop("timeout_seconds", "integer", "Max wait time in seconds (default 30)"),
+                     Prop("timeout_seconds", "integer", "Max wait time in seconds (default 30, or 3600 if your client supports tasks)"),
                      Prop("shell",           "string",  "auto (default), posix, fish, powershell, cmd, or none to skip the marker and just wait for output to settle")),
                  required: ["session_id", "command"]),
 
@@ -478,16 +481,33 @@ internal sealed class McpServer
             : null;
 
         JsonElement result;
-        try { result = await _client.CallAsync(name, args, ct).ConfigureAwait(false); }
+        try
+        {
+            // Only if this very request says so: a client that doesn't expect a task fails the call.
+            result = await (name == "terminal_execute" && request.SupportsExtension(McpTasks.Extension)
+                ? _client.CallAllowingTaskAsync(name, args, ct)
+                : _client.CallAsync(name, args, ct)).ConfigureAwait(false);
+        }
         catch (Exception ex) when (request.IsModern && !ct.IsCancellationRequested)
         {
             // The specification wants a failed tool reported as a result, which clients should show the agent. They
             // only may show it a JSON-RPC error, and it has to learn why it was denied. Legacy clients keep the error.
-            var failure = TextContent(ex.Message);
-            failure["isError"] = true;
-            return failure;
+            return ToolFailure(ex.Message);
         }
 
+        return McpTasks.Created(result) ?? ToolResult(result);
+    }
+
+    internal static Dictionary<string, object?> ToolFailure(string message)
+    {
+        var failure = TextContent(message);
+        failure["isError"] = true;
+        return failure;
+    }
+
+    /// <summary>What a client gets for PolyTerm's answer to a tool call, whether it came directly or through a task.</summary>
+    internal static Dictionary<string, object?> ToolResult(JsonElement result)
+    {
         // framebuffer_screenshot returns an actual image content block (so the agent can see the
         // screenshot, not just a text description of it) rather than the generic text/raw-JSON
         // fallback every other tool uses.
@@ -534,11 +554,19 @@ internal sealed class McpServer
 
     /// <summary>
     /// terminal_execute's exit_code/timed_out as a closing line of the text block, since only "text" reaches the
-    /// agent: "[exit code 0]", or a timeout note. Null for other tools, and when neither is known (an
+    /// agent: "[exit code 0]", or a note that it timed out or why PolyTerm stopped following it. Null for other tools, and when neither is known (an
     /// unrecognised shell, where completion was judged by output settling).
     /// </summary>
     private static string? CommandStatus(JsonElement result)
     {
+        if (McpRequestContext.AsString(McpRequestContext.Property(result, "interrupted")) is { } interrupted)
+            return interrupted switch
+            {
+                "session_closed"  => "[the session closed before the command was seen to finish]",
+                "connection_lost" => "[the connection dropped before the command was seen to finish - its shell is gone]",
+                "ctrl_c"          => "[Ctrl+C was sent to the terminal, so PolyTerm stopped waiting - see terminal_read for whether the command stopped]",
+                _                 => $"[PolyTerm stopped waiting for the command: {interrupted}]",
+            };
         if (result.TryGetProperty("timed_out", out var to) && to.ValueKind == JsonValueKind.True)
             return "[timed out - the command may still be running or waiting for input; see terminal_read / terminal_send_keys]";
         if (result.TryGetProperty("exit_code", out var code) && code.ValueKind == JsonValueKind.Number)
