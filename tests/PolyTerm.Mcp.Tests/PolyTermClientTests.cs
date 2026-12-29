@@ -21,9 +21,9 @@ public sealed class PolyTermClientTests
     /// Accepts one client and answers each request line with <c>{"id":..,"result":{"method":..}}</c>
     /// until the client disconnects or <paramref name="maxRequests"/> is reached, then closes the pipe.
     /// </summary>
-    private static async Task ServeAsync(string pipeName, int maxRequests, CancellationToken ct)
+    private static async Task ServeAsync(string pipeName, int maxRequests, CancellationToken ct, int instances = 1)
     {
-        await using var server = new NamedPipeServerStream(pipeName, PipeDirection.InOut, 1,
+        await using var server = new NamedPipeServerStream(pipeName, PipeDirection.InOut, instances,
             PipeTransmissionMode.Byte, PipeOptions.Asynchronous);
         await server.WaitForConnectionAsync(ct);
 
@@ -410,12 +410,11 @@ public sealed class PolyTermClientTests
         var pipeName = NewPipeName();
         using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(10));
         var serve = Task.CompletedTask;
-        // One pipe instance at a time, so the second agent gets its answer once the first has disconnected.
-        using var starter = new FakeStarter(() => serve = Task.Run(async () =>
-        {
-            await ServeAsync(pipeName, maxRequests: 1, cts.Token);
-            await ServeAsync(pipeName, maxRequests: 1, cts.Token);
-        }));
+        // Both listening before either agent connects, as in PolyTerm. With one after the other, an agent that connects
+        // as the first one closes is cut off.
+        using var starter = new FakeStarter(() => serve = Task.WhenAll(
+            ServeAsync(pipeName, maxRequests: 1, cts.Token, instances: 2),
+            ServeAsync(pipeName, maxRequests: 1, cts.Token, instances: 2)));
 
         async Task<string?> CallAsync()
         {
