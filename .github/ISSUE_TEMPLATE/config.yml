@@ -1,0 +1,8 @@
+blank_issues_enabled: true
+contact_links:
+  - name: Suggest an idea or discuss a change
+    url: https://github.com/pipedream-studios/PolyTerm/discussions/categories/ideas
+    about: New features, and anything that needs deciding first. Open an issue once there's agreement.
+  - name: Ask a question
+    url: https://github.com/pipedream-studios/PolyTerm/discussions/categories/q-a
+    about: Get help with using or setting up PolyTerm.
