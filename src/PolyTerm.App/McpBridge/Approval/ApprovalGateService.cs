@@ -4,6 +4,7 @@ using Avalonia;
 using Avalonia.Controls.ApplicationLifetimes;
 using Avalonia.Threading;
 using Microsoft.Extensions.Logging;
+using PolyTerm.App.ViewModels;
 using PolyTerm.App.Views;
 using PolyTerm.Engine;
 
@@ -29,14 +30,21 @@ internal sealed class ApprovalGateService : IApprovalGate
     // clicking through them without reading which one is on top.
     private readonly SemaphoreSlim _dialogTurn = new(1, 1);
 
-    public ApprovalGateService(ILogger<ApprovalGateService> logger) : this(logger, PromptAsync) { }
+    private readonly Func<NewConnectionDraft, CancellationToken, Task<(ApprovalDecision, ConnectionProfile?)>> _askForConnection;
 
-    /// <summary><paramref name="prompt"/> stands in for the dialog, so that <c>PolyTerm.App.Tests</c> can answer it.</summary>
+    public ApprovalGateService(ILogger<ApprovalGateService> logger) : this(logger, PromptAsync, ShowNewConnectionAsync) { }
+
+    /// <summary>
+    /// <paramref name="prompt"/> and <paramref name="askForConnection"/> stand in for the dialogs, so that
+    /// <c>PolyTerm.App.Tests</c> can answer them.
+    /// </summary>
     internal ApprovalGateService(ILogger<ApprovalGateService> logger,
-        Func<McpAction, ConnectionProfile, string, CancellationToken, Task<ApprovalDecision>> prompt)
+        Func<McpAction, ConnectionProfile, string, CancellationToken, Task<ApprovalDecision>> prompt,
+        Func<NewConnectionDraft, CancellationToken, Task<(ApprovalDecision, ConnectionProfile?)>>? askForConnection = null)
     {
         _logger = logger;
         _prompt = prompt;
+        _askForConnection = askForConnection ?? ShowNewConnectionAsync;
     }
 
     public async Task<ApprovalDecision> CheckAsync(McpAction action, ConnectionProfile profile, string detail, CancellationToken ct = default)
@@ -82,6 +90,61 @@ internal sealed class ApprovalGateService : IApprovalGate
         await _dialogTurn.WaitAsync(ct).ConfigureAwait(false);
         try { return await _prompt(action, profile, detail, ct).ConfigureAwait(false); }
         finally { _dialogTurn.Release(); }
+    }
+
+    public async Task<(ApprovalDecision Decision, ConnectionProfile? Saved)> AskForConnectionAsync(NewConnectionDraft draft, CancellationToken ct = default)
+    {
+        (ApprovalDecision Decision, ConnectionProfile? Saved) answer;
+        if (App.Settings.McpApprovalPolicy == "Deny")
+        {
+            answer = (ApprovalDecision.ByPolicy("Deny"), null);
+        }
+        else
+        {
+            await _dialogTurn.WaitAsync(ct).ConfigureAwait(false);
+            try { answer = await _askForConnection(draft, ct).ConfigureAwait(false); }
+            finally { _dialogTurn.Release(); }
+        }
+
+        _logger.LogInformation("MCP connection_create: '{Name}' ({Protocol}, {Host}) -> {Result} (policy={Policy}, decided_by={DecidedBy})",
+            draft.Name, draft.ProtocolId, draft.Host, answer.Saved is { } saved ? $"saved as {saved.Id}" : "not saved",
+            answer.Decision.Policy, answer.Decision.DecidedBy);
+        return answer;
+    }
+
+    private static async Task<(ApprovalDecision, ConnectionProfile?)> ShowNewConnectionAsync(NewConnectionDraft draft, CancellationToken ct) =>
+        await Dispatcher.UIThread.InvokeAsync(async () =>
+        {
+            ct.ThrowIfCancellationRequested();
+            var owner = (Application.Current?.ApplicationLifetime as IClassicDesktopStyleApplicationLifetime)?.MainWindow as MainWindow;
+            if (owner?.NewConnectionDialog(protocolId: null, draft) is not { } dialog)
+                return (ApprovalDecision.NoWindowToPrompt, (ConnectionProfile?)null); // fail closed, as above
+
+            var saved = await ShowNewConnectionAsync(dialog, owner, ct);
+            return (ApprovalDecision.ByUser(saved is not null), saved);
+        }).ConfigureAwait(false);
+
+    /// <summary>
+    /// Shows <paramref name="dialog"/> modally on <paramref name="owner"/> and returns what the user saved, or null.
+    /// Cancelling <paramref name="ct"/> closes it, and throws unless the connection had been saved by then: the client
+    /// has to hear of one that exists. Internal so <c>PolyTerm.App.Tests</c> can test it under <c>Avalonia.Headless</c>.
+    /// </summary>
+    internal static async Task<ConnectionProfile?> ShowNewConnectionAsync(NewConnectionWindow dialog, Avalonia.Controls.Window owner, CancellationToken ct)
+    {
+        ct.ThrowIfCancellationRequested();
+        var vm = (NewConnectionViewModel)dialog.DataContext!;
+
+        var closed = false;
+        dialog.Closed += (_, _) => closed = true;
+        await using (ct.Register(() => Dispatcher.UIThread.Post(() => { if (!closed) dialog.Close(); })))
+            await dialog.ShowDialog(owner);
+
+        // Closed while it was still saving, such as during a slow keychain: whether it was saved isn't known until that ends.
+        if (vm.SaveCommand.ExecutionTask is { IsCompleted: false } saving)
+            await saving.ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing | ConfigureAwaitOptions.ContinueOnCapturedContext);
+
+        if (vm.SavedProfile is null) ct.ThrowIfCancellationRequested();
+        return vm.SavedProfile;
     }
 
     private static async Task<ApprovalDecision> PromptAsync(McpAction action, ConnectionProfile profile, string detail, CancellationToken ct)

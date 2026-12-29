@@ -6,6 +6,7 @@ using System.Runtime.InteropServices;
 using System.Text.Json;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
+using PolyTerm.App.McpBridge;
 using PolyTerm.App.Vault;
 using PolyTerm.Engine;
 using PolyTerm.Protocols.Ssh.X11;
@@ -89,6 +90,7 @@ public sealed partial class NewConnectionViewModel : ViewModelBase
     private readonly IProfileStore _store;
     private readonly ConnectionTreeViewModel _tree;
     private readonly ConnectionProfile? _existing;
+    private readonly NewConnectionDraft? _draft;
     private readonly ICredentialWriter? _credWriter;
     private readonly IBundledX11ServerProvider _bundledX11Server;
 
@@ -394,7 +396,7 @@ public sealed partial class NewConnectionViewModel : ViewModelBase
     public bool SupportsShareClipboard => IsRdpSelected || IsVncSelected;
 
     private Guid? EffectiveParentId =>
-        SelectedFolder?.Id ?? (Folders.Count == 0 ? _existing?.ParentId : null);
+        SelectedFolder?.Id ?? (Folders.Count == 0 ? _existing?.ParentId ?? _draft?.FolderId : null);
 
     /// <summary>True when this connection is placed inside a folder (as opposed to the root).</summary>
     public bool IsInFolder => EffectiveParentId is not null;
@@ -555,6 +557,16 @@ public sealed partial class NewConnectionViewModel : ViewModelBase
     /// <summary>True once <see cref="SaveAsync"/> has committed the profile; checked by the view's close handler.</summary>
     public bool Saved { get; private set; }
 
+    /// <summary>The connection as <see cref="SaveAsync"/> stored it, or null if it hasn't.</summary>
+    internal ConnectionProfile? SavedProfile { get; private set; }
+
+    /// <summary>Whether an agent filled the dialog in (issue #196).</summary>
+    public bool IsAgentDraft => _draft is not null;
+
+    /// <summary>Tells the user that an agent filled the dialog in, and which fields.</summary>
+    public string? AgentDraftNote => _draft is null ? null
+        : $"An AI agent filled this in: {_draft.Summary}. Check it before you save. Nothing is saved until you do.";
+
     public event EventHandler? RequestClose;
 
     /// <param name="existing">Pass an existing profile to open in edit mode; null creates a new one.</param>
@@ -563,17 +575,20 @@ public sealed partial class NewConnectionViewModel : ViewModelBase
     /// <param name="credentialProviders">Providers available to the "Browse Vault…" picker (issue #73) — the OS keychain, plus KeePass/Bitwarden if enabled. Defaults to none.</param>
     /// <param name="bundledX11Server">PolyTerm's own vendored fallback X server (issue #76, Windows only). Defaults to the no-op used everywhere else if not supplied.</param>
     /// <param name="tabGroups">The tab groups to offer. A new one named here is added to them on saving.</param>
+    /// <param name="draft">An agent's suggestion to fill a new connection in with; ignored when <paramref name="existing"/> is set.</param>
     public NewConnectionViewModel(IProfileStore store, ConnectionTreeViewModel tree, IProtocolRegistry registry,
                                    ConnectionProfile? existing = null, ICredentialWriter? credWriter = null,
                                    string? initialProtocolId = null,
                                    IReadOnlyList<ICredentialProvider>? credentialProviders = null,
                                    IBundledX11ServerProvider? bundledX11Server = null,
-                                   TabGroups? tabGroups = null)
+                                   TabGroups? tabGroups = null,
+                                   NewConnectionDraft? draft = null)
     {
         _tabGroups  = tabGroups;
         _store      = store;
         _tree       = tree;
         _existing   = existing;
+        _draft      = existing is null ? draft : null;
         _credWriter = credWriter;
         _bundledX11Server = bundledX11Server ?? NullBundledX11ServerProvider.Instance;
         CredentialProviders = credentialProviders ?? [];
@@ -660,11 +675,21 @@ public sealed partial class NewConnectionViewModel : ViewModelBase
             // selection in a test. initialProtocolId overrides this when the caller already knows which
             // protocol the user wants (e.g. File > New Connection > RDP), so that path doesn't require an
             // extra manual ComboBox switch after opening.
-            _selectedProtocol = _protocols.FirstOrDefault(p => p.Id == initialProtocolId)
+            _selectedProtocol = _protocols.FirstOrDefault(p => p.Id == (_draft?.ProtocolId ?? initialProtocolId))
                 ?? _protocols.FirstOrDefault(p => p.Id == "ssh")
                 ?? FirstProtocolOrDefault();
             if (_selectedProtocol is { DefaultPort: > 0 } proto)
                 _portText = proto.DefaultPort.ToString(CultureInfo.InvariantCulture);
+
+            if (_draft is not null)
+            {
+                _name = _draft.Name;
+                if (IsSerialSelected) _serialPortName = _draft.Host;
+                else _host = _draft.Host;
+                if (_draft.Port is { } draftPort) _portText = draftPort.ToString(CultureInfo.InvariantCulture);
+                _username       = _draft.Username ?? "";
+                _privateKeyPath = _draft.PrivateKeyPath ?? "";
+            }
         }
 
         _ = LoadFoldersAsync();
@@ -994,7 +1019,7 @@ public sealed partial class NewConnectionViewModel : ViewModelBase
                .OrderBy(p => BuildFolderPath(p, byId))
                .Select(p => new FolderItem(p.Id, BuildFolderPath(p, byId))));
 
-        var preselect = _existing?.ParentId is { } pid
+        var preselect = (_existing?.ParentId ?? _draft?.FolderId) is { } pid
             ? items.FirstOrDefault(f => f.Id == pid) ?? root
             : root;
 
@@ -1163,6 +1188,7 @@ public sealed partial class NewConnectionViewModel : ViewModelBase
         }
 
         await _store.SaveAsync(profile).ConfigureAwait(false);
+        SavedProfile = profile;
 
         // A password in the keychain that this save cleared, inherited over or replaced with a vault entry
         // (issue #617). Only after the save, so that a failed one keeps it.

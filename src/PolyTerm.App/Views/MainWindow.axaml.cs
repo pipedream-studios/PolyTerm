@@ -13,6 +13,7 @@ using PolyTerm.App.Actions;
 using PolyTerm.App.CommandPalette;
 using PolyTerm.App.Import;
 using PolyTerm.App.Macros;
+using PolyTerm.App.McpBridge;
 using PolyTerm.App.Surfaces;
 using PolyTerm.App.Surfaces.Framebuffer;
 using PolyTerm.App.Surfaces.Terminal;
@@ -899,19 +900,29 @@ public sealed partial class MainWindow : Window
     /// </summary>
     private async Task OpenNewConnectionAsync(string? protocolId)
     {
-        if (DataContext is not MainViewModel vm) return;
+        if (NewConnectionDialog(protocolId, draft: null) is { } dialog)
+            await dialog.ShowDialog(this);
+    }
+
+    /// <summary>
+    /// The New Connection dialog, filled in from <paramref name="draft"/> if an agent asked for it (issue #196).
+    /// Null if the window has no view model yet.
+    /// </summary>
+    internal NewConnectionWindow? NewConnectionDialog(string? protocolId, NewConnectionDraft? draft)
+    {
+        if (DataContext is not MainViewModel vm) return null;
         var store      = App.Services.GetRequiredService<IProfileStore>();
         var registry   = App.Services.GetRequiredService<IProtocolRegistry>();
         var credWriter = App.Services.GetService<ICredentialWriter>();
         var credProviders = App.Services.GetServices<ICredentialProvider>().ToList();
         var bundledX11Server = App.Services.GetRequiredService<IBundledX11ServerProvider>();
-        var dialog = new NewConnectionWindow
+        return new NewConnectionWindow
         {
             DataContext = new NewConnectionViewModel(store, vm.ConnectionTree, registry, credWriter: credWriter,
-                initialProtocolId: protocolId, credentialProviders: credProviders, bundledX11Server: bundledX11Server, tabGroups: vm.Groups),
+                initialProtocolId: protocolId, credentialProviders: credProviders, bundledX11Server: bundledX11Server, tabGroups: vm.Groups,
+                draft: draft),
             PickerVault = PickerVault(),
         };
-        await dialog.ShowDialog(this);
     }
 
     /// <summary>Opens the Edit Folder or Edit Connection dialog pre-populated with an existing profile.</summary>

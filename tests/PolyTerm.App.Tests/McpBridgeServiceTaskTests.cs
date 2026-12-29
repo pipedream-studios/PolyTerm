@@ -77,6 +77,13 @@ public sealed class McpBridgeServiceTaskTests
                 ? prompt.Task.WaitAsync(ct)
                 : Task.FromResult(ApprovalDecision.ByPolicy("Allow"));
         }
+
+        /// <summary>How the user answers the New Connection dialog.</summary>
+        public Func<NewConnectionDraft, CancellationToken, Task<(ApprovalDecision, ConnectionProfile?)>> Create { get; set; } =
+            (_, _) => Task.FromResult((ApprovalDecision.ByUser(false), (ConnectionProfile?)null));
+
+        public Task<(ApprovalDecision Decision, ConnectionProfile? Saved)> AskForConnectionAsync(NewConnectionDraft draft, CancellationToken ct = default) =>
+            Create(draft, ct);
     }
 
     internal sealed class Client(NamedPipeClientStream pipe) : IAsyncDisposable

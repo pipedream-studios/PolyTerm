@@ -43,10 +43,20 @@
                 IsVisible="{Binding IsSshSelected}" />
         <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="10">
           <Button Content="Cancel" Width="90" Click="Cancel_Click" IsCancel="True" />
-          <Button Content="Save"   Width="90" Command="{Binding SaveCommand}" IsDefault="True" />
+          <Button Content="Save"   Width="90" Command="{Binding SaveCommand}" IsDefault="{Binding !IsAgentDraft}" />
         </StackPanel>
       </Grid>
     </StackPanel>
+
+    <!-- Outside the tabs, so that it shows on all of them. Enter doesn't save then: the dialog can open while the
+         user is typing somewhere else (issue #196). -->
+    <Border DockPanel.Dock="Top" IsVisible="{Binding IsAgentDraft}"
+            Background="{DynamicResource PolyTerm.Status.Warning.Background}"
+            BorderBrush="{DynamicResource PolyTerm.Status.Warning.Border}" BorderThickness="1"
+            CornerRadius="4" Padding="10,6" Margin="0,0,0,12">
+      <TextBlock Text="{Binding AgentDraftNote}" AutomationProperties.AutomationId="AgentDraftNote"
+                 Foreground="{DynamicResource PolyTerm.Status.Warning.Text}" FontSize="12" TextWrapping="Wrap" />
+    </Border>
 
     <!-- Form -->
     <DockPanel>
