@@ -320,6 +320,25 @@ says `ForLegacyClients`. Handlers get the `McpRequestContext`, whose `SupportsEx
 `RequireExtension` say what this request's client declared. Nothing may be remembered from one request to the
 next.
 
+### The PolyTerm skill (#824)
+
+`polyterm-mcp` carries an [Agent Skill](https://agentskills.io/specification) that tells an agent how to use the tools
+together: `src/PolyTerm.Mcp/Skills/polyterm/SKILL.md`. It's served through MCP's
+[Skills extension](https://modelcontextprotocol.io/extensions/skills/overview) as `skill://polyterm/SKILL.md`, to modern
+clients only. Other clients have just the tool descriptions, so those have to stay complete.
+
+- **`SkillCatalog`** reads the files embedded from `Skills/`. A client refuses a file that doesn't match its listed digest
+  or frontmatter, so line endings are made the same on every platform before the digest is taken, and frontmatter
+  that YAML could read in more than one way throws. Only `.md` and `.txt` files can be served.
+- **`SkillsFeature`** answers `skills/list`, `skills/get`, `resources/list` and `resources/read`. Their cache time is 0,
+  so that nobody keeps the digests of a skill that an update has replaced.
+- **When a tool or its behaviour changes, change the skill too.** A test fails if the skill names a tool or
+  parameter that doesn't exist, but not if what it says about one is out of date.
+
+Claude Code lists the skill as `<server name>:polyterm`, in interactive sessions but not with `claude -p` (tested with
+2.1.358 on 2026-12-28). It asks the user before loading it, checks the digest, and refuses the skill if that
+doesn't match. "Allow this version" lasts until the skill's text changes, so an update that changes it asks again.
+
 ### Web page tools (#750)
 
 `webview_navigate` takes only `http://` and `https://` addresses, so it can't open a local file for a
