@@ -19,9 +19,9 @@ using Xunit;
 namespace PolyTerm.App.Tests;
 
 /// <summary>
-/// Covers "Open All in Tab Group" on connection folders (issue #726): direct children only, overriding saved
-/// default groups for those tabs, reusing an existing group, confirmation above 5 connections, parallel connects,
-/// prompt queueing, cancellation and combined failure summaries.
+/// Covers "Open All in Tab Group" on connection folders (issues #726, #822): direct children only, overriding saved
+/// default groups for those tabs, reusing an existing group, folder-order tab placement and active-tab behaviour,
+/// confirmation above 5 connections, parallel connects, prompt queueing, cancellation and combined failure summaries.
 /// </summary>
 public sealed class OpenFolderInTabGroupTests
 {
@@ -642,8 +642,456 @@ public sealed class OpenFolderInTabGroupTests
                 await Harness.SettleUiAsync();
             }
 
-            h.Main.Tabs.Select(t => t.Title).Should().BeEquivalentTo(["web-1", "web-2"]);
+            h.Main.Tabs.Select(t => t.Title).Should().Equal("web-1", "web-2");
             h.Main.Tabs.Should().OnlyContain(t => t.Group!.Name == "Prod");
+        }
+        finally
+        {
+            window.Close();
+        }
+    }
+
+    // ── Folder order and active tab (#822) ───────────────────────────────────
+
+    [AvaloniaFact]
+    public async Task OpenAll_OutOfOrderCompletion_PlacesTabsInFolderOrder_AndActivatesFirst()
+    {
+        var prod = Folder("Prod");
+        var c1 = Conn("a-first", prod.Id);
+        var c2 = Conn("b-second", prod.Id);
+        var c3 = Conn("c-third", prod.Id);
+        var c4 = Conn("d-fourth", prod.Id);
+
+        var gates = new[] { c1, c2, c3, c4 }.ToDictionary(
+            c => c.Id,
+            _ => new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously));
+
+        var h = new Harness([prod, c1, c2, c3, c4]);
+        foreach (var profile in new[] { c1, c2, c3, c4 })
+        {
+            var p = profile;
+            h.OnOpen(p.Id, async _ =>
+            {
+                await gates[p.Id].Task;
+                return await h.OpenSuccessAsync(p);
+            });
+        }
+        await h.LoadAsync();
+
+        var openTask = h.Tree.RootNodes.Single().OpenAllInTabGroupCommand.ExecuteAsync(null);
+
+        // Complete in scrambled order: d, b, a, c.
+        foreach (var p in new[] { c4, c2, c1, c3 })
+        {
+            gates[p.Id].SetResult();
+            await Harness.SettleUiAsync();
+            // Let the posted UI callback run before releasing the next connection.
+            await Task.Delay(15);
+            await Harness.SettleUiAsync();
+        }
+
+        await openTask;
+        await Harness.SettleUiAsync();
+
+        h.Main.Tabs.Select(t => t.Title).Should().Equal("a-first", "b-second", "c-third", "d-fourth");
+        h.Main.Tabs.Select(t => t.IsFirstInGroup).Should().Equal(true, false, false, false);
+        h.Main.ActiveTab!.Title.Should().Be("a-first");
+    }
+
+    [AvaloniaFact]
+    public async Task OpenAll_SlowPromptedConnection_InsertsInFolderSlot_NotAtEnd()
+    {
+        var prod = Folder("Prod");
+        var prompted = Conn("a-prompt", prod.Id);
+        var fast1 = Conn("b-fast", prod.Id);
+        var fast2 = Conn("c-fast", prod.Id);
+
+        var promptStarted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var releasePrompt = new TaskCompletionSource<LoginPromptResult?>(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        var h = new Harness([prod, prompted, fast1, fast2]);
+        h.OnOpen(prompted.Id, _ => Task.FromException<IProtocolSession>(new CredentialFailureException(CredentialFailure.Missing)));
+        h.Tree.AskForLogin = _ =>
+        {
+            promptStarted.TrySetResult();
+            return releasePrompt.Task;
+        };
+        await h.LoadAsync();
+
+        var openTask = h.Tree.RootNodes.Single().OpenAllInTabGroupCommand.ExecuteAsync(null);
+        await promptStarted.Task.WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
+        await Harness.SettleUiAsync();
+
+        h.Main.Tabs.Select(t => t.Title).Should().Equal("b-fast", "c-fast");
+
+        releasePrompt.SetResult(new LoginPromptResult(new TypedLogin { Username = "alice", Password = "not-a-real-password" }, Save: false));
+        await openTask;
+        await Harness.SettleUiAsync();
+
+        h.Main.Tabs.Select(t => t.Title).Should().Equal("a-prompt", "b-fast", "c-fast");
+        h.Main.Tabs.Select(t => t.IsFirstInGroup).Should().Equal(true, false, false);
+    }
+
+    [AvaloniaFact]
+    public async Task OpenAll_ExistingTabsInGroup_StayFirst_NewBatchFollowsInFolderOrder()
+    {
+        var prod = Folder("Prod");
+        var existing1 = Conn("z-existing-1", defaultGroup: "Prod");
+        var existing2 = Conn("z-existing-2", defaultGroup: "Prod");
+        var other = Conn("other-1", defaultGroup: "Other");
+        var a = Conn("a-1", prod.Id);
+        var b = Conn("b-2", prod.Id);
+        var c = Conn("c-3", prod.Id);
+
+        var gates = new[] { a, b, c }.ToDictionary(
+            x => x.Id,
+            _ => new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously));
+
+        var h = new Harness([prod, existing1, existing2, other, a, b, c]);
+        foreach (var profile in new[] { a, b, c })
+        {
+            var p = profile;
+            h.OnOpen(p.Id, async _ =>
+            {
+                await gates[p.Id].Task;
+                return await h.OpenSuccessAsync(p);
+            });
+        }
+        await h.LoadAsync();
+
+        await h.OpenSuccessAsync(existing1);
+        await h.OpenSuccessAsync(existing2);
+        await h.OpenSuccessAsync(other);
+        await Harness.SettleUiAsync();
+
+        var openTask = h.Tree.RootNodes.Single(n => n.Name == "Prod").OpenAllInTabGroupCommand.ExecuteAsync(null);
+
+        foreach (var p in new[] { c, b, a })
+        {
+            gates[p.Id].SetResult();
+            await Task.Delay(15);
+            await Harness.SettleUiAsync();
+        }
+
+        await openTask;
+        await Harness.SettleUiAsync();
+
+        h.Main.Tabs.Select(t => t.Title).Should().Equal("z-existing-1", "z-existing-2", "a-1", "b-2", "c-3", "other-1");
+        h.Main.Tabs.Select(t => t.IsFirstInGroup).Should().Equal(true, false, false, false, false, true);
+    }
+
+    [AvaloniaFact]
+    public async Task OpenAll_TabMovedByHandWithinGroup_StaysWherePut_OthersKeepFolderOrder()
+    {
+        var prod = Folder("Prod");
+        var a = Conn("a", prod.Id);
+        var b = Conn("b", prod.Id);
+        var c = Conn("c", prod.Id);
+        var d = Conn("d", prod.Id);
+
+        var releaseB = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var releaseC = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var fastCount = 0;
+        var fastReady = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        var h = new Harness([prod, a, b, c, d]);
+        h.OnOpen(a.Id, async _ =>
+        {
+            var s = await h.OpenSuccessAsync(a);
+            if (Interlocked.Increment(ref fastCount) == 2) fastReady.TrySetResult();
+            return s;
+        });
+        h.OnOpen(d.Id, async _ =>
+        {
+            var s = await h.OpenSuccessAsync(d);
+            if (Interlocked.Increment(ref fastCount) == 2) fastReady.TrySetResult();
+            return s;
+        });
+        h.OnOpen(b.Id, async _ => { await releaseB.Task; return await h.OpenSuccessAsync(b); });
+        h.OnOpen(c.Id, async _ => { await releaseC.Task; return await h.OpenSuccessAsync(c); });
+        await h.LoadAsync();
+
+        var openTask = h.Tree.RootNodes.Single().OpenAllInTabGroupCommand.ExecuteAsync(null);
+        await fastReady.Task.WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
+        await Harness.SettleUiAsync();
+
+        h.Main.Tabs.Select(t => t.Title).Should().Equal("a", "d");
+
+        // Drag d before a by hand while b and c are still connecting.
+        var group = h.Main.Groups.Find("Prod")!;
+        var tabD = h.Main.Tabs.Single(t => t.Title == "d");
+        h.Main.Groups.MoveTab(tabD, 0, group);
+        h.Main.Tabs.Select(t => t.Title).Should().Equal("d", "a");
+
+        releaseC.SetResult();
+        await Task.Delay(15);
+        await Harness.SettleUiAsync();
+        releaseB.SetResult();
+        await openTask;
+        await Harness.SettleUiAsync();
+
+        h.Main.Tabs.Select(t => t.Title).Should().Equal("d", "a", "b", "c");
+    }
+
+    [AvaloniaFact]
+    public async Task OpenAll_TabMovedOutOfGroupByHand_StaysOut_OthersKeepFolderOrder()
+    {
+        var prod = Folder("Prod");
+        var a = Conn("a", prod.Id);
+        var b = Conn("b", prod.Id);
+        var c = Conn("c", prod.Id);
+
+        var releaseB = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var fastCount = 0;
+        var fastReady = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        var h = new Harness([prod, a, b, c]);
+        h.OnOpen(a.Id, async _ =>
+        {
+            var s = await h.OpenSuccessAsync(a);
+            if (Interlocked.Increment(ref fastCount) == 2) fastReady.TrySetResult();
+            return s;
+        });
+        h.OnOpen(c.Id, async _ =>
+        {
+            var s = await h.OpenSuccessAsync(c);
+            if (Interlocked.Increment(ref fastCount) == 2) fastReady.TrySetResult();
+            return s;
+        });
+        h.OnOpen(b.Id, async _ => { await releaseB.Task; return await h.OpenSuccessAsync(b); });
+        await h.LoadAsync();
+
+        var openTask = h.Tree.RootNodes.Single().OpenAllInTabGroupCommand.ExecuteAsync(null);
+        await fastReady.Task.WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
+        await Harness.SettleUiAsync();
+
+        var tabC = h.Main.Tabs.Single(t => t.Title == "c");
+        h.Main.Groups.SetGroup(tabC, null);
+
+        releaseB.SetResult();
+        await openTask;
+        await Harness.SettleUiAsync();
+
+        h.Main.Tabs.Select(t => t.Title).Should().Equal("a", "b", "c");
+        h.Main.Tabs[0].Group!.Name.Should().Be("Prod");
+        h.Main.Tabs[1].Group!.Name.Should().Be("Prod");
+        h.Main.Tabs[2].Group.Should().BeNull();
+    }
+
+    [AvaloniaFact]
+    public async Task OpenAll_WholeGroupMovedMidBatch_LateTabsStillSlotInFolderOrder()
+    {
+        var prod = Folder("Prod");
+        var other = Conn("other", defaultGroup: "Other");
+        var a = Conn("a-slow", prod.Id);
+        var b = Conn("b-fast", prod.Id);
+
+        var fastReady = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var releaseA = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        var h = new Harness([prod, other, a, b]);
+        h.OnOpen(b.Id, async _ =>
+        {
+            var s = await h.OpenSuccessAsync(b);
+            fastReady.TrySetResult();
+            return s;
+        });
+        h.OnOpen(a.Id, async _ => { await releaseA.Task; return await h.OpenSuccessAsync(a); });
+        await h.LoadAsync();
+
+        await h.OpenSuccessAsync(other);
+        await Harness.SettleUiAsync();
+
+        var openTask = h.Tree.RootNodes.Single(n => n.Name == "Prod").OpenAllInTabGroupCommand.ExecuteAsync(null);
+        await fastReady.Task.WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
+        await Harness.SettleUiAsync();
+
+        var prodGroup = h.Main.Groups.Find("Prod")!;
+        h.Main.Groups.MoveGroup(prodGroup, 0);
+        h.Main.Tabs.Select(t => t.Title).Should().Equal("b-fast", "other");
+
+        releaseA.SetResult();
+        await openTask;
+        await Harness.SettleUiAsync();
+
+        h.Main.Tabs.Select(t => t.Title).Should().Equal("a-slow", "b-fast", "other");
+    }
+
+    [AvaloniaFact]
+    public async Task OpenAll_GroupMergedIntoAnotherMidBatch_LateTabsJoinMergedGroupInFolderOrder()
+    {
+        var prod = Folder("Prod");
+        var existing = Conn("o-1", defaultGroup: "Other");
+        var a = Conn("a-slow", prod.Id);
+        var b = Conn("b-fast", prod.Id);
+
+        var fastReady = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var releaseA = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        var h = new Harness([prod, existing, a, b]);
+        h.OnOpen(b.Id, async _ =>
+        {
+            var s = await h.OpenSuccessAsync(b);
+            fastReady.TrySetResult();
+            return s;
+        });
+        h.OnOpen(a.Id, async _ => { await releaseA.Task; return await h.OpenSuccessAsync(a); });
+        await h.LoadAsync();
+
+        await h.OpenSuccessAsync(existing);
+        await Harness.SettleUiAsync();
+
+        var openTask = h.Tree.RootNodes.Single(n => n.Name == "Prod").OpenAllInTabGroupCommand.ExecuteAsync(null);
+        await fastReady.Task.WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
+        await Harness.SettleUiAsync();
+
+        var prodGroup = h.Main.Groups.Find("Prod")!;
+        h.Main.Groups.Rename(prodGroup, "Other");
+
+        releaseA.SetResult();
+        await openTask;
+        await Harness.SettleUiAsync();
+
+        h.Main.Tabs.Select(t => t.Title).Should().Equal("o-1", "a-slow", "b-fast");
+        h.Main.Tabs.Should().OnlyContain(t => t.Group!.Name == "Other");
+    }
+
+    [AvaloniaFact]
+    public async Task OpenAll_ActiveTab_DoesNotStealFocusAfterUserSwitchesAway()
+    {
+        var prod = Folder("Prod");
+        var other = Conn("other");
+        var a = Conn("a-slow", prod.Id);
+        var b = Conn("b-fast", prod.Id);
+        var c = Conn("c-slower", prod.Id);
+
+        var fastReady = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var releaseA = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var releaseC = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        var h = new Harness([prod, other, a, b, c]);
+        h.OnOpen(b.Id, async _ =>
+        {
+            var s = await h.OpenSuccessAsync(b);
+            fastReady.TrySetResult();
+            return s;
+        });
+        h.OnOpen(a.Id, async _ => { await releaseA.Task; return await h.OpenSuccessAsync(a); });
+        h.OnOpen(c.Id, async _ => { await releaseC.Task; return await h.OpenSuccessAsync(c); });
+        await h.LoadAsync();
+
+        await h.OpenSuccessAsync(other);
+        await Harness.SettleUiAsync();
+        var otherTab = h.Main.Tabs.Single();
+
+        var openTask = h.Tree.RootNodes.Single(n => n.Name == "Prod").OpenAllInTabGroupCommand.ExecuteAsync(null);
+        await fastReady.Task.WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
+        await Harness.SettleUiAsync();
+
+        h.Main.ActiveTab!.Title.Should().Be("b-fast");
+
+        // User switches back to their previous tab while a and c are still connecting.
+        h.Main.ActiveTab = otherTab;
+
+        releaseA.SetResult();
+        releaseC.SetResult();
+        await openTask;
+        await Harness.SettleUiAsync();
+
+        h.Main.Tabs.Select(t => t.Title).Should().Equal("other", "a-slow", "b-fast", "c-slower");
+        h.Main.ActiveTab.Should().BeSameAs(otherTab, "late batch tabs must not steal focus after the user switched tabs");
+    }
+
+    [AvaloniaFact]
+    public async Task OpenAll_ActiveTab_FirstOpenedStaysActiveWhenLaterTabsFinish()
+    {
+        var prod = Folder("Prod");
+        var a = Conn("a-fast", prod.Id);
+        var b = Conn("b-slow", prod.Id);
+        var c = Conn("c-slow", prod.Id);
+
+        var fastReady = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var releaseRest = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        var h = new Harness([prod, a, b, c]);
+        h.OnOpen(a.Id, async _ =>
+        {
+            var s = await h.OpenSuccessAsync(a);
+            fastReady.TrySetResult();
+            return s;
+        });
+        h.OnOpen(b.Id, async _ => { await releaseRest.Task; return await h.OpenSuccessAsync(b); });
+        h.OnOpen(c.Id, async _ => { await releaseRest.Task; return await h.OpenSuccessAsync(c); });
+        await h.LoadAsync();
+
+        var openTask = h.Tree.RootNodes.Single().OpenAllInTabGroupCommand.ExecuteAsync(null);
+        await fastReady.Task.WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
+        await Harness.SettleUiAsync();
+
+        h.Main.ActiveTab!.Title.Should().Be("a-fast");
+
+        releaseRest.SetResult();
+        await openTask;
+        await Harness.SettleUiAsync();
+
+        h.Main.Tabs.Select(t => t.Title).Should().Equal("a-fast", "b-slow", "c-slow");
+        h.Main.ActiveTab!.Title.Should().Be("a-fast");
+    }
+
+    [AvaloniaFact]
+    public async Task OpenAll_HeadlessTabControl_PreservesSelectionWhenLateTabInsertsBeforeActiveTab()
+    {
+        var prod = Folder("Prod");
+        var a = Conn("a-slow", prod.Id);
+        var b = Conn("b-fast", prod.Id);
+        var c = Conn("c-fast", prod.Id);
+
+        var fastCount = 0;
+        var fastReady = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var releaseA = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        var h = new Harness([prod, a, b, c]);
+        h.OnOpen(b.Id, async _ =>
+        {
+            var s = await h.OpenSuccessAsync(b);
+            if (Interlocked.Increment(ref fastCount) == 2) fastReady.TrySetResult();
+            return s;
+        });
+        h.OnOpen(c.Id, async _ =>
+        {
+            var s = await h.OpenSuccessAsync(c);
+            if (Interlocked.Increment(ref fastCount) == 2) fastReady.TrySetResult();
+            return s;
+        });
+        h.OnOpen(a.Id, async _ => { await releaseA.Task; return await h.OpenSuccessAsync(a); });
+        await h.LoadAsync();
+
+        ThemeTestHost.FluentApp();
+        var window = new MainWindow { Width = 1200, Height = 500, OpenSessions = () => 0 };
+        window.FindControl<Grid>("MainContentGrid")!.DataContext = h.Main;
+        window.Show();
+        try
+        {
+            var tabsControl = window.FindControl<TabControl>("SessionTabs")!;
+
+            var openTask = h.Tree.RootNodes.Single().OpenAllInTabGroupCommand.ExecuteAsync(null);
+            await fastReady.Task.WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
+            await Harness.SettleUiAsync();
+            Dispatcher.UIThread.RunJobs();
+
+            // Select c-fast (index 1), then let a-slow insert at index 0 before it.
+            var tabC = h.Main.Tabs.Single(t => t.Title == "c-fast");
+            h.Main.ActiveTab = tabC;
+            Dispatcher.UIThread.RunJobs();
+
+            releaseA.SetResult();
+            await openTask;
+            await Harness.SettleUiAsync();
+            Dispatcher.UIThread.RunJobs();
+
+            h.Main.Tabs.Select(t => t.Title).Should().Equal("a-slow", "b-fast", "c-fast");
+            h.Main.ActiveTab.Should().BeSameAs(tabC);
+            tabsControl.SelectedItem.Should().BeSameAs(tabC);
         }
         finally
         {

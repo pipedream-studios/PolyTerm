@@ -10,12 +10,12 @@ using PolyTerm.Protocols.Serial;
 namespace PolyTerm.App.ViewModels;
 
 /// <summary>
-/// Tracks connections opened together as a folder's tab group (issue #726), so newly opened sessions land
-/// directly in the folder's group and sibling successes don't clear errors from sibling failures.
+/// Tracks connections opened together as a folder's tab group (issues #726, #822), so newly opened sessions land
+/// directly in the folder's group in the folder's order and sibling successes don't clear errors from sibling failures.
 /// </summary>
 internal interface IFolderTabGroupScope
 {
-    IDisposable Track(Guid profileId);
+    IDisposable Track(Guid profileId, int order);
     void MarkFailure();
 }
 
@@ -309,7 +309,7 @@ public sealed partial class ConnectionTreeViewModel : ViewModelBase
         }
 
         var batch = new FolderOpenBatch(BeginFolderTabGroup?.Invoke(folder.Name));
-        var outcomes = await Task.WhenAll(targets.Select(node => ConnectFolderMemberAsync(node, batch)))
+        var outcomes = await Task.WhenAll(targets.Select((node, index) => ConnectFolderMemberAsync(node, index, batch)))
             .ConfigureAwait(false);
 
         var failures = outcomes.OfType<FolderConnectFailure>().ToList();
@@ -317,9 +317,9 @@ public sealed partial class ConnectionTreeViewModel : ViewModelBase
             NotifyError(FormatFolderOpenErrors(folder.Name, targets.Count, failures));
     }
 
-    private async Task<FolderConnectFailure?> ConnectFolderMemberAsync(ConnectionNodeViewModel node, FolderOpenBatch batch)
+    private async Task<FolderConnectFailure?> ConnectFolderMemberAsync(ConnectionNodeViewModel node, int order, FolderOpenBatch batch)
     {
-        using var _ = batch.Scope?.Track(node.Profile.Id);
+        using var _ = batch.Scope?.Track(node.Profile.Id, order);
         try
         {
             await ConnectCoreAsync(

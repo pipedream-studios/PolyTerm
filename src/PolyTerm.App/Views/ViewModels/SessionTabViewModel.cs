@@ -208,6 +208,13 @@ public sealed partial class SessionTabViewModel : ViewModelBase, IDisposable
     /// <summary>True on the first of its group's tabs, which shows the group's name. Kept by <see cref="TabGroups"/>.</summary>
     [ObservableProperty] private bool _isFirstInGroup;
 
+    /// <summary>
+    /// True once the user has moved or regrouped this tab by hand (<see cref="TabGroups.MoveTab"/> or
+    /// <see cref="TabGroups.SetGroup"/>), so late-arriving tabs from an "Open All in Tab Group" batch leave it where
+    /// it was put (issue #822).
+    /// </summary>
+    internal bool MovedByHand { get; set; }
+
     private void OnGroupPropertyChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs e)
     {
         if (e.PropertyName == nameof(TabGroup.Name)) OnPropertyChanged(nameof(AccessibleName));
