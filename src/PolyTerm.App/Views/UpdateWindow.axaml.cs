@@ -7,7 +7,7 @@ using PolyTerm.App.Updates;
 namespace PolyTerm.App.Views;
 
 /// <summary>
-/// Checks for a newer PolyTerm and says what it found, or shows a release that the check at start-up found
+/// Checks for a newer PolyTerm and says what it found, or shows a release that an automatic check found
 /// (issue #687). Where PolyTerm can update itself, it also downloads the update and starts installing it (issue #690).
 /// </summary>
 public sealed partial class UpdateWindow : Window
@@ -21,6 +21,9 @@ public sealed partial class UpdateWindow : Window
     private VerifiedUpdate? _ready;
     /// <summary>The installer is working. Closing the window now would delete the update it's using.</summary>
     private bool _installing;
+
+    /// <summary>The newer version it has offered, or null if it hasn't offered one.</summary>
+    internal LatestRelease? Offered { get; private set; }
 
     /// <summary>Opens a web page, and says whether it could. Tests replace it.</summary>
     internal Func<Uri, Task<bool>> OpenPage { get; set; }
@@ -120,6 +123,7 @@ public sealed partial class UpdateWindow : Window
         switch (result)
         {
             case UpdateCheckResult.Available { Release: var release }:
+                Offered = release;
                 var package = _checker!.Package;
                 // A package's files come from its package manager, not from us or the download page.
                 UpdateButton.IsVisible = package is null && _updater?.CanInstall(release) == true;

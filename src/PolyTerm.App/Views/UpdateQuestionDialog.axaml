@@ -9,7 +9,7 @@
   <StackPanel Margin="16" Spacing="12">
     <TextBlock Text="Let PolyTerm check for updates by itself?" TextWrapping="Wrap" FontSize="16" FontWeight="SemiBold" />
     <TextBlock TextWrapping="Wrap" FontSize="13"
-               Text="When it starts, at most once a day, PolyTerm would ask GitHub for the latest release and tell you if it's newer. Nothing is downloaded or installed." />
+               Text="When it starts and while it's open, at most once a day, PolyTerm would ask GitHub for the latest release and tell you if it's newer. Nothing is downloaded or installed." />
     <TextBlock TextWrapping="Wrap" FontSize="13"
                Text="The request says only that it comes from PolyTerm. It doesn't include your version, your system or anything about you. As with any website, GitHub sees your IP address." />
     <TextBlock TextWrapping="Wrap" FontSize="13"

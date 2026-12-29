@@ -1,7 +1,7 @@
 # The status bar
 
 The strip along the bottom of the main window (`Views/MainWindow.axaml`, bound to `MainViewModel`).
-Only the vault and keyring items can be clicked.
+Only the vault and keyring items and the update notice can be clicked.
 
 | Where | What | When |
 | --- | --- | --- |
@@ -9,6 +9,7 @@ Only the vault and keyring items can be clicked.
 | Left, after that | An indeterminate progress bar and text such as "Connecting to …" | While a connection is being made (every connect path reports through `BeginConnecting`) |
 | Right edge | The [vault item](#the-vault-item): the credential vault's state | While KeePass, KeePassXC or Bitwarden is the vault provider, or a change of provider is waiting for a restart |
 | Left of the vault item | The [keyring item](#the-keyring-item): what's wrong with the Linux keyring | On Linux, while the keyring has a problem |
+| Left of those | The [update notice](#the-update-notice): "PolyTerm 1.8.0 is available" | When a check finds a newer version while PolyTerm is open, until it's clicked |
 | Left of those | The active tab's title, greyed | While a tab is open |
 | Left of the title | A short-lived notice in the accent colour, such as "Copied 12 characters to clipboard" | A few seconds after the event (`ShowStatusNotice`) |
 
@@ -264,6 +265,19 @@ itself, and Windows' Credential Manager has no lock.
 stops waiting for an unlock prompt, it closes its D-Bus connection instead, and the prompt stays for
 the user to answer.
 
+## The update notice
+
+Added in [#843](https://github.com/pipedream-studios/PolyTerm/issues/843). An automatic check that finds a newer
+version while PolyTerm is open says so here, in the accent colour, instead of opening the update window over a session.
+So does the check at start-up if a session is already open.
+
+- **It never takes the keyboard.** Clicking it opens the update window, and the session gets the keyboard back when
+  that closes.
+- **Each version is mentioned once per run.** The notice goes when it's clicked, or when **Help > Check for Updates**
+  has shown the same version. A newer version replaces it.
+- **When checks are made:** 24 hours after the last one that worked, or an hour after one that failed. PolyTerm
+  compares clock times every 10 minutes, because a timer may not count time asleep.
+
 ## Code
 
 | Part | Where |
@@ -278,5 +292,7 @@ the user to answer.
 | Both items | `Views/VaultStatusItem.axaml`, bound to an `IVaultStatusSource` |
 | Running an action | `MainWindow.RunVaultActionAsync`, `MainWindow.RunKeyringActionAsync` |
 | Which vault problem stopped a connection | `VaultUnavailableException` (`PolyTerm.Engine.Abstractions`), thrown by the Bitwarden, KeePass and KeePassXC providers |
+| When to check for updates | `Updates/UpdateChecker.cs` (`KeepCheckingAsync`) |
+| The update notice | `MainWindow.ShowUpdateNotice`, `MainWindow.OpenUpdateNoticeAsync` |
 | Offering the fix at connect time, and trying again | `ConnectionTreeViewModel.ConnectNodeAsync` (`FixVault`), `MainWindow.FixVaultAsync` |
 | The vault's state in the credential picker | `Views/CredentialPickerDialog.axaml(.cs)` (`CredentialPickerVault`), `VaultStatusMonitor.ProviderStatus`, `VaultStatusDescriber.PickerAction` |
