@@ -596,7 +596,7 @@ public sealed partial class NewConnectionViewModel : ViewModelBase
             ? "The inherited vault entry is an SSH key, which only SSH connections can use. Turn off credential inheritance or pick a password entry on the folder."
             : "The selected vault entry is an SSH key, which only SSH connections can use. Pick a password entry or clear it."
         : IsSshSelected
-        ? "No password or key path set — PolyTerm will ask for a login when connecting."
+        ? "No password or key path set — PolyTerm will try your SSH agent and the default keys in ~/.ssh, then ask for a login."
         : "No password set — PolyTerm will ask for one when connecting if the server requires it.";
 
     /// <summary>True once <see cref="SaveAsync"/> has committed the profile; checked by the view's close handler.</summary>
