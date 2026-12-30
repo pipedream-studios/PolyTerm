@@ -37,8 +37,10 @@ public sealed class CredentialFailureException : Exception
     /// <param name="failure">Why the connect failed; it also decides the message.</param>
     /// <param name="innerException">The protocol library's own error, kept for the log.</param>
     /// <param name="passwordOnly">True for password-only protocols such as classic VNC, which have no username.</param>
-    public CredentialFailureException(CredentialFailure failure, Exception? innerException = null, bool passwordOnly = false)
-        : base(MessageFor(failure, passwordOnly), innerException)
+    /// <param name="message">Replaces the usual message for <paramref name="failure"/> where there's more to say.</param>
+    public CredentialFailureException(CredentialFailure failure, Exception? innerException = null, bool passwordOnly = false,
+        string? message = null)
+        : base(message ?? MessageFor(failure, passwordOnly), innerException)
     {
         Failure = failure;
         PasswordOnly = passwordOnly;

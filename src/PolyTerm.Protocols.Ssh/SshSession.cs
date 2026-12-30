@@ -86,6 +86,9 @@ public sealed class SshSession : IProtocolSession
     /// </summary>
     internal TimeSpan? HandshakeTimeout { get; init; }
 
+    /// <summary>The user's own keys, for a connection with no login set. Tests replace it, so they never use real ones.</summary>
+    internal SshUserKeys UserKeys { get; init; } = SshUserKeys.ForCurrentUser();
+
     /// <summary>
     /// A host key answer that took at least this long is taken to have waited on a person, so a handshake
     /// that failed meanwhile is worth one more try with that key (issue #566). A quicker one is a policy
@@ -235,15 +238,25 @@ public sealed class SshSession : IProtocolSession
         var termType = GetSetting(profile.Settings, "terminalType") ?? "xterm-256color";
         var keepAlive = GetIntSetting(profile.Settings, "keepAliveSeconds") ?? 30;
 
-        var authMethods = BuildAuthMethods(username, credential, profile.Settings, _logger).ToList();
-        if (authMethods.Count == 0)
-        {
-            throw new CredentialFailureException(CredentialFailure.Missing)
+        CredentialFailureException LoginNeeded(string message, Exception? inner = null) =>
+            new(CredentialFailure.Missing, inner, message: message)
             {
                 Username       = explicitUsername,
                 SupportsDomain = false,
             };
+
+        IReadOnlyList<AuthenticationMethod> authMethods;
+        SshUserKeys.Offer? ownKeys;
+        try
+        {
+            (authMethods, ownKeys) = await ChooseAuthMethodsAsync(username, credential, profile.Settings, ct).ConfigureAwait(false);
         }
+        catch (FileNotFoundException ex)
+        {
+            throw LoginNeeded(ex.Message, ex);
+        }
+        if (authMethods.Count == 0)
+            throw LoginNeeded(ownKeys?.LockedMessage ?? NothingToSignInWith);
         _logger.LogDebug("SSH auth methods: {Methods}",
             string.Join(", ", authMethods.Select(m => m.GetType().Name)));
 
@@ -261,25 +274,44 @@ public sealed class SshSession : IProtocolSession
             var hopKeepAlive = GetIntSetting(hop.Profile.Settings, "keepAliveSeconds") ?? 30;
 
             var (connectHost, connectPort) = tunnelEndpoint ?? (hopHost, hopPort);
-            var hopAuth = BuildAuthMethods(hopUsername, hop.Credential, hop.Profile.Settings, _logger).ToList();
+            IReadOnlyList<AuthenticationMethod> hopAuth;
+            SshUserKeys.Offer? hopKeys;
+            try
+            {
+                (hopAuth, hopKeys) = await ChooseAuthMethodsAsync(hopUsername, hop.Credential, hop.Profile.Settings, ct).ConfigureAwait(false);
+            }
+            catch (Exception ex) when (ex is FileNotFoundException or SshConnectException)
+            {
+                throw new SshConnectException($"Jump host '{hopHost}': {ex.Message}", ex);
+            }
+            // Not a CredentialFailureException: that has the app ask for a login, and it would use it for the target.
             if (hopAuth.Count == 0)
-                throw new InvalidOperationException($"Jump host '{hopHost}' has no authentication method configured.");
+                throw new SshConnectException($"Jump host '{hopHost}': " +
+                    (hopKeys?.LockedMessage ?? $"{NothingToSignInWith} Set one on the jump host's own connection."));
             var hopConnInfo = new ConnectionInfo(connectHost, connectPort, hopUsername, [.. hopAuth]);
             if (HandshakeTimeout is { } hopTimeout) hopConnInfo.Timeout = hopTimeout;
 
             await PreferTrustedHostKeysAsync(hopConnInfo, hopHost, hopPort, ct).ConfigureAwait(false);
 
-            var hopClient = await ConnectVerifiedAsync(hopConnInfo, hopHost, hopPort,
-                prepare: c =>
-                {
-                    lock (_internalsLock) { _jumpClients.Add(c); }
-                    c.KeepAliveInterval = TimeSpan.FromSeconds(hopKeepAlive);
-                },
-                discard: c =>
-                {
-                    lock (_internalsLock) { _jumpClients.Remove(c); }
-                },
-                accepted: null, ct).ConfigureAwait(false);
+            SshClient hopClient;
+            try
+            {
+                hopClient = await ConnectVerifiedAsync(hopConnInfo, hopHost, hopPort,
+                    prepare: c =>
+                    {
+                        lock (_internalsLock) { _jumpClients.Add(c); }
+                        c.KeepAliveInterval = TimeSpan.FromSeconds(hopKeepAlive);
+                    },
+                    discard: c =>
+                    {
+                        lock (_internalsLock) { _jumpClients.Remove(c); }
+                    },
+                    accepted: null, ct).ConfigureAwait(false);
+            }
+            catch (Exception ex) when (!ct.IsCancellationRequested && OwnKeysFailure(ex, hopKeys) is { } refused)
+            {
+                throw new SshConnectException($"Jump host '{hopHost}': {refused}", ex);
+            }
 
             var (nextRealHost, nextRealPort) = i + 1 < jumpChain.Count
                 ? (jumpChain[i + 1].Profile.Host!, jumpChain[i + 1].Profile.Port ?? 22)
@@ -330,6 +362,10 @@ public sealed class SshSession : IProtocolSession
                     }
                 },
                 accepted => acceptedHostKey = accepted, ct).ConfigureAwait(false);
+        }
+        catch (Exception ex) when (!ct.IsCancellationRequested && OwnKeysFailure(ex, ownKeys) is { } refused)
+        {
+            throw LoginNeeded(refused, ex);
         }
         catch (SshAuthenticationException ex)
         {
@@ -1015,19 +1051,69 @@ public sealed class SshSession : IProtocolSession
         }
     }
 
+    internal const string NothingToSignInWith = "There's no password, key file or SSH agent key to sign in with.";
+
     /// <summary>
-    /// Builds the ordered set of auth methods SSH.NET will try: key file path, in-memory key bytes,
-    /// then password/keyboard-interactive — the latter two only offered when <paramref name="cred"/> has a secret.
+    /// What to sign in with: whatever the connection has set or, with nothing set, the user's own keys
+    /// (<see cref="SshUserKeys"/>). <c>OwnKeys</c> is null if the connection has something set. With no usable key
+    /// either, there are no methods, and <c>OwnKeys</c> says which files were locked.
+    /// </summary>
+    private async Task<(IReadOnlyList<AuthenticationMethod> Methods, SshUserKeys.Offer? OwnKeys)> ChooseAuthMethodsAsync(
+        string username, CredentialMaterial? cred, Dictionary<string, JsonElement> settings, CancellationToken ct)
+    {
+        var methods = BuildAuthMethods(username, cred, settings, _logger);
+        if (methods.Count > 0) return (methods, null);
+
+        // Off the caller's thread, which can be the UI's: this reads files.
+        var keys = await Task.Run(() => UserKeys.FindAsync(_logger, ct), ct).ConfigureAwait(false);
+        if (keys.Sources.Count == 0) return ([], keys);
+
+        _logger.LogInformation("No login is set, so trying {Count} of the user's own SSH keys.", keys.KeyCount);
+        return ([new PrivateKeyAuthenticationMethod(username, [.. keys.Sources])], keys);
+    }
+
+    /// <summary>
+    /// What to tell the user if <paramref name="ex"/> means the server wouldn't take any of their own keys, otherwise
+    /// null. A server that has seen too many keys hangs up instead of refusing, before the rest are offered.
+    /// </summary>
+    private static string? OwnKeysFailure(Exception ex, SshUserKeys.Offer? keys) => keys is not { Started: true } ? null : ex switch
+    {
+        SshAuthenticationException =>
+            "No login is set, and the server didn't accept any of your SSH keys." +
+            (keys.LockedMessage is { } locked ? $" {locked}" : ""),
+        SshConnectionException =>
+            "No login is set, and the server hung up while PolyTerm was trying your SSH keys. " +
+            "If you have many, set the right key file on the connection.",
+        _ => null,
+    };
+
+    /// <summary>
+    /// Builds the auth methods for what's set on the connection, in the order SSH.NET will try them: key file path,
+    /// in-memory key bytes, then password/keyboard-interactive — the latter two only offered when
+    /// <paramref name="cred"/> has a secret. Empty if nothing is set.
     /// When a secret is present and opening the key file with it fails (for example, an encrypted key file
     /// when the secret is a typed or saved account password rather than the key's passphrase), the key is
-    /// skipped so password authentication can still proceed.
+    /// skipped so password authentication can still proceed. The same goes for a key file that doesn't exist.
     /// </summary>
-    internal static IEnumerable<AuthenticationMethod> BuildAuthMethods(
+    /// <exception cref="FileNotFoundException">The key file doesn't exist, and nothing else is set.</exception>
+    /// <exception cref="SshConnectException">The key file needs a passphrase, and there's none.</exception>
+    internal static IReadOnlyList<AuthenticationMethod> BuildAuthMethods(
         string username, CredentialMaterial? cred, Dictionary<string, JsonElement> settings, ILogger? logger = null)
     {
+        var methods = new List<AuthenticationMethod>();
+
         // 1. Key file path (from profile settings or credential material)
         var keyPath = GetSetting(settings, "privateKeyPath") ?? cred?.PrivateKeyPath;
-        if (keyPath is not null && File.Exists(keyPath))
+        keyPath = string.IsNullOrWhiteSpace(keyPath) ? null : SshUserKeys.ExpandHome(keyPath.Trim());
+        if (keyPath is not null && !File.Exists(keyPath))
+        {
+            if (cred is not ({ Secret.Length: > 0 } or { PrivateKey.Length: > 0 }))
+                throw new FileNotFoundException($"Key file not found: {keyPath}", keyPath);
+            logger?.LogWarning("Key file not found: {KeyPath}; continuing without it.", keyPath);
+            keyPath = null;
+        }
+
+        if (keyPath is not null)
         {
             PrivateKeyFile? keyFile = null;
             if (cred?.Secret is { Length: > 0 } passphrase)
@@ -1045,11 +1131,19 @@ public sealed class SshSession : IProtocolSession
             }
             else
             {
-                keyFile = new PrivateKeyFile(keyPath);
+                try
+                {
+                    keyFile = new PrivateKeyFile(keyPath);
+                }
+                catch (SshPassPhraseNullOrEmptyException ex)
+                {
+                    throw new SshConnectException(
+                        $"The key file {keyPath} needs a passphrase. Set it as the connection's password.", ex);
+                }
             }
 
             if (keyFile is not null)
-                yield return new PrivateKeyAuthenticationMethod(username, keyFile);
+                methods.Add(new PrivateKeyAuthenticationMethod(username, keyFile));
         }
 
         // 2. In-memory private key bytes from credential provider
@@ -1057,7 +1151,7 @@ public sealed class SshSession : IProtocolSession
         {
             using var ms = new MemoryStream(keyBytes);
             var keyFile = new PrivateKeyFile(ms);
-            yield return new PrivateKeyAuthenticationMethod(username, keyFile);
+            methods.Add(new PrivateKeyAuthenticationMethod(username, keyFile));
         }
 
         // 3 & 4. Password + keyboard-interactive — both only when we have a secret.
@@ -1066,7 +1160,7 @@ public sealed class SshSession : IProtocolSession
         if (cred?.Secret is { Length: > 0 } secret)
         {
             var secretStr = Encoding.UTF8.GetString(secret);
-            yield return new PasswordAuthenticationMethod(username, secretStr);
+            methods.Add(new PasswordAuthenticationMethod(username, secretStr));
 
             var kbi = new KeyboardInteractiveAuthenticationMethod(username);
             kbi.AuthenticationPrompt += (_, e) =>
@@ -1075,8 +1169,10 @@ public sealed class SshSession : IProtocolSession
                     if (!prompt.IsEchoed)
                         prompt.Response = secretStr;
             };
-            yield return kbi;
+            methods.Add(kbi);
         }
+
+        return methods;
     }
 
     /// <summary>
@@ -1127,4 +1223,4 @@ public sealed class SshSession : IProtocolSession
 }
 
 /// <summary>A user-facing connect failure with a short, friendly message; the original low-level exception is preserved as <see cref="Exception.InnerException"/>.</summary>
-public sealed class SshConnectException(string message, Exception innerException) : Exception(message, innerException);
+public sealed class SshConnectException(string message, Exception? innerException = null) : Exception(message, innerException);

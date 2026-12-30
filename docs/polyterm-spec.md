@@ -294,7 +294,7 @@ MCP lands at **M1**, immediately after the SSH module is solid (§13) — it is 
 - Auth chain per §4.4; keyboard-interactive supported; host key policy enforced before auth.
 - Keepalive default 30 s; optional auto-reconnect with backoff (capability `Reconnect`).
 - Jump hosts / bastion chaining (`ProxyJump` equivalent) — profile references another SSH profile as its hop; engine composes the chain. (M3)
-- Known limitation to engineer around: SSH.NET has no built-in agent client — implement the agent protocol client in `PolyTerm.Protocols.Ssh` (it is small: SSH_AGENTC_REQUEST_IDENTITIES / SIGN_REQUEST over the socket/pipe).
+- SSH.NET has no built-in agent client, so `PolyTerm.Protocols.Ssh` has its own small one (`SshAgentClient`: list keys and sign, over the socket/pipe). See [`ssh-keys.md`](ssh-keys.md) for when it's used.
 
 ### 5.2 RDP module (highest risk — contain it)
 

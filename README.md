@@ -406,6 +406,7 @@ notarized, so the first launch needs System Settings → Privacy & Security → 
 | [`docs/architecture.md`](docs/architecture.md) | How the layers fit together, project-by-project |
 | [`docs/protocols.md`](docs/protocols.md) | How to add a new protocol module |
 | [`docs/storage.md`](docs/storage.md) | Profile/settings/credential storage model |
+| [`docs/ssh-keys.md`](docs/ssh-keys.md) | Which SSH keys PolyTerm signs in with, and the SSH agent |
 | [`docs/keepass.md`](docs/keepass.md) | Setting up KeePass and KeePassRPC so PolyTerm can pair with them (Windows) |
 | [`docs/keepassxc.md`](docs/keepassxc.md) | Setting up KeePassXC so PolyTerm can pair with it, and giving entries URLs |
 | [`docs/vault-clients.md`](docs/vault-clients.md) | How to add a new vault app |

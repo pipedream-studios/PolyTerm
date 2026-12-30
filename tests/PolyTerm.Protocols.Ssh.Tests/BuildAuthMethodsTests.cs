@@ -17,7 +17,7 @@ public sealed class BuildAuthMethodsTests : IDisposable
     private readonly string _tempDir = Directory.CreateTempSubdirectory("polyterm-auth-methods").FullName;
 
     /// <summary>A throwaway, passphrase-less Ed25519 key in OpenSSH format, the shape Bitwarden stores SSH Key items in. Used for nothing else.</summary>
-    private const string TestEd25519Key = """
+    internal const string TestEd25519Key = """
         -----BEGIN OPENSSH PRIVATE KEY-----
         b3BlbnNzaC1rZXktdjEAAAAABG5vbmUAAAAEbm9uZQAAAAAAAAABAAAAMwAAAAtzc2gtZW
         QyNTUxOQAAACBcuuYFMeOWWNHGHEh6Vw3iYSqF9USjEQ6XtdE1HM8b9AAAAIgHGPqQBxj6
@@ -30,7 +30,7 @@ public sealed class BuildAuthMethodsTests : IDisposable
 
     /// <summary>A throwaway Ed25519 key encrypted with <see cref="EncryptedKeyPassphrase"/>. Used for nothing else.</summary>
     private const string EncryptedKeyPassphrase = "test-passphrase";
-    private const string TestEncryptedEd25519Key = """
+    internal const string TestEncryptedEd25519Key = """
         -----BEGIN OPENSSH PRIVATE KEY-----
         b3BlbnNzaC1rZXktdjEAAAAACmFlczI1Ni1jdHIAAAAGYmNyeXB0AAAAGAAAABBAUaMbWW
         WVloizrryhblP9AAAAGAAAAAEAAAAzAAAAC3NzaC1lZDI1NTE5AAAAIIWzvXyonomc1f/k
@@ -122,12 +122,45 @@ public sealed class BuildAuthMethodsTests : IDisposable
     }
 
     [Fact]
-    public void EncryptedKeyFile_WithNoSecret_Throws()
+    public void EncryptedKeyFile_WithNoSecret_SaysItNeedsAPassphrase()
     {
         var settings = SettingsWithKeyFile("id_ed25519_enc_nopass", TestEncryptedEd25519Key);
 
-        var act = () => SshSession.BuildAuthMethods("alice", cred: null, settings).ToList();
+        var act = () => SshSession.BuildAuthMethods("alice", cred: null, settings);
 
-        act.Should().Throw<SshPassPhraseNullOrEmptyException>();
+        act.Should().Throw<SshConnectException>().WithMessage("*id_ed25519_enc_nopass needs a passphrase*")
+            .WithInnerException<SshPassPhraseNullOrEmptyException>();
     }
+
+    private Dictionary<string, JsonElement> SettingsWithMissingKeyFile() =>
+        new() { ["privateKeyPath"] = JsonSerializer.SerializeToElement(Path.Combine(_tempDir, "no-such-key")) };
+
+    /// <summary>Issue #194: it used to be skipped without a word.</summary>
+    [Fact]
+    public void MissingKeyFile_WithNothingElseSet_IsReported()
+    {
+        var act = () => SshSession.BuildAuthMethods("alice", cred: null, SettingsWithMissingKeyFile());
+
+        act.Should().Throw<FileNotFoundException>().WithMessage("Key file not found: *no-such-key");
+    }
+
+    /// <summary>Decided on issue #194: a connection whose password works keeps working if its key file goes away.</summary>
+    [Fact]
+    public void MissingKeyFile_WithAPassword_OffersThePassword()
+    {
+        using var credential = new CredentialMaterial { Username = "alice", Secret = Encoding.UTF8.GetBytes("account-password") };
+
+        var methods = SshSession.BuildAuthMethods("alice", credential, SettingsWithMissingKeyFile());
+
+        methods.Select(m => m.GetType()).Should().Equal(
+            typeof(PasswordAuthenticationMethod),
+            typeof(KeyboardInteractiveAuthenticationMethod));
+    }
+
+    [Theory]
+    [InlineData("")]
+    [InlineData("  ")]
+    public void BlankKeyPath_CountsAsNotSet(string path) =>
+        SshSession.BuildAuthMethods("alice", cred: null, new() { ["privateKeyPath"] = JsonSerializer.SerializeToElement(path) })
+            .Should().BeEmpty();
 }

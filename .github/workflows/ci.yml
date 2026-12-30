@@ -104,6 +104,12 @@ jobs:
       - name: Build
         run: dotnet build PolyTerm.slnx -c Release --no-restore
 
+      # Off by default. SshUserKeysTests signs in with a key it holds (issue #194).
+      - name: Start the OpenSSH agent
+        run: |
+          Set-Service ssh-agent -StartupType Manual
+          Start-Service ssh-agent
+
       # PolyTerm.FlaUI.Tests.KeyboardDiagnosticTests used to be excluded from this run: it drives real
       # OS window focus/keyboard input against a live PolyTerm.exe, and was flaky specifically as part
       # of the full local suite (passed in isolation). Root-caused: PolyTermAppFixture.Dispose() didn't
