@@ -113,11 +113,11 @@ public sealed class LocalShellSessionTests
         session.State.Should().Be(SessionState.Closed);
     }
 
-    /// <summary>Arguments, and the ones existing connections have in "shell" (issue #860). %~1 is what cmd took as the script's first argument.</summary>
+    /// <summary>Arguments, and the ones existing connections have in "shell" (issue #860). %~1 is what cmd took as the script's first argument; "call" stops cmd /c from dropping the first and last quotes.</summary>
     [Theory]
-    [InlineData("cmd.exe", "/c \"{0}\" \"a b\" c", "first=a b=")]
-    [InlineData("cmd.exe /c \"{0}\"", "\"a b\" c", "first=a b=")]
-    [InlineData("cmd.exe /c \"{0}\" \"a b\" c", null, "first=a b=")]
+    [InlineData("cmd.exe", "/c call \"{0}\" \"a b\" c", "first=a b=")]
+    [InlineData("cmd.exe /c call \"{0}\"", "\"a b\" c", "first=a b=")]
+    [InlineData("cmd.exe /c call \"{0}\" \"a b\" c", null, "first=a b=")]
     [InlineData("{0}", "\"a b\" c", "first=a b=")] // the program's own path has a space
     [InlineData("{0}", null, "first==")]
     public async Task Arguments_ReachTheProgram(string shell, string? arguments, string shown)
