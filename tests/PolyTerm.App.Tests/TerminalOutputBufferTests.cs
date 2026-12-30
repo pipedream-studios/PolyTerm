@@ -48,6 +48,29 @@ public sealed class TerminalOutputBufferTests
         Feed("\x1B[1mbold\x1B(B\x1B[m plain\n").Should().Equal("bold plain");
     }
 
+    /// <summary>Only the ESC of these used to go, so PowerShell 7's prompt read "=PS /home/me>" (issue #878).</summary>
+    [Theory]
+    [InlineData("\x1B=")]   // keypad mode on
+    [InlineData("\x1B>")]   // keypad mode off
+    [InlineData("\x1B" + "7")] // save the cursor
+    [InlineData("\x1B" + "8")] // restore the cursor
+    [InlineData("\x1B" + "c")] // reset
+    [InlineData("\x1BM")]   // up a line
+    [InlineData("\x1B#8")]  // screen alignment test
+    [InlineData("\x1B%G")]  // switch to UTF-8
+    [InlineData("\x1B(%5")] // a character set with a two-character name
+    public void ShortEscapeCode_IsStrippedWhole_HoweverItArrives(string code)
+    {
+        Feed($"a{code}PS /home/me>\n").Should().Equal("aPS /home/me>");
+
+        for (var split = 1; split < code.Length; split++)
+            Feed("a" + code[..split], code[split..] + "PS /home/me>\n").Should().Equal("aPS /home/me>");
+
+        var buffer = new TerminalOutputBuffer();
+        buffer.Append(Encoding.UTF8.GetBytes($"\x1B[?1h{code}PS /home/me> "));
+        buffer.PendingLine.Should().Be("PS /home/me> ");
+    }
+
     [Fact]
     public void EscapeSequenceSplitAcrossAppendCalls_IsStillStripped()
     {

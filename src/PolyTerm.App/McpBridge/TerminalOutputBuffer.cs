@@ -159,9 +159,10 @@ internal sealed partial class TerminalOutputBuffer
     }
 
     // In order: OSC/DCS/SOS/PM/APC strings (ESC ] 0;title BEL, terminated by BEL or ST, or running to
-    // end of line if unterminated), CSI sequences, charset designation (ESC ( B), then any other
-    // two-byte escape.
-    [GeneratedRegex(@"\x1B[\]PX^_][^\x07\x1B]*(?:\x07|\x1B\\)?|\x1B\[[0-?]*[ -/]*[@-~]|\x1B[()*+][ -~]|\x1B[@-Z\\-_]")]
+    // end of line if unterminated), CSI sequences, escapes with intermediate characters (ESC ( B, ESC # 8),
+    // then any other two-character escape, private ones (ESC =, ESC 7) included. ESC [ is left out of the
+    // last: alone, it's a CSI sequence that hasn't all arrived.
+    [GeneratedRegex(@"\x1B[\]PX^_][^\x07\x1B]*(?:\x07|\x1B\\)?|\x1B\[[0-?]*[ -/]*[@-~]|\x1B[ -/]+[0-~]|\x1B[0-Z\\-~]")]
     private static partial Regex AnsiPattern();
 
     private static string StripAnsi(string s) => AnsiPattern().Replace(s, "");
