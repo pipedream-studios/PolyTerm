@@ -50,6 +50,7 @@ public sealed record NewConnectionDraft(string ProtocolId, string Name, string H
                 $"{string.Join(", ", Parameters)}. The user sets anything else, such as the login, in the dialog.");
         }
 
+        // Not a local shell: an agent's suggestion mustn't be a command to run on this computer.
         var available = protocols.All.Where(p => p.Id != "local-shell").ToList();
         var protocolId = Required(@params, "protocol");
         var protocol = available.FirstOrDefault(p => string.Equals(p.Id, protocolId, StringComparison.OrdinalIgnoreCase))

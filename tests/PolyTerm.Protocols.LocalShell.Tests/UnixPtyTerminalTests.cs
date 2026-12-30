@@ -39,7 +39,7 @@ public sealed class UnixPtyTerminalTests
 
     // /bin/sh (not $SHELL) by default - the one shell guaranteed to exist and behave predictably
     // (POSIX `stty size` output shape) across every real Linux/macOS box, unlike bash/zsh/etc.
-    private static async Task<LocalShellSession> ConnectAsync(string shell = "/bin/sh")
+    private static async Task<LocalShellSession> ConnectAsync(string shell = "/bin/sh", string? arguments = null, string? workingDir = null)
     {
         var profile = new ConnectionProfile
         {
@@ -48,6 +48,8 @@ public sealed class UnixPtyTerminalTests
             Settings = new Dictionary<string, JsonElement>
             {
                 ["shell"] = JsonSerializer.SerializeToElement(shell),
+                ["arguments"] = JsonSerializer.SerializeToElement(arguments),
+                ["workingDir"] = JsonSerializer.SerializeToElement(workingDir),
             },
         };
         var ctx = new SessionContext
@@ -87,6 +89,61 @@ public sealed class UnixPtyTerminalTests
         {
             terminal.OutputReceived -= OnOutput;
         }
+    }
+
+    // Prints each argument it was given, in brackets.
+    private const string Show = "-c 'printf \"<%s>\" \"$@\"; echo END; read x' sh ";
+
+    [Theory]
+    [InlineData("one two", "<one><two>END")]
+    [InlineData("  one   two  ", "<one><two>END")]
+    [InlineData("'a b' \"c d\" e\\ f", "<a b><c d><e f>END")]
+    [InlineData("pre'a b'post '' \"\"", "<prea bpost><><>END")]
+    [InlineData("\"say \\\"hi\\\" \\\\ \\n\" 'it\\'", "<say \"hi\" \\ \\n><it\\>END")]
+    [InlineData("$HOME *", "<$HOME><*>END")]
+    [InlineData("caf\u00e9", "<caf\u00e9>END")]
+    public async Task Arguments_AreSplitAsAShellDoes_ButNotExpanded(string arguments, string shown)
+    {
+        if (ShouldSkip(out var reason)) Assert.Skip(reason);
+
+        await using var session = await ConnectAsync(arguments: Show + arguments);
+
+        await WaitForOutputContainingAsync(session.Terminal!, shown, TimeSpan.FromSeconds(20));
+    }
+
+    [Fact]
+    public async Task AnUnclosedQuote_IsReported()
+    {
+        if (ShouldSkip(out var reason)) Assert.Skip(reason);
+
+        var connect = () => ConnectAsync(arguments: "-c 'echo");
+
+        (await connect.Should().ThrowAsync<FormatException>()).WithMessage("*opening ' without a closing one*");
+    }
+
+    [Fact]
+    public async Task AProgramWithoutAFolder_IsFoundInPath_AndTildeIsTheHomeFolder()
+    {
+        if (ShouldSkip(out var reason)) Assert.Skip(reason);
+
+        await using var session = await ConnectAsync("sh", "-c 'echo in=$PWD=; read x'", "~");
+
+        var home = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
+        await WaitForOutputContainingAsync(session.Terminal!, $"in={home}=", TimeSpan.FromSeconds(20));
+    }
+
+    [Theory]
+    [InlineData("no-such-program-860", "*Couldn't find*full path*")]
+    [InlineData("/no/such/program", "*no program at*")]
+    [InlineData("/etc/passwd", "*can't be run*chmod +x*")]
+    [InlineData("/bin/sh -c true", "*no program at*")]
+    public async Task AProgramThatCantBeStarted_IsReported(string program, string message)
+    {
+        if (ShouldSkip(out var reason)) Assert.Skip(reason);
+
+        var connect = () => ConnectAsync(program);
+
+        (await connect.Should().ThrowAsync<IOException>()).WithMessage(message);
     }
 
     [Fact]

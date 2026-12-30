@@ -54,9 +54,10 @@ public sealed class LocalShellSession : IProtocolSession
         {
             var settings   = _ctx.Profile.Settings;
             var shell      = GetSetting(settings, "shell") ?? DefaultShell();
+            var arguments  = GetSetting(settings, "arguments");
             var workingDir = GetSetting(settings, "workingDir");
 
-            IPseudoTerminal pty = CreatePty(shell, workingDir);
+            IPseudoTerminal pty = CreatePty(shell, arguments, workingDir);
 
             var terminal = new LocalShellTerminalChannel(pty);
             _terminal = terminal;
@@ -130,23 +131,24 @@ public sealed class LocalShellSession : IProtocolSession
             StateChanged?.Invoke(this, new SessionStateChangedEventArgs { Previous = prev, Current = next });
     }
 
-    private static IPseudoTerminal CreatePty(string shell, string? workingDir)
+    private static IPseudoTerminal CreatePty(string shell, string? arguments, string? workingDir)
     {
         if (OperatingSystem.IsWindows())
-            return CreateWindowsPtyGuarded(shell, workingDir);
+            return CreateWindowsPtyGuarded(shell, arguments, workingDir);
         if (OperatingSystem.IsLinux() || OperatingSystem.IsMacOS())
-            return CreateUnixPtyGuarded(shell, workingDir);
+            return CreateUnixPtyGuarded(shell, arguments, workingDir);
         throw new PlatformNotSupportedException("Local shell not supported on this OS.");
     }
 
     [SupportedOSPlatform("windows")]
-    private static IPseudoTerminal CreateWindowsPtyGuarded(string shell, string? workingDir) =>
-        new ConPtyTerminal(shell, workingDir, 80, 24);
+    private static IPseudoTerminal CreateWindowsPtyGuarded(string shell, string? arguments, string? workingDir) =>
+        new ConPtyTerminal(shell, arguments, workingDir, 80, 24);
 
     [SupportedOSPlatform("linux")]
     [SupportedOSPlatform("macos")]
-    private static IPseudoTerminal CreateUnixPtyGuarded(string shell, string? workingDir) =>
-        new UnixPtyTerminal(shell, workingDir, 80, 24);
+    private static IPseudoTerminal CreateUnixPtyGuarded(string shell, string? arguments, string? workingDir) =>
+        new UnixPtyTerminal(ShellCommand.FindUnixProgram(shell), ShellCommand.Split(arguments),
+            workingDir is null ? null : ShellCommand.ExpandHome(workingDir), 80, 24);
 
     private static string DefaultShell() =>
         RuntimeInformation.IsOSPlatform(OSPlatform.Windows)
@@ -154,7 +156,7 @@ public sealed class LocalShellSession : IProtocolSession
             : Environment.GetEnvironmentVariable("SHELL") ?? "/bin/bash";
 
     private static string? GetSetting(Dictionary<string, JsonElement> settings, string key) =>
-        settings.TryGetValue(key, out var v) && v.ValueKind == JsonValueKind.String
-            ? v.GetString()
+        settings.TryGetValue(key, out var v) && v.ValueKind == JsonValueKind.String && !string.IsNullOrWhiteSpace(v.GetString())
+            ? v.GetString()!.Trim()
             : null;
 }

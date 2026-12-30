@@ -21,40 +21,41 @@ PolyTerm has no WinRM connection type. There are two ways to get a remote PowerS
 PowerShell itself makes the connection, inside a **Local Shell** tab. The host needs PowerShell remoting turned on, and
 your user must be allowed to use it (an administrator, or a member of Remote Management Users).
 
-PolyTerm can't save this as a connection, so you type the command each time. PolyTerm's vault isn't used either:
-PowerShell asks for the password.
+PolyTerm's vault isn't used: PowerShell asks for the password each time. Don't put a password in the arguments, as
+they're saved as plain text.
+
+Saving this as a connection needs a PolyTerm release after 1.7.0. In 1.7.0 on Windows, choose
+**File → New Connection → Local Shell** and type the `Enter-PSSession` command instead.
 
 ### From Windows
 
-1. Choose **File → New Connection → Local Shell**. It opens Windows PowerShell.
-2. Run this, with your own server and user:
+Add a connection, choose **Local Shell** as its protocol, and fill in, with your own server and user:
 
-   ```powershell
-   Enter-PSSession -ComputerName server01 -Credential user
-   ```
+| Field | Value |
+| --- | --- |
+| Shell Executable | `powershell.exe` |
+| Arguments | `-NoExit -Command "Enter-PSSession -ComputerName server01 -Credential user"` |
 
-Windows asks for the password in its own window. `exit` goes back to the PowerShell on your own computer.
+Windows asks for the password in its own window. `exit` goes back to a PowerShell on your own computer.
 
 ### From macOS and Linux
 
 The remoting built into PowerShell doesn't work here ("no supported WSMan client library was found"). The
 [PSWSMan](https://github.com/jborean93/PSWSMan) module adds its own. It's made by a third party, not by Microsoft or
-PolyTerm.
+PolyTerm. In PolyTerm 1.7.0 and earlier, PowerShell hangs in a tab on macOS and Linux.
 
-This needs a PolyTerm release after 1.7.0. In 1.7.0 and earlier, PowerShell hangs in a tab on macOS and Linux.
-
-1. Choose **File → New Connection → Local Shell**, and start PowerShell 7.4 or newer by typing `pwsh`.
-2. The first time, install the module:
+1. In PowerShell 7.4 or newer, install the module:
 
    ```powershell
    Install-PSResource -Name PSWSMan -Scope CurrentUser
    ```
 
-3. Run this, with your own server and user:
+2. Add a connection, choose **Local Shell** as its protocol, and fill in, with your own server and user:
 
-   ```powershell
-   Enter-WinRMSession -ComputerName server01 -Credential user -SessionOption (New-WinRMSessionOption -AuthProvider Devolutions)
-   ```
+   | Field | Value |
+   | --- | --- |
+   | Shell Executable | The path that `which pwsh` gives, such as `/opt/homebrew/bin/pwsh` |
+   | Arguments | `-NoLogo -NoExit -Command 'Enter-WinRMSession -ComputerName server01 -Credential user -SessionOption (New-WinRMSessionOption -AuthProvider Devolutions)'` |
 
 The password is asked for in the tab, and isn't shown as you type.
 

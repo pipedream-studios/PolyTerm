@@ -58,18 +58,18 @@ internal sealed class UnixPtyTerminal : IPseudoTerminal
     public Stream Output => _output;
 
     /// <summary>
-    /// Forks <paramref name="shell"/> under a real PTY via <c>forkpty()</c>. <paramref name="cols"/>/
+    /// Forks <paramref name="shell"/>, started with <paramref name="arguments"/>, under a real PTY via <c>forkpty()</c>. <paramref name="cols"/>/
     /// <paramref name="rows"/> seed the PTY's initial <c>winsize</c> directly (not via the old
     /// <c>COLUMNS</c>/<c>LINES</c> env-var hack, which many programs never read at all).
     /// </summary>
-    public UnixPtyTerminal(string shell, string? workingDir, int cols, int rows)
+    public UnixPtyTerminal(string shell, IReadOnlyList<string> arguments, string? workingDir, int cols, int rows)
     {
         var winsize = new NativeMethods.Winsize { ws_row = (ushort)rows, ws_col = (ushort)cols };
 
         // Everything the child needs is marshaled to unmanaged memory BEFORE forking - see this
         // class's own doc comment for why the child branch below must not allocate.
         var shellPathPtr = Marshal.StringToCoTaskMemUTF8(shell);
-        var argvPtr = NativeMethods.BuildNullTerminatedArray([shell]);
+        var argvPtr = NativeMethods.BuildNullTerminatedArray([shell, .. arguments]);
         var envpPtr = NativeMethods.BuildNullTerminatedArray(BuildChildEnvironment());
         var workingDirPtr = workingDir is not null ? Marshal.StringToCoTaskMemUTF8(workingDir) : nint.Zero;
 
