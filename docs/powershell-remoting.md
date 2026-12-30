@@ -29,12 +29,12 @@ Saving this as a connection needs a PolyTerm release after 1.7.0. In 1.7.0 on Wi
 
 ### From Windows
 
-Add a connection, choose **Local Shell** as its protocol, and fill in, with your own server and user:
+Add a connection, choose **Local Shell** as its protocol, then **Remote PowerShell (WinRM)** under **Start From**. In the
+arguments, replace `your-server` and `your-user` with your own:
 
-| Field | Value |
-| --- | --- |
-| Shell Executable | `powershell.exe` |
-| Arguments | `-NoExit -Command "Enter-PSSession -ComputerName server01 -Credential user"` |
+```text
+-NoExit -Command "Enter-PSSession -ComputerName your-server -Credential your-user"
+```
 
 Windows asks for the password in its own window. `exit` goes back to a PowerShell on your own computer.
 
@@ -50,12 +50,15 @@ PolyTerm. In PolyTerm 1.7.0 and earlier, PowerShell hangs in a tab on macOS and 
    Install-PSResource -Name PSWSMan -Scope CurrentUser
    ```
 
-2. Add a connection, choose **Local Shell** as its protocol, and fill in, with your own server and user:
+2. Add a connection, choose **Local Shell** as its protocol, then **Remote PowerShell (WinRM)** under **Start From**. In
+   the arguments, replace `your-server` and `your-user` with your own:
 
-   | Field | Value |
-   | --- | --- |
-   | Shell Executable | The path that `which pwsh` gives, such as `/opt/homebrew/bin/pwsh` |
-   | Arguments | `-NoLogo -NoExit -Command 'Enter-WinRMSession -ComputerName server01 -Credential user -SessionOption (New-WinRMSessionOption -AuthProvider Devolutions)'` |
+   ```text
+   -NoLogo -NoExit -Command 'Enter-WinRMSession -ComputerName your-server -Credential your-user -SessionOption (New-WinRMSessionOption -AuthProvider Devolutions)'
+   ```
+
+   If it isn't listed, PolyTerm didn't find PowerShell 7. Fill in the arguments yourself, with the path that `which pwsh`
+   gives as the **Shell Executable**.
 
 The password is asked for in the tab, and isn't shown as you type.
 

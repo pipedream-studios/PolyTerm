@@ -1,5 +1,8 @@
 using System.Text.Json;
+using Avalonia.Controls;
 using Avalonia.Headless.XUnit;
+using Avalonia.Threading;
+using Avalonia.VisualTree;
 using AwesomeAssertions;
 using Moq;
 using PolyTerm.App.Serial;
@@ -122,5 +125,104 @@ public sealed class NewConnectionViewModelLocalShellTests
         saved()!.Host.Should().BeNull();
         saved()!.Port.Should().BeNull();
         saved()!.Credential.Should().BeNull();
+    }
+
+    private static readonly ShellPreset Remote = new("Remote", "pwsh", "-Command 'Enter-X -ComputerName your-server -Credential your-user'");
+
+    [AvaloniaFact]
+    public void APreset_FillsInTheFields_AndCantBeSavedUntilItsNamesAreReplaced()
+    {
+        var (vm, _) = MakeEditor();
+        Choose(vm, "local-shell");
+        vm.Name = "remote";
+        vm.SelectedShellPreset.Should().Be(ShellPreset.Usual);
+        vm.ShellWorkingDirectory = "/work";
+
+        vm.SelectedShellPreset = Remote;
+
+        (vm.ShellProgram, vm.ShellArguments, vm.ShellWorkingDirectory).Should().Be((Remote.Program, Remote.Arguments, "/work"));
+        vm.SaveCommand.CanExecute(null).Should().BeFalse();
+        vm.ShellArguments = vm.ShellArguments.Replace("your-server", "server01");
+        vm.SaveCommand.CanExecute(null).Should().BeFalse("the user is still to be replaced");
+        vm.ShellArguments = vm.ShellArguments.Replace("your-user", "admin");
+        vm.SaveCommand.CanExecute(null).Should().BeTrue();
+
+        vm.SelectedShellPreset = ShellPreset.Usual;
+        (vm.ShellProgram, vm.ShellArguments).Should().Be(("", ""));
+    }
+
+    [AvaloniaFact]
+    public void APlaceholderLeftBehind_DoesntStopAnotherProtocolFromBeingSaved()
+    {
+        var (vm, _) = MakeEditor();
+        vm.Name = "x";
+        vm.Host = "server01";
+        vm.SelectedShellPreset = Remote;
+
+        vm.SaveCommand.CanExecute(null).Should().BeTrue();
+    }
+
+    [AvaloniaFact]
+    public void ASavedConnection_StartsFromNone_AndKeepsItsFields()
+    {
+        var (vm, _) = MakeEditor(new ConnectionProfile
+        {
+            Name = "x", ProtocolId = "local-shell",
+            Settings = new() { ["shell"] = JsonSerializer.SerializeToElement("/bin/zsh") },
+        });
+
+        vm.SelectedShellPreset.Should().BeNull();
+        vm.ShellProgram.Should().Be("/bin/zsh");
+    }
+
+    private static string Listed(bool windows, string? path, bool wsl, params string[] files) =>
+        string.Join("; ", ShellPreset.Find(windows, files.Contains, path, "/home/me", @"C:\Program Files", wsl).Select(p => $"{p.Name}={p.Program}"));
+
+    [Fact]
+    public void OnlyWhatIsThere_IsListed()
+    {
+        Listed(false, "/usr/bin:/bin", false).Should().Be("Your usual shell=");
+        Listed(false, "/usr/bin:/bin", false, "/opt/homebrew/bin/pwsh").Should().Be(
+            "Your usual shell=; Remote PowerShell (WinRM)=/opt/homebrew/bin/pwsh; PowerShell 7=/opt/homebrew/bin/pwsh");
+        Listed(false, "/my/tools/:/usr/bin", false, "/my/tools/pwsh", "/usr/bin/pwsh").Should().EndWith("PowerShell 7=/my/tools/pwsh", "PATH comes first");
+        Listed(false, null, false, "/home/me/.dotnet/tools/pwsh").Should().EndWith("PowerShell 7=/home/me/.dotnet/tools/pwsh");
+        Listed(true, @"C:\Windows", false).Should().Be(
+            "Your usual shell=; Remote PowerShell (WinRM)=powershell.exe; Command Prompt=cmd.exe");
+        Listed(true, @"C:\Windows", true, @"C:\Program Files\PowerShell\7\pwsh.exe").Should().Be(
+            @"Your usual shell=; Remote PowerShell (WinRM)=powershell.exe; PowerShell 7=C:\Program Files\PowerShell\7\pwsh.exe; Command Prompt=cmd.exe; WSL=wsl.exe");
+    }
+
+    [AvaloniaFact]
+    public async Task ChoosingFromTheOpenList_SelectsTheServerToTypeOver_ButTheArrowKeysDont()
+    {
+        var (vm, _) = MakeEditor();
+        Choose(vm, "local-shell");
+        ThemeTestHost.FluentApp(); // Without a theme, the box has no list to open.
+        var window = new Views.NewConnectionWindow { DataContext = vm };
+        window.Show();
+        try
+        {
+            Dispatcher.UIThread.RunJobs();
+            window.UpdateLayout();
+            var combo = window.GetVisualDescendants().OfType<ComboBox>().Single(c => c.Name == "ShellPresetCombo");
+            var arguments = window.GetVisualDescendants().OfType<TextBox>().Single(t => t.Name == "ShellArgumentsInput");
+            combo.ItemsSource = new[] { ShellPreset.Usual, Remote };
+
+            combo.Focus();
+            combo.SelectedItem = Remote;
+            await Dispatcher.UIThread.InvokeAsync(() => { }, DispatcherPriority.ApplicationIdle);
+            arguments.IsFocused.Should().BeFalse();
+
+            combo.SelectedItem = ShellPreset.Usual;
+            combo.IsDropDownOpen = true;
+            Dispatcher.UIThread.RunJobs(); // The list takes the focus once it's open.
+            window.UpdateLayout();
+            combo.SelectedItem = Remote;
+            combo.IsDropDownOpen = false;
+            Dispatcher.UIThread.RunJobs();
+            arguments.IsFocused.Should().BeTrue();
+            arguments.SelectedText.Should().Be("your-server");
+        }
+        finally { window.Close(); }
     }
 }
