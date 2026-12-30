@@ -25,8 +25,7 @@ public interface ITerminalEmulator
     /// <summary>
     /// DECCKM (private mode 1) — when true, the four arrow keys should be encoded as application
     /// sequences (<c>ESC O A/B/C/D</c>) instead of normal-mode ones (<c>ESC [ A/B/C/D</c>). Consulted
-    /// by the surface layer's key encoder, not by the emulator itself (which only ever receives bytes,
-    /// never sends them).
+    /// by the surface layer's key encoder, not by the emulator itself (which only sends <see cref="Reply"/>).
     /// </summary>
     bool CursorKeyApplicationMode { get; }
 
@@ -53,6 +52,12 @@ public interface ITerminalEmulator
 
     /// <summary>Fires when the terminal title changes (OSC 0/1/2).</summary>
     event EventHandler<string>? TitleChanged;
+
+    /// <summary>
+    /// Fires with the bytes to send back when the program asks about the terminal (DSR, CSI 5n and 6n).
+    /// Raised during <see cref="Feed"/>, on its thread. PowerShell on macOS and Linux waits for the answer (#859).
+    /// </summary>
+    event EventHandler<byte[]>? Reply;
 
     /// <summary>Feeds raw output bytes from the remote/child process into the emulator, updating grid, cursor, and title state.</summary>
     void Feed(ReadOnlySpan<byte> data);

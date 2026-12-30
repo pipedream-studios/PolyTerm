@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Text;
 using Microsoft.Extensions.Logging;
 using PolyTerm.Terminal.Parser;
@@ -74,6 +75,8 @@ public sealed class TerminalEmulator : IVtHandler, ITerminalEmulator
     public event EventHandler? ScreenUpdated;
     /// <inheritdoc/>
     public event EventHandler<string>? TitleChanged;
+    /// <inheritdoc/>
+    public event EventHandler<byte[]>? Reply;
 
     /// <summary>Creates an emulator with the given screen size and scrollback capacity.</summary>
     public TerminalEmulator(int cols, int rows, int scrollbackLines, ILogger<TerminalEmulator> logger)
@@ -266,8 +269,8 @@ public sealed class TerminalEmulator : IVtHandler, ITerminalEmulator
         var p0 = parameters.Length > 0 ? parameters[0] : 0;
         var p1 = parameters.Length > 1 ? parameters[1] : 0;
 
-        // SGR and the erase commands don't move the cursor, so they leave a pending wrap alone.
-        if (finalByte is not ((byte)'m' or (byte)'J' or (byte)'K'))
+        // SGR, the erase commands and status queries don't move the cursor, so they leave a pending wrap alone.
+        if (finalByte is not ((byte)'m' or (byte)'J' or (byte)'K' or (byte)'n'))
             _wrapPending = false;
 
         switch (finalByte)
@@ -295,6 +298,9 @@ public sealed class TerminalEmulator : IVtHandler, ITerminalEmulator
                 break;
             case (byte)'d': SetCursor(_cursorCol, Math.Max(p0, 1) - 1); break; // VPA
             case (byte)'m': ApplySgr(parameters); break;
+            case (byte)'n': // DSR. With a prefix it's something else, such as xterm's key modifier options (CSI > n).
+                if (intermediates.IsEmpty) ReportStatus(p0);
+                break;
             case (byte)'r': // DECSTBM — set scrolling region
                 SetScrollRegion(Math.Max(p0, 1) - 1, (p1 == 0 ? Rows : Math.Min(p1, Rows)) - 1);
                 break;
@@ -368,6 +374,19 @@ public sealed class TerminalEmulator : IVtHandler, ITerminalEmulator
     {
         _cursorCol = Math.Clamp(_cursorCol + dcol, 0, Cols - 1);
         _cursorRow = Math.Clamp(_cursorRow + drow, 0, Rows - 1);
+    }
+
+    /// <summary>Answers a status query: 5 asks if the terminal is working, 6 where the cursor is (from 1, and within the scroll region in origin mode).</summary>
+    private void ReportStatus(int query)
+    {
+        var row = _cursorRow - (_originMode ? _scrollTop : 0);
+        var reply = query switch
+        {
+            5 => "\x1b[0n",
+            6 => string.Create(CultureInfo.InvariantCulture, $"\x1b[{row + 1};{_cursorCol + 1}R"),
+            _ => null,
+        };
+        if (reply is not null) Reply?.Invoke(this, Encoding.ASCII.GetBytes(reply));
     }
 
     private void SetCursor(int col, int row)

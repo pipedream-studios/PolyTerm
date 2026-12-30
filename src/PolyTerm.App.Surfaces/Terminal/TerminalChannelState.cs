@@ -1,4 +1,5 @@
 using System.Runtime.CompilerServices;
+using System.Threading.Channels;
 using PolyTerm.Engine;
 using PolyTerm.Terminal;
 
@@ -33,12 +34,26 @@ internal sealed class TerminalChannelState
 
     private volatile string _title = "";
 
+    // The emulator's answers to the program's queries (#859). A program that asks without reading the answers can't
+    // use up the memory: once this many wait, more are dropped.
+    internal const int MaxWaitingReplies = 64;
+    private readonly Channel<byte[]> _replies = Channel.CreateBounded<byte[]>(
+        new BoundedChannelOptions(MaxWaitingReplies) { FullMode = BoundedChannelFullMode.DropWrite, SingleReader = true });
+    private bool _sendingReplies;
+
     private TerminalChannelState(ITerminalChannel channel, int cols, int rows)
     {
         Emulator = new TerminalEmulator(cols, rows, 5000,
             Microsoft.Extensions.Logging.Abstractions.NullLogger<TerminalEmulator>.Instance);
         Emulator.ScreenUpdated += (_, _) => ScreenUpdated?.Invoke();
         Emulator.TitleChanged  += (_, title) => { _title = title; TitleChanged?.Invoke(title); };
+        Emulator.Reply += (_, reply) =>
+        {
+            _replies.Writer.TryWrite(reply);
+            if (_sendingReplies) return; // under Lock, as every Feed is
+            _sendingReplies = true;
+            _ = Task.Run(() => SendRepliesAsync(channel));
+        };
         channel.OutputReceived += OnOutput;
     }
 
@@ -49,6 +64,16 @@ internal sealed class TerminalChannelState
     /// <summary>The state for <paramref name="channel"/>, or null if no surface has shown it yet.</summary>
     public static TerminalChannelState? Find(ITerminalChannel channel) =>
         s_states.TryGetValue(channel, out var state) ? state : null;
+
+    // Not on the thread that feeds: a send can block, and over SSH that thread also receives what would unblock it.
+    private async Task SendRepliesAsync(ITerminalChannel channel)
+    {
+        await foreach (var reply in _replies.Reader.ReadAllAsync().ConfigureAwait(false))
+        {
+            try { await channel.SendInputAsync(reply).ConfigureAwait(false); }
+            catch (Exception) { /* the session has ended or is failing, which it reports itself */ }
+        }
+    }
 
     private void OnOutput(object? sender, ReadOnlyMemory<byte> data)
     {
