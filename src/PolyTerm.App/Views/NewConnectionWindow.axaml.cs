@@ -1,5 +1,6 @@
 using Avalonia.Controls;
 using Avalonia.Platform.Storage;
+using Avalonia.Threading;
 using PolyTerm.App.ViewModels;
 using PolyTerm.Engine;
 
@@ -12,6 +13,25 @@ public sealed partial class NewConnectionWindow : Window
     {
         InitializeComponent();
         DataContextChanged += OnDataContextChanged;
+
+        // Only for a choice from the open list: going through them with the arrow keys mustn't move the focus away.
+        object? before = null;
+        ShellPresetCombo.DropDownOpened += (_, _) => before = ShellPresetCombo.SelectedItem;
+        ShellPresetCombo.DropDownClosed += (_, _) =>
+        {
+            // Later, as the list gives the focus back to the box when it closes.
+            if (ShellPresetCombo.SelectedItem != before) Dispatcher.UIThread.Post(SelectServerPlaceholder, DispatcherPriority.Background);
+        };
+    }
+
+    /// <summary>Selects the server's name to be replaced in the arguments, if there is one, to be typed over (issue #868).</summary>
+    private void SelectServerPlaceholder()
+    {
+        var at = ShellArgumentsInput.Text?.IndexOf(ShellPreset.Server, StringComparison.Ordinal) ?? -1;
+        if (at < 0) return;
+        ShellArgumentsInput.Focus();
+        ShellArgumentsInput.SelectionStart = at;
+        ShellArgumentsInput.SelectionEnd = at + ShellPreset.Server.Length;
     }
 
     /// <summary>The vault state and actions the credential picker shows (issue #491); null for none.</summary>

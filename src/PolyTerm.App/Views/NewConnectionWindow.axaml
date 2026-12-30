@@ -146,6 +146,16 @@
           </Grid>
 
           <StackPanel IsVisible="{Binding IsLocalShellSelected}">
+            <TextBlock Text="Start From" FontSize="12" />
+            <ComboBox x:Name="ShellPresetCombo"
+                      ItemsSource="{Binding ShellPresets}"
+                      SelectedItem="{Binding SelectedShellPreset}"
+                      PlaceholderText="Choose one to replace what's filled in"
+                      HorizontalAlignment="Stretch" Margin="0,2,0,12"
+                      AutomationProperties.Name="Start From"
+                      AutomationProperties.AutomationId="ShellPresetCombo"
+                      ToolTip.Tip="Fills in the program and its arguments, which you can then change." />
+
             <TextBlock Text="Shell Executable" FontSize="12" />
             <TextBox Text="{Binding ShellProgram}" PlaceholderText="{Binding ShellProgramPlaceholder}" Margin="0,2,0,12"
                      AutomationProperties.Name="Shell Executable"
@@ -153,10 +163,21 @@
                      ToolTip.Tip="The program to run in the tab, such as another shell. Give its full path if it isn't found by name." />
 
             <TextBlock Text="Arguments" FontSize="12" />
-            <TextBox Text="{Binding ShellArguments}" PlaceholderText="(optional)" Margin="0,2,0,12"
+            <TextBox x:Name="ShellArgumentsInput"
+                     Text="{Binding ShellArguments}" PlaceholderText="(optional)" Margin="0,2,0,12" TextWrapping="Wrap"
                      AutomationProperties.Name="Arguments"
                      AutomationProperties.AutomationId="ShellArgumentsInput"
                      ToolTip.Tip="Put quotes around an argument that has spaces. Don't put passwords here: they are saved as plain text." />
+
+            <TextBlock Text="{Binding ShellPlaceholderNote}" IsVisible="{Binding HasShellPlaceholder}"
+                       Foreground="{DynamicResource PolyTerm.Status.Warning.Text}" FontSize="12" TextWrapping="Wrap" Margin="0,-6,0,12"
+                       AutomationProperties.AutomationId="ShellPlaceholderNote" />
+            <StackPanel IsVisible="{Binding IsRemotePowerShell}" Spacing="2" Margin="0,-6,0,12">
+              <TextBlock Text="{Binding RemotePowerShellNote}" FontSize="12" TextWrapping="Wrap"
+                         AutomationProperties.AutomationId="RemotePowerShellNote" />
+              <HyperlinkButton Content="How to set it up" NavigateUri="{Binding RemotePowerShellGuide}" Padding="0" FontSize="12"
+                               AutomationProperties.AutomationId="RemotePowerShellGuideLink" />
+            </StackPanel>
 
             <TextBlock Text="Working Directory" FontSize="12" />
             <TextBox Text="{Binding ShellWorkingDirectory}" PlaceholderText="(optional)" Margin="0,2,0,12"

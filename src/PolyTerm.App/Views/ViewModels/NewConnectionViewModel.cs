@@ -291,8 +291,42 @@ public sealed partial class NewConnectionViewModel : ViewModelBase
 
     // Local shell only: a program on this computer, so no host, port or login. All optional.
     [ObservableProperty] private string _shellProgram = "";
-    [ObservableProperty] private string _shellArguments = "";
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(HasShellPlaceholder))]
+    [NotifyPropertyChangedFor(nameof(IsRemotePowerShell))]
+    [NotifyCanExecuteChangedFor(nameof(SaveCommand))]
+    private string _shellArguments = "";
     [ObservableProperty] private string _shellWorkingDirectory = "";
+
+    /// <summary>What the fields can be filled in with (issue #868).</summary>
+    public IReadOnlyList<ShellPreset> ShellPresets { get; } = ShellPreset.Find();
+
+    /// <summary>The one chosen last. Null for a saved connection, whose fields only change if one is chosen.</summary>
+    [ObservableProperty] private ShellPreset? _selectedShellPreset;
+
+    partial void OnSelectedShellPresetChanged(ShellPreset? value)
+    {
+        if (value is null) return;
+        ShellProgram   = value.Program;
+        ShellArguments = value.Arguments;
+    }
+
+    /// <summary>Whether the arguments still have a name in them that the user is to replace. It can't be saved then.</summary>
+    public bool HasShellPlaceholder => ShellPreset.HasPlaceholder(ShellArguments);
+
+    public string ShellPlaceholderNote { get; } =
+        $"Replace {ShellPreset.Server} and {ShellPreset.User} in the arguments with your own.";
+
+    /// <summary>Whether the arguments open a PowerShell on another computer, which has needs of its own.</summary>
+    public bool IsRemotePowerShell =>
+        ShellArguments.Contains(OperatingSystem.IsWindows() ? "Enter-PSSession" : "Enter-WinRMSession", StringComparison.OrdinalIgnoreCase);
+
+    public string RemotePowerShellNote { get; } = OperatingSystem.IsWindows()
+        ? "The server needs PowerShell remoting turned on."
+        : "Needs PSWSMan, a PowerShell module made by a third party. The server needs PowerShell remoting turned on.";
+
+    public Uri RemotePowerShellGuide { get; } = new("https://github.com/pipedream-studios/PolyTerm/blob/main/docs/powershell-remoting.md#"
+        + (OperatingSystem.IsWindows() ? "from-windows" : "from-macos-and-linux"));
 
     /// <summary>Greyed text for an empty <see cref="ShellProgram"/>: what is opened then.</summary>
     public string ShellProgramPlaceholder { get; } =
@@ -741,6 +775,7 @@ public sealed partial class NewConnectionViewModel : ViewModelBase
             _selectedProtocol = _protocols.FirstOrDefault(p => p.Id == (_draft?.ProtocolId ?? initialProtocolId))
                 ?? _protocols.FirstOrDefault(p => p.Id == "ssh")
                 ?? FirstProtocolOrDefault();
+            _selectedShellPreset = ShellPreset.Usual;
             if (_selectedProtocol is { DefaultPort: > 0 } proto)
                 _portText = proto.DefaultPort.ToString(CultureInfo.InvariantCulture);
 
@@ -1288,7 +1323,9 @@ public sealed partial class NewConnectionViewModel : ViewModelBase
         !string.IsNullOrWhiteSpace(Name) &&
         (IsSerialSelected
             ? !string.IsNullOrWhiteSpace(SerialPortName)
-            : (IsLocalShellSelected || IsHostInherited || !string.IsNullOrWhiteSpace(Host))) &&
+            : IsLocalShellSelected
+                ? !HasShellPlaceholder
+                : (IsHostInherited || !string.IsNullOrWhiteSpace(Host))) &&
         SelectedProtocol is { IsAvailable: true };
 
     private sealed record DriveShareSetting(string Name, string Path);
