@@ -77,6 +77,13 @@ public sealed class TerminalEmulator : IVtHandler, ITerminalEmulator
     public event EventHandler<string>? TitleChanged;
     /// <inheritdoc/>
     public event EventHandler<byte[]>? Reply;
+    /// <inheritdoc/>
+    public event EventHandler<ProgramStatus>? StatusChanged;
+    /// <inheritdoc/>
+    public ProgramStatus Status => _status.Current;
+
+    private readonly ProgramStatusRecords _status = new();
+    private void StatusReported(bool changed) { if (changed) StatusChanged?.Invoke(this, _status.Current); }
 
     /// <summary>Creates an emulator with the given screen size and scrollback capacity.</summary>
     public TerminalEmulator(int cols, int rows, int scrollbackLines, ILogger<TerminalEmulator> logger)
@@ -321,6 +328,16 @@ public sealed class TerminalEmulator : IVtHandler, ITerminalEmulator
             case 0: case 1: case 2: // set icon/title
                 _title = data;
                 TitleChanged?.Invoke(this, data);
+                break;
+            case 7501: // program status, revision 0.4 (#863)
+                if (data == "?") Reply?.Invoke(this, "\x1b]7501;?\x1b\\"u8.ToArray());
+                else StatusReported(_status.Report(data));
+                break;
+            case 9 when data.StartsWith("4;", StringComparison.Ordinal): // progress
+                StatusReported(_status.Progress(data[2..]));
+                break;
+            case 133 when data == "A" || data.StartsWith("A;", StringComparison.Ordinal): // a new shell prompt
+                StatusReported(_status.ProgramEnded());
                 break;
             case 52: // clipboard — gated; ignore by default
                 break;
@@ -587,6 +604,7 @@ public sealed class TerminalEmulator : IVtHandler, ITerminalEmulator
         _insertMode    = false;
         _lineFeedMode  = false;
         _title = string.Empty;
+        StatusReported(_status.Reset());
     }
 
     private static bool IsWideCharacter(int codepoint) =>

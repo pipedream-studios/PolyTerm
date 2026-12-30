@@ -161,6 +161,9 @@ public sealed partial class MainWindow : Window
     {
         base.OnPropertyChanged(change);
 
+        if (change.Property == IsActiveProperty && DataContext is MainViewModel vm)
+            vm.WindowIsActive = IsActive;
+
         if (change.Property == WindowStateProperty && WindowState == WindowState.Minimized)
             _stateBeforeMinimised = change.GetOldValue<WindowState>();
 
@@ -286,6 +289,7 @@ public sealed partial class MainWindow : Window
         base.OnDataContextChanged(e);
         if (DataContext is MainViewModel vm)
         {
+            vm.WindowIsActive = IsActive;
             _actions?.Detach();
             _actions = new ActionRegistry(vm, ActionHandlersFor(vm));
             SurfaceShortcuts.SetTable(this, new ShortcutTable(

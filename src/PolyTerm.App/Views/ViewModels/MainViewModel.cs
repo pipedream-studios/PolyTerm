@@ -176,7 +176,28 @@ public sealed partial class MainViewModel : ViewModelBase
     /// <summary>Several terminals on show at once (issue #607).</summary>
     public Multiview Multiview { get; }
 
-    partial void OnActiveTabChanged(SessionTabViewModel? value) => Multiview.OnActiveTabChanged();
+    partial void OnActiveTabChanged(SessionTabViewModel? value)
+    {
+        Multiview.OnActiveTabChanged();
+        if (WindowIsActive) value?.Status.MarkSeen();
+    }
+
+    /// <summary>
+    /// Whether the main window is in front, which it keeps up to date. A program's result that arrives while another
+    /// app is in front hasn't been seen yet, even in the active tab (issue #869).
+    /// </summary>
+    [ObservableProperty] private bool _windowIsActive;
+
+    partial void OnWindowIsActiveChanged(bool value) { if (value) ActiveTab?.Status.MarkSeen(); }
+
+    /// <summary>What screen readers are told about a tab the user isn't looking at (issue #869). Nothing shows it.</summary>
+    [ObservableProperty] private string _statusAnnouncement = "";
+
+    private readonly TabStatusAnnouncer _announcer;
+
+    // A screen reader speaks each time the text changes, so the same words again end in a space that can't be heard.
+    // Clearing the text in between is a change too, and Windows then spoke most of them twice.
+    internal void AnnounceStatus(string text) => StatusAnnouncement = StatusAnnouncement == text ? text + "\u00A0" : text;
 
     partial void OnBroadcastEnabledChanged(bool value)
     {
@@ -377,6 +398,7 @@ public sealed partial class MainViewModel : ViewModelBase
         SavedGroups    = new SavedTabGroups(Groups, tree, groupStore);
         BroadcastTarget = new BroadcastTarget(Tabs, Groups, sessions);
         BroadcastTarget.Lost += OnBroadcastTargetLost;
+        _announcer = new TabStatusAnnouncer(AnnounceStatus, settle: TimeSpan.FromSeconds(1), gap: TimeSpan.FromSeconds(5));
         Multiview = new Multiview(Tabs, Groups, _sessions, () => ActiveTab, tab => ActiveTab = tab);
         Multiview.LiveLost += (_, _) => ShowStatusNotice("Typing in all tiles turned off: there are no tiles left");
 
@@ -548,13 +570,19 @@ public sealed partial class MainViewModel : ViewModelBase
         if (BroadcastText == text) BroadcastText = "";
     }
 
-    private SessionTabViewModel MakeTab(IProtocolSession session) => new(session)
+    private SessionTabViewModel MakeTab(IProtocolSession session)
     {
-        OnCloseRequested     = t => CloseTabAsync(t),
-        OnReconnectRequested = t => ReconnectTabAsync(t),
-        IsSavedProfile       = _sessionIsSaved.GetValueOrDefault(session.SessionId, true),
-        ProtocolIcon         = ConnectionTree.GetProtocolIcon(session.Profile.ProtocolId),
-    };
+        var tab = new SessionTabViewModel(session)
+        {
+            OnCloseRequested     = t => CloseTabAsync(t),
+            OnReconnectRequested = t => ReconnectTabAsync(t),
+            IsSavedProfile       = _sessionIsSaved.GetValueOrDefault(session.SessionId, true),
+            ProtocolIcon         = ConnectionTree.GetProtocolIcon(session.Profile.ProtocolId),
+            OnIsLookedAt         = t => WindowIsActive && t == ActiveTab,
+        };
+        tab.Status.PropertyChanged += (_, _) => _announcer.Changed(tab);
+        return tab;
+    }
 
     /// <summary>Removes <paramref name="tab"/>, whose session has gone, and disposes it. UI thread only.</summary>
     private void RemoveTab(SessionTabViewModel tab)
@@ -579,6 +607,7 @@ public sealed partial class MainViewModel : ViewModelBase
             ActiveTab = tile ?? Tabs.ElementAtOrDefault(at + 1) ?? Tabs.ElementAtOrDefault(at - 1);
         }
         Tabs.Remove(tab);
+        _announcer.Forget(tab);
         tab.Dispose();
     }
 
@@ -610,6 +639,7 @@ public sealed partial class MainViewModel : ViewModelBase
 
             Groups.Replace(tab, fresh);
             _sessionIsSaved.TryRemove(tab.SessionId, out _);
+            _announcer.Forget(tab);
             tab.Dispose();
             ActiveTab = fresh;
         });

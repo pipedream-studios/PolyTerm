@@ -75,6 +75,12 @@
     "vault.locked":                 { "glyph": "🔒" },
     "vault.problem":                { "glyph": "⚠️" },
 
+    "tab.working":                  { "paths": ["M12 2A10 10 0 0 0 12 22A10 10 0 0 0 12 2ZM12 4.4A7.6 7.6 0 0 1 12 19.6A7.6 7.6 0 0 1 12 4.4Z", "M12 2A10 10 0 0 1 12 22Z"], "style": { "mode": "fill" } },
+    "tab.blocked":                  { "paths": ["M12 2A10 10 0 0 0 12 22A10 10 0 0 0 12 2Z"], "style": { "mode": "fill" } },
+    "tab.done":                     { "paths": ["M4 13L9.6 18.6L20 6"], "style": { "mode": "stroke", "strokeWidth": 4, "lineCap": "round", "lineJoin": "round" } },
+    "tab.error":                    { "paths": ["M5 5L19 19", "M19 5L5 19"], "style": { "mode": "stroke", "strokeWidth": 4, "lineCap": "round" } },
+    "tab.idle":                     { "paths": ["M12 8A4 4 0 0 0 12 16A4 4 0 0 0 12 8Z"], "style": { "mode": "fill" } },
+
     "action.sftp.up":               { "glyph": "↑" },
     "action.sftp.refresh":          { "glyph": "⟳" },
     "action.sftp.newFolder":        { "glyph": "📁" },

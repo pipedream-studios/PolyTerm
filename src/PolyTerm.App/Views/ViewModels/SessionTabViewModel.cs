@@ -140,6 +140,24 @@ public sealed partial class SessionTabViewModel : ViewModelBase, IDisposable
 
     private ISessionRecorder? _recorder;
 
+    /// <summary>What the program in the terminal says it is doing (issue #869).</summary>
+    public TabStatus Status { get; }
+
+    /// <summary>Set by <c>MainViewModel</c>: whether this tab is the active one, in a window that is in front.</summary>
+    public Func<SessionTabViewModel, bool>? OnIsLookedAt { get; init; }
+
+    internal bool IsLookedAt => OnIsLookedAt?.Invoke(this) == true;
+
+    // Queued behind the tab's first layout, so that a tab that is shown straight away gets its emulator from its
+    // surface, at the right size. One opened in the background gets it here, or its program's questions would wait
+    // until the tab is shown.
+    private void FollowStatus() => Avalonia.Threading.Dispatcher.UIThread.Post(() =>
+    {
+        if (!_disposed && Terminal is { } terminal) Status.Follow(terminal);
+    }, Avalonia.Threading.DispatcherPriority.Background);
+
+    private bool _disposed;
+
     /// <summary>
     /// Shown in the tab header and status bar. A name the user gave the tab wins; otherwise the OSC title
     /// when set, falling back to the connection-state label.
@@ -153,7 +171,8 @@ public sealed partial class SessionTabViewModel : ViewModelBase, IDisposable
     {
         get
         {
-            var parts = new List<string>(4) { Title };
+            var parts = new List<string>(5) { Title };
+            if (Status.Words is { } status) parts.Add(status);
             if (Group is { } group) parts.Add($"group {group.Name}");
             if (IsRecordingActive) parts.Add("recording");
             else if (IsRecordingPaused) parts.Add("recording paused");
@@ -309,6 +328,10 @@ public sealed partial class SessionTabViewModel : ViewModelBase, IDisposable
             : session.Terminal is not null ? SurfaceKind.Terminal
             : SurfaceKind.External;
 
+        Status = new TabStatus(() => IsLookedAt);
+        Status.PropertyChanged += (_, _) => OnPropertyChanged(nameof(AccessibleName));
+        FollowStatus();
+
         session.StateChanged   += OnStateChanged;
         session.ErrorOccurred  += OnErrorOccurred;
         if (session.NativeHost is not null)
@@ -391,6 +414,8 @@ public sealed partial class SessionTabViewModel : ViewModelBase, IDisposable
             };
 
             IsConnected = e.Current == SessionState.Connected;
+            if (e.Current is SessionState.Faulted or SessionState.Closed or SessionState.Reconnecting) Status.SessionEnded();
+            else FollowStatus();
 
             // Drop the OSC title when the session ends so the state label is visible
             if (e.Current is SessionState.Faulted or SessionState.Closed)
@@ -472,6 +497,8 @@ public sealed partial class SessionTabViewModel : ViewModelBase, IDisposable
     /// <summary>Stops any active recording, closes any open SFTP edit sessions, and unsubscribes from the session's state-change event.</summary>
     public void Dispose()
     {
+        _disposed = true;
+        Status.Dispose();
         StopRecording();
         if (_group is not null) _group.PropertyChanged -= OnGroupPropertyChanged;
         ClipboardSync?.Dispose();

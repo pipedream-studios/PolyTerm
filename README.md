@@ -54,6 +54,8 @@ The name: *poly* (many) + *term* (terminal/protocol endpoint) — one client, ev
   [tab group](docs/tab-groups.md) (serial consoles are left out)
 - [Multiview](docs/multiview.md) — every open terminal, or one tab group's, tiled on screen at once,
   with a switch to type in them all
+- [Tab status](docs/tab-status.md) — an icon in the tab when a program such as Claude Code is working, waiting for
+  you, finished or failed
 
 **Connection management**
 - Hierarchical connection tree with folders and per-property inheritance (a profile can defer any
@@ -415,6 +417,7 @@ notarized, so the first launch needs System Settings → Privacy & Security → 
 | [`docs/icon-sets.md`](docs/icon-sets.md) | The icon set format, its limits, and updating the Lucide set |
 | [`docs/toolbars.md`](docs/toolbars.md) | The saved toolbar layout format and its rules |
 | [`docs/tab-groups.md`](docs/tab-groups.md) | Grouping tabs under a name and a colour |
+| [`docs/tab-status.md`](docs/tab-status.md) | The icon that shows what a tab's program is doing, and which programs send it |
 | [`docs/multiview.md`](docs/multiview.md) | Showing several terminals at once, and typing in them all |
 | [`docs/status-bar.md`](docs/status-bar.md) | What the status bar shows, and the credential vault item |
 | [`docs/testing.md`](docs/testing.md) | Testing strategy and what's verified vs. still open |

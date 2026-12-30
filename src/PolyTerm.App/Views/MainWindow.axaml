@@ -116,6 +116,11 @@
     <!-- Broadcast bar (shown when active) -->
     <views:BroadcastBar x:Name="Broadcast" DockPanel.Dock="Bottom" IsVisible="{Binding BroadcastEnabled}" />
 
+    <!-- Tells screen readers about a tab that isn't on show (issue #869). Not for the eye: the tab's icon is. -->
+    <TextBlock DockPanel.Dock="Bottom" Text="{Binding StatusAnnouncement}" Height="1" Margin="0,0,0,-1" Opacity="0"
+               IsHitTestVisible="False" AutomationProperties.LiveSetting="Polite"
+               AutomationProperties.AutomationId="TabStatusAnnouncement" />
+
     <!-- Main content: sidebar + tab area -->
     <!-- Column 0's width/MinWidth are driven from code (CollapsibleColumn): a real pixel width that the
          splitter resizes and the sidebar fills, collapsed to 0 when the tree is hidden. MaxWidth and the
@@ -249,6 +254,9 @@
               <!-- Hidden by sets without tab icons, which includes the default one (issue #451). -->
               <icons:IconPresenter IsTabIcon="True" VerticalAlignment="Center"
                                    IconId="{Binding ProtocolIcon.IconId}" FallbackText="{Binding ProtocolIcon.Glyph}" />
+              <!-- What the program in the tab says it is doing (issue #869). -->
+              <views:TabStatusIcon State="{Binding Status.Shown}" IsVisible="{Binding Status.HasStatus}" VerticalAlignment="Center"
+                                    ToolTip.Tip="{Binding Status.ToolTip}" AutomationProperties.AutomationId="TabStatusIcon" />
               <!-- A chosen tab colour (right-click the tab, or the connection's default) tints the title;
                    uncoloured tabs keep the theme's normal text colour. -->
               <!-- Capped so one long automatic title (e.g. Windows' "Administrator: C:\WINDOWS\...\conhost.exe")

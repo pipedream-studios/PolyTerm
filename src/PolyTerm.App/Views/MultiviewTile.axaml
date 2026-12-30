@@ -29,6 +29,8 @@
           <!-- With the active tile framed in the same colour as the rest, its title is what shows which it is. -->
           <TextBlock x:Name="LiveMark" DockPanel.Dock="Right" Text="⌨ typing" FontSize="12" Margin="8,0,0,0"
                      IsVisible="False" VerticalAlignment="Center" AutomationProperties.Name="Gets the typing" />
+          <views:TabStatusIcon State="{Binding Status.Shown}" IsVisible="{Binding Status.HasStatus}" VerticalAlignment="Center" DockPanel.Dock="Left" Margin="0,0,6,0"
+                                ToolTip.Tip="{Binding Status.ToolTip}" AutomationProperties.AutomationId="TabStatusIcon" />
           <TextBlock x:Name="TitleText" Text="{Binding Title}" FontSize="12" TextTrimming="CharacterEllipsis" VerticalAlignment="Center"
                      views:ThemeResource.ForegroundKey="{Binding TabColorKey}"
                      FontFamily="{DynamicResource TerminalFontFamily}" />
