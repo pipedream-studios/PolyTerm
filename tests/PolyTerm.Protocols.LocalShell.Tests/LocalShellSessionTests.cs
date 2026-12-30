@@ -112,4 +112,56 @@ public sealed class LocalShellSessionTests
         completed.Should().Be(closed.Task, "a shell that exits on its own should close the session");
         session.State.Should().Be(SessionState.Closed);
     }
+
+    /// <summary>Arguments, and the ones existing connections have in "shell" (issue #860). %~1 is what cmd took as the script's first argument.</summary>
+    [Theory]
+    [InlineData("cmd.exe", "/c \"{0}\" \"a b\" c", "first=a b=")]
+    [InlineData("cmd.exe /c \"{0}\"", "\"a b\" c", "first=a b=")]
+    [InlineData("cmd.exe /c \"{0}\" \"a b\" c", null, "first=a b=")]
+    [InlineData("{0}", "\"a b\" c", "first=a b=")] // the program's own path has a space
+    [InlineData("{0}", null, "first==")]
+    public async Task Arguments_ReachTheProgram(string shell, string? arguments, string shown)
+    {
+        Assert.SkipUnless(OperatingSystem.IsWindows(), "Windows takes one command line; see UnixPtyTerminalTests for Linux and macOS.");
+
+        var folder = Directory.CreateTempSubdirectory("polyterm shell ");
+        try
+        {
+            var script = Path.Combine(folder.FullName, "show.cmd");
+            await File.WriteAllTextAsync(script, "@echo first=%~1=\r\n@pause >nul\r\n", TestContext.Current.CancellationToken);
+            var ctx = new SessionContext
+            {
+                SessionId = Guid.NewGuid(),
+                Profile = new ConnectionProfile
+                {
+                    Name = "local-shell-test",
+                    ProtocolId = "local-shell",
+                    Settings = new Dictionary<string, JsonElement>
+                    {
+                        ["shell"] = JsonSerializer.SerializeToElement(shell.Replace("{0}", script)),
+                        ["arguments"] = JsonSerializer.SerializeToElement(arguments?.Replace("{0}", script)),
+                    },
+                },
+                HostKeyPolicy = new UnusedHostKeyPolicy(),
+            };
+            await using (var session = new LocalShellSession(ctx, NullLogger<LocalShellSession>.Instance))
+            {
+                await session.ConnectAsync(TestContext.Current.CancellationToken);
+                var output = new System.Text.StringBuilder();
+                var found = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+                session.Terminal!.OutputReceived += (_, data) =>
+                {
+                    lock (output)
+                        if (output.Append(System.Text.Encoding.UTF8.GetString(data.Span)).ToString().Contains(shown, StringComparison.Ordinal))
+                            found.TrySetResult();
+                };
+                await Task.WhenAny(found.Task, Task.Delay(TimeSpan.FromSeconds(20), TestContext.Current.CancellationToken));
+                lock (output) found.Task.IsCompleted.Should().BeTrue($"the output should have '{shown}' in it, and was: {output}");
+            }
+        }
+        finally
+        {
+            try { folder.Delete(recursive: true); } catch (IOException) { /* cmd is still letting go of it */ }
+        }
+    }
 }

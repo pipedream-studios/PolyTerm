@@ -105,7 +105,7 @@
           <TextBlock Text="Name" FontSize="12" />
           <TextBox Text="{Binding Name}" Margin="0,2,0,12" AutomationProperties.AutomationId="ConnectionNameInput" />
 
-          <Grid ColumnDefinitions="*,14,150" IsVisible="{Binding !IsSerialSelected}">
+          <Grid ColumnDefinitions="*,14,150" IsVisible="{Binding HasHost}">
             <StackPanel Grid.Column="0" Spacing="4">
               <Grid ColumnDefinitions="*,Auto">
                 <TextBlock Grid.Column="0" Text="Host" FontSize="12" VerticalAlignment="Center" />
@@ -145,7 +145,27 @@
             </StackPanel>
           </Grid>
 
-          <StackPanel IsVisible="{Binding !IsSerialSelected}">
+          <StackPanel IsVisible="{Binding IsLocalShellSelected}">
+            <TextBlock Text="Shell Executable" FontSize="12" />
+            <TextBox Text="{Binding ShellProgram}" PlaceholderText="{Binding ShellProgramPlaceholder}" Margin="0,2,0,12"
+                     AutomationProperties.Name="Shell Executable"
+                     AutomationProperties.AutomationId="ShellProgramInput"
+                     ToolTip.Tip="The program to run in the tab, such as another shell. Give its full path if it isn't found by name." />
+
+            <TextBlock Text="Arguments" FontSize="12" />
+            <TextBox Text="{Binding ShellArguments}" PlaceholderText="(optional)" Margin="0,2,0,12"
+                     AutomationProperties.Name="Arguments"
+                     AutomationProperties.AutomationId="ShellArgumentsInput"
+                     ToolTip.Tip="Put quotes around an argument that has spaces. Don't put passwords here: they are saved as plain text." />
+
+            <TextBlock Text="Working Directory" FontSize="12" />
+            <TextBox Text="{Binding ShellWorkingDirectory}" PlaceholderText="(optional)" Margin="0,2,0,12"
+                     AutomationProperties.Name="Working Directory"
+                     AutomationProperties.AutomationId="ShellWorkingDirectoryInput"
+                     ToolTip.Tip="The folder to start in." />
+          </StackPanel>
+
+          <StackPanel IsVisible="{Binding HasHost}">
             <Grid ColumnDefinitions="*,Auto" Margin="0,12,0,0">
               <TextBlock Grid.Column="0" Text="Username" FontSize="12" VerticalAlignment="Center" />
               <CheckBox Grid.Column="1" Content="Inherit from folder" FontSize="11"

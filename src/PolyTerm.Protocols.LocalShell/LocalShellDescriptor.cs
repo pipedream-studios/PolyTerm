@@ -33,6 +33,7 @@ public sealed class LocalShellDescriptor : IProtocolDescriptor
         Fields =
         [
             new() { Key = "shell",      DisplayName = "Shell executable", Type = SettingsFieldType.Text,  Group = "Shell", Description = "e.g. powershell.exe, /bin/bash" },
+            new() { Key = "arguments",  DisplayName = "Arguments",        Type = SettingsFieldType.Text,  Group = "Shell", Description = "e.g. -NoLogo" },
             new() { Key = "workingDir", DisplayName = "Working directory", Type = SettingsFieldType.FilePath, Group = "Shell" },
         ]
     };

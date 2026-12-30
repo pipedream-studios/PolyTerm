@@ -27,8 +27,8 @@ internal sealed class ConPtyTerminal : IPseudoTerminal
     /// <inheritdoc/>
     public Stream Output => _outputRead;
 
-    /// <summary>Creates the ConPTY, starts <paramref name="shell"/> inside it, and begins tracking process exit.</summary>
-    public ConPtyTerminal(string shell, string? workingDir, int cols, int rows)
+    /// <summary>Creates the ConPTY, starts <paramref name="shell"/> with <paramref name="arguments"/> inside it, and begins tracking process exit.</summary>
+    public ConPtyTerminal(string shell, string? arguments, string? workingDir, int cols, int rows)
     {
         // NOTE: do not call DisposeLocalCopyOfClientHandle() here — AnonymousPipeClientStream's
         // constructor adopts the exact SafeHandle object returned by ClientSafePipeHandle (no
@@ -49,7 +49,7 @@ internal sealed class ConPtyTerminal : IPseudoTerminal
         if (hr != 0)
             Marshal.ThrowExceptionForHR(hr);
 
-        _procInfo = NativeMethods.StartProcessInPseudoConsole(shell, workingDir, _pty);
+        _procInfo = NativeMethods.StartProcessInPseudoConsole(shell, arguments, workingDir, _pty);
 
         // Per Microsoft's documented ConPTY sample ("Creating a Pseudoconsole session"): once the
         // child is created, the PTY-side handles we passed to CreatePseudoConsole should be closed
@@ -131,7 +131,7 @@ internal sealed class ConPtyTerminal : IPseudoTerminal
         [DllImport("kernel32", SetLastError = true)]
         public static extern uint WaitForSingleObject(nint hHandle, uint dwMilliseconds);
 
-        public static nint StartProcessInPseudoConsole(string shell, string? workingDir, nint hPC)
+        public static nint StartProcessInPseudoConsole(string shell, string? arguments, string? workingDir, nint hPC)
         {
             // Use PROC_THREAD_ATTRIBUTE_PSEUDOCONSOLE via extended startup info
             const int EXTENDED_STARTUPINFO_PRESENT = 0x00080000;
@@ -179,7 +179,7 @@ internal sealed class ConPtyTerminal : IPseudoTerminal
                     lpAttributeList = attrList,
                 };
 
-                if (!CreateProcess(null, shell, nint.Zero, nint.Zero, false,
+                if (!CreateProcess(null, ShellCommand.ToCommandLine(shell, arguments), nint.Zero, nint.Zero, false,
                         EXTENDED_STARTUPINFO_PRESENT, nint.Zero, workingDir,
                         ref si, out var pi))
                     throw new Win32Exception(Marshal.GetLastPInvokeError(), $"Failed to start '{shell}'.");

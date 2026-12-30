@@ -126,6 +126,8 @@ public sealed partial class NewConnectionViewModel : ViewModelBase
     [NotifyPropertyChangedFor(nameof(IsRdpSelected))]
     [NotifyPropertyChangedFor(nameof(IsWebSelected))]
     [NotifyPropertyChangedFor(nameof(IsSerialSelected))]
+    [NotifyPropertyChangedFor(nameof(IsLocalShellSelected))]
+    [NotifyPropertyChangedFor(nameof(HasHost))]
     [NotifyPropertyChangedFor(nameof(IsVncSelected))]
     [NotifyPropertyChangedFor(nameof(SupportsShareClipboard))]
     [NotifyPropertyChangedFor(nameof(ShowCredentialWarning))]
@@ -287,6 +289,15 @@ public sealed partial class NewConnectionViewModel : ViewModelBase
     [ObservableProperty] private string _selectedStopBits = "One";
     [ObservableProperty] private FlowControlItem _selectedFlowControl = FlowControlChoices[0];
 
+    // Local shell only: a program on this computer, so no host, port or login. All optional.
+    [ObservableProperty] private string _shellProgram = "";
+    [ObservableProperty] private string _shellArguments = "";
+    [ObservableProperty] private string _shellWorkingDirectory = "";
+
+    /// <summary>Greyed text for an empty <see cref="ShellProgram"/>: what is opened then.</summary>
+    public string ShellProgramPlaceholder { get; } =
+        OperatingSystem.IsWindows() ? "(optional — Windows PowerShell)" : "(optional — your usual shell)";
+
     public IReadOnlyList<string> ParityOptions { get; } = ["None", "Odd", "Even", "Mark", "Space"];
     public IReadOnlyList<string> StopBitsOptions { get; } = ["One", "OnePointFive", "Two"];
     public IReadOnlyList<FlowControlItem> FlowControlOptions { get; } = FlowControlChoices;
@@ -438,6 +449,10 @@ public sealed partial class NewConnectionViewModel : ViewModelBase
     public bool IsWebSelected => SelectedProtocol?.Id is "http" or "https";
     public bool IsSerialSelected => SelectedProtocol?.Id == "serial";
     public bool IsVncSelected => SelectedProtocol?.Id == "vnc";
+    public bool IsLocalShellSelected => SelectedProtocol?.Id == "local-shell";
+
+    /// <summary>Whether the selected protocol connects to a host, rather than to something on this computer.</summary>
+    public bool HasHost => !IsSerialSelected && !IsLocalShellSelected;
     public bool SupportsShareClipboard => IsRdpSelected || IsVncSelected;
 
     private Guid? EffectiveParentId =>
@@ -447,14 +462,14 @@ public sealed partial class NewConnectionViewModel : ViewModelBase
     public bool IsInFolder => EffectiveParentId is not null;
 
     /// <summary>Whether the selected protocol stores a <c>username</c> setting.</summary>
-    public bool SupportsUsername => !IsSerialSelected && !IsWebSelected && !IsVncSelected;
+    public bool SupportsUsername => HasHost && !IsWebSelected && !IsVncSelected;
 
     /// <summary>Whether the selected protocol supports a stored credential.</summary>
-    public bool SupportsCredential => !IsSerialSelected && !IsWebSelected;
+    public bool SupportsCredential => HasHost && !IsWebSelected;
 
     /// <summary>Whether the per-field "Inherit from folder" toggle is available for each field.</summary>
-    public bool CanInheritHost => IsInFolder && !IsSerialSelected;
-    public bool CanInheritPort => IsInFolder && !IsSerialSelected;
+    public bool CanInheritHost => IsInFolder && HasHost;
+    public bool CanInheritPort => IsInFolder && HasHost;
     public bool CanInheritUsername => IsInFolder && SupportsUsername;
     public bool CanInheritCredential => IsInFolder && SupportsCredential;
 
@@ -585,7 +600,7 @@ public sealed partial class NewConnectionViewModel : ViewModelBase
          string.IsNullOrWhiteSpace(PrivateKeyPath));
 
     private bool IsSshKeyBoundToNonSsh =>
-        !IsSshSelected && (IsCredentialInherited ? _inheritedCredentialKind : SelectedCredentialKind) == CredentialKind.SshKey;
+        !IsSshSelected && !IsLocalShellSelected && (IsCredentialInherited ? _inheritedCredentialKind : SelectedCredentialKind) == CredentialKind.SshKey;
 
     /// <summary>
     /// Text for the <see cref="ShowCredentialWarning"/> banner. SSH, RDP and VNC all prompt at connect time
@@ -639,10 +654,7 @@ public sealed partial class NewConnectionViewModel : ViewModelBase
         CredentialProviders = credentialProviders ?? [];
         RdpDriveShares.CollectionChanged += OnRdpDriveSharesChanged;
 
-        // Only protocols with their own connection-profile shape belong in this picker —
-        // local shell is opened directly (no host/port/credential) via its own toolbar action.
         _protocols = registry.All
-            .Where(d => d.Id != "local-shell")
             .OrderBy(d => d.DisplayName, StringComparer.OrdinalIgnoreCase)
             .Select(d => new ProtocolItem(d.Id, d.DisplayName, d.DefaultPort, d.IsAvailable(out var reason), reason))
             .ToList();
@@ -690,6 +702,9 @@ public sealed partial class NewConnectionViewModel : ViewModelBase
             var flowControl = GetSetting(existing.Settings, "flowControl");
             _selectedFlowControl = FlowControlChoices.FirstOrDefault(c => string.Equals(c.Value, flowControl, StringComparison.OrdinalIgnoreCase))
                                    ?? FlowControlChoices[0];
+            _shellProgram          = GetSetting(existing.Settings, "shell") ?? "";
+            _shellArguments        = GetSetting(existing.Settings, "arguments") ?? "";
+            _shellWorkingDirectory = GetSetting(existing.Settings, "workingDir") ?? "";
             _selectedMcpPolicy = GetSetting(existing.Settings, "mcpPolicy") ?? "Inherit";
             _selectedOnClose = GetSetting(existing.Settings, "onClose") ?? "Ask";
             var scheme = GetSetting(existing.Settings, "colorScheme");
@@ -1156,6 +1171,12 @@ public sealed partial class NewConnectionViewModel : ViewModelBase
             settings["stopBits"] = JsonSerializer.SerializeToElement(SelectedStopBits);
             settings["flowControl"] = JsonSerializer.SerializeToElement(SelectedFlowControl.Value);
         }
+        else if (IsLocalShellSelected)
+        {
+            foreach (var (key, value) in new[] { ("shell", ShellProgram), ("arguments", ShellArguments), ("workingDir", ShellWorkingDirectory) })
+                if (!string.IsNullOrWhiteSpace(value))
+                    settings[key] = JsonSerializer.SerializeToElement(value.Trim());
+        }
         else if (IsWebSelected)
         {
             if (OpenExternally)
@@ -1194,15 +1215,15 @@ public sealed partial class NewConnectionViewModel : ViewModelBase
         profile.Name     = Name.Trim();
         profile.Host     = IsSerialSelected
             ? SerialPortName.Trim()
-            : IsHostInherited
+            : IsHostInherited || IsLocalShellSelected
                 ? null
                 : Host.Trim();
-        profile.Port     = IsSerialSelected || IsPortInherited ? null : port;
+        profile.Port     = !HasHost || IsPortInherited ? null : port;
         profile.Settings = settings;
         profile.ParentId = EffectiveParentId;
         profile.Inherit  = inherit;
 
-        if (IsCredentialInherited)
+        if (IsCredentialInherited || IsLocalShellSelected)
         {
             profile.Credential = null;
         }
@@ -1267,7 +1288,7 @@ public sealed partial class NewConnectionViewModel : ViewModelBase
         !string.IsNullOrWhiteSpace(Name) &&
         (IsSerialSelected
             ? !string.IsNullOrWhiteSpace(SerialPortName)
-            : (IsHostInherited || !string.IsNullOrWhiteSpace(Host))) &&
+            : (IsLocalShellSelected || IsHostInherited || !string.IsNullOrWhiteSpace(Host))) &&
         SelectedProtocol is { IsAvailable: true };
 
     private sealed record DriveShareSetting(string Name, string Path);

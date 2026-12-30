@@ -40,8 +40,8 @@ The name: *poly* (many) + *term* (terminal/protocol endpoint) — one client, ev
 - Telnet, raw TCP, and rlogin
 - Serial/COM — plus automatic detection of USB-attached COM ports, surfaced as one-click
   quick-connect entries at the bottom of the connection tree
-- Local shell (ConPTY on Windows, pty on Unix), which can also open a
-  [remote PowerShell over WinRM](docs/powershell-remoting.md)
+- Local shell (ConPTY on Windows, pty on Unix), opened from the menu or saved as a connection with its own
+  program and arguments, such as a [remote PowerShell over WinRM](docs/powershell-remoting.md)
 - HTTP/S — embedded browser tab by default (Avalonia WebView / WebView2), with a per-profile
   opt-out to your system's default browser instead
 
