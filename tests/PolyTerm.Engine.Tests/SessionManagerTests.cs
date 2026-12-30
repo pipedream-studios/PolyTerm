@@ -223,6 +223,39 @@ public sealed class SessionManagerTests
         manager.ActiveSessions.Should().BeEmpty();
     }
 
+    /// <summary>Decided on issue #858: like a typed password, a typed passphrase is forgotten, so there's no reconnecting with it.</summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task OpenWithKeyPassphrasesAsync_HandsThemOver_ThenForgetsThem(bool withLogin)
+    {
+        var profile = ProfileWithSavedLogin();
+        var provider = new Mock<ICredentialProvider>();
+        provider.Setup(p => p.ProviderId).Returns("vault");
+        provider.Setup(p => p.ResolveAsync(It.IsAny<CredentialReference>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(() => new CredentialMaterial { Username = "saved", Secret = "saved-secret"u8.ToArray() });
+        SessionContext? context = null;
+        string? seen = null, secret = null;
+        var manager = ManagerFor(profile, provider.Object, onConnect: ctx =>
+        {
+            context = ctx;
+            ctx.KeyPassphrases!.TryGet("/keys/id", out seen);
+            secret = System.Text.Encoding.UTF8.GetString(ctx.Credential!.Secret!);
+        });
+        var passphrases = new TypedKeyPassphrases();
+        passphrases.Set("/keys/id", "a-passphrase");
+        var login = withLogin ? new TypedLogin { Username = "alice", Password = "typed-secret" } : null;
+
+        await manager.OpenWithKeyPassphrasesAsync(profile.Id, passphrases, login, TestContext.Current.CancellationToken);
+
+        seen.Should().Be("a-passphrase");
+        secret.Should().Be(withLogin ? "typed-secret" : "saved-secret");
+        context!.KeyPassphrases!.TryGet("/keys/id", out _).Should().BeFalse("the session keeps the context while it's open");
+        context.RefreshCredentialsAsync.Should().BeNull();
+        passphrases.TryGet("/keys/id", out _).Should().BeTrue("the caller may need another try");
+        (context.SavedCredentialAsync is not null).Should().Be(withLogin, "only a typed login hides the saved one");
+    }
+
     /// <summary>The MCP bridge relies on this to tell a deleted connection from a session that was never saved (#369).</summary>
     [Fact]
     public async Task SessionOpened_SaysWhetherTheSessionCameFromASavedProfile()

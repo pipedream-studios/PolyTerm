@@ -313,6 +313,8 @@ public sealed partial class MainWindow : Window
                 vm.ConnectionTree.ConfirmBeforeConnect = protocolId => ConfirmOldFreeRdpAsync(freeRdpCheck, protocolId);
             vm.ConnectionTree.AskForLogin = request => Avalonia.Threading.Dispatcher.UIThread.InvokeAsync(
                 () => new LoginDialog(request).ShowDialog<LoginPromptResult?>(this));
+            vm.ConnectionTree.AskForKeyPassphrase = request => Avalonia.Threading.Dispatcher.UIThread.InvokeAsync(
+                () => new KeyPassphraseDialog(request).ShowDialog<KeyPassphraseAnswer?>(this));
             vm.ConnectionTree.FixVault = problem => Avalonia.Threading.Dispatcher.UIThread.InvokeAsync(() => FixVaultAsync(problem));
             vm.ConnectionTree.ConfirmOpenFolder = (folderName, count) => Avalonia.Threading.Dispatcher.UIThread.InvokeAsync(
                 () => new ConfirmDialog(

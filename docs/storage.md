@@ -131,6 +131,11 @@ to get fresh, single-use material for that specific attempt — and the protocol
 `SessionManager`) is responsible for disposing whatever `RefreshCredentialsAsync` returns, since
 `SessionManager` isn't in the call path for that invocation.
 
+What the user types is treated the same way. A typed login or SSH key passphrase (`TypedKeyPassphrases`) is cleared from
+the `SessionContext` after the initial connect, and the session gets no `RefreshCredentialsAsync`, so it can't
+reconnect. A passphrase is never offered for saving (decided on issue #858):
+[`ssh-keys.md`](ssh-keys.md#keys-with-a-passphrase) says what to use instead.
+
 ### Providers
 
 | Provider | Mechanism |

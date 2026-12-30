@@ -67,7 +67,7 @@ internal sealed class SessionManager : ISessionManager
     {
         var profile = await _profiles.ResolveAsync(profileId, ct).ConfigureAwait(false);
         _logger.LogInformation("Opening session for profile {ProfileId} ({Protocol})", profileId, profile.ProtocolId);
-        return await OpenCoreAsync(profile, login: null, isSaved: true, ct).ConfigureAwait(false);
+        return await OpenCoreAsync(profile, login: null, passphrases: null, isSaved: true, ct).ConfigureAwait(false);
     }
 
     /// <summary>
@@ -80,7 +80,16 @@ internal sealed class SessionManager : ISessionManager
     {
         var profile = await _profiles.ResolveAsync(profileId, ct).ConfigureAwait(false);
         _logger.LogInformation("Opening session for profile {ProfileId} ({Protocol}) with a typed login", profileId, profile.ProtocolId);
-        return await OpenCoreAsync(WithLogin(profile, login), login, isSaved: true, ct).ConfigureAwait(false);
+        return await OpenCoreAsync(WithLogin(profile, login), login, passphrases: null, isSaved: true, ct).ConfigureAwait(false);
+    }
+
+    /// <inheritdoc/>
+    public async Task<IProtocolSession> OpenWithKeyPassphrasesAsync(
+        Guid profileId, TypedKeyPassphrases passphrases, TypedLogin? login, CancellationToken ct = default)
+    {
+        var profile = await _profiles.ResolveAsync(profileId, ct).ConfigureAwait(false);
+        _logger.LogInformation("Opening session for profile {ProfileId} ({Protocol}) with typed key passphrases", profileId, profile.ProtocolId);
+        return await OpenCoreAsync(login is null ? profile : WithLogin(profile, login), login, passphrases, isSaved: true, ct).ConfigureAwait(false);
     }
 
     /// <summary>
@@ -111,7 +120,7 @@ internal sealed class SessionManager : ISessionManager
     public Task<IProtocolSession> OpenDirectAsync(ConnectionProfile profile, CancellationToken ct = default)
     {
         _logger.LogInformation("Opening direct session ({Protocol})", profile.ProtocolId);
-        return OpenCoreAsync(profile, login: null, isSaved: false, ct);
+        return OpenCoreAsync(profile, login: null, passphrases: null, isSaved: false, ct);
     }
 
     /// <summary>
@@ -121,7 +130,15 @@ internal sealed class SessionManager : ISessionManager
     public Task<IProtocolSession> OpenDirectWithLoginAsync(ConnectionProfile profile, TypedLogin login, CancellationToken ct = default)
     {
         _logger.LogInformation("Opening direct session ({Protocol}) with a typed login", profile.ProtocolId);
-        return OpenCoreAsync(WithLogin(profile, login), login, isSaved: false, ct);
+        return OpenCoreAsync(WithLogin(profile, login), login, passphrases: null, isSaved: false, ct);
+    }
+
+    /// <inheritdoc/>
+    public Task<IProtocolSession> OpenDirectWithKeyPassphrasesAsync(
+        ConnectionProfile profile, TypedKeyPassphrases passphrases, TypedLogin? login, CancellationToken ct = default)
+    {
+        _logger.LogInformation("Opening direct session ({Protocol}) with typed key passphrases", profile.ProtocolId);
+        return OpenCoreAsync(login is null ? profile : WithLogin(profile, login), login, passphrases, isSaved: false, ct);
     }
 
     /// <summary>
@@ -143,9 +160,11 @@ internal sealed class SessionManager : ISessionManager
     /// <para/>
     /// With a <paramref name="login"/>, its credential material takes the place of <paramref name="profile"/>'s
     /// (jump hops still resolve their own), and there's no refresh delegate: that would mean keeping the typed
-    /// password.
+    /// password. The same goes for typed <paramref name="passphrases"/>, which the session gets a copy of that's
+    /// cleared with the credentials.
     /// </remarks>
-    private async Task<IProtocolSession> OpenCoreAsync(ConnectionProfile profile, TypedLogin? login, bool isSaved, CancellationToken ct)
+    private async Task<IProtocolSession> OpenCoreAsync(
+        ConnectionProfile profile, TypedLogin? login, TypedKeyPassphrases? passphrases, bool isSaved, CancellationToken ct)
     {
         var descriptor = _registry.Find(profile.ProtocolId)
             ?? throw new InvalidOperationException($"Unknown protocol '{profile.ProtocolId}'.");
@@ -155,6 +174,7 @@ internal sealed class SessionManager : ISessionManager
             : new CredentialMaterial { Username = login.Username, Secret = Encoding.UTF8.GetBytes(login.Password) };
         var chainProfiles = await ResolveJumpChainAsync(profile, ct).ConfigureAwait(false);
         var jumpChain = new List<JumpHopContext>();
+        var sessionPassphrases = passphrases?.Copy();
         try
         {
             foreach (var hop in chainProfiles)
@@ -168,10 +188,12 @@ internal sealed class SessionManager : ISessionManager
                 SessionId     = Guid.NewGuid(),
                 Profile       = profile,
                 Credential    = credential,
+                SavedCredentialAsync = login is null ? null : sct => ResolveCredentialAsync(profile, sct),
+                KeyPassphrases = sessionPassphrases,
                 JumpChain     = jumpChain,
                 HostKeyPolicy = new CallerContextHostKeyPolicy(_hostKeyPolicy),
                 ApplicationStopping = ct,
-                RefreshCredentialsAsync = login is not null ? null : async rct =>
+                RefreshCredentialsAsync = login is not null || passphrases is not null ? null : async rct =>
                 {
                     var freshCredential = await ResolveCredentialAsync(profile, rct).ConfigureAwait(false);
                     var freshChain = new List<JumpHopContext>();
@@ -205,6 +227,7 @@ internal sealed class SessionManager : ISessionManager
         finally
         {
             credential?.Dispose();
+            sessionPassphrases?.Clear();
             foreach (var hop in jumpChain)
                 hop.Credential?.Dispose();
         }

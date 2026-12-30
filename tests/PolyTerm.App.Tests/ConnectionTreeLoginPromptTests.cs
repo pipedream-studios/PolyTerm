@@ -240,6 +240,71 @@ public sealed class ConnectionTreeLoginPromptTests
         await second.WaitAsync(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken);
     }
 
+    private const string KeyPath = "/keys/id";
+
+    /// <summary>Issue #858: a wrong passphrase, the right one, then the account's password, with each kept for the next try.</summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task LockedKey_AsksForItsPassphrase_AndKeepsItWhenALoginIsAskedForToo(bool saved)
+    {
+        var h = new Harness();
+        h.Tree.AskForLogin = request =>
+        {
+            h.Prompts.Add(request);
+            return Task.FromResult<LoginPromptResult?>(Answer(Login()));
+        };
+        var asked = new List<KeyPassphraseRequest>();
+        var typed = new Queue<string>(["wrong", "right"]);
+        h.Tree.AskForKeyPassphrase = request =>
+        {
+            h.Connecting.Should().Be(0, "nothing is connecting while the dialog is up");
+            asked.Add(request);
+            return Task.FromResult<KeyPassphraseAnswer?>(new KeyPassphraseAnswer(typed.Dequeue()));
+        };
+        var tried = new List<string>();
+        Task<IProtocolSession> Open(TypedKeyPassphrases passphrases, TypedLogin? login)
+        {
+            passphrases.TryGet(KeyPath, out var passphrase).Should().BeTrue();
+            tried.Add($"{passphrase} {login?.Username}".Trim());
+            return tried.Count switch
+            {
+                1 => Task.FromException<IProtocolSession>(new KeyPassphraseNeededException(KeyPath, "Wrong.")),
+                2 => Task.FromException<IProtocolSession>(Failure(CredentialFailure.Missing)),
+                _ => Task.FromResult(Mock.Of<IProtocolSession>()),
+            };
+        }
+        var needed = new KeyPassphraseNeededException(KeyPath, "Locked.");
+        h.FirstConnectThrows(needed);
+        h.Sessions.Setup(s => s.OpenDirectAsync(h.Profile, It.IsAny<CancellationToken>())).ThrowsAsync(needed);
+        h.Sessions.Setup(s => s.OpenWithKeyPassphrasesAsync(h.Profile.Id, It.IsAny<TypedKeyPassphrases>(), It.IsAny<TypedLogin?>(), It.IsAny<CancellationToken>()))
+            .Returns((Guid _, TypedKeyPassphrases p, TypedLogin? l, CancellationToken _) => Open(p, l));
+        h.Sessions.Setup(s => s.OpenDirectWithKeyPassphrasesAsync(h.Profile, It.IsAny<TypedKeyPassphrases>(), It.IsAny<TypedLogin?>(), It.IsAny<CancellationToken>()))
+            .Returns((ConnectionProfile _, TypedKeyPassphrases p, TypedLogin? l, CancellationToken _) => Open(p, l));
+
+        await (saved ? h.ConnectAsync() : h.Tree.ConnectDirectAsync(h.Profile));
+
+        asked.Should().Equal(new KeyPassphraseRequest("win", "Locked."), new KeyPassphraseRequest("win", "Wrong."));
+        tried.Should().Equal("wrong", "right", "right alice");
+        h.Prompts.Should().ContainSingle();
+        h.Errors.Should().BeEmpty();
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task LockedKey_CancelledOrWithNoPrompt_SaysWhatToDo(bool canAsk)
+    {
+        var h = new Harness();
+        if (canAsk) h.Tree.AskForKeyPassphrase = _ => Task.FromResult<KeyPassphraseAnswer?>(null);
+        h.FirstConnectThrows(new KeyPassphraseNeededException(KeyPath, "Locked."));
+
+        await h.ConnectAsync();
+
+        h.Prompts.Should().BeEmpty("a passphrase isn't a login");
+        h.Errors.Should().ContainSingle().Which.Should().StartWith("Locked. Load the key in your SSH agent");
+    }
+
     [Fact]
     public async Task DirectConnect_MissingOrRejectedLogin_AsksWithoutSave_AndRetriesDirect()
     {

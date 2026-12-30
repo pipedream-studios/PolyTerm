@@ -1,0 +1,31 @@
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        x:Class="PolyTerm.App.Views.KeyPassphraseDialog"
+        Title="SSH Key Passphrase"
+        Width="420" SizeToContent="Height"
+        CanResize="False"
+        ShowInTaskbar="False"
+        WindowStartupLocation="CenterOwner">
+  <StackPanel Margin="16" Spacing="10">
+    <TextBlock x:Name="HeadingText" FontSize="13" FontWeight="SemiBold" TextWrapping="Wrap" />
+    <TextBlock x:Name="MessageText" FontSize="12" TextWrapping="Wrap"
+               Foreground="{DynamicResource PolyTerm.Status.Danger.Text}" />
+
+    <StackPanel Spacing="4">
+      <TextBlock Text="Key passphrase" FontSize="12" />
+      <TextBox x:Name="PassphraseBox" PasswordChar="•"
+               AutomationProperties.Name="Key passphrase"
+               AutomationProperties.AutomationId="KeyPassphraseInput" />
+    </StackPanel>
+
+    <TextBlock x:Name="HintText" FontSize="12" TextWrapping="Wrap"
+               Text="PolyTerm never saves it or sends it to the server. To avoid typing it each time, load the key in your SSH agent. Or set this key file on the connection, with a password manager entry that holds the passphrase as its login." />
+
+    <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Spacing="8" Margin="0,6,0,0">
+      <Button x:Name="CancelButton" Content="Cancel" Click="Cancel_Click" IsCancel="True" />
+      <Button x:Name="SkipButton" Content="Skip This Key" Click="Skip_Click"
+              AutomationProperties.AutomationId="KeyPassphraseSkipButton" />
+      <Button x:Name="UnlockButton" Content="Unlock" Click="Unlock_Click" IsDefault="True" />
+    </StackPanel>
+  </StackPanel>
+</Window>

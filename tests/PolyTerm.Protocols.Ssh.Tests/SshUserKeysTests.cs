@@ -121,18 +121,50 @@ public sealed class SshUserKeysTests : IDisposable
     [Fact]
     public async Task LockedKeyFile_WhoseKeyTheAgentHolds_IsNotReportedAsLocked()
     {
-        var key = Key(NewEcdsaPem());
-        await using var agent = new FakeSshAgent(key);
-        WriteKeyFile("id_ed25519", BuildAuthMethodsTests.TestEncryptedEd25519Key); // any locked file: only its .pub is compared
-        WriteKeyFile("id_ed25519.pub", $"ecdsa-sha2-nistp256 {Convert.ToBase64String(key.HostKeyAlgorithms.First().Data)} me@here\n");
+        var ed25519 = new PrivateKeyFile(
+            new MemoryStream(Encoding.ASCII.GetBytes(BuildAuthMethodsTests.TestEncryptedEd25519Key)), BuildAuthMethodsTests.EncryptedKeyPassphrase);
+        using var rsa = RSA.Create(2048);
+        var rsaKey = Key(rsa.ExportRSAPrivateKeyPem());
+        await using var agent = new FakeSshAgent(ed25519, rsaKey);
+        WriteKeyFile("id_ed25519", BuildAuthMethodsTests.TestEncryptedEd25519Key); // has its public key in the clear
+        WriteKeyFile("id_rsa", rsa.ExportEncryptedPkcs8PrivateKeyPem("x", new PbeParameters(PbeEncryptionAlgorithm.Aes256Cbc, HashAlgorithmName.SHA256, 1000)));
+        WriteKeyFile("id_rsa.pub", $"ssh-rsa {Convert.ToBase64String(rsaKey.HostKeyAlgorithms.First().Data)} me@here\n");
 
-        (await FindAsync(agent.Client)).LockedMessage.Should().BeNull();
+        (await FindAsync(agent.Client)).LockedFiles.Should().BeEmpty();
+    }
+
+    /// <summary>The agent's keys were refused before the user was asked, so they mustn't use up the server's patience again.</summary>
+    [Fact]
+    public async Task KeyFileTheUserUnlocked_ComesFirst()
+    {
+        await using var agent = new FakeSshAgent(Key(NewEcdsaPem()));
+        WriteKeyFile("id_ed25519", BuildAuthMethodsTests.TestEncryptedEd25519Key);
+        var typed = new TypedKeyPassphrases();
+        typed.Set(Path.Combine(_keyDirectory, "id_ed25519"), BuildAuthMethodsTests.EncryptedKeyPassphrase);
+
+        var offer = await new SshUserKeys(agent.Client, _keyDirectory).FindAsync(NullLogger.Instance, Ct, typed);
+
+        Algorithms(offer).Select(a => a.Name).Should().Equal("ssh-ed25519", "ecdsa-sha2-nistp256");
+        offer.LockedFiles.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task SkippedKeyFile_IsNotLeftToAskAbout()
+    {
+        WriteKeyFile("id_ed25519", BuildAuthMethodsTests.TestEncryptedEd25519Key);
+        var typed = new TypedKeyPassphrases();
+        typed.Set(Path.Combine(_keyDirectory, "id_ed25519"), null);
+
+        var offer = await new SshUserKeys(agent: null, _keyDirectory).FindAsync(NullLogger.Instance, Ct, typed);
+
+        offer.LockedFiles.Should().BeEmpty();
+        offer.SkippedFiles.Should().ContainSingle();
     }
 
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public async Task OnlyALockedKeyFile_SaysItNeedsAPassphrase(bool onJumpHost)
+    public async Task OnlyALockedKeyFile_AsksForItsPassphrase(bool onJumpHost)
     {
         WriteKeyFile("id_ed25519", BuildAuthMethodsTests.TestEncryptedEd25519Key);
         // Refused before anything is connected to, so no server is needed.
@@ -149,11 +181,35 @@ public sealed class SshUserKeysTests : IDisposable
             UserKeys = new SshUserKeys(agent: null, _keyDirectory),
         };
 
-        var ex = (await FluentActions.Awaiting(() => session.ConnectAsync(Ct)).Should().ThrowAsync<Exception>()).Which;
+        var ex = (await FluentActions.Awaiting(() => session.ConnectAsync(Ct)).Should().ThrowAsync<KeyPassphraseNeededException>()).Which;
 
-        ex.Message.Should().Contain($"{Path.Combine(_keyDirectory, "id_ed25519")} needs a passphrase, so it wasn't tried.");
-        if (onJumpHost) ex.Should().BeOfType<SshConnectException>().Which.Message.Should().StartWith("Jump host '127.0.0.1': ");
-        else ex.Should().BeOfType<CredentialFailureException>().Which.Failure.Should().Be(CredentialFailure.Missing);
+        var path = Path.Combine(_keyDirectory, "id_ed25519");
+        ex.KeyPath.Should().Be(path);
+        ex.Reason.Should().Be($"{(onJumpHost ? "Jump host '127.0.0.1': " : "")}{path} needs a passphrase.");
+    }
+
+    [Fact]
+    public async Task KeysTheServerWontTake_WithALockedOneLeft_AskForItsPassphrase_ThenItSignsIn()
+    {
+        await using var server = await FakeSshServer.StartAsync(Ct);
+        await using var agent = new FakeSshAgent([.. Enumerable.Range(0, 7).Select(_ => Key(NewEcdsaPem()))]); // enough for it to hang up
+        var path = Path.Combine(_keyDirectory, "id_ed25519");
+        File.Copy(server.ClientPrivateKeyPath, path);
+        await RunOpenSshAsync("ssh-keygen.exe", $"-q -p -P \"\" -N a-passphrase -f \"{path}\"");
+
+        await using (var first = SessionWithNoLogin(server, agent))
+        {
+            var ex = (await FluentActions.Awaiting(() => first.ConnectAsync(Ct)).Should().ThrowAsync<KeyPassphraseNeededException>()).Which;
+            ex.KeyPath.Should().Be(path);
+            ex.Reason.Should().StartWith("The server didn't accept your other SSH keys.");
+        }
+
+        var typed = new TypedKeyPassphrases();
+        typed.Set(path, "a-passphrase");
+        await using var second = SessionWithNoLogin(server, agent, jumpHost: server, typed: typed);
+        await second.ConnectAsync(Ct);
+
+        second.State.Should().Be(SessionState.Connected);
     }
 
     [Fact]
@@ -223,7 +279,8 @@ public sealed class SshUserKeysTests : IDisposable
             Task.FromResult(HostKeyDecision.Trust);
     }
 
-    private SshSession SessionWithNoLogin(FakeSshServer server, FakeSshAgent agent, FakeSshServer? jumpHost = null)
+    private SshSession SessionWithNoLogin(
+        FakeSshServer server, FakeSshAgent agent, FakeSshServer? jumpHost = null, TypedKeyPassphrases? typed = null)
     {
         static ConnectionProfile ProfileFor(FakeSshServer s) =>
             new() { Name = "own-keys", ProtocolId = "ssh", Host = "127.0.0.1", Port = s.Port };
@@ -232,6 +289,7 @@ public sealed class SshUserKeysTests : IDisposable
         {
             SessionId = Guid.NewGuid(),
             Profile = ProfileFor(server),
+            KeyPassphrases = typed,
             HostKeyPolicy = new TrustingPolicy(),
             JumpChain = jumpHost is null ? [] : [new JumpHopContext { Profile = ProfileFor(jumpHost), Credential = null }],
         }, NullLogger<SshSession>.Instance, NullBundledX11ServerProvider.Instance)
@@ -288,9 +346,11 @@ public sealed class SshUserKeysTests : IDisposable
         }
     }
 
-    private static async Task RunSshAddAsync(string arguments)
+    private static Task RunSshAddAsync(string arguments) => RunOpenSshAsync("ssh-add.exe", arguments);
+
+    private static async Task RunOpenSshAsync(string program, string arguments)
     {
-        var path = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.System), "OpenSSH", "ssh-add.exe");
+        var path = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.System), "OpenSSH", program);
         // Redirected, so it can't write into the test host's own output (see FakeSshServer.RunKeygenAsync).
         using var process = Process.Start(new ProcessStartInfo(path, arguments)
         {
@@ -303,7 +363,7 @@ public sealed class SshUserKeysTests : IDisposable
         var error = await process.StandardError.ReadToEndAsync(Ct);
         await output;
         await process.WaitForExitAsync(Ct);
-        process.ExitCode.Should().Be(0, "ssh-add said: {0}", error);
+        process.ExitCode.Should().Be(0, "{0} said: {1}", program, error);
     }
 
     [Theory]

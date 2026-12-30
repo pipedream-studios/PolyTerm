@@ -14,6 +14,18 @@ public sealed class SessionContext
     /// </summary>
     public CredentialMaterial? Credential { get; init; }
 
+    /// <summary>
+    /// Set only when <see cref="Credential"/> is a login the user typed: looks up the one saved with the connection,
+    /// which can hold the passphrase of its key file (issue #858). The caller disposes what it returns.
+    /// </summary>
+    public Func<CancellationToken, Task<CredentialMaterial?>>? SavedCredentialAsync { get; init; }
+
+    /// <summary>
+    /// Passphrases the user typed for SSH key files, the jump hosts' included (issue #858). Null if none were asked
+    /// for. SessionManager clears it after the initial connect.
+    /// </summary>
+    public TypedKeyPassphrases? KeyPassphrases { get; init; }
+
     public required IHostKeyPolicy HostKeyPolicy { get; init; }
     public IReadOnlyDictionary<string, string> Environment { get; init; } = new Dictionary<string, string>();
     public CancellationToken ApplicationStopping { get; init; }
