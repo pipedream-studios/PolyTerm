@@ -46,6 +46,9 @@ internal enum ParserState
     /// <summary>Accumulating an OSC (Operating System Command) string until BEL or ST terminates it.</summary>
     OscString,
 
+    /// <summary>An ESC inside an OSC string: a backslash makes it ST, which ends the string; anything else abandons the string.</summary>
+    OscEscape,
+
     /// <summary>Discarding an SOS/PM/APC string until the string terminator (contents are not interpreted).</summary>
     SosPmApcString,
 

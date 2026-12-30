@@ -1,3 +1,4 @@
+using System.Runtime.InteropServices;
 using System.Text;
 
 namespace PolyTerm.Terminal.Parser;
@@ -18,13 +19,13 @@ public sealed class VtParser
     private readonly byte[] _intermediates = new byte[4];
     private int _intermediateCount;
 
-    /// <summary>The most characters of an OSC string to keep. A longer one is ignored, so one that never ends can't use up the memory.</summary>
+    /// <summary>The most bytes of an OSC string to keep. A longer one is ignored, so one that never ends can't use up the memory.</summary>
     internal const int MaxOscLength = 8192;
 
     /// <summary>The highest value of a CSI parameter. Larger ones count as this, so they can't overflow into negative numbers.</summary>
     internal const int MaxParam = 65535;
 
-    private readonly StringBuilder _oscBuf = new(256);
+    private readonly List<byte> _oscBuf = new(256);
     private bool _oscTooLong;
 
     // UTF-8 multi-byte accumulation
@@ -48,11 +49,12 @@ public sealed class VtParser
     {
         // Handle C0 controls that are always executed regardless of state
         if (b == 0x18 || b == 0x1A)  { Execute(b); Transition(ParserState.Ground); return; }
-        if (b == 0x1B)               { Transition(ParserState.Escape); return; }
+        if (b == 0x1B)               { Transition(_state == ParserState.OscString ? ParserState.OscEscape : ParserState.Escape); return; }
 
         // 8-bit C1 controls. Not while decoding UTF-8: 0x90/0x9B/0x9D are legal continuation bytes there
-        // (e.g. U+255B, U+2590, U+201D), and treating them as CSI/DCS/OSC swallowed the rest of the line.
-        if (_state != ParserState.Utf8)
+        // (e.g. U+255B, U+2590, U+201D), and treating them as CSI/DCS/OSC swallowed the rest of the line. An OSC
+        // string is UTF-8 too (#862).
+        if (_state is not (ParserState.Utf8 or ParserState.OscString))
         {
             if (b == 0x9B)           { ClearParams(); _intermediateCount = 0; Transition(ParserState.CsiEntry); return; } // 8-bit CSI
             if (b == 0x90)           { Transition(ParserState.DcsEntry); return; } // 8-bit DCS
@@ -84,6 +86,10 @@ public sealed class VtParser
                 break;
             case ParserState.OscString:
                 OscString(b);
+                break;
+            case ParserState.OscEscape:
+                if (b == 0x5C) { OscDispatch(); Transition(ParserState.Ground); }
+                else           { Transition(ParserState.Escape); Escape(b); }
                 break;
             case ParserState.DcsEntry:
             case ParserState.DcsParam:
@@ -196,20 +202,15 @@ public sealed class VtParser
 
     private void OscString(byte b)
     {
-        if (b == 0x07 || b == 0x9C) // BEL or ST terminates OSC
+        // BEL ends it, as does ESC \ (OscEscape). Not the 8-bit ST, 0x9C: that is part of characters such as U+2733.
+        if (b == 0x07)
         {
             OscDispatch();
             Transition(ParserState.Ground);
         }
-        else if (b == 0x1B) // could be ESC \
-        {
-            // peek-ahead not possible without buffering; treat as ESC → ST follows
-            OscDispatch();
-            Transition(ParserState.Escape);
-        }
         else if (b >= 0x20)
         {
-            if (_oscBuf.Length < MaxOscLength) _oscBuf.Append((char)b);
+            if (_oscBuf.Count < MaxOscLength) _oscBuf.Add(b);
             else _oscTooLong = true;
         }
     }
@@ -242,7 +243,7 @@ public sealed class VtParser
     private void OscDispatch()
     {
         if (_oscTooLong) return;
-        var raw = _oscBuf.ToString();
+        var raw = Encoding.UTF8.GetString(CollectionsMarshal.AsSpan(_oscBuf)); // invalid bytes become U+FFFD
         var semi = raw.IndexOf(';');
         if (semi < 0) { _handler.OscDispatch(0, raw); return; }
         if (int.TryParse(raw.AsSpan(0, semi), out var code))
