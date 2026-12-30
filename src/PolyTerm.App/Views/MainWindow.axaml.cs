@@ -1049,7 +1049,7 @@ public sealed partial class MainWindow : Window
         }
     }
 
-    /// <summary>Gives each session tab header its right-click menu (Rename, Tab Colour, groups, Copy Error, Close).</summary>
+    /// <summary>Gives each session tab header its right-click menu (Rename, Tab Colour, groups, Clear Status, Copy Error, Close).</summary>
     private void TabHeader_Loaded(object? sender, RoutedEventArgs e)
     {
         if (sender is Control { DataContext: SessionTabViewModel tab } header && ViewModelOf(header) is { } vm)

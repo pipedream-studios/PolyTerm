@@ -17,4 +17,7 @@ internal interface IPseudoTerminal : IDisposable
 
     /// <summary>Notifies the shell of a terminal window size change.</summary>
     void Resize(int cols, int rows);
+
+    /// <summary>See <see cref="PolyTerm.Engine.ITerminalChannel.ShellInFront"/>.</summary>
+    bool? ShellInFront => null;
 }

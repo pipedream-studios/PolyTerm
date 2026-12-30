@@ -83,6 +83,13 @@ public sealed class TerminalEmulator : IVtHandler, ITerminalEmulator
     public ProgramStatus Status => _status.Current;
 
     private readonly ProgramStatusRecords _status = new();
+
+    /// <summary>The program that reported has gone without saying so: only what it finished stays (issue #871).</summary>
+    public void ProgramEnded() => StatusReported(_status.ProgramEnded());
+
+    /// <summary>Forgets every status, also a result.</summary>
+    public void ClearStatus() => StatusReported(_status.ClearAll());
+
     private void StatusReported(bool changed) { if (changed) StatusChanged?.Invoke(this, _status.Current); }
 
     /// <summary>Creates an emulator with the given screen size and scrollback capacity.</summary>

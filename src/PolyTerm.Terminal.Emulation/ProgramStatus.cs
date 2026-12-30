@@ -106,6 +106,8 @@ internal sealed class ProgramStatusRecords
         return Update();
     }
 
+    public bool ClearAll() { _records.Clear(); return Update(); }
+
     public bool Reset() { _records.Clear(); _reported = false; return Update(); }
 
     private void Clear(string? id)

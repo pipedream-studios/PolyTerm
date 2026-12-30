@@ -81,6 +81,13 @@ public sealed class TabStatus : ObservableObject, IDisposable
         if (!IsResult) Set(ProgramStatus.None);
     }
 
+    /// <summary>Takes the icon away, for a program that crashed. It comes back with the program's next report.</summary>
+    public void Clear()
+    {
+        _following?.Clear();
+        Set(ProgramStatus.None);
+    }
+
     /// <summary>The user is looking at the tab, so a result has been seen.</summary>
     public void MarkSeen()
     {

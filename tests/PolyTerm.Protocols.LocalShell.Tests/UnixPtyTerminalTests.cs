@@ -356,4 +356,28 @@ public sealed class UnixPtyTerminalTests
         var after = await WaitForOutputContainingAsync(terminal, "40 100", TimeSpan.FromSeconds(20));
         after.Should().Contain("40 100", "ResizeAsync should reach the kernel's real PTY winsize record via ioctl(TIOCSWINSZ), not silently do nothing");
     }
+
+    /// <summary>How PolyTerm notices that a program was killed (issue #871).</summary>
+    [Fact]
+    public async Task ShellInFront_IsFalseWhileAProgramRuns_AndTrueOnceItIsKilled()
+    {
+        if (ShouldSkip(out var reason)) Assert.Skip(reason);
+        await using var session = await ConnectAsync();
+        var terminal = session.Terminal!;
+        terminal.OutputReceived += (_, _) => { };
+
+        async Task UntilAsync(bool front)
+        {
+            for (var i = 0; i < 500 && terminal.ShellInFront != front; i++) await Task.Delay(20, TestContext.Current.CancellationToken);
+            terminal.ShellInFront.Should().Be(front);
+        }
+
+        await UntilAsync(true);
+        await terminal.SendInputAsync(Encoding.UTF8.GetBytes("sh -c 'sleep 1; kill -9 $$'\n"), TestContext.Current.CancellationToken);
+        await UntilAsync(false);
+        await UntilAsync(true);
+
+        await session.DisconnectAsync(TestContext.Current.CancellationToken);
+        terminal.ShellInFront.Should().BeNull();
+    }
 }
