@@ -21,17 +21,19 @@ PolyTerm has no WinRM connection type. There are two ways to get a remote PowerS
 PowerShell itself makes the connection, inside a **Local Shell** tab. The host needs PowerShell remoting turned on, and
 your user must be allowed to use it (an administrator, or a member of Remote Management Users).
 
-PolyTerm's vault isn't used: PowerShell asks for the password each time.
+PolyTerm can't save this as a connection, so you type the command each time. PolyTerm's vault isn't used either:
+PowerShell asks for the password.
 
 ### From Windows
 
-Add a **Local Shell** connection and put the whole command in **Shell executable**, with your own server and user:
+1. Choose **File → New Connection → Local Shell**. It opens Windows PowerShell.
+2. Run this, with your own server and user:
 
-```
-powershell.exe -NoExit -Command "Enter-PSSession -ComputerName server01 -Credential user"
-```
+   ```powershell
+   Enter-PSSession -ComputerName server01 -Credential user
+   ```
 
-Windows asks for the password in its own window. `exit` goes back to a PowerShell on your own computer.
+Windows asks for the password in its own window. `exit` goes back to the PowerShell on your own computer.
 
 ### From macOS and Linux
 
@@ -41,22 +43,18 @@ PolyTerm.
 
 This needs a PolyTerm release after 1.7.0. In 1.7.0 and earlier, PowerShell hangs in a tab on macOS and Linux.
 
-1. Install PowerShell 7.4 or newer, then run this in it:
+1. Choose **File → New Connection → Local Shell**, and start PowerShell 7.4 or newer by typing `pwsh`.
+2. The first time, install the module:
 
    ```powershell
    Install-PSResource -Name PSWSMan -Scope CurrentUser
    ```
 
-2. **Shell executable** takes only the path of a program here, not a command. Save this as a file, such as
-   `server01.sh`, with your own server and user, and the path that `which pwsh` gives:
+3. Run this, with your own server and user:
 
-   ```sh
-   #!/bin/sh
-   exec /opt/homebrew/bin/pwsh -NoLogo -NoExit -Command 'Enter-WinRMSession -ComputerName server01 -Credential user -SessionOption (New-WinRMSessionOption -AuthProvider Devolutions)'
+   ```powershell
+   Enter-WinRMSession -ComputerName server01 -Credential user -SessionOption (New-WinRMSessionOption -AuthProvider Devolutions)
    ```
-
-3. Make it executable: `chmod +x server01.sh`.
-4. Add a **Local Shell** connection with the file's full path in **Shell executable**.
 
 The password is asked for in the tab, and isn't shown as you type.
 
