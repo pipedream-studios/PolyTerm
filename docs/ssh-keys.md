@@ -28,7 +28,7 @@ PolyTerm asks for a login. It can't ask for a jump host, so set a login on that 
 ## Default key files
 
 `id_ed25519`, `id_ecdsa` and `id_rsa` in `~/.ssh`, in that order. One that needs a passphrase is left out: load it in
-your agent, or set it on the connection.
+your agent, or set it on the connection. If PolyTerm can't sign in without it, it says which file it left out.
 
 ## Setting a key file on a connection
 

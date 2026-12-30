@@ -54,7 +54,10 @@ internal sealed class SshUserKeys(SshAgentClient? agent, string keyDirectory)
 
         foreach (var file in DefaultKeyFiles.Select(name => Path.Combine(keyDirectory, name)).Where(File.Exists))
         {
-            if (LoadKeyFile(file, logger) is not { } keyFile) continue;
+            var (keyFile, isLocked) = LoadKeyFile(file, logger);
+            if (isLocked && !(PublicKeyBeside(file) is { } publicKey && known.Contains(publicKey)))
+                offer.LockedFiles.Add(file);
+            if (keyFile is null) continue;
             var algorithms = keyFile.HostKeyAlgorithms.ToList();
             if (algorithms.Count == 0 || !known.Add(Convert.ToBase64String(algorithms[0].Data))) continue;
             offer.KeyCount++;
@@ -81,21 +84,32 @@ internal sealed class SshUserKeys(SshAgentClient? agent, string keyDirectory)
         }
     }
 
-    private static PrivateKeyFile? LoadKeyFile(string path, ILogger logger)
+    private static (PrivateKeyFile? Key, bool IsLocked) LoadKeyFile(string path, ILogger logger)
     {
         try
         {
-            return new PrivateKeyFile(path);
+            return (new PrivateKeyFile(path), false);
         }
         catch (SshPassPhraseNullOrEmptyException)
         {
             logger.LogInformation("Not trying '{KeyPath}': it needs a passphrase.", path);
+            return (null, true);
         }
         catch (Exception ex)
         {
             logger.LogWarning("Not trying '{KeyPath}': {Error}", path, ex.Message);
+            return (null, false);
         }
-        return null;
+    }
+
+    /// <summary>
+    /// The public key in the <c>.pub</c> file next to a key file, in base64, or null. It tells whether the agent
+    /// already holds a key whose own file is locked.
+    /// </summary>
+    private static string? PublicKeyBeside(string path)
+    {
+        try { return File.ReadAllText(path + ".pub").Split(' ', StringSplitOptions.RemoveEmptyEntries).ElementAtOrDefault(1)?.Trim(); }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return null; }
     }
 
     private static int Rank(string algorithm) => algorithm switch
@@ -147,6 +161,17 @@ internal sealed class SshUserKeys(SshAgentClient? agent, string keyDirectory)
     {
         public IReadOnlyList<IPrivateKeySource> Sources { get; set; } = [];
         public int KeyCount { get; set; }
+
+        /// <summary>Default key files left out because they need a passphrase, unless the agent has the same key.</summary>
+        public List<string> LockedFiles { get; } = [];
+
+        /// <summary>What to tell the user about <see cref="LockedFiles"/>, or null if there are none.</summary>
+        public string? LockedMessage => LockedFiles.Count switch
+        {
+            0 => null,
+            1 => $"{LockedFiles[0]} needs a passphrase, so it wasn't tried. Load it in your SSH agent, or set it on the connection.",
+            _ => $"{string.Join(" and ", LockedFiles)} need a passphrase, so they weren't tried. Load them in your SSH agent, or set one on the connection.",
+        };
 
         private volatile bool _started;
         public bool Started { get => _started; set => _started = value; }

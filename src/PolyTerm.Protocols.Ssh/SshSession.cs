@@ -256,7 +256,7 @@ public sealed class SshSession : IProtocolSession
             throw LoginNeeded(ex.Message, ex);
         }
         if (authMethods.Count == 0)
-            throw LoginNeeded(NothingToSignInWith);
+            throw LoginNeeded(ownKeys?.LockedMessage ?? NothingToSignInWith);
         _logger.LogDebug("SSH auth methods: {Methods}",
             string.Join(", ", authMethods.Select(m => m.GetType().Name)));
 
@@ -286,7 +286,8 @@ public sealed class SshSession : IProtocolSession
             }
             // Not a CredentialFailureException: that has the app ask for a login, and it would use it for the target.
             if (hopAuth.Count == 0)
-                throw new SshConnectException($"Jump host '{hopHost}': {NothingToSignInWith} Set one on the jump host's own connection.");
+                throw new SshConnectException($"Jump host '{hopHost}': " +
+                    (hopKeys?.LockedMessage ?? $"{NothingToSignInWith} Set one on the jump host's own connection."));
             var hopConnInfo = new ConnectionInfo(connectHost, connectPort, hopUsername, [.. hopAuth]);
             if (HandshakeTimeout is { } hopTimeout) hopConnInfo.Timeout = hopTimeout;
 
@@ -1054,7 +1055,8 @@ public sealed class SshSession : IProtocolSession
 
     /// <summary>
     /// What to sign in with: whatever the connection has set or, with nothing set, the user's own keys
-    /// (<see cref="SshUserKeys"/>). <c>OwnKeys</c> is null unless those are what's used.
+    /// (<see cref="SshUserKeys"/>). <c>OwnKeys</c> is null if the connection has something set. With no usable key
+    /// either, there are no methods, and <c>OwnKeys</c> says which files were locked.
     /// </summary>
     private async Task<(IReadOnlyList<AuthenticationMethod> Methods, SshUserKeys.Offer? OwnKeys)> ChooseAuthMethodsAsync(
         string username, CredentialMaterial? cred, Dictionary<string, JsonElement> settings, CancellationToken ct)
@@ -1064,7 +1066,7 @@ public sealed class SshSession : IProtocolSession
 
         // Off the caller's thread, which can be the UI's: this reads files.
         var keys = await Task.Run(() => UserKeys.FindAsync(_logger, ct), ct).ConfigureAwait(false);
-        if (keys.Sources.Count == 0) return ([], null);
+        if (keys.Sources.Count == 0) return ([], keys);
 
         _logger.LogInformation("No login is set, so trying {Count} of the user's own SSH keys.", keys.KeyCount);
         return ([new PrivateKeyAuthenticationMethod(username, [.. keys.Sources])], keys);
@@ -1077,7 +1079,8 @@ public sealed class SshSession : IProtocolSession
     private static string? OwnKeysFailure(Exception ex, SshUserKeys.Offer? keys) => keys is not { Started: true } ? null : ex switch
     {
         SshAuthenticationException =>
-            "No login is set, and the server didn't accept any of your SSH keys.",
+            "No login is set, and the server didn't accept any of your SSH keys." +
+            (keys.LockedMessage is { } locked ? $" {locked}" : ""),
         SshConnectionException =>
             "No login is set, and the server hung up while PolyTerm was trying your SSH keys. " +
             "If you have many, set the right key file on the connection.",

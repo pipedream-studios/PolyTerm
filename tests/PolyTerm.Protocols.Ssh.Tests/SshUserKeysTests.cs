@@ -111,7 +111,49 @@ public sealed class SshUserKeysTests : IDisposable
         WriteKeyFile("id_ecdsa", "not a key");
         WriteKeyFile("id_rsa", NewRsaPem());
 
-        (await FindAsync(agent: null)).KeyCount.Should().Be(1);
+        var offer = await FindAsync(agent: null);
+
+        offer.KeyCount.Should().Be(1);
+        offer.LockedFiles.Should().Equal(Path.Combine(_keyDirectory, "id_ed25519"));
+    }
+
+    /// <summary>The usual set-up: the file has a passphrase, and the agent holds the key unlocked.</summary>
+    [Fact]
+    public async Task LockedKeyFile_WhoseKeyTheAgentHolds_IsNotReportedAsLocked()
+    {
+        var key = Key(NewEcdsaPem());
+        await using var agent = new FakeSshAgent(key);
+        WriteKeyFile("id_ed25519", BuildAuthMethodsTests.TestEncryptedEd25519Key); // any locked file: only its .pub is compared
+        WriteKeyFile("id_ed25519.pub", $"ecdsa-sha2-nistp256 {Convert.ToBase64String(key.HostKeyAlgorithms.First().Data)} me@here\n");
+
+        (await FindAsync(agent.Client)).LockedMessage.Should().BeNull();
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task OnlyALockedKeyFile_SaysItNeedsAPassphrase(bool onJumpHost)
+    {
+        WriteKeyFile("id_ed25519", BuildAuthMethodsTests.TestEncryptedEd25519Key);
+        // Refused before anything is connected to, so no server is needed.
+        var profile = new ConnectionProfile { Name = "locked", ProtocolId = "ssh", Host = "127.0.0.1", Port = 1 };
+        await using var session = new SshSession(new SessionContext
+        {
+            SessionId = Guid.NewGuid(),
+            Profile = profile,
+            Credential = onJumpHost ? new CredentialMaterial { Secret = "not-a-real-password"u8.ToArray() } : null,
+            HostKeyPolicy = new TrustingPolicy(),
+            JumpChain = onJumpHost ? [new JumpHopContext { Profile = profile, Credential = null }] : [],
+        }, NullLogger<SshSession>.Instance, NullBundledX11ServerProvider.Instance)
+        {
+            UserKeys = new SshUserKeys(agent: null, _keyDirectory),
+        };
+
+        var ex = (await FluentActions.Awaiting(() => session.ConnectAsync(Ct)).Should().ThrowAsync<Exception>()).Which;
+
+        ex.Message.Should().Contain($"{Path.Combine(_keyDirectory, "id_ed25519")} needs a passphrase, so it wasn't tried.");
+        if (onJumpHost) ex.Should().BeOfType<SshConnectException>().Which.Message.Should().StartWith("Jump host '127.0.0.1': ");
+        else ex.Should().BeOfType<CredentialFailureException>().Which.Failure.Should().Be(CredentialFailure.Missing);
     }
 
     [Fact]
