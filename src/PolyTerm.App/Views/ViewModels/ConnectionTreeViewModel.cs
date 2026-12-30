@@ -74,6 +74,13 @@ public sealed partial class ConnectionTreeViewModel : ViewModelBase
     public Func<LoginPromptRequest, Task<LoginPromptResult?>>? AskForLogin { get; set; }
 
     /// <summary>
+    /// Asks the user for the passphrase of an SSH key file that a connect they started from the tree can't do without
+    /// (issue #858); null from it means they cancelled. Set by <see cref="Views.MainWindow"/>. Only the tree asks, as
+    /// with <see cref="AskForLogin"/>.
+    /// </summary>
+    public Func<KeyPassphraseRequest, Task<KeyPassphraseAnswer?>>? AskForKeyPassphrase { get; set; }
+
+    /// <summary>
     /// Offers to fix the vault after a connect the user started from the tree couldn't get its credential from it
     /// (issue #490), in whatever way the vault does that: unlock, log in, pair, or start the app. True means the vault
     /// should work now, so the connect is tried again; false means the user cancelled. It should answer true without
@@ -260,9 +267,22 @@ public sealed partial class ConnectionTreeViewModel : ViewModelBase
     internal Task ConnectNodeAsync(ConnectionNodeViewModel node) => ConnectCoreAsync(
         node.Name,
         node.Profile.ProtocolId,
-        initialConnect: () => node.IsAdHoc ? _sessions.OpenDirectAsync(node.Profile) : _sessions.OpenAsync(node.Profile.Id),
-        retryWithLogin: login => node.IsAdHoc ? _sessions.OpenDirectWithLoginAsync(node.Profile, login) : _sessions.OpenWithLoginAsync(node.Profile.Id, login),
+        (login, passphrases) => node.IsAdHoc ? OpenTransientAsync(node.Profile, login, passphrases) : OpenSavedAsync(node.Profile.Id, login, passphrases),
         savedProfileId: node.IsAdHoc ? null : node.Profile.Id);
+
+    private Task OpenSavedAsync(Guid profileId, TypedLogin? login, TypedKeyPassphrases? passphrases) => (login, passphrases) switch
+    {
+        (_, not null)    => _sessions.OpenWithKeyPassphrasesAsync(profileId, passphrases, login),
+        (not null, null) => _sessions.OpenWithLoginAsync(profileId, login),
+        _                => _sessions.OpenAsync(profileId),
+    };
+
+    private Task OpenTransientAsync(ConnectionProfile profile, TypedLogin? login, TypedKeyPassphrases? passphrases) => (login, passphrases) switch
+    {
+        (_, not null)    => _sessions.OpenDirectWithKeyPassphrasesAsync(profile, passphrases, login),
+        (not null, null) => _sessions.OpenDirectWithLoginAsync(profile, login),
+        _                => _sessions.OpenDirectAsync(profile),
+    };
 
     /// <summary>
     /// Opens a transient (unsaved) profile — such as from Quick Connect (issues #555, #556) — sharing
@@ -272,8 +292,7 @@ public sealed partial class ConnectionTreeViewModel : ViewModelBase
     internal Task ConnectDirectAsync(ConnectionProfile profile) => ConnectCoreAsync(
         profile.Name,
         profile.ProtocolId,
-        initialConnect: () => _sessions.OpenDirectAsync(profile),
-        retryWithLogin: login => _sessions.OpenDirectWithLoginAsync(profile, login),
+        (login, passphrases) => OpenTransientAsync(profile, login, passphrases),
         savedProfileId: null);
 
     /// <summary>
@@ -286,8 +305,7 @@ public sealed partial class ConnectionTreeViewModel : ViewModelBase
         : ConnectCoreAsync(
             profile.Name,
             profile.ProtocolId,
-            initialConnect: () => _sessions.OpenAsync(profile.Id),
-            retryWithLogin: login => _sessions.OpenWithLoginAsync(profile.Id, login),
+            (login, passphrases) => OpenSavedAsync(profile.Id, login, passphrases),
             savedProfileId: profile.Id);
 
     /// <summary>
@@ -325,8 +343,7 @@ public sealed partial class ConnectionTreeViewModel : ViewModelBase
             await ConnectCoreAsync(
                 node.Name,
                 node.Profile.ProtocolId,
-                initialConnect: () => node.IsAdHoc ? _sessions.OpenDirectAsync(node.Profile) : _sessions.OpenAsync(node.Profile.Id),
-                retryWithLogin: login => node.IsAdHoc ? _sessions.OpenDirectWithLoginAsync(node.Profile, login) : _sessions.OpenWithLoginAsync(node.Profile.Id, login),
+                (login, passphrases) => node.IsAdHoc ? OpenTransientAsync(node.Profile, login, passphrases) : OpenSavedAsync(node.Profile.Id, login, passphrases),
                 savedProfileId: node.IsAdHoc ? null : node.Profile.Id,
                 batch: batch).ConfigureAwait(false);
             return null;
@@ -364,8 +381,7 @@ public sealed partial class ConnectionTreeViewModel : ViewModelBase
     private async Task ConnectCoreAsync(
         string name,
         string protocolId,
-        Func<Task> initialConnect,
-        Func<TypedLogin, Task> retryWithLogin,
+        Func<TypedLogin?, TypedKeyPassphrases?, Task> connect,
         Guid? savedProfileId,
         FolderOpenBatch? batch = null)
     {
@@ -383,8 +399,8 @@ public sealed partial class ConnectionTreeViewModel : ViewModelBase
             if (!allowed) return;
         }
 
-        var connect = initialConnect;
         LoginPromptResult? answer = null;
+        TypedKeyPassphrases? passphrases = null;
         var lastPasswordOnly = false;
         var lastShowDomain = true;
         var vaultProblemsOffered = new HashSet<VaultProblem>();
@@ -394,8 +410,18 @@ public sealed partial class ConnectionTreeViewModel : ViewModelBase
             {
                 // Disposed on the way out of this block, so nothing shows as connecting while the dialog is up.
                 using var _ = BeginConnecting?.Invoke(name);
-                await connect().ConfigureAwait(false);
+                await connect(answer?.Login, passphrases).ConfigureAwait(false);
                 break;
+            }
+            catch (KeyPassphraseNeededException ex) when (AskForKeyPassphrase is { } askForPassphrase)
+            {
+                var typed = await OneAtATimeAsync(() => askForPassphrase(new KeyPassphraseRequest(name, ex.Reason))).ConfigureAwait(false);
+                if (typed is null)
+                {
+                    if (batch is not null) return;
+                    throw;
+                }
+                (passphrases ??= new TypedKeyPassphrases()).Set(ex.KeyPath, typed.Passphrase);
             }
             // The other account failures aren't asked about: typing the same account's password again can't fix them.
             catch (CredentialFailureException ex) when (AskForLogin is { } ask
@@ -415,8 +441,6 @@ public sealed partial class ConnectionTreeViewModel : ViewModelBase
                     if (batch is not null) return;
                     throw;
                 }
-                var login = answer.Login;
-                connect = () => retryWithLogin(login);
             }
             catch (VaultUnavailableException ex) when (savedProfileId is not null && FixVault is { } fix && vaultProblemsOffered.Add(ex.Problem))
             {

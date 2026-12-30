@@ -162,7 +162,7 @@ internal sealed class SshAgentClient(string endpoint)
     }
 
     /// <summary>Reads SSH's length-prefixed values, refusing lengths that run past the end.</summary>
-    private sealed class WireReader(byte[] data)
+    internal sealed class WireReader(byte[] data)
     {
         private int _position;
 

@@ -1,5 +1,7 @@
+using System.Formats.Asn1;
 using System.Text;
 using Microsoft.Extensions.Logging;
+using PolyTerm.Engine;
 using Renci.SshNet;
 using Renci.SshNet.Common;
 using Renci.SshNet.Security;
@@ -35,14 +37,24 @@ internal sealed class SshUserKeys(SshAgentClient? agent, string keyDirectory)
     /// <summary>
     /// Finds the keys to offer. Never fails for want of an agent or a usable file: those are logged and left out.
     /// </summary>
+    /// <param name="passphrases">What the user typed for key files. One that's unlocked is offered before all others.</param>
+    /// <exception cref="KeyPassphraseNeededException">A typed passphrase didn't unlock its key file.</exception>
     /// <param name="ct">Also stops a signature that's waiting for the user, so it has to last as long as the login does.</param>
-    public async Task<Offer> FindAsync(ILogger logger, CancellationToken ct)
+    public async Task<Offer> FindAsync(ILogger logger, CancellationToken ct, TypedKeyPassphrases? passphrases = null)
     {
         var offer = new Offer();
         // Rank 1 and 2 are the second and third way to use an RSA key. Each one a server refuses uses up one of its
         // login attempts (OpenSSH allows six), so every key gets its best chance before any gets another.
         var ranked = new List<(int Rank, HostAlgorithm Algorithm)>();
         var known = new HashSet<string>();
+
+        var files = DefaultKeyFiles.Select(name => Path.Combine(keyDirectory, name)).Where(File.Exists).ToList();
+
+        // The user has just unlocked these, so they go first: the agent's keys have already been refused, and trying
+        // them again could have the server hang up before it gets to this one.
+        foreach (var file in files)
+            if (passphrases is not null && passphrases.TryGet(file, out var passphrase) && passphrase is not null)
+                AddKeyFile(Unlock(file, passphrase, logger), rankOffset: -10);
 
         foreach (var key in await ListAgentKeysAsync(logger, ct).ConfigureAwait(false))
         {
@@ -52,21 +64,71 @@ internal sealed class SshUserKeys(SshAgentClient? agent, string keyDirectory)
                 ranked.Add((rank, new OfferedKey(offer, name, key.Blob, data => SignWithAgent(key, name, flags, data, logger, ct))));
         }
 
-        foreach (var file in DefaultKeyFiles.Select(name => Path.Combine(keyDirectory, name)).Where(File.Exists))
+        foreach (var file in files)
         {
+            string? typed = null;
+            var answered = passphrases is not null && passphrases.TryGet(file, out typed);
+            if (typed is not null) continue; // unlocked and added above
             var (keyFile, isLocked) = LoadKeyFile(file, logger);
-            if (isLocked && !(PublicKeyBeside(file) is { } publicKey && known.Contains(publicKey)))
-                offer.LockedFiles.Add(file);
-            if (keyFile is null) continue;
-            var algorithms = keyFile.HostKeyAlgorithms.ToList();
-            if (algorithms.Count == 0 || !known.Add(Convert.ToBase64String(algorithms[0].Data))) continue;
-            offer.KeyCount++;
-            foreach (var algorithm in algorithms)
-                ranked.Add((Rank(algorithm.Name), new OfferedKey(offer, algorithm.Name, algorithm.Data, algorithm.Sign)));
+            if (isLocked && !(PublicKeyOf(file) is { } publicKey && known.Contains(Convert.ToBase64String(publicKey))))
+                (answered ? offer.SkippedFiles : offer.LockedFiles).Add(file);
+            if (keyFile is not null) AddKeyFile(keyFile, rankOffset: 0);
         }
 
         offer.Sources = [.. ranked.OrderBy(r => r.Rank).Select(r => new KeySource(r.Algorithm))]; // a stable sort
         return offer;
+
+        void AddKeyFile(PrivateKeyFile keyFile, int rankOffset)
+        {
+            var algorithms = keyFile.HostKeyAlgorithms.ToList();
+            if (algorithms.Count == 0 || !known.Add(Convert.ToBase64String(algorithms[0].Data))) return;
+            offer.KeyCount++;
+            foreach (var algorithm in algorithms)
+                ranked.Add((Rank(algorithm.Name) + rankOffset, new OfferedKey(offer, algorithm.Name, algorithm.Data, algorithm.Sign)));
+        }
+    }
+
+    /// <summary>
+    /// The agent's copy of the key in <paramref name="keyPath"/>, as <c>ssh</c> looks for when the file is locked, or
+    /// null if there's no agent or it doesn't have it (issue #858).
+    /// </summary>
+    public async Task<IReadOnlyList<IPrivateKeySource>?> FindInAgentAsync(string keyPath, ILogger logger, CancellationToken ct)
+    {
+        if (agent is null || PublicKeyOf(keyPath) is not { } publicKey) return null;
+        var key = (await ListAgentKeysAsync(logger, ct).ConfigureAwait(false)).FirstOrDefault(k => k.Blob.AsSpan().SequenceEqual(publicKey));
+        if (key is null) return null;
+        var offer = new Offer();
+        return [.. AgentAlgorithms(key.Type).Select(a => new KeySource(
+            new OfferedKey(offer, a.Name, key.Blob, data => SignWithAgent(key, a.Name, a.Flags, data, logger, ct))))];
+    }
+
+    /// <summary>Opens a locked key file with a passphrase the user typed.</summary>
+    /// <exception cref="KeyPassphraseNeededException">The passphrase didn't unlock it.</exception>
+    public static PrivateKeyFile Unlock(string path, string passphrase, ILogger logger)
+    {
+        try
+        {
+            return new PrivateKeyFile(path, passphrase);
+        }
+        catch (Exception ex)
+        {
+            logger.LogInformation("The typed passphrase didn't unlock '{KeyPath}': {Error}", path, ex.Message);
+            // SSH.NET can't read every PKCS#8 key, and then the right passphrase fails too, but not in the same way.
+            throw new KeyPassphraseNeededException(path, ex is AsnContentException or NotSupportedException
+                ? $"PolyTerm couldn't read {path} with that passphrase. It may be a kind of key file PolyTerm doesn't support."
+                : $"That passphrase didn't unlock {path}.", ex);
+        }
+    }
+
+    /// <summary>
+    /// Whether <paramref name="ex"/>, from opening <paramref name="path"/> without a passphrase, means it needs one.
+    /// SSH.NET doesn't say so for an encrypted PKCS#8 file: it fails to decrypt it.
+    /// </summary>
+    public static bool NeedsPassphrase(string path, Exception ex)
+    {
+        if (ex is SshPassPhraseNullOrEmptyException) return true;
+        try { return File.ReadLines(path).Take(1).Any(line => line.Contains("BEGIN ENCRYPTED PRIVATE KEY", StringComparison.Ordinal)); }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { return false; }
     }
 
     private async Task<IReadOnlyList<SshAgentKey>> ListAgentKeysAsync(ILogger logger, CancellationToken ct)
@@ -90,7 +152,7 @@ internal sealed class SshUserKeys(SshAgentClient? agent, string keyDirectory)
         {
             return (new PrivateKeyFile(path), false);
         }
-        catch (SshPassPhraseNullOrEmptyException)
+        catch (Exception ex) when (NeedsPassphrase(path, ex))
         {
             logger.LogInformation("Not trying '{KeyPath}': it needs a passphrase.", path);
             return (null, true);
@@ -103,13 +165,31 @@ internal sealed class SshUserKeys(SshAgentClient? agent, string keyDirectory)
     }
 
     /// <summary>
-    /// The public key in the <c>.pub</c> file next to a key file, in base64, or null. It tells whether the agent
-    /// already holds a key whose own file is locked.
+    /// The public key of a key file that's locked, or null if it can't be told. It shows whether the agent already
+    /// holds the key. OpenSSH's own format has it in the clear; for others it takes the <c>.pub</c> file next to it.
     /// </summary>
-    private static string? PublicKeyBeside(string path)
+    internal static byte[]? PublicKeyOf(string path)
     {
-        try { return File.ReadAllText(path + ".pub").Split(' ', StringSplitOptions.RemoveEmptyEntries).ElementAtOrDefault(1)?.Trim(); }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return null; }
+        try
+        {
+            var lines = File.ReadAllLines(path);
+            if (lines.Length > 0 && lines[0].Contains("BEGIN OPENSSH PRIVATE KEY", StringComparison.Ordinal))
+            {
+                var data = Convert.FromBase64String(string.Concat(lines.Where(l => !l.StartsWith("-----", StringComparison.Ordinal))));
+                var reader = new SshAgentClient.WireReader(data["openssh-key-v1\0".Length..]);
+                reader.ReadString(); // cipher
+                reader.ReadString(); // key derivation
+                reader.ReadString(); // its options
+                return reader.ReadUInt32() == 0 ? null : reader.ReadString();
+            }
+            return File.ReadAllText(path + ".pub").Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries) is [_, var key, ..]
+                ? Convert.FromBase64String(key)
+                : null;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or FormatException or ArgumentException)
+        {
+            return null;
+        }
     }
 
     private static int Rank(string algorithm) => algorithm switch
@@ -162,16 +242,14 @@ internal sealed class SshUserKeys(SshAgentClient? agent, string keyDirectory)
         public IReadOnlyList<IPrivateKeySource> Sources { get; set; } = [];
         public int KeyCount { get; set; }
 
-        /// <summary>Default key files left out because they need a passphrase, unless the agent has the same key.</summary>
+        /// <summary>
+        /// Default key files left out because they need a passphrase the user hasn't been asked for, unless the agent
+        /// has the same key.
+        /// </summary>
         public List<string> LockedFiles { get; } = [];
 
-        /// <summary>What to tell the user about <see cref="LockedFiles"/>, or null if there are none.</summary>
-        public string? LockedMessage => LockedFiles.Count switch
-        {
-            0 => null,
-            1 => $"{LockedFiles[0]} needs a passphrase, so it wasn't tried. Load it in your SSH agent, or set it on the connection.",
-            _ => $"{string.Join(" and ", LockedFiles)} need a passphrase, so they weren't tried. Load them in your SSH agent, or set one on the connection.",
-        };
+        /// <summary>Locked default key files the user chose to go on without.</summary>
+        public List<string> SkippedFiles { get; } = [];
 
         private volatile bool _started;
         public bool Started { get => _started; set => _started = value; }

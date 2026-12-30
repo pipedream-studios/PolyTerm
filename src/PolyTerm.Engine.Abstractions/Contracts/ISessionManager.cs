@@ -39,6 +39,16 @@ public interface ISessionManager
     /// </summary>
     Task<IProtocolSession> OpenDirectWithLoginAsync(ConnectionProfile profile, TypedLogin login, CancellationToken ct = default);
 
+    /// <summary>
+    /// Like <see cref="OpenAsync"/>, or <see cref="OpenWithLoginAsync"/> if there's a <paramref name="login"/>, with
+    /// passphrases the user typed for SSH key files (issue #858). They aren't saved or kept, so the session gets
+    /// nothing to reconnect with.
+    /// </summary>
+    Task<IProtocolSession> OpenWithKeyPassphrasesAsync(Guid profileId, TypedKeyPassphrases passphrases, TypedLogin? login, CancellationToken ct = default);
+
+    /// <summary>As <see cref="OpenWithKeyPassphrasesAsync"/>, for a transient (unsaved) profile.</summary>
+    Task<IProtocolSession> OpenDirectWithKeyPassphrasesAsync(ConnectionProfile profile, TypedKeyPassphrases passphrases, TypedLogin? login, CancellationToken ct = default);
+
     /// <summary>Gracefully disconnects the session with the given id, if still tracked.</summary>
     Task CloseAsync(Guid sessionId, CancellationToken ct = default);
 
