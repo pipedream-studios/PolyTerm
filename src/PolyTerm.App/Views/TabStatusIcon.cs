@@ -13,6 +13,7 @@ namespace PolyTerm.App.Views;
 /// icon set and its colour from the theme. Every icon takes the same room, so a tab keeps its width when the state
 /// changes. All the working ones turn together, on one timer that runs only while there is one on screen: what a turn
 /// costs goes by how often the window is redrawn, not by how many icons there are (measured for issue #863).
+/// With animations off in the system's settings they stand still, upright (issue #872).
 /// </summary>
 public sealed class TabStatusIcon : Decorator
 {
@@ -26,6 +27,9 @@ public sealed class TabStatusIcon : Decorator
     private static readonly HashSet<TabStatusIcon> s_working = [];
     private static DispatcherTimer? s_timer;
     private static double s_angle;
+
+    /// <summary>Whether animations are off, asked at every step so that a change shows at once; tests replace it.</summary>
+    internal static Func<bool> AnimationsAreOff { get; set; } = SystemAnimations.AreOff;
 
     private readonly IconPresenter _icon = new() { Size = IconSize };
     private readonly RotateTransform _rotation = new();
@@ -98,7 +102,7 @@ public sealed class TabStatusIcon : Decorator
         {
             s_working.Add(this);
             _icon.RenderTransform = _rotation;
-            _rotation.Angle = s_angle;
+            _rotation.Angle = AnimationsAreOff() ? 0 : s_angle;
         }
         else
         {
@@ -113,7 +117,8 @@ public sealed class TabStatusIcon : Decorator
     /// <summary>One step of the animation.</summary>
     internal static void TurnAll()
     {
-        s_angle = (s_angle + DegreesATurn) % 360;
+        // An angle that stays the same draws nothing.
+        s_angle = AnimationsAreOff() ? 0 : (s_angle + DegreesATurn) % 360;
         foreach (var icon in s_working)
             if (icon.IsEffectivelyVisible && TopLevel.GetTopLevel(icon) is not Window { WindowState: WindowState.Minimized })
                 icon._rotation.Angle = s_angle;

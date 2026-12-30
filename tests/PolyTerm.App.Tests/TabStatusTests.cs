@@ -9,6 +9,7 @@ using PolyTerm.App.ViewModels;
 using PolyTerm.App.Views;
 using PolyTerm.Engine;
 using PolyTerm.Terminal;
+using Tmds.DBus.Protocol;
 using Xunit;
 
 namespace PolyTerm.App.Tests;
@@ -228,6 +229,52 @@ public sealed class TabStatusTests : IAsyncDisposable
             changes.Should().Be(expected);
             vm.StatusAnnouncement.Trim().Should().Be("web-1: finished");
         }
+    }
+
+    [AvaloniaFact]
+    public void WithAnimationsOff_TheWorkingIconStandsStillUpright_AndFollowsAChange()
+    {
+        var real = TabStatusIcon.AnimationsAreOff;
+        var off = false;
+        TabStatusIcon.AnimationsAreOff = () => off;
+        var icon = new TabStatusIcon { State = ProgramState.Working };
+        var window = new Window { Content = icon };
+        try
+        {
+            window.Show();
+            double Angle() => ((Avalonia.Media.RotateTransform)icon.GetVisualDescendants().OfType<IconPresenter>().Single().RenderTransform!).Angle;
+            TabStatusIcon.TurnAll();
+            TabStatusIcon.TurnAll();
+            Angle().Should().NotBe(0);
+
+            off = true;
+            TabStatusIcon.TurnAll();
+            Angle().Should().Be(0);
+            TabStatusIcon.TurnAll();
+            Angle().Should().Be(0);
+
+            off = false;
+            TabStatusIcon.TurnAll();
+            Angle().Should().NotBe(0);
+        }
+        finally
+        {
+            window.Close();
+            TabStatusIcon.AnimationsAreOff = real;
+        }
+    }
+
+    [Fact]
+    public void ThePortalsSettings_AreRead_AlsoWrappedTwice()
+    {
+        const string gnome = "org.gnome.desktop.interface", shared = "org.freedesktop.appearance";
+        SystemAnimations.SaysOff(gnome, "enable-animations", false).Should().BeTrue();
+        SystemAnimations.SaysOff(gnome, "enable-animations", VariantValue.Variant(true)).Should().BeFalse();
+        SystemAnimations.SaysOff(shared, "reduced-motion", VariantValue.Variant(1u)).Should().BeTrue();
+        SystemAnimations.SaysOff(shared, "reduced-motion", 0u).Should().BeFalse();
+        SystemAnimations.SaysOff(shared, "reduced-motion", 7u).Should().BeFalse("unknown values mean no preference");
+        SystemAnimations.SaysOff(shared, "color-scheme", 1u).Should().BeNull();
+        SystemAnimations.SaysOff(gnome, "enable-animations", "no").Should().BeNull("it isn't of the documented type");
     }
 
     [AvaloniaFact]

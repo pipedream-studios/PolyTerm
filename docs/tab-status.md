@@ -17,6 +17,9 @@ front of the tab's title, so a glance at the tabs shows which ones are busy and 
 - **It works in any tab,** also one you haven't opened yet or have given a name of your own. In
   [multiview](multiview.md) the icon is in the tile's title too.
 - **A tab whose program says nothing** looks as it always has.
+- **With animations turned off** in the system's settings, the working icon stands still. That is **Reduce motion** on
+  macOS, **Animation effects** on Windows and **Reduce Animation** in GNOME; a change shows at once. Other Linux desktops need
+  a desktop portal that offers either setting.
 - **Screen readers** get the state with the tab's name: "web-1, waiting for your permission". They are also told when a
   tab that isn't selected starts waiting for you, finishes or fails.
 
@@ -55,5 +58,6 @@ TerminalEmulator     OSC 7501, 9;4, 133;A -> ProgramStatusRecords: the protocol'
   then failed, working, finished, at rest.
 - **Reports are untrusted.** One that breaks a limit is dropped whole. Messages are shown as plain text, cut to 200
   characters, without invisible or direction-changing characters.
-- **The working icons turn twice a second on one timer,** which stops when none is on screen. The cost goes by how
-  often the window is redrawn, not by the number of icons.
+- **The working icons turn twice a second on one timer,** which stops when none is on screen. `SystemAnimations` is
+  asked at each step whether animations are off. The cost goes by how often the window is redrawn, not by the number of
+  icons.
