@@ -15,7 +15,7 @@ namespace PolyTerm.Protocols.LocalShell.Platform;
 ///
 /// <c>forkpty()</c> does the risky post-<c>fork()</c> PTY setup (openpty, setsid, TIOCSCTTY, dup2 onto
 /// fd 0/1/2) entirely inside libc's own native code, not here - the only thing this class's own code
-/// does in the forked child (see the constructor) is <c>chdir</c>/<c>execve</c>/<c>_exit</c> on
+/// does in the forked child (see the constructor) is <c>signal</c>/<c>chdir</c>/<c>execve</c>/<c>_exit</c> on
 /// pointers already marshaled before the fork, deliberately with zero managed allocation in between:
 /// a forked child of a multithreaded process (which the .NET runtime always is) only has the one
 /// thread that called fork() left running, while the runtime's internal state - GC locks, other
@@ -35,16 +35,16 @@ internal sealed class UnixPtyTerminal : IPseudoTerminal
     private bool _disposed;
 
     /// <summary>
-    /// Forces the JIT to compile the P/Invoke marshaling stubs for execve/chdir/_exit once, up front,
+    /// Forces the JIT to compile the P/Invoke marshaling stubs for execve/chdir/signal/_exit once, up front,
     /// in this normal (safe, multithreaded) static constructor context - not the first time they're
-    /// actually called, which for all three is only ever in a forked child (see the constructor
+    /// actually called, which for all of them is only ever in a forked child (see the constructor
     /// below). JIT compilation itself takes locks and allocates; doing it for the first time in a
     /// single-threaded forked child, where those same locks might already be held by a now-nonexistent
     /// thread, is exactly the kind of "worked in testing, deadlocks in production" bug this avoids.
     /// </summary>
     static UnixPtyTerminal()
     {
-        foreach (var name in new[] { nameof(NativeMethods.execve), nameof(NativeMethods.chdir), nameof(NativeMethods._exit) })
+        foreach (var name in new[] { nameof(NativeMethods.execve), nameof(NativeMethods.chdir), nameof(NativeMethods.signal), nameof(NativeMethods._exit) })
         {
             var method = typeof(NativeMethods).GetMethod(name, BindingFlags.NonPublic | BindingFlags.Public | BindingFlags.Static)!;
             RuntimeHelpers.PrepareMethod(method.MethodHandle);
@@ -82,6 +82,12 @@ internal sealed class UnixPtyTerminal : IPseudoTerminal
             if (pid == 0)
             {
                 // CHILD - see this class's own doc comment. Only pre-marshaled pointers from here on.
+                // The shell and its programs would ignore every signal that PolyTerm ignores: Ctrl+C after an
+                // update has restarted it (#855), and SIGPIPE always, because .NET does.
+                _ = NativeMethods.signal(NativeMethods.SIGHUP, NativeMethods.SIG_DFL);
+                _ = NativeMethods.signal(NativeMethods.SIGINT, NativeMethods.SIG_DFL);
+                _ = NativeMethods.signal(NativeMethods.SIGQUIT, NativeMethods.SIG_DFL);
+                _ = NativeMethods.signal(NativeMethods.SIGPIPE, NativeMethods.SIG_DFL);
                 if (workingDirPtr != nint.Zero)
                     _ = NativeMethods.chdir(workingDirPtr); // best-effort - a failure here isn't fatal, the shell just starts in its own default directory instead
                 _ = NativeMethods.execve(shellPathPtr, argvPtr, envpPtr);
@@ -193,7 +199,13 @@ internal sealed class UnixPtyTerminal : IPseudoTerminal
     {
         private const string Libc = "libc";
 
+        // The same numbers on Linux and macOS.
+        public const int SIGHUP = 1;
+        public const int SIGINT = 2;
+        public const int SIGQUIT = 3;
         public const int SIGKILL = 9;
+        public const int SIGPIPE = 13;
+        public const nint SIG_DFL = 0;
 
         // Linux-only now - macOS goes through polyterm_pty_shim instead (see Resize()'s own doc
         // comment for why). 0x5414 is confirmed against a real Linux box.
@@ -228,6 +240,9 @@ internal sealed class UnixPtyTerminal : IPseudoTerminal
 
         [DllImport(Libc, SetLastError = true)]
         public static extern int ioctl(int fd, nint request, ref Winsize winsize);
+
+        [DllImport(Libc)]
+        public static extern nint signal(int sig, nint handler);
 
         [DllImport(Libc)]
         public static extern int kill(int pid, int sig);

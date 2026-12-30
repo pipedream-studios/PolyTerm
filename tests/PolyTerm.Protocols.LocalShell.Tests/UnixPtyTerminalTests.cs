@@ -1,3 +1,4 @@
+using System.Runtime.InteropServices;
 using System.Text;
 using System.Text.Json;
 using AwesomeAssertions;
@@ -205,6 +206,47 @@ public sealed class UnixPtyTerminalTests
             output.Should().NotContain("TERM=xterm-ghostty");
         }
     }
+
+    [Theory]
+    [InlineData(1)] // SIGHUP
+    [InlineData(2)] // SIGINT, which is Ctrl+C
+    [InlineData(3)] // SIGQUIT
+    [InlineData(13)] // SIGPIPE
+    public async Task Signals_StopProgramsInTheShell_EvenWhenPolyTermItselfIgnoresThem(int signal)
+    {
+        if (ShouldSkip(out var reason)) Assert.Skip(reason);
+
+        // A program inherits which signals are ignored from the one that started it. PolyTerm restarted by an
+        // update ignored Ctrl+C, and so did everything in its local shells (#855).
+        var original = new byte[256]; // More than a struct sigaction takes. Only ever handed back.
+        sigaction(signal, null, original).Should().Be(0);
+        LocalShellSession session;
+        try
+        {
+            _ = NativeSignal(signal, handler: 1); // SIG_IGN
+            session = await ConnectAsync();
+        }
+        finally
+        {
+            sigaction(signal, original, null).Should().Be(0);
+        }
+
+        await using (session)
+        {
+            // On lines of their own: a shell can drop the rest of a line when SIGINT ends a program in it.
+            await session.Terminal!.SendInputAsync(
+                Encoding.UTF8.GetBytes($"ulimit -c 0\nsh -c 'kill -{signal} $$'\necho \"status=$?.\"\n"), TestContext.Current.CancellationToken);
+
+            var output = await WaitForOutputContainingAsync(session.Terminal, ".\r\n", TimeSpan.FromSeconds(20));
+            output.Should().Contain($"status={128 + signal}.", "the signal should have ended the program, not been ignored");
+        }
+    }
+
+    [DllImport("libc")]
+    private static extern int sigaction(int signal, byte[]? action, byte[]? previous);
+
+    [DllImport("libc", EntryPoint = "signal")]
+    private static extern nint NativeSignal(int signal, nint handler);
 
     [Fact]
     public async Task ResizeAsync_AfterTheSessionClosed_ReturnsWithoutThrowing()
