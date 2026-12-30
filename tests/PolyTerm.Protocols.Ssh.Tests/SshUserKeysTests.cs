@@ -212,6 +212,58 @@ public sealed class SshUserKeysTests : IDisposable
         agent.Signatures.Should().Be(3, "the jump host, the shell and SFTP each sign in");
     }
 
+    /// <summary>
+    /// The agent Windows ships, which is a service: CI turns it on. Skipped elsewhere, so a test key never goes into
+    /// anyone's own agent.
+    /// </summary>
+    [Fact]
+    public async Task NoLoginSet_SignsInWithTheWindowsAgent()
+    {
+        if (!OperatingSystem.IsWindows() || Environment.GetEnvironmentVariable("GITHUB_ACTIONS") != "true")
+            Assert.Skip("Uses the Windows ssh-agent service, which only CI's Windows job turns on.");
+
+        await using var server = await FakeSshServer.StartAsync(Ct);
+        await RunSshAddAsync($"-q \"{server.ClientPrivateKeyPath}\"");
+        try
+        {
+            await using var session = new SshSession(new SessionContext
+            {
+                SessionId = Guid.NewGuid(),
+                Profile = new ConnectionProfile { Name = "windows-agent", ProtocolId = "ssh", Host = "127.0.0.1", Port = server.Port },
+                HostKeyPolicy = new TrustingPolicy(),
+            }, NullLogger<SshSession>.Instance, NullBundledX11ServerProvider.Instance)
+            {
+                UserKeys = new SshUserKeys(new SshAgentClient(SshAgentClient.EndpointFor(authSock: null, isWindows: true)!), _keyDirectory),
+            };
+
+            await session.ConnectAsync(Ct);
+
+            session.State.Should().Be(SessionState.Connected);
+        }
+        finally
+        {
+            await RunSshAddAsync($"-q -d \"{server.ClientPrivateKeyPath}\"");
+        }
+    }
+
+    private static async Task RunSshAddAsync(string arguments)
+    {
+        var path = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.System), "OpenSSH", "ssh-add.exe");
+        // Redirected, so it can't write into the test host's own output (see FakeSshServer.RunKeygenAsync).
+        using var process = Process.Start(new ProcessStartInfo(path, arguments)
+        {
+            UseShellExecute = false,
+            CreateNoWindow = true,
+            RedirectStandardOutput = true,
+            RedirectStandardError = true,
+        })!;
+        var output = process.StandardOutput.ReadToEndAsync(Ct);
+        var error = await process.StandardError.ReadToEndAsync(Ct);
+        await output;
+        await process.WaitForExitAsync(Ct);
+        process.ExitCode.Should().Be(0, "ssh-add said: {0}", error);
+    }
+
     [Theory]
     [InlineData(2, "didn't accept any of your SSH keys")]
     [InlineData(7, "hung up while PolyTerm was trying your SSH keys")] // OpenSSH allows six attempts
