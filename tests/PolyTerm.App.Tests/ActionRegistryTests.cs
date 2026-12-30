@@ -61,7 +61,7 @@ public sealed class ActionRegistryTests : IDisposable
             "action.help.checkForUpdates", "action.help.logFolder", "action.help.removeEveryoneCopy",
             "action.import.mobaxterm", "action.import.mremoteng", "action.macros.manage", "action.macros.run",
             "action.mcp.policyAllow", "action.mcp.policyDeny",
-            "action.mcp.policyPrompt", "action.mcp.rateLimit", "action.multiview.toggle", "action.palette.open", "action.recording.pause",
+            "action.mcp.policyPrompt", "action.mcp.rateLimit", "action.mcp.startApp", "action.multiview.toggle", "action.palette.open", "action.recording.pause",
             "action.recording.resume", "action.recording.start", "action.recording.stop", "action.recording.toggle",
             "action.session.ctrlAltDelete", "action.session.detached", "action.session.keepEndedTabs",
             "action.sftp.customiseToolbar",
@@ -135,6 +135,7 @@ public sealed class ActionRegistryTests : IDisposable
     [InlineData("action.terminal.copyOnSelect", "ToggleCopyOnSelect")]
     [InlineData("action.session.keepEndedTabs", "ToggleKeepEndedTabs")]
     [InlineData("action.app.askBeforeQuitting", "ToggleAskBeforeQuitting")]
+    [InlineData("action.mcp.startApp", "ToggleStartForAgents")]
     [InlineData("action.vault.settings", "VaultSettings")]
     [InlineData("action.vault.bitwardenLogin", "VaultLogIn")]
     [InlineData("action.help.logFolder", "OpenLogFolder")]
@@ -465,6 +466,17 @@ public sealed class ActionRegistryTests : IDisposable
         ask.IsChecked.Should().BeTrue();
         _registry.SetAskBeforeQuitting(false);
         ask.IsChecked.Should().BeFalse();
+    }
+
+    [Fact]
+    public void StartForAgents_FollowsItsStateSetter()
+    {
+        var start = Action("action.mcp.startApp");
+        start.IsChecked.Should().BeFalse("it is off until chosen");
+        _registry.SetStartForAgents(true);
+        start.IsChecked.Should().BeTrue();
+        _registry.SetStartForAgents(false);
+        start.IsChecked.Should().BeFalse();
     }
 
     [Fact]

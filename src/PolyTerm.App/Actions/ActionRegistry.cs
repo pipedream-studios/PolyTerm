@@ -29,7 +29,7 @@ public sealed class ActionRegistry
     private readonly List<BoundEntry> _bound = [];
     private readonly UiAction _sftp, _recordStart, _recordPause, _recordResume, _recordStop, _recordToggle,
         _broadcast, _multiview, _tree, _ctrlAltDelete, _themeDark, _themeLight, _themeSystem,
-        _sftpCustomiseToolbar, _copyOnSelect, _keepEndedTabs, _askBeforeQuitting, _vaultLogIn, _automaticUpdateChecks, _removeEveryoneCopy,
+        _sftpCustomiseToolbar, _copyOnSelect, _keepEndedTabs, _askBeforeQuitting, _startForAgents, _vaultLogIn, _automaticUpdateChecks, _removeEveryoneCopy,
         _moveTabLeft, _moveTabRight, _moveGroupLeft, _moveGroupRight;
     private readonly UiAction _sftpUp, _sftpRefresh, _sftpNewFolder, _sftpEdit, _sftpRename, _sftpPermissions,
         _sftpDelete, _sftpDownload, _sftpUpload;
@@ -124,6 +124,12 @@ public sealed class ActionRegistry
             handlers.ToggleAskBeforeQuitting)
         {
             MenuHeader = "Ask _Before Quitting", ShowToolTipInMenu = true, OfferedOnToolbar = false,
+        };
+        _startForAgents = new("action.mcp.startApp", "Start for Agents",
+            "When an AI agent uses one of PolyTerm's tools and PolyTerm isn't running, start it.", "🚀",
+            handlers.ToggleStartForAgents)
+        {
+            MenuHeader = "_Start PolyTerm for Agents", ShowToolTipInMenu = true, OfferedOnToolbar = false,
         };
         // Hidden until SetAutomaticUpdateChecks says this PolyTerm can check by itself.
         _automaticUpdateChecks = new("action.help.automaticUpdateChecks", "Auto Updates",
@@ -300,6 +306,7 @@ public sealed class ActionRegistry
                 MenuHeader = "_Rate Limit…", PaletteTitle = "MCP Rate Limit…", Category = "MCP",
                 OfferedOnToolbar = false,
             },
+            _startForAgents,
             _tree,
             _multiview,
             _broadcast,
@@ -510,6 +517,9 @@ public sealed class ActionRegistry
 
     /// <summary>Updates the checked state of the Ask Before Quitting action to match the saved setting (issue #701).</summary>
     public void SetAskBeforeQuitting(bool enabled) => _askBeforeQuitting.IsChecked = enabled;
+
+    /// <summary>Updates the checked state of the Start PolyTerm for Agents action to match the saved setting (issue #195).</summary>
+    public void SetStartForAgents(bool enabled) => _startForAgents.IsChecked = enabled;
 
     /// <summary>
     /// Updates the checked state of the automatic update checks (issue #687), or hides the action: null when this

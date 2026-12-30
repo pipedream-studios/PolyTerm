@@ -295,6 +295,23 @@ it, so the bridge also tells the window through `McpConnectionReporter` (#358): 
 attempt, and a failure shows in the error banner, marked `MCP:`. A later successful connection doesn't
 clear that banner.
 
+### Starting PolyTerm (#195)
+
+With MCP → Start PolyTerm for Agents on, a tool call that finds nothing on the pipe starts the app (`AppStarter` in
+PolyTerm.Mcp). It is off by default, because opening a window is a visible side effect.
+
+- **The setting** is `mcpStartApp` in `settings.json`. `polyterm-mcp` reads it from the file, for each call that has to
+  connect, because the app isn't there to ask. `McpStartApp` in Engine.Abstractions holds the names for both.
+- **Which PolyTerm:** the one in the folder above `mcp/`, as in every package. `PATH` isn't searched.
+- **One at a time:** `mcp-start.lock` in the data folder is held from before the start until the pipe answers, so two
+  agents don't open one each. A PolyTerm that is running but not answering is waited for, not started again.
+- **Detached:** it has to outlive the agent and mustn't write to the MCP stream. Windows starts it through the shell,
+  Linux with `setsid`, macOS with `open`, or in a process group of its own when it's not in an `.app`.
+- **Environment:** the variables Claude Code sets for its child processes, a session token among them, are removed, or
+  the user's local shells would get them.
+- **The app opens the pipe once its window is open.** A session opened before that would have no tab.
+- **Linux needs `DISPLAY`.** An MCP client that doesn't pass it on gets an error that says so.
+
 ### Connections suggested by an agent (#196)
 
 `connection_create` stores nothing itself. It opens the New Connection dialog with the agent's values filled in, and the

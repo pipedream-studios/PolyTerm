@@ -21,9 +21,9 @@ public sealed class PolyTermClientTests
     /// Accepts one client and answers each request line with <c>{"id":..,"result":{"method":..}}</c>
     /// until the client disconnects or <paramref name="maxRequests"/> is reached, then closes the pipe.
     /// </summary>
-    private static async Task ServeAsync(string pipeName, int maxRequests, CancellationToken ct)
+    private static async Task ServeAsync(string pipeName, int maxRequests, CancellationToken ct, int instances = 1)
     {
-        await using var server = new NamedPipeServerStream(pipeName, PipeDirection.InOut, 1,
+        await using var server = new NamedPipeServerStream(pipeName, PipeDirection.InOut, instances,
             PipeTransmissionMode.Byte, PipeOptions.Asynchronous);
         await server.WaitForConnectionAsync(ct);
 
@@ -312,5 +312,141 @@ public sealed class PolyTermClientTests
 
         result.GetProperty("method").GetString().Should().Be("connection_list");
         await second;
+    }
+
+    /// <summary>Stands in for the program: "starting" it runs what the test gives.</summary>
+    private sealed class FakeStarter(Action? start = null) : IAppStarter, IDisposable
+    {
+        private readonly SemaphoreSlim _turn = new(1, 1);
+        public int Starts;
+        public bool IsEnabled { get; set; } = true;
+        public bool Running { get; set; }
+
+        public async Task<IDisposable> TakeTurnAsync(CancellationToken ct)
+        {
+            await _turn.WaitAsync(ct);
+            return new Turn(_turn);
+        }
+
+        public void Dispose() => _turn.Dispose();
+
+        public bool IsRunning() => Running;
+
+        public void Start()
+        {
+            Interlocked.Increment(ref Starts);
+            start?.Invoke();
+        }
+
+        private sealed class Turn(SemaphoreSlim turn) : IDisposable
+        {
+            public void Dispose() => turn.Release();
+        }
+    }
+
+    [Fact]
+    public async Task CallAsync_WhenPolyTermIsNotRunning_StartsIt_AndCarriesOnWithTheCall()
+    {
+        var pipeName = NewPipeName();
+        using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+        var serve = Task.CompletedTask;
+        using var starter = new FakeStarter(() => serve = ServeAsync(pipeName, maxRequests: 1, cts.Token));
+        using var client = new PolyTermClient(pipeName, starter: starter);
+
+        var result = await client.CallAsync("session_list", ct: cts.Token);
+
+        result.GetProperty("method").GetString().Should().Be("session_list");
+        starter.Starts.Should().Be(1);
+        await serve;
+    }
+
+    [Fact]
+    public async Task CallAsync_WhenTheSettingIsOff_DoesNotStartPolyTerm()
+    {
+        using var starter = new FakeStarter { IsEnabled = false };
+        using var client = new PolyTermClient(NewPipeName(), connectTimeoutMs: 100, starter);
+
+        await FluentActions.Awaiting(() => client.CallAsync("session_list", ct: TestContext.Current.CancellationToken))
+            .Should().ThrowAsync<InvalidOperationException>().WithMessage("PolyTerm isn't running*");
+
+        starter.Starts.Should().Be(0);
+    }
+
+    [Fact]
+    public async Task CallAsync_WhenPolyTermIsAnswering_DoesNotStartAnother()
+    {
+        var pipeName = NewPipeName();
+        using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+        using var starter = new FakeStarter();
+        using var client = new PolyTermClient(pipeName, starter: starter);
+        var serve = ServeAsync(pipeName, maxRequests: 1, cts.Token);
+
+        await client.CallAsync("session_list", ct: cts.Token);
+
+        starter.Starts.Should().Be(0);
+        await serve;
+    }
+
+    [Fact]
+    public async Task CallAsync_WhenPolyTermIsStillOpening_WaitsForIt_AndDoesNotStartAnother()
+    {
+        var pipeName = NewPipeName();
+        using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+        using var starter = new FakeStarter { Running = true };
+        using var client = new PolyTermClient(pipeName, starter: starter);
+
+        var call = client.CallAsync("session_list", ct: cts.Token);
+        await Task.Delay(1_500, cts.Token);
+        var serve = ServeAsync(pipeName, maxRequests: 1, cts.Token);
+
+        (await call).GetProperty("method").GetString().Should().Be("session_list");
+        starter.Starts.Should().Be(0);
+        await serve;
+    }
+
+    [Fact]
+    public async Task CallAsync_FromTwoAgentsAtOnce_StartsPolyTermOnce()
+    {
+        var pipeName = NewPipeName();
+        using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+        var serve = Task.CompletedTask;
+        // Both listening before either agent connects, as in PolyTerm. With one after the other, an agent that connects
+        // as the first one closes is cut off.
+        using var starter = new FakeStarter(() => serve = Task.WhenAll(
+            ServeAsync(pipeName, maxRequests: 1, cts.Token, instances: 2),
+            ServeAsync(pipeName, maxRequests: 1, cts.Token, instances: 2)));
+
+        async Task<string?> CallAsync()
+        {
+            using var client = new PolyTermClient(pipeName, starter: starter);
+            return (await client.CallAsync("session_list", ct: cts.Token)).GetProperty("method").GetString();
+        }
+
+        (await Task.WhenAll(CallAsync(), CallAsync())).Should().Equal("session_list", "session_list");
+        starter.Starts.Should().Be(1);
+        await serve;
+    }
+
+    [Fact]
+    public async Task CallAsync_WhenPolyTermIsStartedButNeverAnswers_SaysSo()
+    {
+        using var starter = new FakeStarter();
+        using var client = new PolyTermClient(NewPipeName(), starter: starter, startTimeoutMs: 1_000);
+
+        await FluentActions.Awaiting(() => client.CallAsync("session_list", ct: TestContext.Current.CancellationToken))
+            .Should().ThrowAsync<InvalidOperationException>().WithMessage("*isn't answering*");
+
+        starter.Starts.Should().Be(1);
+    }
+
+    [Fact]
+    public async Task CallAsync_CancelledWhileStarting_IsCancelled()
+    {
+        using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(1));
+        using var starter = new FakeStarter();
+        using var client = new PolyTermClient(NewPipeName(), starter: starter);
+
+        await FluentActions.Awaiting(() => client.CallAsync("session_list", ct: cts.Token))
+            .Should().ThrowAsync<OperationCanceledException>();
     }
 }

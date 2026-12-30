@@ -299,6 +299,7 @@ public sealed partial class MainWindow : Window
             vm.KeepEndedTabsOpen = App.Settings.KeepEndedTabsOpen;
             _actions.SetKeepEndedTabs(App.Settings.KeepEndedTabsOpen);
             _actions.SetAskBeforeQuitting(App.Settings.AskBeforeQuitting);
+            _actions.SetStartForAgents(App.Settings.StartForAgents);
             ShowAutomaticUpdateChecks();
             ShowMenuBar();
             ShowThemeState();
@@ -492,6 +493,7 @@ public sealed partial class MainWindow : Window
         ToggleCopyOnSelect   = ToggleCopyOnSelect,
         ToggleKeepEndedTabs  = ToggleKeepEndedTabs,
         ToggleAskBeforeQuitting = ToggleAskBeforeQuitting,
+        ToggleStartForAgents = ToggleStartForAgents,
         VaultSettings        = () => RunAction(() => RunVaultActionAsync(VaultAction.OpenVaultProvider), "Vault Provider"),
         VaultLogIn           = () => RunAction(VaultLogInAsync, "Vault Login"),
         OpenLogFolder        = () => RunAction(OpenLogFolderAsync, "Open Log Folder"),
@@ -1129,6 +1131,13 @@ public sealed partial class MainWindow : Window
     {
         App.SetAskBeforeQuitting(!App.Settings.AskBeforeQuitting);
         _actions?.SetAskBeforeQuitting(App.Settings.AskBeforeQuitting);
+    }
+
+    // Flips the saved value, which polyterm-mcp reads from the settings file (issue #195).
+    private void ToggleStartForAgents()
+    {
+        App.SetStartForAgents(!App.Settings.StartForAgents);
+        _actions?.SetStartForAgents(App.Settings.StartForAgents);
     }
 
     /// <summary>Null when the window is used without the app's services, as some tests do.</summary>

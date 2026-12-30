@@ -23,6 +23,7 @@
     "action.mcp.policyAllow": "circle-check",
     "action.mcp.policyDeny": "ban",
     "action.mcp.rateLimit": "timer",
+    "action.mcp.startApp": "rocket",
     "action.tree.toggle": "list-tree",
     "action.broadcast.toggle": "megaphone",
     "action.multiview.toggle": "layout-grid",

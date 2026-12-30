@@ -113,6 +113,10 @@ Config), then restart Claude Desktop. Write the path out in full, without `%Loca
 called. Start order doesn't matter: it connects to the app on the first tool call, and reconnects if
 PolyTerm restarts.
 
+To have it start PolyTerm when needed, turn on **MCP → Start PolyTerm for Agents**. It is off by default.
+PolyTerm then opens when an agent uses a tool, not when the agent starts, and stays open afterwards. If you quit
+PolyTerm, the next tool call opens it again. Approvals work as usual.
+
 Each user's PolyTerm has its own local pipe, which only that user can connect to, and `polyterm-mcp`
 and `polyterm attach` find it without any setup:
 

@@ -2,8 +2,8 @@ namespace PolyTerm.Engine;
 
 /// <summary>
 /// The folder PolyTerm keeps its data in: <c>%APPDATA%\PolyTerm</c> on Windows,
-/// <c>~/Library/Application Support/PolyTerm</c> on macOS and <c>~/.config/PolyTerm</c> elsewhere. The app and the
-/// command line share it.
+/// <c>~/Library/Application Support/PolyTerm</c> on macOS and <c>~/.config/PolyTerm</c> elsewhere. The app, the
+/// command line and <c>polyterm-mcp</c> share it.
 /// </summary>
 public static class DataFolder
 {
@@ -15,13 +15,17 @@ public static class DataFolder
 
     /// <summary>Gives the data folder's path, creating the folder if it doesn't exist.</summary>
     /// <exception cref="DataFolderException">There's nowhere to put it, or it can't be created.</exception>
-    public static string Open()
-    {
-        var overrideFolder = Environment.GetEnvironmentVariable(OverrideVariable);
-        return !string.IsNullOrEmpty(overrideFolder)
-            ? Create(overrideFolder, $"Check the folder that {OverrideVariable} names.")
-            : Create(DefaultPath(), "Check that your home folder exists and that you can write to it.");
-    }
+    public static string Open() =>
+        Create(Locate(), Override() is not null
+            ? $"Check the folder that {OverrideVariable} names."
+            : "Check that your home folder exists and that you can write to it.");
+
+    /// <summary>Gives the data folder's path, whether or not the folder exists.</summary>
+    /// <exception cref="DataFolderException">There's nowhere to put it.</exception>
+    public static string Locate() => Override() ?? DefaultPath();
+
+    private static string? Override() =>
+        Environment.GetEnvironmentVariable(OverrideVariable) is { Length: > 0 } folder ? folder : null;
 
     /// <summary>The user's home folder as a full path, whether or not it exists.</summary>
     /// <exception cref="DataFolderException">The system gives no full path for it.</exception>
