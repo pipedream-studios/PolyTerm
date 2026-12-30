@@ -40,7 +40,8 @@ The name: *poly* (many) + *term* (terminal/protocol endpoint) — one client, ev
 - Telnet, raw TCP, and rlogin
 - Serial/COM — plus automatic detection of USB-attached COM ports, surfaced as one-click
   quick-connect entries at the bottom of the connection tree
-- Local shell (ConPTY on Windows, pty on Unix)
+- Local shell (ConPTY on Windows, pty on Unix), which can also open a
+  [remote PowerShell over WinRM](docs/powershell-remoting.md)
 - HTTP/S — embedded browser tab by default (Avalonia WebView / WebView2), with a per-profile
   opt-out to your system's default browser instead
 
@@ -407,6 +408,7 @@ notarized, so the first launch needs System Settings → Privacy & Security → 
 | [`docs/protocols.md`](docs/protocols.md) | How to add a new protocol module |
 | [`docs/storage.md`](docs/storage.md) | Profile/settings/credential storage model |
 | [`docs/ssh-keys.md`](docs/ssh-keys.md) | Which SSH keys PolyTerm signs in with, and the SSH agent |
+| [`docs/powershell-remoting.md`](docs/powershell-remoting.md) | Remote PowerShell on Windows hosts, over SSH or WinRM |
 | [`docs/keepass.md`](docs/keepass.md) | Setting up KeePass and KeePassRPC so PolyTerm can pair with them (Windows) |
 | [`docs/keepassxc.md`](docs/keepassxc.md) | Setting up KeePassXC so PolyTerm can pair with it, and giving entries URLs |
 | [`docs/vault-clients.md`](docs/vault-clients.md) | How to add a new vault app |
