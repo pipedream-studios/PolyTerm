@@ -62,8 +62,13 @@ public sealed class TabStatusTests : IAsyncDisposable
     private readonly SessionTabViewModel _tab;
     private bool _lookedAt;
 
+    // Not the setting of the computer the tests run on.
+    private readonly Func<bool> _realAnimationsAreOff = TabStatusIcon.AnimationsAreOff;
+    private bool _animationsOff;
+
     public TabStatusTests()
     {
+        TabStatusIcon.AnimationsAreOff = () => _animationsOff;
         _session = new Session(_terminal);
         _tab = new SessionTabViewModel(_session) { OnIsLookedAt = _ => _lookedAt };
         Dispatcher.UIThread.RunJobs();
@@ -71,6 +76,7 @@ public sealed class TabStatusTests : IAsyncDisposable
 
     public async ValueTask DisposeAsync()
     {
+        TabStatusIcon.AnimationsAreOff = _realAnimationsAreOff;
         _tab.Dispose();
         await _session.DisposeAsync();
     }
@@ -234,34 +240,24 @@ public sealed class TabStatusTests : IAsyncDisposable
     [AvaloniaFact]
     public void WithAnimationsOff_TheWorkingIconStandsStillUpright_AndFollowsAChange()
     {
-        var real = TabStatusIcon.AnimationsAreOff;
-        var off = false;
-        TabStatusIcon.AnimationsAreOff = () => off;
         var icon = new TabStatusIcon { State = ProgramState.Working };
         var window = new Window { Content = icon };
-        try
-        {
-            window.Show();
-            double Angle() => ((Avalonia.Media.RotateTransform)icon.GetVisualDescendants().OfType<IconPresenter>().Single().RenderTransform!).Angle;
-            TabStatusIcon.TurnAll();
-            TabStatusIcon.TurnAll();
-            Angle().Should().NotBe(0);
+        window.Show();
+        double Angle() => ((Avalonia.Media.RotateTransform)icon.GetVisualDescendants().OfType<IconPresenter>().Single().RenderTransform!).Angle;
+        TabStatusIcon.TurnAll();
+        TabStatusIcon.TurnAll();
+        Angle().Should().NotBe(0);
 
-            off = true;
-            TabStatusIcon.TurnAll();
-            Angle().Should().Be(0);
-            TabStatusIcon.TurnAll();
-            Angle().Should().Be(0);
+        _animationsOff = true;
+        TabStatusIcon.TurnAll();
+        Angle().Should().Be(0);
+        TabStatusIcon.TurnAll();
+        Angle().Should().Be(0);
 
-            off = false;
-            TabStatusIcon.TurnAll();
-            Angle().Should().NotBe(0);
-        }
-        finally
-        {
-            window.Close();
-            TabStatusIcon.AnimationsAreOff = real;
-        }
+        _animationsOff = false;
+        TabStatusIcon.TurnAll();
+        Angle().Should().NotBe(0);
+        window.Close();
     }
 
     [Fact]
