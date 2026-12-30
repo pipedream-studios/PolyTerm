@@ -160,6 +160,23 @@ internal sealed class UnixPtyTerminal : IPseudoTerminal
         _ = NativeMethods.ioctl(fd, NativeMethods.TIOCSWINSZ, ref winsize);
     }
 
+    /// <summary>
+    /// The shell leads its own process group, as <c>forkpty()</c> makes it a session leader, and an interactive shell
+    /// gives each program it runs a group of its own. So the shell has the terminal when its group is in front.
+    /// </summary>
+    public bool? ShellInFront
+    {
+        get
+        {
+            try
+            {
+                var front = NativeMethods.tcgetpgrp(_masterHandle);
+                return front > 0 ? front == _childPid : null;
+            }
+            catch (ObjectDisposedException) { return null; }
+        }
+    }
+
     /// <inheritdoc/>
     public Task WaitForExitAsync(CancellationToken ct) => _exited.WaitAsync(ct);
 
@@ -243,6 +260,9 @@ internal sealed class UnixPtyTerminal : IPseudoTerminal
 
         [DllImport(Libc)]
         public static extern nint signal(int sig, nint handler);
+
+        [DllImport(Libc, SetLastError = true)]
+        public static extern int tcgetpgrp(SafeFileHandle fd);
 
         [DllImport(Libc)]
         public static extern int kill(int pid, int sig);

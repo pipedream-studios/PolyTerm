@@ -28,8 +28,10 @@ front of the tab's title, so a glance at the tabs shows which ones are busy and 
 - **Inside tmux and screen** nothing shows by default, because they don't pass the reports on.
 - **On Windows, Claude Code shows nothing,** in a local shell or over SSH to a Windows computer. It asks first whether
   the terminal supports this, and Windows drops PolyTerm's answer. Programs that report without asking do show.
-- **If a program crashes while it is working,** the icon can stay. It goes when the shell shows its next prompt, if the
-  shell marks its prompts (fish does), when a program in that tab reports again, or with the `reset` command.
+- **If a program crashes while it is working,** the icon goes about a second later in a local shell on macOS and Linux,
+  and at the next prompt anywhere the shell marks its prompts (fish does). Otherwise it can stay: over SSH, in a local
+  shell on Windows, or when the program ran in a shell started from another shell. Right-click the tab and choose
+  **Clear Status**. A tick or a cross stays until you have seen it, or choose Clear Status.
 
 ## Trying it from a script
 
@@ -42,7 +44,8 @@ printf '\033]7501;state=clear\007'
 
 ```
 TerminalEmulator     OSC 7501, 9;4, 133;A -> ProgramStatusRecords: the protocol's limits, one record per ID
-  TerminalStatus     follows a channel's emulator, and makes it if no surface has shown the tab yet
+  TerminalStatus     follows a channel's emulator, and makes it if no surface has shown the tab yet;
+                     clears the status once the shell has the terminal back (tcgetpgrp)
     TabStatus        on the UI thread: the state to show, and whether a result has been seen
       TabStatusIcon        the icon, from the icon set (tab.*), coloured by the theme
       TabStatusAnnouncer   what screen readers are told, at most once every 5 s for a tab

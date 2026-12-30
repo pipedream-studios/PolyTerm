@@ -27,4 +27,10 @@ public interface ITerminalChannel
     /// Default implementation is a no-op — override in concrete channels.
     /// </summary>
     void RegisterOutputSink(Action<ReadOnlyMemory<byte>> sink) { }
+
+    /// <summary>
+    /// Whether the shell itself has the terminal now, rather than a program started from it. Null when that can't be
+    /// told, as over a network.
+    /// </summary>
+    bool? ShellInFront => null;
 }

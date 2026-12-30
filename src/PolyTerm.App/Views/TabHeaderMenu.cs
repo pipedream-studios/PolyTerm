@@ -9,7 +9,7 @@ namespace PolyTerm.App.Views;
 /// <summary>
 /// The right-click menu on a session tab's header: Rename…, Tab Colour (theme default plus every
 /// <see cref="TabColors"/> entry, current one ticked), Add to Group (every known group, the tab's own ticked, and
-/// New Group…), Remove from Group (only while it is in one), Copy Error (only while the tab has an error) and Close.
+/// New Group…), Remove from Group (only while it is in one), Clear Status (only while it shows one), Copy Error (only while the tab has an error) and Close.
 /// Built in code so the colour list comes from <see cref="TabColors.All"/> rather than being repeated in XAML.
 /// </summary>
 internal static class TabHeaderMenu
@@ -34,6 +34,9 @@ internal static class TabHeaderMenu
         var copyErrorItem = new MenuItem { Header = "Copy Error" };
         copyErrorItem.Click += (_, _) => copyError(tab);
 
+        var clearStatusItem = new MenuItem { Header = "Clear Status" };
+        clearStatusItem.Click += (_, _) => tab.Status.Clear();
+
         var close = new MenuItem { Header = "Close", Command = tab.CloseCommand };
 
         var menu = new ContextMenu();
@@ -41,14 +44,16 @@ internal static class TabHeaderMenu
         menu.Items.Add(colour);
         menu.Items.Add(addToGroup);
         menu.Items.Add(removeFromGroup);
+        menu.Items.Add(clearStatusItem);
         menu.Items.Add(copyErrorItem);
         menu.Items.Add(new Separator());
         menu.Items.Add(close);
 
-        // The menu is built once per tab header but the error and the groups come and go, so check each time it opens.
+        // The menu is built once per tab header but the error, the status and the groups come and go, so check each time it opens.
         void Refresh()
         {
             copyErrorItem.IsVisible   = !string.IsNullOrEmpty(tab.LastErrorMessage);
+            clearStatusItem.IsVisible = tab.Status.HasStatus;
             removeFromGroup.IsVisible = tab.Group is not null;
             ShowGroups();
         }

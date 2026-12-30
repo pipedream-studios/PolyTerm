@@ -161,6 +161,30 @@ public sealed class TabStatusTests : IAsyncDisposable
     }
 
     [AvaloniaFact]
+    public void ClearStatus_IsInTheTabsMenu_WhileThereIsOne_AndAlsoTakesAResultAway()
+    {
+        var item = TabHeaderMenu.Build(_tab, new TabGroups([], () => null), _ => { }, _ => { }, _ => { })
+            .Items.OfType<MenuItem>().Single(i => Equals(i.Header, "Clear Status"));
+        item.IsVisible.Should().BeFalse();
+
+        foreach (var state in new[] { "working", "error" })
+        {
+            Report("state=" + state);
+            _tab.Status.Clear();
+            _tab.Status.HasStatus.Should().BeFalse();
+            Dispatcher.UIThread.RunJobs();
+            _tab.Status.HasStatus.Should().BeFalse("nothing that was waiting brings it back");
+        }
+        Report("state=blocked").Should().Be(ProgramState.Blocked, "the program can report again");
+
+        Report("state=done");
+        _session.Change(SessionState.Closed);
+        Dispatcher.UIThread.RunJobs();
+        _tab.Status.Clear();
+        _tab.Status.HasStatus.Should().BeFalse("a result left by a session that ended goes too");
+    }
+
+    [AvaloniaFact]
     public void AClosedTab_StopsFollowing()
     {
         _tab.Dispose();
