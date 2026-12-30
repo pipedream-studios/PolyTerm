@@ -59,6 +59,12 @@ public interface ITerminalEmulator
     /// </summary>
     event EventHandler<byte[]>? Reply;
 
+    /// <summary>What the program says it is doing (OSC 7501, or OSC 9;4 progress).</summary>
+    ProgramStatus Status { get; }
+
+    /// <summary>Fires when <see cref="Status"/> changes, during <see cref="Feed"/> and on its thread.</summary>
+    event EventHandler<ProgramStatus>? StatusChanged;
+
     /// <summary>Feeds raw output bytes from the remote/child process into the emulator, updating grid, cursor, and title state.</summary>
     void Feed(ReadOnlySpan<byte> data);
 

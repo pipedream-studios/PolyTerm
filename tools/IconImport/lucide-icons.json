@@ -71,6 +71,12 @@
     "vault.locked": "lock-keyhole",
     "vault.problem": "shield-exclamation-point",
 
+    "tab.working": "loader-circle",
+    "tab.blocked": "circle-alert",
+    "tab.done": "check",
+    "tab.error": "x",
+    "tab.idle": "dot",
+
     "action.sftp.up": "arrow-up",
     "action.sftp.refresh": "refresh-cw",
     "action.sftp.newFolder": "folder-plus",

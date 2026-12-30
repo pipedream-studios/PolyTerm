@@ -13,7 +13,7 @@ doesn't change.
 
 | ID | What it is |
 |---|---|
-| `classic` | The default: the emoji PolyTerm used before icon sets, as glyphs |
+| `classic` | The default: the emoji PolyTerm used before icon sets, as glyphs, and shapes for the tab status |
 | `lucide` | [Lucide](https://lucide.dev)'s outline icons |
 
 Both are in `src/PolyTerm.App/Assets/IconSets/`, and both have every icon (a test checks this).
@@ -32,6 +32,7 @@ icons with it: **PolyTerm Outline**, in the themes repository, is PolyTerm's own
 | `tree.folder`, `tree.adhoc` | The connection tree: folders, and detected COM ports |
 | `sftp.folder`, `sftp.file` | The SFTP browser's rows. Its toolbar buttons are actions (`action.sftp.*`) |
 | `vault.unlocked`, `vault.locked`, `vault.problem` | The status bar's vault item (see [the status bar](status-bar.md)) |
+| `tab.working`, `tab.blocked`, `tab.done`, `tab.error`, `tab.idle` | What the program in a tab is doing (see [tab status](tab-status.md)). Drawn at 12 px; `tab.working` turns about its centre |
 
 IDs are a public contract: add to them, but don't rename one that has shipped.
 
