@@ -54,7 +54,7 @@ public interface ITerminalEmulator
     event EventHandler<string>? TitleChanged;
 
     /// <summary>
-    /// Fires with the bytes to send back when the program asks about the terminal (DSR, CSI 5n and 6n).
+    /// Fires with the bytes to send back when the program asks about the terminal (CSI 5n, 6n, c and > c, and OSC 7501 ; ?).
     /// Raised during <see cref="Feed"/>, on its thread. PowerShell on macOS and Linux waits for the answer (#859).
     /// </summary>
     event EventHandler<byte[]>? Reply;
