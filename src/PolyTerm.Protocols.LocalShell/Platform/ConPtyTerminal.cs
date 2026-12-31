@@ -4,6 +4,7 @@ using System.IO.Pipes;
 using System.Runtime.InteropServices;
 using System.Runtime.Versioning;
 using Microsoft.Extensions.Logging;
+using Microsoft.Win32.SafeHandles;
 
 namespace PolyTerm.Protocols.LocalShell.Platform;
 
@@ -16,6 +17,9 @@ internal sealed class ConPtyTerminal : IPseudoTerminal
 {
     private static readonly TimeSpan s_startLimit = TimeSpan.FromSeconds(10);
 
+    // As long as Windows gives a program to end after telling it that its console is closing.
+    private static readonly TimeSpan s_endLimit = TimeSpan.FromSeconds(5);
+
     private readonly ConsoleLayer _layer;
     private readonly ILogger _logger;
     private readonly AnonymousPipeServerStream _inputRead;
@@ -24,6 +28,7 @@ internal sealed class ConPtyTerminal : IPseudoTerminal
     private readonly AnonymousPipeClientStream _outputRead;
     private readonly nint _pty;
     private readonly nint _procInfo;
+    private readonly SafeProcessHandle? _shell; // a copy of _procInfo that stays open until the shell has ended
     private readonly Task _processExited;
     private volatile bool _disposed;
 
@@ -127,11 +132,27 @@ internal sealed class ConPtyTerminal : IPseudoTerminal
             throw new IOException("The console layer ended as soon as it had started, or never answered.");
         }
 
-        var exitHandle = new Microsoft.Win32.SafeHandles.SafeWaitHandle(_procInfo, false);
+        var shellHandle = _shell = NativeMethods.CopyProcessHandle(_procInfo);
         _processExited = Task.Run(() =>
         {
-            _ = NativeMethods.WaitForSingleObject(exitHandle.DangerousGetHandle(), 0xFFFFFFFF /*INFINITE*/);
+            _ = NativeMethods.WaitForSingleObject(shellHandle, 0xFFFFFFFF /*INFINITE*/);
         });
+    }
+
+    /// <summary>
+    /// Ends the shell if closing its console doesn't. A shell that hasn't attached to the console yet isn't told that it
+    /// closed, and would wait for it forever (issue #903).
+    /// </summary>
+    private async Task EndShellAsync(SafeProcessHandle shell)
+    {
+        await Task.WhenAny(_processExited, Task.Delay(s_endLimit)).ConfigureAwait(false);
+        if (!_processExited.IsCompleted)
+        {
+            _logger.LogDebug("The shell didn't end with its console, so it's being stopped.");
+            _ = NativeMethods.TerminateProcess(shell, 1);
+            await _processExited.ConfigureAwait(false);
+        }
+        shell.Dispose();
     }
 
     /// <summary>
@@ -174,6 +195,7 @@ internal sealed class ConPtyTerminal : IPseudoTerminal
     {
         if (_disposed) return;
         _disposed = true;
+        if (_shell is not null) _ = EndShellAsync(_shell);
         _layer.Close(_pty);
         // A real, confirmed leak until this line: pi.hProcess (the hosted shell process's own kernel
         // HANDLE, captured into _procInfo by StartProcessInPseudoConsole) was never closed anywhere —
@@ -207,7 +229,23 @@ internal sealed class ConPtyTerminal : IPseudoTerminal
     private static class NativeMethods
     {
         [DllImport("kernel32", SetLastError = true)]
-        public static extern uint WaitForSingleObject(nint hHandle, uint dwMilliseconds);
+        public static extern uint WaitForSingleObject(SafeProcessHandle hHandle, uint dwMilliseconds);
+
+        public static SafeProcessHandle CopyProcessHandle(nint process)
+        {
+            const uint DUPLICATE_SAME_ACCESS = 2;
+            var self = GetCurrentProcess();
+            return DuplicateHandle(self, process, self, out var copy, 0, false, DUPLICATE_SAME_ACCESS)
+                ? copy
+                : throw new Win32Exception(Marshal.GetLastPInvokeError(), "DuplicateHandle failed.");
+        }
+
+        [DllImport("kernel32")]
+        private static extern nint GetCurrentProcess();
+
+        [DllImport("kernel32", SetLastError = true)]
+        private static extern bool DuplicateHandle(nint hSourceProcessHandle, nint hSourceHandle, nint hTargetProcessHandle,
+            out SafeProcessHandle lpTargetHandle, uint dwDesiredAccess, bool bInheritHandle, uint dwOptions);
 
         public static nint StartProcessInPseudoConsole(string shell, string? arguments, string? workingDir, nint hPC)
         {
@@ -288,6 +326,9 @@ internal sealed class ConPtyTerminal : IPseudoTerminal
 
         [DllImport("kernel32")]
         public static extern bool TerminateProcess(nint hProcess, uint uExitCode);
+
+        [DllImport("kernel32")]
+        public static extern bool TerminateProcess(SafeProcessHandle hProcess, uint uExitCode);
 
         [DllImport("kernel32")]
         public static extern bool PeekNamedPipe(Microsoft.Win32.SafeHandles.SafePipeHandle hNamedPipe, out byte lpBuffer,

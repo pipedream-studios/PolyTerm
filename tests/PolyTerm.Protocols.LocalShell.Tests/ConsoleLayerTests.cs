@@ -158,6 +158,34 @@ public sealed class ConsoleLayerTests : IDisposable
         (await UntilAsync(() => Process.GetProcessesByName(name).Length == 0)).Should().BeTrue();
     }
 
+    /// <summary>
+    /// A shell closed before it has attached to its console isn't told to end (issue #903). It takes several starting at
+    /// once to hit that, and then only some of the time.
+    /// </summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task ClosingShells_AsTheyStart_LeavesNoneBehind(bool shipped)
+    {
+        OnlyOnWindows();
+        var layer = shipped ? ConsoleLayer.Load(_folder) : null;
+        var name = "shell" + Guid.NewGuid().ToString("N");
+        var shell = Path.Combine(_folder, name + ".exe");
+        File.Copy(Path.Combine(Environment.SystemDirectory, "cmd.exe"), shell);
+
+        await Parallel.ForAsync(0, 60, new ParallelOptions
+        {
+            MaxDegreeOfParallelism = 6,
+            CancellationToken = TestContext.Current.CancellationToken,
+        }, (_, _) =>
+        {
+            Start(layer, shell).Dispose();
+            return ValueTask.CompletedTask;
+        });
+
+        (await UntilAsync(() => Process.GetProcessesByName(name).Length == 0)).Should().BeTrue();
+    }
+
     [Theory]
     [InlineData("conpty.dll")]
     [InlineData("OpenConsole.exe")]
