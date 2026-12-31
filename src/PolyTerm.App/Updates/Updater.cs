@@ -1,5 +1,3 @@
-using System.IO;
-using System.Net.Http;
 using System.Security.Cryptography;
 using Microsoft.Extensions.Logging;
 using Org.BouncyCastle.Crypto.Parameters;

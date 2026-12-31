@@ -1,7 +1,7 @@
 # Architecture
 
 A map of how PolyTerm is put together. For the original design rationale and roadmap, see
-[`polyterm-spec.md`](polyterm-spec.md); for known gaps see [`todos.md`](todos.md). For how to add
+[`polyterm-spec.md`](polyterm-spec.md); for known gaps see the GitHub issues. For how to add
 a new protocol module, see [`protocols.md`](protocols.md); for how profiles, settings, and
 credentials are stored, see [`storage.md`](storage.md).
 
@@ -196,7 +196,7 @@ the same `Framebuffer` surface):
   fixed `FramebufferFormat.Rgba32`) and the App blits them into a `WriteableBitmap`. Cross-platform by
   construction. Both current consumers reimplement their client library's own rendering rather than
   embedding it: `VncFramebufferChannel` bridges `MarcusW.VncClient`'s own `IRenderTarget` callback
-  into this (see [`todos.md`](todos.md)'s VNC section for a real pixel-format bug this abstraction
+  into this (see [`testing.md`](testing.md) for a real pixel-format bug this abstraction
   surfaced and fixed), and `RdpFreerdpFramebufferChannel` decodes frames delivered by the
   `native/PolyTerm-rdp-shim` C shim around FreeRDP. VNC also replaces the library's two background
   threads (`VncProtocolImplementation`, issue #374): in 1.0.0-alpha4, closing a connection with the
@@ -514,9 +514,6 @@ let it through with no prompt), so an agent can tell the user what actually happ
 (`terminal_execute`). A denial's error gives the reason: the user rejected the prompt, the policy is
 `Deny`, or there was no main window to show the prompt in (fail closed).
 
-**Fixed, not architectural**: the named-pipe transport itself used to hang on every single call —
-both `McpBridgeService` and `PolyTermClient` built their `StreamWriter` with the BOM-carrying
-`Encoding.UTF8` singleton, and the preamble write on first `Flush()` (immediate, given `AutoFlush =
-true`) blocked forever with nothing yet reading. Fixed with a BOM-less `UTF8Encoding`, verified
-against the real `polyterm-mcp.exe` end to end, and regression-tested — see
-[`todos.md`](todos.md)'s MCP section and [`testing.md`](testing.md) for the full story.
+Both ends of the pipe must write UTF-8 without a byte order mark. `StreamWriter` would write the
+mark as soon as it's created, and block for good because nothing is reading yet: see
+[`testing.md`](testing.md).

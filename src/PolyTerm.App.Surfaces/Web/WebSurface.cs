@@ -68,10 +68,7 @@ public sealed class WebSurface : Decorator, IWebViewHost, ICustomHitTest
         AutomationProperties.SetAutomationId(this, "WebSurface");
     }
 
-    // Decorator's own default automation peer doesn't surface this control (or its AutomationId) in
-    // the UIA tree at all - confirmed live via FlaUI: without this override, "WebSurface" was
-    // unreachable by AutomationId even though the NativeWebView child rendered and navigated
-    // correctly. A plain ControlAutomationPeer is enough to make the AutomationId set below queryable.
+    // Decorator's own automation peer leaves this control, and its AutomationId, out of the UIA tree.
     protected override AutomationPeer OnCreateAutomationPeer() => new ControlAutomationPeer(this);
 
     protected override void OnAttachedToVisualTree(VisualTreeAttachmentEventArgs e)
@@ -289,13 +286,8 @@ public sealed class WebSurface : Decorator, IWebViewHost, ICustomHitTest
         InvokeScriptHandler is { } handler ? handler(script) : _webView.InvokeScript(script);
 
     /// <summary>
-    /// Not implemented in this pass — always returns null (the documented "unsupported" outcome).
-    /// <see cref="NativeWebView.TryGetPlatformHandle"/> exposes a real capture path on Windows
-    /// (<c>IWindowsWebView2PlatformHandle.CoreWebView2</c> → <c>ICoreWebView2.CapturePreviewAsync</c>),
-    /// but that interface is a raw COM vtable — calling it correctly means declaring every preceding
-    /// <c>ICoreWebView2</c> member in exact ABI order plus a callback COM interface for the
-    /// completion handler, none of which can be verified without a live WebView2 instance to test
-    /// against. Left as a follow-up rather than shipped as unverified interop code.
+    /// Not supported, so always null. On Windows, WebView2 can do it (<c>ICoreWebView2.CapturePreview</c>, through
+    /// <see cref="NativeWebView.TryGetPlatformHandle"/>), but that needs its COM interfaces declared by hand.
     /// </summary>
     Task<byte[]?> IWebViewHost.CaptureScreenshotAsync(CancellationToken ct) =>
         Task.FromResult<byte[]?>(null);

@@ -1,7 +1,6 @@
 using System.Collections.ObjectModel;
 using System.Collections.Specialized;
 using System.Globalization;
-using System.IO;
 using System.Runtime.InteropServices;
 using System.Text.Json;
 using CommunityToolkit.Mvvm.ComponentModel;
@@ -407,7 +406,7 @@ public sealed partial class NewConnectionViewModel : ViewModelBase
     /// The connection's saved scheme, if it isn't installed (issue #673): it is listed and saved again as it was,
     /// so it comes back once it is installed.
     /// </summary>
-    private string? _missingColorScheme;
+    private readonly string? _missingColorScheme;
 
     private string MissingColorSchemeLabel => Views.TerminalAppearanceWindow.MissingLabel(_missingColorScheme!);
 
@@ -764,14 +763,7 @@ public sealed partial class NewConnectionViewModel : ViewModelBase
         }
         else
         {
-            // Deliberately "ssh" specifically, not "whatever's first in Protocols" (that list is sorted
-            // alphabetically by DisplayName, so index 0 is actually "HTTP") - SSH is the protocol this
-            // app manages most, so a brand-new connection should default to it rather than to wherever
-            // it happens to sort. Worth knowing before assuming the picker starts at the top of its own
-            // dropdown - see issue #26, filed after this exact assumption silently overshot the intended
-            // selection in a test. initialProtocolId overrides this when the caller already knows which
-            // protocol the user wants (e.g. File > New Connection > RDP), so that path doesn't require an
-            // extra manual ComboBox switch after opening.
+            // SSH, the most used, rather than the first in the list, which is sorted by name (issue #26).
             _selectedProtocol = _protocols.FirstOrDefault(p => p.Id == (_draft?.ProtocolId ?? initialProtocolId))
                 ?? _protocols.FirstOrDefault(p => p.Id == "ssh")
                 ?? FirstProtocolOrDefault();
@@ -805,17 +797,9 @@ public sealed partial class NewConnectionViewModel : ViewModelBase
     }
 
     /// <summary>
-    /// A plain TCP/Unix-socket connect attempt against the resolved DISPLAY, off the UI thread — see
-    /// <see cref="X11DisplayEndpoint.IsReachable"/>. Best-effort: any resolution failure (a malformed
-    /// DISPLAY value, say) is treated the same as "unreachable" rather than surfaced as a separate
-    /// error, since the point of this check is just deciding whether to show install guidance.
-    /// </summary>
-    /// <summary>
-    /// If nothing's reachable, tries PolyTerm's own bundled X server (issue #76, Windows only via
-    /// <see cref="_bundledX11Server"/> — a no-op everywhere else) before falling back to the warning
-    /// banner, so the common case is "it just works" rather than "go install VcXsrv yourself". A
-    /// failed bundled-server start is swallowed the same way an unreachable DISPLAY already is, not
-    /// surfaced as a separate error.
+    /// Decides whether to show how to install an X server: only if the resolved DISPLAY can't be reached and
+    /// PolyTerm's own bundled X server (issue #76, Windows only) can't be started. Any failure on the way,
+    /// such as a malformed DISPLAY, counts as "can't be reached".
     /// </summary>
     private async Task CheckX11ServerReachabilityAsync()
     {
@@ -1060,17 +1044,9 @@ public sealed partial class NewConnectionViewModel : ViewModelBase
     }
 
     /// <summary>
-    /// On load, resolves an already-saved profile's vault-bound credential (<see cref="CredentialReference.ProviderId"/>
-    /// + <see cref="CredentialReference.ItemRef"/>, an opaque reference with no cached display name)
-    /// back into a human-readable <see cref="SelectedCredentialLabel"/>, the same way a fresh Browse
-    /// Vault pick already does (issue #82) — previously this only ever happened for credentials picked
-    /// this session, so reopening Edit Connection for an existing vault-bound profile showed no
-    /// indication at all of which vault entry it was bound to. Best-effort: if the matching provider
-    /// can't be found or the item itself is gone from the vault (deleted externally), falls back to a
-    /// label that still names the provider/reference rather than leaving the label blank, which is
-    /// exactly the bug being fixed. Setting <see cref="SelectedCredentialLabel"/> also makes the
-    /// existing "Clear" button appear (its IsVisible binding already keys off that same property in
-    /// NewConnectionWindow.axaml) — no XAML changes needed for that half of the issue.
+    /// On load, turns a saved profile's credential reference, which has no name in it, into a readable
+    /// <see cref="SelectedCredentialLabel"/>, as picking one from the vault does (issue #82). If the provider
+    /// can't be found or the item is gone from the vault, the label names the provider and reference instead.
     /// <para/>
     /// A provider that's an <see cref="ICredentialDescriber"/> (the OS keychain, which can't be browsed) is asked
     /// about the reference instead (issue #405).
@@ -1302,14 +1278,8 @@ public sealed partial class NewConnectionViewModel : ViewModelBase
         // (issue #617). Only after the save, so that a failed one keeps it.
         await OsKeychainCleanup.ReleaseAsync(_credWriter, _store, previousCredential).ConfigureAwait(false);
 
-        // Saved/RequestClose (which triggers Window.Close()) must run on the UI thread - folded into
-        // the same dispatcher call as the tree reload rather than left after it, since resuming after
-        // an awaited Dispatcher.UIThread.InvokeAsync call doesn't itself guarantee landing back on the
-        // UI thread once earlier awaits in this method (WriteAsync/SaveAsync above) have already
-        // hopped off it via ConfigureAwait(false) - confirmed the hard way: this only ever surfaced
-        // once a genuinely async ICredentialWriter (the Linux OS-keychain path, which shells out to
-        // secret-tool) was exercised; the previous Windows-only implementation completed synchronously
-        // and never actually left the UI thread, so the gap was latent until then.
+        // All in one dispatcher call: RequestClose closes the window, which needs the UI thread, and the awaits
+        // above may have left it. Awaiting InvokeAsync doesn't come back to it.
         await Avalonia.Threading.Dispatcher.UIThread.InvokeAsync(async () =>
         {
             if (settings.GetTabGroup() is { } group) _tabGroups?.GetOrCreate(group);

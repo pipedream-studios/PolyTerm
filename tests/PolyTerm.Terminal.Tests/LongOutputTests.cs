@@ -1,7 +1,6 @@
 using System.Text;
 using AwesomeAssertions;
 using Microsoft.Extensions.Logging.Abstractions;
-using PolyTerm.Terminal;
 using Xunit;
 
 namespace PolyTerm.Terminal.Tests;

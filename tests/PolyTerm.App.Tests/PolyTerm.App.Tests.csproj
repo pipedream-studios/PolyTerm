@@ -1,10 +1,5 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
-    <!-- Plain net10.0 (inherited from Directory.Build.props) as of the RDP MSTSC removal: nothing
-         left in this project's own test files is actually Windows-only (that was only
-         Win32NativeWindowInputTests, deleted alongside MSTSC) - confirmed against a real Linux build,
-         all 191 tests (including the Avalonia.Headless ones) passing there with no changes needed. -->
-
     <IsPackable>false</IsPackable>
     <IsTestProject>true</IsTestProject>
   </PropertyGroup>

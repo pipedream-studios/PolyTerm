@@ -8,7 +8,6 @@ using Avalonia.Threading;
 using Avalonia.VisualTree;
 using AwesomeAssertions;
 using Moq;
-using PolyTerm.App.Actions;
 using PolyTerm.App.Serial;
 using PolyTerm.App.Surfaces.Terminal;
 using PolyTerm.App.ViewModels;

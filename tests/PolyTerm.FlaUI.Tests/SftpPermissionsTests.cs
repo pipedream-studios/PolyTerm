@@ -8,10 +8,7 @@ using Xunit;
 namespace PolyTerm.FlaUI.Tests;
 
 /// <summary>
-/// Real, automated coverage of the SFTP panel against a real test server, real progress on the file
-/// list's row-focus gap, and a re-documented, more precisely root-caused gap for the specific
-/// "Permissions…" (chmod) context-menu line of the manual click-test punch list
-/// (https://github.com/pipedream-studios/PolyTerm/issues/1).
+/// Covers the SFTP panel and its "Permissions…" button in the real app, against a real test server.
 /// </summary>
 /// <remarks>
 /// Same real-infrastructure dependency as <see cref="SshAutoReconnectTests"/> - reported as Skipped
@@ -51,27 +48,13 @@ public sealed class SftpPermissionsTests : PolyTermUiTest, IClassFixture<PolyTer
         var fileList = WaitFor(() => KeyboardUiActions.TryFindFirst(_fixture.MainWindow, cf => cf.ByControlType(ControlType.List)), TimeSpan.FromSeconds(10));
         fileList.Should().NotBeNull("the SFTP panel's file list should appear after toggling it on");
 
-        // Real files on the real server (fixed by this test, not assumed): the private key was already
-        // used to create ~/.ssh, and the target file for the (currently gap-blocked - see
-        // SftpChmodViaContextMenu_IsAKnownGap below) Permissions test lives here too.
         var target = WaitFor(() => KeyboardUiActions.TryFindFirst(_fixture.MainWindow, cf => cf.ByText(TargetFileName)), TimeSpan.FromSeconds(15));
         target.Should().NotBeNull($"'{TargetFileName}' should appear in the real file listing from the real server");
     }
 
     /// <summary>
-    /// Real, verified progress on the SFTP row-focus half of the gap documented below: the original
-    /// six-technique investigation concluded the file list's <see cref="ListBox"/> row never accepts real
-    /// keyboard focus, but that conclusion rested on a targeting bug in the investigation itself, not a
-    /// real Avalonia gap. Each row's accessible Name is its bound view-model's plain <c>ToString()</c>
-    /// (already documented below), so locating a row "by its visible text" (<c>ByText</c>) actually finds
-    /// the nested <see cref="ControlType.Text"/> label inside the row, not the row
-    /// (<see cref="ControlType.ListItem"/>) itself - and <c>.Focus()</c> on that label is a no-op that was
-    /// previously misread as "the ListBox refuses focus". Checking <c>IsKeyboardFocusable</c> directly
-    /// (not just <c>HasKeyboardFocus</c>, which only tells you whether focus already landed) shows the
-    /// <em>ListBox container</em> genuinely reports <c>False</c> (consistent with it not supporting UIA's
-    /// SelectionPattern either), but each <em>row</em> reports <c>True</c> - and calling <c>.Focus()</c>
-    /// directly on the row (found by walking up from the text label to its <c>ListItem</c> ancestor) does
-    /// land real keyboard focus there, confirmed via <c>HasKeyboardFocus</c> immediately after.
+    /// A row of the file list takes keyboard focus, but only the row itself (<see cref="ControlType.ListItem"/>).
+    /// Looking for its text finds the label inside it, and focusing that, or the list, does nothing.
     /// </summary>
     [Fact]
     public void SftpFileListRow_AcceptsRealKeyboardFocus_WhenTargetedDirectly()
@@ -127,17 +110,9 @@ public sealed class SftpPermissionsTests : PolyTermUiTest, IClassFixture<PolyTer
     }
 
     /// <summary>
-    /// The row <see cref="ContextMenu"/> itself is still unreachable from the keyboard (see this class's
-    /// own git history / #25 for the full investigation: Avalonia 11.2.7 has no keyboard-driven path to
-    /// <c>ContextRequestedEvent</c> at all, confirmed by decompiling the shipped assemblies), but #25
-    /// closed that gap a different way - a toolbar "Permissions…" button
-    /// (<c>SftpChmodSelectedButton</c>) next to Up/Refresh/Upload/Download that acts on
-    /// <c>SelectedEntry</c> directly. This test drives that real button end to end: focuses the target
-    /// row, selects it with a real <c>Space</c> keypress (Avalonia's default ListBox/ListBoxItem
-    /// selection gesture), clicks "Permissions…", fills in the real <see cref="InputDialog"/>, and
-    /// verifies via a second, independent SSH channel (<c>PolyTerm.Cli</c> against the real vault
-    /// profile, not the disposable one this test creates) that the mode actually changed on the real
-    /// server - not just that the dialog closed.
+    /// Changes a file's permissions with the toolbar's "Permissions…" button
+    /// (<c>SftpChmodSelectedButton</c>, issue #25), and checks the mode on the server over a separate SSH
+    /// connection (<c>PolyTerm.Cli</c>).
     /// </summary>
     [Fact]
     public void SftpChmodViaToolbarButton_ChangesRealPermissionsOnTheServer()
@@ -225,11 +200,8 @@ public sealed class SftpPermissionsTests : PolyTermUiTest, IClassFixture<PolyTer
     private static string StatModeOnTestServer(string fileName)
     {
         var output = RunCliExec($"stat -c '%a' {fileName}");
-        // RunCliExec's output is the whole raw shell transcript (login banner, echoed command, ANSI
-        // escape sequences, prompt). Confirmed live via a hex dump: right after the bracketed-paste-off
-        // sequence ("\x1b[?2004l") the shell emits a bare '\r' before the real command output, so the
-        // mode ends up as "\r640\r\n" rather than a clean line start - strip escape sequences first, then
-        // allow an optional leading '\r' when matching the 3-4 octal-digit mode.
+        // The shell writes a bare '\r' after the sequence that turns bracketed paste off, hence the optional
+        // one before the mode.
         var cleaned = System.Text.RegularExpressions.Regex.Replace(output, "\x1b\\[[0-9;?]*[a-zA-Z]", "");
         var match = System.Text.RegularExpressions.Regex.Match(cleaned, @"(?m)^\r?(?<mode>[0-7]{3,4})\r?$");
         return match.Success ? match.Groups["mode"].Value : output;

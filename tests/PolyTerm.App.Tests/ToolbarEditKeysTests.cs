@@ -12,7 +12,6 @@ using AwesomeAssertions;
 using PolyTerm.App.Actions;
 using PolyTerm.App.Icons;
 using PolyTerm.App.Views;
-using Xunit;
 
 namespace PolyTerm.App.Tests;
 

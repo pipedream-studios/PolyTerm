@@ -1,4 +1,3 @@
-using System.Linq;
 using System.Runtime.InteropServices;
 using FlaUI.Core.AutomationElements;
 using FlaUI.Core.Conditions;
@@ -10,14 +9,8 @@ using FlaUI.Core.WindowsAPI;
 namespace PolyTerm.FlaUI.Tests;
 
 /// <summary>
-/// Real, verified keyboard-only techniques for driving PolyTerm's UI in FlaUI tests, discovered while
-/// closing out https://github.com/pipedream-studios/PolyTerm/issues/1. This repo has a confirmed, deeply
-/// investigated gap where synthetic mouse clicks (SendInput, PostMessage, and even the UIA Invoke
-/// pattern) never reach Avalonia's <c>Click</c> handler here (see <see cref="MainWindowTests"/>'s
-/// skipped test) — but two purely keyboard-driven paths do reliably fire real <c>Click</c> handlers,
-/// confirmed empirically (not assumed) with unambiguous side effects (a real local-shell process
-/// starting, the whole app actually exiting on a menu "Exit" activation, a real dialog actually
-/// closing):
+/// Drives PolyTerm's UI in FlaUI tests with the keyboard only, because simulated mouse clicks don't reach
+/// Avalonia's <c>Click</c> handlers here (see <see cref="MainWindowTests"/>'s skipped test). Two ways work:
 /// <list type="bullet">
 /// <item>Top-level menu navigation via real synthetic key events: UIA <c>.Focus()</c> on a top-level
 /// <see cref="MenuItem"/> (e.g. "File") + <c>Enter</c> opens it, then real <c>Down</c> arrow key
@@ -77,14 +70,7 @@ internal static class KeyboardUiActions
     /// <summary>
     /// Combines <see cref="ActivateTopMenuItem"/> with <see cref="WaitForOwnedWindow"/>, retrying the
     /// whole menu action (not just waiting longer for one attempt) if the resulting window doesn't
-    /// appear within <paramref name="perAttemptTimeout"/>. Confirmed on real CI runs (windows-latest,
-    /// "full solution" leg, which runs every other test project's real background threads/servers
-    /// concurrently) that a single menu-activation attempt occasionally never produces its expected
-    /// window at all, even given a generous single-attempt timeout - the same "keystroke sometimes
-    /// doesn't land under contention" pattern independently found and fixed the same way in
-    /// <see cref="CommandPaletteTests"/> and <see cref="McpApprovalGateTests"/>, factored out here once
-    /// other call sites (every "File &gt; New Connection"-style dialog open in this suite) hit the same
-    /// failure mode instead of patching each one individually.
+    /// appear within <paramref name="perAttemptTimeout"/>: on a busy CI runner a keystroke is sometimes lost.
     /// <paramref name="expectedTitle"/>/<paramref name="expectedTitlePrefix"/> are passed straight to
     /// <see cref="WaitForOwnedWindow"/>; give one whenever the title is known.
     /// </summary>
@@ -120,14 +106,8 @@ internal static class KeyboardUiActions
 
     /// <summary>
     /// Finds a <see cref="Button"/> by its accessible name under <paramref name="root"/> and activates
-    /// it. Falls back to real <c>Tab</c>-key cycling (never UIA <c>SetFocus</c>) if direct UIA focus
-    /// throws — confirmed real, not hypothetical: a non-modal window (<c>MacrosWindow.Show()</c>, unlike
-    /// the <c>ShowDialog</c>-based windows the other punch-list tests open) consistently threw
-    /// <c>DISP_E_MEMBERNOTFOUND</c> from <c>IUIAutomationElement.SetFocus()</c> for its buttons — every
-    /// other UIA signal checked (foreground state, bounding rect, IsEnabled/IsOffscreen) was correct, so
-    /// this looks like a real gap in Avalonia's automation-peer wiring for non-modal windows specifically,
-    /// not a timing fluke. Genuine synthetic Tab keystrokes (which cycle the window's own focus manager
-    /// rather than calling the COM method that's failing) reliably reach the same button instead.
+    /// it. Presses <c>Tab</c> until it gets there if setting the focus through UIA throws, as it always does
+    /// (<c>DISP_E_MEMBERNOTFOUND</c>) for the buttons of a non-modal window such as <c>MacrosWindow</c>.
     /// </summary>
     public static void ActivateButtonByName(AutomationElement root, string name)
     {
@@ -176,9 +156,8 @@ internal static class KeyboardUiActions
     /// <em>this</em> dialog went away (its own HWND, not "no owned windows at all"), retrying the way
     /// <see cref="ActivateTopMenuItemAndWaitForWindow"/> already retries opening one (issue #203).
     /// <para>
-    /// A single activation is one synthetic <c>Space</c>, which occasionally lands elsewhere under
-    /// contention - on PR #201's first CI run a New Connection dialog's Cancel never fired, most likely
-    /// because the keystroke reached the Protocol ComboBox that had focus a moment earlier. So:
+    /// A single activation is one synthetic <c>Space</c>, which on a busy machine occasionally lands
+    /// elsewhere, such as the control that had focus a moment earlier. So:
     /// activate, wait up to <paramref name="perAttemptTimeout"/> (default 3s) for the dialog to go, and
     /// if it's still there re-assert foreground on the dialog itself and try again
     /// (<paramref name="buttonAttempts"/> times in all). Then fall back to <c>Escape</c>, which every
@@ -289,16 +268,11 @@ internal static class KeyboardUiActions
     /// <summary>
     /// Waits for a window PolyTerm opened as a descendant of <paramref name="owner"/> to appear in the
     /// UIA tree (see this class's own doc comment for why it isn't a top-level sibling window) and
-    /// returns it. Uses <c>FindFirstDescendant</c> rather than restricting to direct children — a first
-    /// attempt at direct-children-only search never found the window at all, confirming owned dialogs
-    /// aren't necessarily reported as immediate UIA children of their owner.
-    ///
-    /// When <paramref name="expectedTitle"/> is given, only a window with that exact title satisfies
-    /// the wait — any *other* window present (there's a real global keyboard shortcut, Ctrl+Shift+K,
-    /// for Quick Connect, and this suite's own tests fire a lot of rapid synthetic keystrokes/held
-    /// modifiers) is skipped rather than returned, so this can't hand back the wrong dialog just
-    /// because something else happened to be open at the same moment - confirmed as a real failure
-    /// mode in CI (a "Quick Connect" window caught here instead of the caller's actual target).
+    /// returns it. Owned dialogs aren't always direct UIA children of their owner, so this looks at every
+    /// descendant.
+    /// <para/>
+    /// When <paramref name="expectedTitle"/> is given, any other window is skipped: these tests' keystrokes
+    /// sometimes open one by accident, such as Quick Connect (Ctrl+Shift+K).
     /// <paramref name="expectedTitlePrefix"/> does the same for a window whose title varies, such as
     /// New Connection's "New SSH" / "New RDP" (it follows the selected protocol).
     /// </summary>
@@ -373,17 +347,9 @@ internal static class KeyboardUiActions
     }
 
     /// <summary>
-    /// Returns a closed <see cref="ComboBox"/>'s currently-selected item as plain displayed text,
-    /// reading it from the control's own descendant <see cref="ControlType.Text"/> element rather than
-    /// <see cref="ComboBox.SelectedItem"/> — confirmed directly (see <c>HttpLauncherTests</c>'s own
-    /// investigation) that under Avalonia 12, <c>SelectedItem</c> always reads back empty for this
-    /// app's ComboBoxes even though the real, underlying selection changes correctly on every Up/Down
-    /// keypress (verified by dumping this exact descendant text after each keypress and watching it
-    /// cycle through every item in order). Same category of gap as the already-documented ListBox
-    /// SelectionPattern issue (see <c>SftpPermissionsTests</c>) - Avalonia's UIA SelectionPattern/
-    /// SelectionItemPattern exposure for its own selecting-items-controls remains incomplete, this
-    /// project just hadn't needed to observe a ComboBox's selection this way until Avalonia 12 changed
-    /// something that made the old <c>SelectedItem</c> read stop working (it worked under 11.2.7).
+    /// Returns a closed <see cref="ComboBox"/>'s selected item as displayed, from the
+    /// <see cref="ControlType.Text"/> element inside it: under Avalonia 12, <see cref="ComboBox.SelectedItem"/>
+    /// is always empty.
     /// </summary>
     public static string? GetComboBoxDisplayedText(ComboBox combo) =>
         combo.FindAllDescendants().FirstOrDefault(d => d.ControlType == ControlType.Text)?.Name;

@@ -88,11 +88,9 @@ internal sealed record RememberedBitwardenDevice(string UserKeyBase64, string Re
 
 /// <summary>
 /// Talks directly to a Bitwarden/Vaultwarden server's identity + vault API and performs all
-/// client-side decryption itself (see <see cref="BitwardenCrypto"/>) — issue #78's CLI-dependency
-/// removal. Replaces both what <c>BitwardenCliController</c> (login/unlock via <c>bw</c>) and the
-/// old <c>bw serve</c>-backed <see cref="BitwardenProvider"/> used to depend on the CLI for. Wire
-/// protocol and crypto scheme verified against Vaultwarden's server source, Bitwarden's security
-/// whitepaper, and the <c>bitwarden/clients</c> SDK — see the plan this was built from.
+/// client-side decryption itself (see <see cref="BitwardenCrypto"/>), so the <c>bw</c> CLI isn't needed
+/// (issue #78). The wire protocol follows Vaultwarden's server source, Bitwarden's security whitepaper
+/// and the <c>bitwarden/clients</c> SDK.
 /// </summary>
 public sealed class BitwardenApiClient : IDisposable
 {
@@ -163,8 +161,6 @@ public sealed class BitwardenApiClient : IDisposable
         _userKey is not null ? BitwardenAuthStatus.Unlocked
         : _loggedInEmail is not null ? BitwardenAuthStatus.Locked
         : BitwardenAuthStatus.Unauthenticated;
-
-    public Task<BitwardenAuthStatus> CheckStatusAsync(CancellationToken ct = default) => Task.FromResult(CheckStatus());
 
     /// <summary>
     /// Raised when <see cref="CheckStatus"/> or <see cref="ServerError"/> starts returning something else: after a
@@ -720,8 +716,7 @@ public sealed class BitwardenApiClient : IDisposable
             : null;
 
         var accessToken = tokenProp.GetString();
-        // "offline_access" is already requested in the login form's scope specifically so the server
-        // includes this - previously parsed by nothing and silently discarded.
+        // Here because the login form asks for the "offline_access" scope.
         var refreshToken = root.TryGetProperty("refresh_token", out var refreshProp) ? refreshProp.GetString() : null;
 
         lock (_sessionLock)

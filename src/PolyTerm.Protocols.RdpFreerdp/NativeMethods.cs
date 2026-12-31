@@ -143,12 +143,9 @@ internal static partial class NativeMethods
     /// <summary>
     /// Probes whether the native shim can actually be loaded on this platform/RID — used by
     /// <see cref="RdpFreerdpProtocolDescriptor.IsAvailable"/> for capability gating (never throws).
-    /// Deliberately the 3-arg <see cref="NativeLibrary.TryLoad(string, Assembly, DllImportSearchPath?, out IntPtr)"/>
-    /// overload, not the bare 2-arg one: only this overload applies the OS naming convention
-    /// (lib-prefix/.so-suffix on Linux) and searches the assembly's own directory - the bare 2-arg
-    /// overload does a literal dlopen("polyterm_rdp_shim") with no variations and no app-dir probing,
-    /// so it always reports "not found" even when the exact same P/Invoke calls below resolve fine
-    /// (confirmed by tracing the actual dlopen candidates via LD_DEBUG=libs on the real test server).
+    /// Only this overload of <see cref="NativeLibrary.TryLoad(string, Assembly, DllImportSearchPath?, out IntPtr)"/>
+    /// looks as P/Invoke does, with the platform's prefix and suffix and in the assembly's own directory. The
+    /// one that takes just a name would never find the shim.
     /// </summary>
     public static bool TryLoadLibrary() =>
         NativeLibrary.TryLoad(LibraryName, typeof(NativeMethods).Assembly, null, out _);

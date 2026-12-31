@@ -1,6 +1,5 @@
 using System.Text.Json;
 using AwesomeAssertions;
-using PolyTerm.Cli;
 using Xunit;
 
 namespace PolyTerm.Cli.Tests;

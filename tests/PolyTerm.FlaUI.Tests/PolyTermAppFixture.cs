@@ -53,19 +53,9 @@ public sealed class PolyTermAppFixture : IDisposable
         McpPipeName = $"polyterm-flaui-test-{Guid.NewGuid():N}";
 
         var exePath = FindExePath();
-        // Redirected, never inherited (issue #223). xUnit v3 runs this test assembly as its own
-        // process and sends every test result to the VSTest adapter as JSON lines on that process's
-        // stdout. An inherited stdout put PolyTerm.exe's console logging, and the output of shells it
-        // starts, into the same pipe. Two processes writing one pipe can splice a log line into the
-        // middle of a JSON message, and the adapter then drops that message without a word: CI lost
-        // DenyingATerminalExecuteCall_BlocksTheCommand's ITestFinished that way, because the app logs
-        // "MCP bridge: client disconnected" at the same instant the test ends.
-        //
-        // The redirected output is read and thrown away on purpose (issue #282). Writing it to a
-        // per-class log was tried, but on CI every log came out empty: the GUI-subsystem app's
-        // console output never arrived through pipes created here, and the cause wasn't worth a
-        // Windows-only investigation for diagnostics alone. Failures are diagnosed from the
-        // screenshots and UI trees FailureDiagnostics captures instead.
+        // Redirected, so that the app's output can't get mixed into the test process's own (issue #223), and
+        // then thrown away: on CI none of it ever arrived (issue #282). FailureDiagnostics' screenshots and
+        // UI trees are what to go by.
         var startInfo = new ProcessStartInfo(exePath)
         {
             UseShellExecute = false,
@@ -104,10 +94,8 @@ public sealed class PolyTermAppFixture : IDisposable
     private string? _startupLog;
 
     /// <summary>
-    /// Waits for the freshly launched app to be genuinely ready for keyboard-driven tests (issue
-    /// #205). This replaces a fixed 3s sleep, which was too long on a fast machine and could still be
-    /// too short on a loaded CI runner. On PR #201's first run the failing test was the first one
-    /// against its fresh app instance. Each condition is checked in order and shares one overall
+    /// Waits for the freshly launched app to be ready for keyboard-driven tests (issue
+    /// #205). Each condition is checked in order and shares one overall
     /// <paramref name="timeout"/>. If one isn't met, this throws naming it, so the whole class fails
     /// here with a clear reason instead of a later test failing for no obvious one.
     /// <list type="number">
@@ -171,10 +159,8 @@ public sealed class PolyTermAppFixture : IDisposable
     /// Puts the shared app back to "just the main window, in the foreground" before a test (issue
     /// #204). <see cref="PolyTermUiTest"/>'s constructor calls this, and xUnit runs it before each test.
     /// <para>
-    /// Each test class shares one launched app, and nothing else resets it between tests, so a test
-    /// that failed with a dialog still open used to fail every following test in its class too. On PR
-    /// #201's first CI run the VNC test left its New Connection dialog open, and the next test (RDP)
-    /// then failed on it: one real failure reported as two.
+    /// Each test class shares one launched app, so without this a test that failed with a dialog open would
+    /// fail the tests after it too.
     /// </para>
     /// <para>
     /// Closes leftovers innermost-first (a modal child has to close before the owner it blocks will
@@ -289,17 +275,8 @@ public sealed class PolyTermAppFixture : IDisposable
     /// the repo root, then searches <c>src/PolyTerm.App/bin/&lt;config&gt;/*/PolyTerm.exe</c> for
     /// whichever target framework subdirectory it actually landed in.
     ///
-    /// This used to assume <c>PolyTerm.App</c> built to the *same* TFM folder name as this test
-    /// assembly's own output directory (<c>PolyTerm.FlaUI.Tests.csproj</c> pins
-    /// <c>net10.0-windows</c>, needed for FlaUI/UIA's Windows-only automation APIs regardless of what
-    /// the App itself targets) — a hardcoded/derived TFM assumption here has now gone stale twice:
-    /// first across the net8.0-windows -> net10.0-windows migration, then again when
-    /// <c>PolyTerm.App</c> stopped overriding <c>TargetFramework</c> locally and started inheriting
-    /// the cross-platform-buildable default (plain <c>net10.0</c>) from <c>Directory.Build.props</c>,
-    /// diverging from this project's own pinned TFM for the first time — confirmed the hard way via a
-    /// real CI failure. Searching for the actual output instead of assuming a name sidesteps this
-    /// whole class of staleness rather than fixing it a third time. Assumes <c>PolyTerm.App</c> has
-    /// already been built in the same configuration as this test project.
+    /// The App's target framework isn't this project's (<c>net10.0-windows</c>, which FlaUI needs). Assumes
+    /// <c>PolyTerm.App</c> has already been built in the same configuration as this test project.
     /// </summary>
     private static string FindExePath()
     {

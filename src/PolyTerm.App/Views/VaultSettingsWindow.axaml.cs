@@ -1,5 +1,4 @@
 using System.Runtime.InteropServices;
-using System.Threading;
 using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Interactivity;
@@ -135,10 +134,9 @@ public sealed partial class VaultSettingsWindow : Window, IDisposable
     }
 
     /// <summary>
-    /// Starts status polling only once the window is actually shown, not in the constructor. A window
-    /// that's constructed but never opened (most headless tests) used to keep a thread-pool timer alive
-    /// after its Avalonia app was torn down, and the next tick's <c>Dispatcher.UIThread.Post</c> crashed
-    /// the process with an NRE (issue #289, the Windows variant of #221).
+    /// Starts status polling here, not in the constructor: a window that's never opened, as in most headless
+    /// tests, would keep the timer running after its app has gone, and the next tick would crash the process
+    /// (issue #289).
     /// </summary>
     protected override void OnOpened(EventArgs e)
     {

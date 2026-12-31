@@ -2,16 +2,12 @@ namespace PolyTerm.Engine;
 
 /// <summary>
 /// Handle to a native window/control owned and rendered by the protocol module itself, for the App
-/// to reparent into a <see cref="SurfaceKind.NativeHost"/> surface. Currently unimplemented by any
-/// protocol module (RDP used this via the Windows MSTSC ActiveX control before moving to FreeRDP/
-/// <see cref="IFramebufferChannel"/> for cross-platform support) — kept for a future protocol that
-/// wants to embed a first-party native control rather than reimplement its rendering.
+/// to reparent into a <see cref="SurfaceKind.NativeHost"/> surface. No protocol module implements it now:
+/// it's for one that embeds a native control rather than drawing the desktop itself.
 /// Unlike <see cref="IFramebufferChannel"/>, the protocol module renders pixels and handles input
-/// directly — the App only positions and sizes the native window. <see cref="CaptureSnapshot"/>/
-/// <see cref="SendPointerAsync"/>/<see cref="SendKeyAsync"/> exist so callers that don't care which
-/// kind of graphical session they have (an MCP screenshot/click/type/key tool, say) can treat this
-/// the same way as <see cref="IFramebufferChannel"/> despite the very different rendering model
-/// underneath — OS-level window capture/input-injection here, protocol-level pixels/events there.
+/// directly, and the App only positions and sizes the native window. <see cref="CaptureSnapshot"/>,
+/// <see cref="SendPointerAsync"/> and <see cref="SendKeyAsync"/> are for callers that work with either kind
+/// of graphical session, such as the MCP tools.
 /// </summary>
 public interface INativeHostChannel
 {

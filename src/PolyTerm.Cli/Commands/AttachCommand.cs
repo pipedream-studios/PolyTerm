@@ -7,19 +7,15 @@ using PolyTerm.Engine;
 namespace PolyTerm.Cli.Commands;
 
 /// <summary>
-/// Attaches to a session already open in a <em>running PolyTerm.App instance</em> — including one it
-/// detached but kept alive (issue #77/#93 "On Close = Detach") — over the same named pipe
-/// <c>McpBridgeService</c> exposes to PolyTerm.Mcp (issue #114/#116). Unlike <see cref="ConnectCommand"/>/
-/// <see cref="ExecCommand"/>, this does not open its own in-process session at all: PolyTerm.App owns
-/// the real connection, and this command is a thin remote terminal into it, so it needs no
-/// <see cref="IServiceProvider"/> — nothing here talks to <c>ISessionManager</c> directly.
-///
-/// Also covers RDP/VNC (framebuffer) sessions (issue #119, following up on #115's server-side-only
-/// plumbing): a terminal can't render a live desktop, so "attach" means something different there —
-/// periodic PNG snapshots to a directory (<see cref="AttachToFramebufferSessionAsync"/>) plus one-shot
-/// <c>--click</c>/<c>--key</c>/<c>--type</c>/<c>--resize</c> flags for scripted control
-/// (<see cref="RunFramebufferOneShotActionsAsync"/>), rather than the live rendering a real remote-
-/// desktop client would offer (see #119's own description for why that's out of scope here).
+/// Attaches to a session already open in a <em>running PolyTerm.App instance</em>, including one whose tab
+/// was closed but which was kept alive, over the named pipe <c>McpBridgeService</c> also serves
+/// PolyTerm.Mcp on (issue #114). Unlike <see cref="ConnectCommand"/> and <see cref="ExecCommand"/> it opens
+/// no session of its own.
+/// <para/>
+/// A terminal can't show a live desktop, so for RDP and VNC sessions (issue #119) "attach" saves PNG
+/// snapshots to a directory (<see cref="AttachToFramebufferSessionAsync"/>), and one-shot
+/// <c>--click</c>/<c>--key</c>/<c>--type</c>/<c>--resize</c> flags control the desktop from a script
+/// (<see cref="RunFramebufferOneShotActionsAsync"/>).
 /// </summary>
 internal static class AttachCommand
 {
@@ -301,16 +297,10 @@ internal static class AttachCommand
     }
 
     /// <summary>
-    /// Runs whichever one-shot flags were provided, in resize → click → key → type order (resize
-    /// first so subsequent coordinates are against the final size; click before typing so a target
-    /// field is focused first) — a click/key is sent as an ungated press immediately followed by a
-    /// release, mirroring the gated <c>framebuffer_click</c>/<c>framebuffer_key</c> MCP tools' own
-    /// implicit pairing, just via two <c>attach_framebuffer_send_pointer</c>/<c>send_key</c> calls
-    /// instead of one server-side method (issue #119 - #115's server surface already covers this with
-    /// no further server-side work needed). <c>--type</c> reuses the exact numeric-keysym conversion
-    /// <c>FramebufferTypeAsync</c> uses server-side for VNC (X11 Unicode keysym convention: the code
-    /// point directly for Latin-1, 0x01000000 + code point beyond it) — works unmodified against RDP's
-    /// <c>RdpFreerdpFramebufferChannel.SendKeyAsync</c> too, which parses the same numeric convention.
+    /// Runs whichever one-shot flags were provided, in resize → click → key → type order: resize first so
+    /// that coordinates are against the final size, and click before typing so that the target field has
+    /// focus. A click or key is a press followed by a release. <c>--type</c> sends X11 Unicode keysyms (the
+    /// code point for Latin-1, 0x01000000 + code point beyond it), which both VNC and RDP sessions take.
     /// </summary>
     private static async Task<int> RunFramebufferOneShotActionsAsync(AttachPipeClient client, string sessionId, FramebufferAttachOptions options, CancellationToken ct)
     {

@@ -1,5 +1,3 @@
-using System.IO;
-
 namespace PolyTerm.App.Updates;
 
 /// <summary>The folders <c>install.sh</c> used, which it writes into the install folder (issue #693). See docs/packaging.md.</summary>

@@ -1,4 +1,3 @@
-using Avalonia.Controls;
 using AwesomeAssertions;
 using PolyTerm.App.Vault;
 using PolyTerm.Engine;

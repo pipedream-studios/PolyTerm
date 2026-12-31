@@ -13,16 +13,10 @@ namespace PolyTerm.Protocols.Vnc;
 
 /// <summary>
 /// Bridges <see cref="MarcusW.VncClient"/>'s <see cref="IRenderTarget"/> (the library's own pixel-buffer
-/// callback interface) to our <see cref="IFramebufferChannel"/>. Deliberately reimplemented from scratch
-/// rather than reusing the library's own <c>MarcusW.VncClient.Avalonia</c> package (which ships a
-/// working <c>VncView</c>/<c>RfbRenderTarget</c> Avalonia control that does this exact job) — using
-/// that would mean <c>PolyTerm.Protocols.Vnc</c> takes an Avalonia dependency and <c>IFramebufferChannel</c>
-/// stays a dead, unused abstraction for VNC specifically. Confirmed via the library's own real source
-/// (<c>RfbRenderTarget.GrabFramebufferReference</c>/<c>AvaloniaFramebufferReference</c> on GitHub) that
-/// there's no per-region dirty-rect tracking anywhere in the library either — every update, however
-/// small, triggers a full-buffer repaint via <c>InvalidateVisual()</c>. This mirrors that exact
-/// behavior: every <see cref="IFramebufferReference"/> grab+dispose cycle raises <see cref="RegionUpdated"/>
-/// for the whole current framebuffer, not a computed sub-rectangle.
+/// callback interface) to our <see cref="IFramebufferChannel"/>. The library's own Avalonia control
+/// (<c>MarcusW.VncClient.Avalonia</c>) isn't used, because protocol modules don't depend on Avalonia. The library
+/// doesn't say which part of the picture an update changed, so every <see cref="IFramebufferReference"/>
+/// grab+dispose cycle raises <see cref="RegionUpdated"/> for the whole framebuffer.
 /// </summary>
 internal sealed class VncFramebufferChannel : IFramebufferChannel, IRenderTarget, IOutputHandler, IDisposable
 {
@@ -30,10 +24,8 @@ internal sealed class VncFramebufferChannel : IFramebufferChannel, IRenderTarget
     /// R at bit-shift 0, G at 8, B at 16, A at 24 — in little-endian memory this lays out as bytes
     /// [R,G,B,A], matching <see cref="FramebufferFormat.Rgba32"/>'s contract and Avalonia's
     /// <c>PixelFormat.Rgba8888</c> memory-byte-order convention that <c>FramebufferSurface</c> blits
-    /// against. Deliberately NOT <see cref="PixelFormat.Plain"/> (R:24,G:16,B:8,A:0): confirmed via a
-    /// real end-to-end test against a fake RFB server (<c>VncPixelFormatTests</c>) that Plain's
-    /// bit-shift convention produces bytes in [A,B,G,R] order once written to little-endian memory —
-    /// a genuine, confirmed color-scrambling bug this custom format fixes, not just a naming choice.
+    /// against. <see cref="PixelFormat.Plain"/> (R:24,G:16,B:8,A:0) would give [A,B,G,R], and so scrambled
+    /// colours (<c>VncPixelFormatTests</c>).
     /// </summary>
     private static readonly PixelFormat TargetFormat =
         new("PolyTermRgba32", bitsPerPixel: 32, depth: 32, bigEndian: false, trueColor: true, hasAlpha: true,

@@ -5,14 +5,12 @@ using Moq;
 using PolyTerm.App.Serial;
 using PolyTerm.App.ViewModels;
 using PolyTerm.Engine;
-using Xunit;
 
 namespace PolyTerm.App.Tests;
 
 /// <summary>
-/// Covers the "On Close" setting (Ask/Close/Detach) and same-process session reattach added in issue
-/// #77 Phase 1 — previously closing a tab always called <c>DisconnectAsync</c> unconditionally, with no
-/// way to keep a session running in the background and reopen it later.
+/// Covers the "On Close" setting (Ask/Close/Detach), and reopening a session that was kept running after its
+/// tab was closed (issue #77).
 /// </summary>
 public sealed class MainViewModelCloseAndReattachTests
 {

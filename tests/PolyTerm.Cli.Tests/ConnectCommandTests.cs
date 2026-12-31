@@ -8,12 +8,8 @@ using Xunit;
 namespace PolyTerm.Cli.Tests;
 
 /// <summary>
-/// Covers the connect-failure crash fix: <c>ConnectCommand</c> used to have no top-level try/catch
-/// around <c>SessionManager.OpenAsync</c>, so any protocol's connect failure fell through to
-/// System.CommandLine's own default exception-handler dump instead of a clean message. Deliberately
-/// does NOT test the connect-success path — that spawns a background task reading real process stdin
-/// (<c>Console.OpenStandardInput()</c>), which would hang an automated test process rather than fail
-/// cleanly; the success path was verified manually/live instead (see docs/todos.md).
+/// Covers a failed connect, which must give a clean message rather than an exception dump. A successful one
+/// isn't covered: it reads the process's real stdin, which would hang the test process.
 /// </summary>
 [Collection("ConsoleRedirect")]
 public sealed class ConnectCommandTests

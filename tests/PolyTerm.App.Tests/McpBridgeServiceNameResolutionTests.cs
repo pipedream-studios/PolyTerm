@@ -10,10 +10,8 @@ using Xunit;
 namespace PolyTerm.App.Tests;
 
 /// <summary>
-/// Covers <c>McpBridgeService.ResolveProfileForOpenAsync</c> directly (bumped from private to
-/// internal for exactly this purpose) — no named pipe, no real session, no App instance. The pipe
-/// transport itself is a separate, currently-broken concern documented in docs/todos.md; this only
-/// tests the name/id resolution logic that sits in front of it.
+/// Covers how <c>McpBridgeService.ResolveProfileForOpenAsync</c> finds a connection by name or id, without a
+/// pipe, a session or an App instance.
 /// </summary>
 public sealed class McpBridgeServiceNameResolutionTests
 {

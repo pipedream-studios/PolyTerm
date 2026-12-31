@@ -1,8 +1,6 @@
 using System.Reflection;
 using Avalonia.Controls;
-using Avalonia.Interactivity;
 using PolyTerm.App.Icons;
-using Xunit;
 using Xunit.v3;
 
 [assembly: PolyTerm.App.Tests.CloseOpenWindows]

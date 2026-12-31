@@ -7,14 +7,8 @@ using Xunit;
 namespace PolyTerm.FlaUI.Tests;
 
 /// <summary>
-/// Real, end-to-end automated coverage of the Macros window's add/save flow — closing the
-/// "Macros & snippets CRUD" line of the manual click-test punch list
-/// (https://github.com/pipedream-studios/PolyTerm/issues/1). Entirely keyboard-driven (see
-/// <see cref="KeyboardUiActions"/>), including its Tab-key fallback for
-/// <c>MacrosWindow</c> specifically — confirmed necessary, not precautionary: direct UIA focus on this
-/// non-modal (<c>Show()</c>, not <c>ShowDialog()</c>) window's buttons reliably threw
-/// <c>DISP_E_MEMBERNOTFOUND</c> even with the window genuinely OS-foreground and the button's own UIA
-/// properties (bounds, enabled, on-screen) all correct.
+/// Covers adding and saving a macro in the real app's Macros window, keyboard only (see
+/// <see cref="KeyboardUiActions"/>).
 /// </summary>
 public sealed class MacrosCrudTests : PolyTermUiTest, IClassFixture<PolyTermAppFixture>
 {

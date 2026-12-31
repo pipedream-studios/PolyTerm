@@ -7,11 +7,8 @@ namespace PolyTerm.App.Tests;
 
 /// <summary>
 /// Covers <see cref="SessionTabViewModel.CanSendCtrlAltDelete"/>/<see cref="SessionTabViewModel.SendCtrlAltDeleteAsync"/>'s
-/// capability-scoped dispatch logic against fake <see cref="IFramebufferChannel"/>/<see cref="INativeHostChannel"/>
-/// implementations — the actual wire-level VNC key sequence and MSTSC <c>SasSequence</c> call are real,
-/// protocol-specific code covered separately (<c>VncFramebufferChannel.SendCtrlAltDeleteAsync</c>,
-/// <c>RdpNativeHostChannel.SendCtrlAltDeleteAsync</c>); this is pure ViewModel wiring — does the right
-/// channel get called, is the capability flag correct for each session shape.
+/// dispatch against fake <see cref="IFramebufferChannel"/>/<see cref="INativeHostChannel"/> implementations:
+/// whether the right channel is called, and the flag is right for each kind of session.
 /// </summary>
 public sealed class SessionTabViewModelCtrlAltDeleteTests
 {

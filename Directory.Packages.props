@@ -69,13 +69,7 @@
   <!-- VNC -->
   <ItemGroup>
     <PackageVersion Include="MarcusW.VncClient" Version="1.0.0-alpha4" />
-    <!-- Deliberately NOT referencing MarcusW.VncClient.Avalonia anywhere: confirmed (by trying to
-         build against it) that it targets Avalonia 0.10.x, incompatible with this solution's
-         Avalonia 11.2.7 — loading it would risk MissingMethodException/TypeLoadException at
-         runtime. FramebufferSurface.cs implements X11 keysym mapping directly instead, using the
-         documented Latin-1-direct-value convention for printable characters plus a small
-         hand-written table for control keys — verified against MarcusW.VncClient's own core
-         KeySymbol enum (no Avalonia dependency), not against the incompatible package. -->
+    <!-- Its companion package, MarcusW.VncClient.Avalonia, targets Avalonia 0.10 and can't be used here. -->
   </ItemGroup>
 
   <!-- UI -->
@@ -138,12 +132,9 @@
     <PackageVersion Include="Microsoft.NET.Test.Sdk" Version="18.13.0" />
     <PackageVersion Include="Moq" Version="4.21.0" />
     <!-- AwesomeAssertions, not FluentAssertions: a community fork staying on Apache-2.0 permanently
-         (FluentAssertions >=8 requires a paid commercial license via Xceed) - same API surface and
-         type names, just a different root namespace, so this was a package-name/namespace swap only,
-         no assertion-syntax rewrite. -->
+         (FluentAssertions >=8 requires a paid commercial license via Xceed). -->
     <PackageVersion Include="AwesomeAssertions" Version="9.6.0" />
-    <!-- Real native-window UI automation for PolyTerm.exe itself (docs/testing.md's FlaUI spike,
-         confirmed viable: physical Mouse.Click on a real ribbon button genuinely opened a window) -->
+    <!-- UI automation of the real PolyTerm.exe (docs/testing.md) -->
     <PackageVersion Include="FlaUI.Core" Version="5.0.0" />
     <PackageVersion Include="FlaUI.UIA3" Version="5.0.0" />
   </ItemGroup>

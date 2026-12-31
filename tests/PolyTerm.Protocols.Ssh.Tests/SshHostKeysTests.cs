@@ -1,7 +1,6 @@
 using AwesomeAssertions;
 using Renci.SshNet;
 using Renci.SshNet.Common;
-using Renci.SshNet.Security;
 using PolyTerm.Engine;
 using Xunit;
 

@@ -9,7 +9,6 @@ using PolyTerm.App.Updates;
 using PolyTerm.App.Vault;
 using PolyTerm.App.ViewModels;
 using PolyTerm.Engine;
-using PolyTerm.Engine.Credentials;
 using PolyTerm.Protocols.LocalShell;
 using PolyTerm.Protocols.RdpFreerdp;
 using PolyTerm.Protocols.Serial;

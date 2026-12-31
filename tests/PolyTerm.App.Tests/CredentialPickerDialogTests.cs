@@ -7,7 +7,6 @@ using AwesomeAssertions;
 using Moq;
 using PolyTerm.App.Views;
 using PolyTerm.Engine;
-using Xunit;
 
 namespace PolyTerm.App.Tests;
 

@@ -11,26 +11,10 @@ using Xunit;
 namespace PolyTerm.Protocols.Ssh.Tests;
 
 /// <summary>
-/// X11 forwarding (M4) is built on reflection into SSH.NET internals — <see cref="SshNetInternals"/>'s
-/// doc comment explains why (no public hook to send "x11-req" before "shell"). This has two halves:
-/// <list type="bullet">
-/// <item>The <b>request-sending side</b> (<see cref="SshX11ShellChannel"/>) — the "loud failure when
-/// unsupported" behavior is covered by real automated tests below. The full happy-path data flow
-/// (echoing a real command through the reflected channel) is <b>not</b> automated: it was confirmed
-/// live via a real ad-hoc <c>sshd.exe</c> in a standalone console app (378 bytes of real shell output
-/// round-tripped correctly), but the identical code crashes <c>dotnet test</c>'s test host process
-/// specifically — reproducible, isolated down to "real DataReceived events flowing through the
-/// reflected delegate while running under testhost.exe", but not further root-caused (candidates:
-/// VSTest's AssemblyLoadContext/JIT settings, or the same category of transient native-process
-/// interference seen elsewhere this session — see docs/todos.md's SSH X11 section). This is a test
-/// infrastructure gap, not a defect in the shipped code.</item>
-/// <item>The <b>inbound channel bridge to a local X server</b> (<see cref="X11Forwarder"/>) — NOT
-/// covered here (Windows' own OpenSSH server doesn't implement X11 forwarding server-side; confirmed
-/// below that requesting it is always rejected), but now covered for real in
-/// <see cref="SshX11InboundBridgeTests"/> against a real Linux sshd, a real local X server, and a real
-/// <c>xclock</c> client - see that class's own doc comment.
-/// </item>
-/// </list>
+/// Covers asking a server that doesn't support X11 forwarding for it (<see cref="SshX11ShellChannel"/>). Shell
+/// output through that channel isn't covered: it works, but crashed the test host process when tried in a
+/// test, and the cause wasn't found. <see cref="SshX11InboundBridgeTests"/> covers the other direction
+/// (<see cref="X11Forwarder"/>).
 /// </summary>
 public sealed class SshX11Tests
 {
@@ -41,12 +25,8 @@ public sealed class SshX11Tests
     }
 
     /// <summary>
-    /// Windows' Win32-OpenSSH sshd does not support X11 forwarding server-side — confirmed live: it
-    /// accepts <c>X11Forwarding yes</c> in sshd_config without error, but always rejects the actual
-    /// "x11-req" with "Invalid X11 forwarding data"/refusal regardless. This proves that failure is
-    /// surfaced loudly (a clear, catchable exception) rather than silently swallowed — both for the
-    /// low-level channel API directly, and through <see cref="SshSession.ConnectAsync"/>'s public
-    /// surface with the "x11Forwarding" profile setting.
+    /// Windows' own sshd accepts <c>X11Forwarding yes</c> in its settings, but refuses every "x11-req". That
+    /// has to give a clear exception, both from the channel and from <see cref="SshSession.ConnectAsync"/>.
     /// </summary>
     [Fact]
     public async Task SshX11ShellChannel_RequestingX11AgainstAServerThatDoesNotSupportIt_ThrowsClearly()

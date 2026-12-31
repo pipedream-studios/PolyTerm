@@ -117,17 +117,9 @@ public sealed class McpBridgeServiceFramebufferToolsTests
         return doc.RootElement.Clone();
     }
 
-    // AvaloniaFact, not Fact: framebuffer_screenshot's PNG encoding runs via
-    // Dispatcher.UIThread.InvokeAsync (McpBridgeService.EncodePngBase64Async) — without a headless
-    // Avalonia dispatcher pump running (which only [AvaloniaFact] sets up), that call hangs forever
-    // waiting for a UI thread that never processes queued work. Confirmed this exact hang for real:
-    // this test was originally [Fact] and hung the whole test run indefinitely until diagnosed.
-    //
-    // Does NOT assert image_base64 is non-empty: confirmed separately
-    // (WriteableBitmapHeadlessSaveDiagnosticTests) that Avalonia.Headless's stub renderer produces
-    // zero PNG bytes from WriteableBitmap.Save() — a real environment limitation, not a product bug.
-    // This test instead verifies everything that IS observable under headless: the call succeeds
-    // (doesn't hang, doesn't error), reaches real encoding, and reports the correct dimensions.
+    // AvaloniaFact, not Fact: the PNG encoding runs on the UI thread, so without a dispatcher it would hang.
+    // image_base64 is empty here, because the headless renderer writes no PNG bytes
+    // (WriteableBitmapHeadlessSaveDiagnosticTests).
     [AvaloniaFact]
     public async Task FramebufferScreenshot_ReturnsImageBase64Key_AndCorrectDimensions_ForASessionWithAFramebuffer()
     {

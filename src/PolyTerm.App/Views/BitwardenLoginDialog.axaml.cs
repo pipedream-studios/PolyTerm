@@ -14,9 +14,9 @@ namespace PolyTerm.App.Views;
 /// </summary>
 public sealed partial class BitwardenLoginDialog : Window
 {
-    private BitwardenApiClient _controller = null!; // set by the real (non-XAML-loader) constructor below
-    private bool _needsEmail;
-    private string? _rememberedEmail;
+    private readonly BitwardenApiClient _controller = null!; // set by the real (non-XAML-loader) constructor below
+    private readonly bool _needsEmail;
+    private readonly string? _rememberedEmail;
     private bool _rememberClicked;
 
     /// <summary>
@@ -125,12 +125,7 @@ public sealed partial class BitwardenLoginDialog : Window
         }
     }
 
-    /// <summary>
-    /// Only toggles the busy/enabled state of the buttons - must NOT touch ErrorText.IsVisible here.
-    /// This used to reset it to false unconditionally, which ran in Login_Click's `finally` block right
-    /// after ShowError had just made it visible on the failure path, instantly hiding the very error it
-    /// had just shown - the exact "no feedback on login or failure" bug reported after testing #78.
-    /// </summary>
+    /// <summary>Turns the buttons on or off. Leaves the error text alone, because this runs after <see cref="ShowError"/>.</summary>
     private void SetBusy(bool busy)
     {
         LoginButton.IsEnabled = !busy;

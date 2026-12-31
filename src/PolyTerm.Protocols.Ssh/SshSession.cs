@@ -391,10 +391,7 @@ public sealed class SshSession : IProtocolSession
         if (GetBoolSetting(profile.Settings, "x11Forwarding"))
         {
             // X11 forwarding needs "x11-req" sent before "shell" so the remote shell inherits
-            // DISPLAY, which ShellStream's constructor has no hook for — see SshX11ShellChannel's
-            // doc comment and docs/todos.md's SSH X11 section for the full story (confirmed live
-            // against a real sshd; not confirmed against a real X11 app — no Linux/macOS sshd or X
-            // server available in this environment).
+            // DISPLAY, which ShellStream's constructor has no hook for: see SshNetInternals.
             var session = SshNetInternals.GetSession(client)
                 ?? throw new InvalidOperationException("SSH session unavailable after connect.");
             var cookie = new byte[16];
@@ -1278,15 +1275,10 @@ public sealed class SshSession : IProtocolSession
     }
 
     /// <summary>
-    /// Resolves where inbound X11-forwarded connections should be bridged to: the configured
-    /// <c>DISPLAY</c> if something's actually listening there, otherwise PolyTerm's own bundled X
-    /// server (issue #76, Windows only - a no-op everywhere else via
-    /// <see cref="NullBundledX11ServerProvider"/>) if one is available, falling back to the plain
-    /// <c>DISPLAY</c> resolution either way if the bundled server isn't available or fails to start -
-    /// matching the spec's "auto-start, port allocation" framing rather than requiring a manual
-    /// install step. A failed bundled-server start is logged and swallowed, not fatal to the
-    /// connection: X11Forwarder will simply have nothing to bridge to, same as today's un-configured-
-    /// DISPLAY case.
+    /// Resolves where inbound X11-forwarded connections should be bridged to: the configured <c>DISPLAY</c>
+    /// if something's listening there, otherwise PolyTerm's own bundled X server (issue #76, Windows only).
+    /// If that isn't available or fails to start, it's the configured <c>DISPLAY</c> after all: the
+    /// connection still works, but remote X programs have nothing to connect to.
     /// </summary>
     private async Task<X11DisplayEndpoint> ResolveX11DisplayEndpointAsync(CancellationToken ct)
     {

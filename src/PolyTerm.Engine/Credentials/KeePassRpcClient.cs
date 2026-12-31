@@ -29,12 +29,10 @@ public sealed record KeePassPairingResult(bool Success, string? SharedKeyHex, st
 public sealed record KeePassLoginEntry(string Uuid, string Title, string? Username);
 
 /// <summary>
-/// Talks to a running KeePass2+KeePassRPC instance over its real WebSocket protocol (default
-/// <c>ws://localhost:12546</c>) — SRP-6 pairing handshake, persisted-shared-key re-authentication, and
-/// encrypted JSON-RPC for entry browsing/resolution. Wire protocol (SRP group parameters, hash/cipher
-/// choices, message field names) verified directly against <c>kee-org/keepassrpc</c>'s C# source
-/// (<c>SRP.cs</c>, <c>KeePassRPCClient.cs</c>, <c>KeyChallengeResponse.cs</c>), not reverse-engineered —
-/// see issue #120's plan for the exact files read.
+/// Talks to a running KeePass2+KeePassRPC instance over its WebSocket protocol (default
+/// <c>ws://localhost:12546</c>): SRP-6 pairing handshake, persisted-shared-key re-authentication, and
+/// encrypted JSON-RPC for entry browsing/resolution. The protocol is taken from KeePassRPC's C# source
+/// (<c>SRP.cs</c>, <c>KeePassRPCClient.cs</c>, <c>KeyChallengeResponse.cs</c>).
 ///
 /// <b>Setup requirement</b> (issue #497): KeePassRPC only serves WebSockets whose <c>Origin</c> starts with one of
 /// its permitted origins, which by default are browser-extension schemes only (<see cref="KeePassRpcDefaultOrigins"/>;

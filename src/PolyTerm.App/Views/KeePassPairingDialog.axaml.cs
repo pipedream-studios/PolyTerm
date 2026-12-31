@@ -22,9 +22,9 @@ public sealed partial class KeePassPairingDialog : Window, IAsyncDisposable
     // per pairing attempt.
     private const string ClientId = "PolyTerm";
 
-    private int _port;
-    private KeePassPairingStore _pairingStore = null!; // set by the real (non-XAML-loader) constructor below
-    private ILogger<KeePassRpcClient> _clientLogger = null!;
+    private readonly int _port;
+    private readonly KeePassPairingStore _pairingStore = null!; // set by the real (non-XAML-loader) constructor below
+    private readonly ILogger<KeePassRpcClient> _clientLogger = null!;
     private KeePassRpcClient? _client;
     private KeePassRpcClient.PendingPairing? _pending;
 

@@ -133,6 +133,6 @@ internal sealed class KeePassProvider : ICredentialProvider
 /// <summary>Options for connecting to a running KeePassRPC instance.</summary>
 public sealed class KeePassProviderOptions
 {
-    /// <summary>Local WebSocket port that KeePassRPC listens on.</summary>
-    public int KeePassRpcPort { get; set; } = 12546; // KeePassRPC's real default (the old 19455 was never actually KeePassRPC's port)
+    /// <summary>Local WebSocket port that KeePassRPC listens on. The default is KeePassRPC's own.</summary>
+    public int KeePassRpcPort { get; set; } = 12546;
 }

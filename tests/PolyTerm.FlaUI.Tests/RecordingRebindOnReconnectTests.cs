@@ -9,12 +9,8 @@ using Xunit;
 namespace PolyTerm.FlaUI.Tests;
 
 /// <summary>
-/// Real, end-to-end automated coverage of recording surviving an SSH reconnect — closing the
-/// "Recording rebind on reconnect — kill connectivity mid-recording, confirm the .cast/.log file stays
-/// intact and continuous" line of the manual click-test punch list
-/// (https://github.com/pipedream-studios/PolyTerm/issues/1). Combines the real SSH connection + kill-session
-/// technique from <see cref="SshAutoReconnectTests"/> with the real recording flow from
-/// <see cref="RecordingTests"/>.
+/// Covers a recording that carries on after an SSH reconnect, in the real app. Breaks the connection as
+/// <see cref="SshAutoReconnectTests"/> does, and records as <see cref="RecordingTests"/> does.
 /// </summary>
 /// <remarks>
 /// Same real-infrastructure dependency as <see cref="SshAutoReconnectTests"/> - reported as Skipped

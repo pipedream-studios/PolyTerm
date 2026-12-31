@@ -1,4 +1,3 @@
-using System.Globalization;
 using System.Text;
 
 namespace PolyTerm.App.Icons.Svg;

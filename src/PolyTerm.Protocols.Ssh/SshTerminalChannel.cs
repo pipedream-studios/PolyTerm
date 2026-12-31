@@ -1,6 +1,5 @@
 using System.Text;
 using Renci.SshNet;
-using PolyTerm.Engine;
 
 namespace PolyTerm.Protocols.Ssh;
 

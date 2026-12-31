@@ -6,9 +6,8 @@ namespace PolyTerm.App.Views;
 
 /// <summary>
 /// A <see cref="GridSplitter"/> that is its own divider line: a transparent grab strip with a 1px
-/// <see cref="LineBrush"/> line drawn down (or across) its exact centre. The visible line used to be a
-/// neighbouring Border's edge, next to a separate grey splitter strip (Fluent's GridSplitter has a 6px
-/// MinWidth and its own background), so the line and the place to grab it never stayed aligned.
+/// <see cref="LineBrush"/> line drawn down (or across) its exact centre, so the
+/// line and the place to grab it are always aligned.
 /// </summary>
 public sealed class DividerSplitter : GridSplitter
 {

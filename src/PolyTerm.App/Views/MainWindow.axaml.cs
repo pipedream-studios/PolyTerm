@@ -132,7 +132,7 @@ public sealed partial class MainWindow : Window
     /// partially off-screen with no way to reach its own title bar. It's re-centred as well as shrunk,
     /// because <c>WindowStartupLocation</c> has already placed it for the larger size (see
     /// <see cref="WindowFit"/>). Runs in <see cref="OnOpened"/>, not the constructor, because
-    /// <see cref="Window.Screens"/> only resolves the correct monitor once the window has actually
+    /// <see cref="TopLevel.Screens"/> only resolves the correct monitor once the window has actually
     /// been placed.
     /// </summary>
     protected override void OnOpened(EventArgs e)
@@ -775,10 +775,8 @@ public sealed partial class MainWindow : Window
     }
 
     /// <summary>
-    /// Warns the user that recording captures all on-screen output (see docs/todos.md's Security
-    /// section — command output, file contents, anything a script echoes, all land in the file
-    /// verbatim), then prompts for a save path and starts recording the active tab (asciicast v2 or
-    /// raw log, by extension).
+    /// Warns the user that recording captures everything on screen verbatim, then prompts for a save path
+    /// and starts recording the active tab (asciicast v2 or raw log, by extension).
     /// </summary>
     private async Task StartRecordingAsync()
     {

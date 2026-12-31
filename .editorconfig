@@ -1,0 +1,6 @@
+root = true
+
+[*.cs]
+# Unused usings. The build only checks this when it also generates documentation files
+# (Directory.Build.props).
+dotnet_diagnostic.IDE0005.severity = warning

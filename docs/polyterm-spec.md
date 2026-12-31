@@ -382,7 +382,7 @@ Phased honestly:
 `SurfaceKind.NativeHost`), not the FreeRDP shim §5.2 originally described — no native build
 toolchain was available to stand up FreeRDP at the time. Linux/macOS are capability-gated
 ("unavailable", reason shown) pending a FreeRDP-based cross-platform shim, tracked as its own
-future milestone rather than blocking M2's Windows rung. See `docs/todos.md` for scope/rough edges.
+future milestone rather than blocking M2's Windows rung.
 
 **M2 status:** all five items shipped (Telnet/raw/rlogin own implementation; Serial via
 `System.IO.Ports`; VNC via `MarcusW.VncClient`, the first real `SurfaceKind.Framebuffer` consumer;
@@ -393,8 +393,7 @@ VNC was originally verified structurally only (reflection-checked API calls, cle
 later pass added a real end-to-end test against a hand-rolled fake RFB server
 (`docs/testing.md`) that **found and fixed a genuine pixel-format bug** — colors would have rendered
 completely scrambled, not just channel-swapped. Still not click-tested against a *real* VNC server,
-just the decode path proven correct. See `docs/todos.md` for the per-protocol detail on what's
-confirmed vs. still open.
+just the decode path proven correct.
 
 **M1 approval-gate note:** §4.7's `IApprovalGate` (design rule 3) is now built — not under
 `PolyTerm.Mcp/Approval/` as originally sketched (all real tool logic lives in `PolyTerm.App`'s
@@ -403,19 +402,19 @@ confirmed vs. still open.
 spec called for but never shipped) plus `terminal_execute`/`terminal_send_keys`/`sftp_write`/
 `sftp_delete`/`sftp_rename`, per a policy resolved per-connection first, then a global default, then
 `Prompt` if neither is set. Rate limiting and structured audit logging (rules 4-5) are not part of
-this — see `docs/todos.md`. **Also found while verifying this**: the named-pipe MCP bridge itself
+this. **Also found while verifying this**: the named-pipe MCP bridge itself
 didn't complete a round trip at all, a pre-existing bug (reproduced on unmodified code) not
 introduced by this work — **since fixed** (a BOM-preamble/`StreamWriter.Flush` deadlock, one line
 per side) and confirmed live against the real `polyterm-mcp.exe`: `connection_list`,
 `connection_open` under both `Deny` and `Allow` policies, reaching real session-connect logic. Full
-detail in `docs/todos.md` and `docs/testing.md`.
+detail in `docs/testing.md`.
 
 **M3 status: done.** Tunnels, jump hosts, multi-exec broadcast, macros/snippets, and auto-reconnect
 all shipped. Tunnels and jump-host chaining now have real automated end-to-end coverage against
 actual ad-hoc SSH servers (`docs/testing.md`) — a real tunnel forwarding traffic, and a real
 multi-hop bastion connection — though the *UI* for both (the New Connection dialog's Tunnels editor
 and Jump Host picker) is still only click-testable, not automated. Macros/auto-reconnect remain
-fully manual (see `docs/todos.md`'s manual-testing punch list). RDP "clipboard+resize+NLA breadth"
+fully manual. RDP "clipboard+resize+NLA breadth"
 (the roadmap's original M3 wording) was **not M3 scope**: at the time, clipboard sync came from the
 MSTSC ActiveX control's own built-in virtual channel (confirmed by user click-test), not from any
 PolyTerm code. Resize/NLA/audio/drive depth work moved to M4's RDP line instead, since it didn't fit
@@ -450,10 +449,9 @@ full pty-req/x11-req/shell-req sequence work, and a real command's output round-
 through the reflected channel. The inbound-channel-to-local-X-server bridge and real xauth cookie
 substitution are implemented but **not verified end to end** — no Linux/macOS sshd (X11 forwarding
 needs server-side support Windows' own OpenSSH doesn't have), local X server, or X11 client app were
-available in this environment. See `docs/todos.md`'s SSH X11 section for the full verification
-breakdown, including a real, unresolved test-infrastructure gap (a happy-path test crashes `dotnet
-test`'s test host process specifically, not the feature code itself, confirmed via a standalone
-demonstration outside the test host).
+available in this environment. There's also a real, unresolved test-infrastructure gap: a happy-path
+test crashes `dotnet test`'s test host process specifically, not the feature code itself, confirmed
+via a standalone demonstration outside the test host.
 
 **Mosh investigation is also done** (per the roadmap's own scoping — investigation, not
 implementation): no .NET/C# Mosh implementation exists anywhere to build on, `mosh-server` must be
@@ -463,7 +461,7 @@ Cygwin are the only ways to run it on Windows today). Recommendation: defer — 
 reimplementation of Mosh's UDP State Synchronization Protocol (including AES-128-OCB3, not a built-in
 .NET cipher mode) is a dedicated project of its own, disproportionate to incremental M4 depth work;
 shelling out to an already-installed external client is the only proportionate option if this is ever
-actually prioritized. See `docs/todos.md`'s Mosh section for the full write-up.
+actually prioritized.
 
 **Remote-file edit-in-local-editor round-trip is also done**: the SFTP sidebar's new "Edit…" action
 downloads a file to a temp copy, opens it with the OS's default handler for that file type, and
@@ -482,9 +480,8 @@ item actually does. 17 tests cover the pure fuzzy-match ranking and the search/s
 machine. Not click-tested — same GUI-automation limitation as the rest of the App; confirmed the app
 builds and launches cleanly with it wired in.
 
-**M4 is now complete.** See `docs/todos.md` for full detail on what's confirmed live vs. structurally
-implemented but unverified (the X11 inbound bridge and the command palette's actual open/search/run
-flow both fall in the latter category, for the reasons detailed there).
+**M4 is now complete**, though the X11 inbound bridge and the command palette's actual open/search/run
+flow are structurally implemented rather than confirmed live.
 
 **M5 status (started):** the GitHub Actions CI matrix (§10) is now authored (`.github/workflows/ci.yml`
 — no `.github` directory existed at all before this). A `windows` job builds/tests the full solution;
@@ -496,7 +493,7 @@ the App uninstalled" portability claim actually holds. Real bug found and fixed 
 added in an earlier session but never wired into the solution file. Every command in the workflow was
 run locally against this exact repo state and confirmed to pass (224 tests); the workflow itself has
 not been run on real GitHub-hosted runners yet (this environment can't trigger or observe that without
-pushing) — see `docs/todos.md`'s CI section for exactly what that means for the two untested legs.
+pushing).
 **Windows portable-zip packaging is also done**: `packaging/windows/build-portable-zip.ps1` publishes
 `PolyTerm.exe` and `cli/polyterm.exe` self-contained (win-x64), zips the result, and was verified for
 real — not just built — by extracting the produced zip to a clean directory and running both
@@ -504,8 +501,7 @@ executables from there. Found a real bug in the process: publishing the App and 
 folder silently corrupts the App, since `PolyTerm.exe`/`polyterm.exe` collide on Windows'
 case-insensitive filesystem (`AssemblyName`s `PolyTerm` vs `polyterm`) — fixed by publishing the CLI
 into a `cli/` subfolder. `Directory.Build.props` now carries real version/company/product metadata
-(`0.9.0`, a placeholder pre-1.0 development version) shared by every project. See `docs/todos.md`'s
-packaging section for the full verification breakdown.
+(`0.9.0`, a placeholder pre-1.0 development version) shared by every project.
 
 **MSI is also done**: `PolyTerm.wxs` + `build-msi.ps1` (WiX v5+ syntax, publishes App+CLI the same way
 the portable zip does, harvests every file via a glob) build a real, working MSI — the WiX Toolset v7

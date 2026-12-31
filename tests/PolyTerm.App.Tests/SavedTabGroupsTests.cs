@@ -68,7 +68,7 @@ public sealed class SavedTabGroupsTests
             Task.FromResult<IReadOnlyList<ConnectionProfile>>([.. _saved.Values.Where(p => p.ParentId == parentId)]);
     }
 
-    /// <summary>One run of the app over <paramref name="store"/> and <paramref name="settings"/>.</summary>
+    /// <summary>One run of the app over a store and settings that outlive it.</summary>
     private sealed class Run
     {
         private readonly Mock<ISessionManager> _sessions = new();

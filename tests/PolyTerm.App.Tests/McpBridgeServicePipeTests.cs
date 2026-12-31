@@ -1,5 +1,4 @@
 using System.IO.Pipes;
-using System.Linq;
 using System.Text;
 using System.Text.Json;
 using AwesomeAssertions;
@@ -13,25 +12,11 @@ using Xunit;
 namespace PolyTerm.App.Tests;
 
 /// <summary>
-/// Regression test for a real, previously-shipped bug: the named-pipe MCP bridge never completed a
-/// round trip at all — the first write from either side (client or server) hung indefinitely,
-/// because both used the shared <c>Encoding.UTF8</c> singleton (which has a 3-byte BOM preamble)
-/// for their <see cref="StreamWriter"/>s. <c>StreamWriter</c> writes that preamble on its first
-/// <c>Flush()</c> — with <c>AutoFlush = true</c> set in the object initializer that's immediate — and
-/// that write blocked forever with nothing yet reading from the pipe. Confirmed via a real client
-/// connecting to a real running <c>PolyTerm.App</c> (captured in the server's own exception stack
-/// trace once the hung client was killed: blocked inside <c>StreamWriter.Flush</c>, called from
-/// <c>McpBridgeService.HandleConnectionAsync</c>'s <c>AutoFlush = true</c> initializer) — reproduced
-/// on completely unmodified code, so this predates and is unrelated to the connection_open/
-/// approval-gate work built alongside it. Fixed by using <c>new UTF8Encoding(false)</c> (no BOM) in
-/// both <c>McpBridgeService</c> and <c>PolyTermClient</c>.
-/// <para/>
-/// This test talks to a real <see cref="McpBridgeService"/> instance over a real named pipe (a
-/// private, per-test pipe name so it can't conflict with a live app) — not mocks for the pipe itself
-/// — since the bug was specifically about real OS-level pipe I/O behavior that a mock would never
-/// have caught in the first place. Every request routed through the real <c>HandleConnectionAsync</c>
-/// reads <c>App.Settings.McpMaxCallsPerMinute</c> for rate limiting, so this class is in the
-/// <c>AppSettings</c> xUnit collection too (see <see cref="AppSettingsTestCollection"/>).
+/// Talks to a real <see cref="McpBridgeService"/> over a real named pipe, because a mock would miss what an
+/// operating system's pipes do: with a byte order mark in either side's encoding, the first write blocks for
+/// good. Each test has its own pipe name, so it can't meet a running app. Every request reads
+/// <c>App.Settings.McpMaxCallsPerMinute</c>, hence the <c>AppSettings</c> collection
+/// (<see cref="AppSettingsTestCollection"/>).
 /// </summary>
 [Collection("AppSettings")]
 public sealed class McpBridgeServicePipeTests
@@ -87,17 +72,9 @@ public sealed class McpBridgeServicePipeTests
     }
 
     /// <summary>
-    /// Regression test for the pipe's previous one-client-at-a-time limitation
-    /// (<c>maxNumberOfServerInstances: 1</c>, one accept loop). Deliberately holds the first client's
-    /// connection open and idle (no round trip, no disconnect) while a second client attempts to
-    /// connect with a short timeout — with the old single-instance behavior, no second listening pipe
-    /// instance exists until the first client goes away, so the second connect would have to wait for
-    /// (and here, time out before) that; with real concurrent instances, it succeeds immediately.
-    /// A prior version of this test only overlapped fast round trips end-to-end, which passed even
-    /// with just one accept loop (client B's connect-retry easily outraced the assertion window once
-    /// client A's short-lived connection freed up) — not a real regression check. This one only
-    /// passes if a second pipe instance was genuinely listening while the first client was still
-    /// connected.
+    /// Holds the first client's connection open and idle while a second connects with a short timeout, which
+    /// only works if a second pipe instance is listening. Overlapping quick round trips would prove nothing:
+    /// they pass with a single accept loop too.
     /// </summary>
     [Fact]
     public async Task MultipleClients_CanBeConnectedSimultaneously()

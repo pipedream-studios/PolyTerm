@@ -8,20 +8,14 @@ using Xunit;
 namespace PolyTerm.FlaUI.Tests;
 
 /// <summary>
-/// Real, end-to-end automated coverage of the recording consent dialog, the Save dialog, and the
-/// pause/resume/stop badge flow — closing the "Recording pause/resume … and the 'Start Recording?'
-/// consent dialog" line of the manual click-test punch list
-/// (https://github.com/pipedream-studios/PolyTerm/issues/1). Entirely keyboard-driven (see
+/// Covers the recording consent dialog, the Save dialog, and the pause/resume/stop badges in the real app.
+/// Entirely keyboard-driven (see
 /// <see cref="KeyboardUiActions"/>), including the Save dialog <c>StartRecording_Click</c> opens via
 /// <c>StorageProvider.SaveFilePickerAsync</c> - a real dialog, but reported by UIA as a descendant of
 /// MainWindow same as every other PolyTerm-owned window, not a separate desktop-level one.
 /// </summary>
 /// <remarks>
-/// Deliberately does not assert on captured terminal *content* (e.g. typing a marker command and
-/// checking the .cast file for it) - the recording-specific behavior this test covers (consent dialog,
-/// Save dialog, pause/resume/stop badges) doesn't depend on what the shell actually outputs, only on
-/// whether recording is active. Issue #23 (a local-shell tab producing zero terminal output at all) was
-/// root-caused and fixed separately - see ConPtyTerminal.cs.
+/// Doesn't check what's in the recording: none of this depends on what the shell writes.
 /// </remarks>
 public sealed class RecordingTests : PolyTermUiTest, IClassFixture<PolyTermAppFixture>
 {

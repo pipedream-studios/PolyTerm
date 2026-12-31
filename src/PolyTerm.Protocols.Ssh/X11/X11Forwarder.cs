@@ -8,39 +8,19 @@ namespace PolyTerm.Protocols.Ssh.X11;
 /// <summary>
 /// Bridges inbound "x11" SSH channels (opened by the server whenever a remote X client — e.g. an
 /// app the user ran on the SSH host — connects to the forwarded <c>DISPLAY</c>) to the local X server.
-/// Built on <see cref="Session"/>'s own public per-message-type events
-/// (<c>ChannelOpenReceived</c>/<c>ChannelDataReceived</c>/<c>ChannelWindowAdjustReceived</c>/
-/// <c>ChannelEofReceived</c>/<c>ChannelCloseReceived</c> — all confirmed public via reflection, unlike
-/// the internal <c>Channels.*</c> classes <see cref="SshX11ShellChannel"/> needs reflection for) rather
-/// than a channel-type class, since <c>ChannelForwardedTcpip</c> (the closest existing SSH.NET
-/// equivalent) only binds to an <see cref="System.Net.IPEndPoint"/> — no Unix-domain-socket support,
-/// which rules it out for the common Linux/macOS case where the local X server is Unix-socket-only.
+/// Built on <see cref="Session"/>'s public events for each kind of message, because SSH.NET's nearest
+/// channel class, <c>ChannelForwardedTcpip</c>, can't connect to a Unix socket, which is all many Linux
+/// and macOS X servers listen on.
 /// </summary>
 /// <remarks>
-/// <b>Real xauth cookie substitution.</b> <see cref="SshSession"/> sends a randomly-generated "fake"
-/// cookie in the x11-req specifically so the real local xauth cookie is never exposed to the remote
-/// host. The first data packet of each inbound X11 connection (its ConnClientPrefix — see
-/// <see cref="X11ConnectionSetupRewriter"/>) is inspected and, if its authorization data matches that
-/// fake cookie, rewritten to the real local cookie (read once at construction via
-/// <see cref="XauthCookieStore"/>) before being forwarded to the local X server — the same thing real
-/// <c>ssh -X</c> does, and the whole reason a fake cookie is generated at all. If no real cookie can be
-/// found (many Windows X servers don't use xauth at all, e.g. VcXsrv run with "Disable access
-/// control"), every packet — including the first — is forwarded unchanged, matching this class's
-/// previous behavior exactly; that's a legitimate, common setup, not treated as an error.
-/// </remarks>
-/// <remarks>
-/// <b>Verified live</b> (see <c>SshX11InboundBridgeTests</c>) against a real Linux sshd with X11
-/// forwarding enabled and a real local X server: a real <c>xclock</c> run on the remote host completes
-/// a real inbound X11 channel-open, gets bridged to the local X server, and shows up as a genuinely
-/// connected client. This surfaced one real bug, now fixed: <see cref="Start"/> must call
-/// <c>Session.RegisterMessage("SSH_MSG_CHANNEL_OPEN")</c> before the first inbound channel-open, or
-/// SSH.NET's message factory throws ("Message type 90 is not valid in the current context") and takes
-/// down the whole SSH session, not just the X11 channel.
+/// <see cref="SshSession"/> sends the remote host a made-up xauth cookie, so that it never sees the real
+/// one. If the first packet of an inbound connection has that cookie, it's swapped for the real local one
+/// (<see cref="XauthCookieStore"/>, <see cref="X11ConnectionSetupRewriter"/>), as <c>ssh -X</c> does. With
+/// no real cookie to be found, as with many Windows X servers, packets are forwarded unchanged.
 /// </remarks>
 internal sealed class X11Forwarder : IDisposable
 {
-    // Effectively unbounded — matches SSH.NET's own InitialLocalWindowSize (confirmed via reflection:
-    // 2147483647), so this side of the flow control practically never needs replenishing.
+    // In effect unlimited, like SSH.NET's own InitialLocalWindowSize, so it practically never needs topping up.
     private const uint LocalWindowSize = int.MaxValue;
     private const uint LocalPacketSize = 65536;
 
@@ -71,15 +51,9 @@ internal sealed class X11Forwarder : IDisposable
         if (_started) return;
         _started = true;
 
-        // SSH.NET's SshMessageFactory gates message construction per type ("enabled" or not) - Session's
-        // own Connect()/ConnectAsync() registers CHANNEL_OPEN_CONFIRMATION/FAILURE/DATA/etc. after auth,
-        // but deliberately not SSH_MSG_CHANNEL_OPEN itself, since the library's default assumption is
-        // that only the client ever opens channels. X11 forwarding needs the reverse (the server opens
-        // an "x11" channel back to us whenever a remote X client connects) - without this, the very
-        // first inbound channel-open crashes Session's own message listener with "Message type 90 is not
-        // valid in the current context" (confirmed live: this took down the whole SSH session, not just
-        // the X11 channel, triggering PolyTerm's own auto-reconnect). RegisterMessage is a genuinely
-        // public Session method - no reflection needed, unlike everything in SshNetInternals.
+        // SSH.NET refuses a message type it hasn't been told to expect, and doesn't expect a server to open
+        // channels. Without this, the first remote X client would end the whole SSH session with "Message
+        // type 90 is not valid in the current context".
         _session.RegisterMessage("SSH_MSG_CHANNEL_OPEN");
 
         _session.ChannelOpenReceived         += OnChannelOpenReceived;
@@ -103,9 +77,7 @@ internal sealed class X11Forwarder : IDisposable
         catch (Exception ex)
         {
             _logger.LogWarning(ex, "X11 channel-open rejected: couldn't reach local X server at {Endpoint}.", _display.Endpoint);
-            // RFC 4254 §5.1 SSH_OPEN_CONNECT_FAILED — the reason-code constants on
-            // ChannelOpenFailureMessage are internal (confirmed via reflection), but these are fixed
-            // protocol values, not SSH.NET implementation details, so hardcoding is fine.
+            // 2 is SSH_OPEN_CONNECT_FAILED (RFC 4254 §5.1). SSH.NET's constant for it is internal.
             SshNetInternals.SendMessage(_session, new ChannelOpenFailureMessage(
                 msg.LocalChannelNumber, "Local X server unreachable.", 2u));
             return;

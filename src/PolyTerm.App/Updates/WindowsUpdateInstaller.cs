@@ -1,6 +1,5 @@
 using System.ComponentModel;
 using System.Diagnostics;
-using System.IO;
 using System.IO.Compression;
 using System.Runtime.Versioning;
 using Microsoft.Win32;

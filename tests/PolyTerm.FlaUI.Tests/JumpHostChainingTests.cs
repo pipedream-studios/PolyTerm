@@ -8,12 +8,9 @@ using Xunit;
 namespace PolyTerm.FlaUI.Tests;
 
 /// <summary>
-/// Real, end-to-end automated coverage of the New Connection dialog's Jump Host picker — closing the
-/// "Jump host / bastion chaining UI" line of the manual click-test punch list
-/// (https://github.com/pipedream-studios/PolyTerm/issues/1). Entirely keyboard-driven (see
-/// <see cref="KeyboardUiActions"/>). Saves two real profiles into the isolated, per-test database (see
-/// <see cref="PolyTermAppFixture.OpenProfileStoreForVerification"/>) and verifies the jump-host
-/// selection actually round-trips through the real storage layer, not just the in-memory UI state.
+/// Covers the New Connection dialog's Jump Host picker in the real app, keyboard only (see
+/// <see cref="KeyboardUiActions"/>). Saves two connections in the test's own database (see
+/// <see cref="PolyTermAppFixture.OpenProfileStoreForVerification"/>) and checks the jump host there.
 /// </summary>
 public sealed class JumpHostChainingTests : PolyTermUiTest, IClassFixture<PolyTermAppFixture>
 {

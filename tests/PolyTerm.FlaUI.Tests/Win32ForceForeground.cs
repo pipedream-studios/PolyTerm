@@ -3,14 +3,10 @@ using System.Runtime.InteropServices;
 namespace PolyTerm.FlaUI.Tests;
 
 /// <summary>
-/// Windows enforces a "foreground lock" that normally blocks a background process from stealing
-/// focus from whatever window the user is actually using — confirmed directly in this environment:
-/// launching PolyTerm and calling FlaUI's own <c>Window.SetForeground()</c>/<c>Focus()</c> did not
-/// bring it to the front while a different real application had focus, and a physical click aimed at
-/// its expected screen location landed on that other (real, unrelated) foreground window instead.
-/// This uses the standard <c>AttachThreadInput</c> workaround — temporarily sharing input state with
-/// the foreground thread, which Windows does allow to call <c>SetForegroundWindow</c> — so interaction
-/// can be aimed reliably regardless of what the user currently has focused.
+/// Windows normally stops a background process from bringing a window to the front, FlaUI's own
+/// <c>Window.SetForeground()</c> included. This uses the standard <c>AttachThreadInput</c> workaround:
+/// sharing input state for a moment with the foreground thread, which may call
+/// <c>SetForegroundWindow</c>.
 /// </summary>
 internal static class Win32ForceForeground
 {
@@ -20,14 +16,8 @@ internal static class Win32ForceForeground
     private static readonly nint PerMonitorAwareV2 = -4;
 
     /// <summary>
-    /// Forces the *current* process into per-monitor-v2 DPI awareness at runtime, matching
-    /// PolyTerm.App's own app.manifest declaration. Needed because the actual running process during
-    /// `dotnet test` is the test host (<c>testhost.exe</c>), not this project's own binary — an
-    /// <c>&lt;ApplicationManifest&gt;</c> embedded in a test *library* has no effect on that host
-    /// process's DPI awareness. Confirmed directly: without this, physical clicks landed well off
-    /// their intended target (in the menu bar instead of the ribbon) — the un-aware test host's screen
-    /// coordinates were being silently rescaled by Windows, while UIA (used to compute the intended
-    /// click point) reports real physical-pixel coordinates.
+    /// Makes the current process per-monitor-v2 DPI aware, as PolyTerm.App's app.manifest does for the app.
+    /// Without it Windows rescales this process's screen coordinates but not UIA's, so clicks miss.
     /// </summary>
     public static void MakeCurrentProcessDpiAware() => SetProcessDpiAwarenessContext(PerMonitorAwareV2);
 

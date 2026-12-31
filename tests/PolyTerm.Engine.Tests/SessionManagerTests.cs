@@ -1,7 +1,6 @@
 using AwesomeAssertions;
 using Microsoft.Extensions.Logging.Abstractions;
 using Moq;
-using PolyTerm.Engine;
 using Xunit;
 
 namespace PolyTerm.Engine.Tests;

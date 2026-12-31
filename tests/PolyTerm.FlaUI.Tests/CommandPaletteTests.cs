@@ -10,16 +10,9 @@ using Xunit;
 namespace PolyTerm.FlaUI.Tests;
 
 /// <summary>
-/// Real, end-to-end automated coverage of the command palette's open/filter/navigate/run flow
-/// (Ctrl+Shift+P → type → Enter) against the actual, already-built <c>PolyTerm.exe</c> — closing the
-/// "command palette" line of the manual click-test punch list
-/// (https://github.com/pipedream-studios/PolyTerm/issues/1) for real, not just leaving it as a manual gap.
-/// Deliberately entirely keyboard-driven: this repo has a confirmed, deeply-investigated gap where
-/// synthetic mouse clicks (SendInput and PostMessage alike) never reach Avalonia's Click handler here
-/// (see <see cref="MainWindowTests"/>'s skipped test), so a test exercising the palette's own
-/// <em>run</em> step has to pick a command reachable without ever clicking anything — "New Local Shell"
-/// fits: it needs no external server, no dialog beyond the palette itself, and its effect (a new tab)
-/// is trivially observable via UIA.
+/// Covers opening, filtering and running a command from the command palette (Ctrl+Shift+P → type → Enter) in
+/// the real app, keyboard only (see <see cref="KeyboardUiActions"/>). It runs "New Local Shell", which needs
+/// no server and no other dialog, and shows as a new tab.
 /// </summary>
 public sealed class CommandPaletteTests : PolyTermUiTest, IClassFixture<PolyTermAppFixture>
 {
@@ -53,24 +46,10 @@ public sealed class CommandPaletteTests : PolyTermUiTest, IClassFixture<PolyTerm
         quickConnectInput.Focus();
         Thread.Sleep(200);
 
-        // Ctrl+Shift+P — the same global shortcut MainWindow.OnKeyDown wires up. Deliberately holding
-        // the modifiers down with a pause before/after the actual key press rather than
-        // Keyboard.TypeSimultaneously (which presses/releases all three in immediate succession and,
-        // confirmed by direct debugging, didn't reliably register): the app-level KeyDown handler
-        // does receive the combo correctly this way (verified with a temporary debug log during
-        // development — Key=P, Modifiers=Control|Shift, exactly matching MainWindow's own guard clause).
-        //
-        // The palette opens fine (confirmed during development), but — unlike the "New Connection"
-        // window MainWindowTests' skipped test looked for — it's reported as a *descendant* of
-        // MainWindow in the UIA tree, not a sibling top-level desktop window, so
-        // Application.GetAllTopLevelWindows never finds it. Search MainWindow's own descendants instead.
-        //
-        // Retries the actual key-combo send itself (not just a longer single wait) if the palette
-        // doesn't appear within a few seconds - confirmed on a real CI run (windows-latest, "full
-        // solution" leg, which runs every other test project's real background threads/servers
-        // concurrently) that a single send occasionally never opens the palette at all even given a
-        // generous 15s single-attempt window, which points at the keystroke itself sometimes not
-        // reaching the app under contention, not just slow processing of one that did.
+        // Ctrl+Shift+P, holding the modifiers down around the key: Keyboard.TypeSimultaneously, which presses
+        // and releases all three at once, didn't always register. Sent again if the palette doesn't appear,
+        // because on a busy CI runner a keystroke is sometimes lost. UIA reports the palette as a descendant
+        // of MainWindow, not as a top-level window.
         AutomationElement? paletteElement = null;
         for (var attempt = 0; attempt < 3 && paletteElement is null; attempt++)
         {

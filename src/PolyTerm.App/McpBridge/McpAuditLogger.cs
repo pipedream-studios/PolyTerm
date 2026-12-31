@@ -6,11 +6,9 @@ namespace PolyTerm.App.McpBridge;
 /// Structured, append-only audit trail for every MCP tool call (spec §4.7 design rule 5: "timestamp,
 /// tool, profile, result"), written as JSON lines to <c>mcp-audit.log</c> in the app's config
 /// directory — separate from the general app log so it's easy to review or ship independently.
-/// Deliberately not the same thing as the recorder's "everything on screen" capture (docs/todos.md's
-/// Security section) — this logs a redacted, structured summary of each *call*, not raw session
-/// output, and content-bearing parameters (SFTP write content, etc.) are never written verbatim (see
-/// <see cref="McpBridgeService.RedactParamsForAudit"/>) — the closest thing to §11 rule 3's "no
-/// plaintext secrets in logs" this call-metadata log can practically guarantee.
+/// Unlike a session recording, it holds a summary of each call, not session output, and parameters that carry
+/// content (SFTP write content, etc.) are never written verbatim (see
+/// <see cref="McpBridgeService.RedactParamsForAudit"/>).
 /// </summary>
 internal sealed class McpAuditLogger
 {

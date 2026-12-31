@@ -1,5 +1,3 @@
-using System.IO;
-
 namespace PolyTerm.App.Updates;
 
 /// <summary>

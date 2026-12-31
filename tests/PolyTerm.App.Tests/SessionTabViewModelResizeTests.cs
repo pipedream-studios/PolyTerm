@@ -6,11 +6,8 @@ using PolyTerm.Engine;
 namespace PolyTerm.App.Tests;
 
 /// <summary>
-/// Covers <see cref="SessionTabViewModel.LiveResizeUnsupported"/> — the M4 "RDP resize polish" tab
-/// indicator shown when a native-host session's server doesn't support live Dynamic Resolution
-/// Update (see <c>RdpNativeHostChannel.ResizeAsync</c>/docs/todos.md's RDP section). Driven against a
-/// fake <see cref="INativeHostChannel"/> rather than a real MSTSC control — this is pure ViewModel
-/// wiring, not the actual RDP resize behavior (which needs a live server, see docs/todos.md).
+/// Covers <see cref="SessionTabViewModel.LiveResizeUnsupported"/>, the tab indicator shown when a native-host
+/// session's server can't change its resolution live, against a fake <see cref="INativeHostChannel"/>.
 /// </summary>
 public sealed class SessionTabViewModelResizeTests
 {
