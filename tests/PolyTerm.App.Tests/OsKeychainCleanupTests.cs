@@ -3,7 +3,6 @@ using Avalonia.Threading;
 using AwesomeAssertions;
 using Microsoft.Extensions.Logging;
 using Moq;
-using PolyTerm.App.Serial;
 using PolyTerm.App.ViewModels;
 using PolyTerm.Engine;
 using PolyTerm.Engine.Credentials;
@@ -18,14 +17,6 @@ namespace PolyTerm.App.Tests;
 /// </summary>
 public sealed class OsKeychainCleanupTests
 {
-    private sealed class FakeComPortWatcher : IComPortWatcher
-    {
-        public IReadOnlyList<PolyTerm.Protocols.Serial.DetectedComPort> CurrentPorts { get; } = [];
-#pragma warning disable CS0067
-        public event EventHandler? PortsChanged;
-#pragma warning restore CS0067
-    }
-
     /// <summary>A store and a writer that can be asked what was deleted; the store holds exactly the profiles in <see cref="Profiles"/>.</summary>
     private sealed class Rig
     {

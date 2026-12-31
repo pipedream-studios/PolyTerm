@@ -174,7 +174,7 @@ public sealed class SshUserKeysTests : IDisposable
             SessionId = Guid.NewGuid(),
             Profile = profile,
             Credential = onJumpHost ? new CredentialMaterial { Secret = "not-a-real-password"u8.ToArray() } : null,
-            HostKeyPolicy = new TrustingPolicy(),
+            HostKeyPolicy = new AlwaysTrustHostKeyPolicy(),
             JumpChain = onJumpHost ? [new JumpHopContext { Profile = profile, Credential = null }] : [],
         }, NullLogger<SshSession>.Instance, NullBundledX11ServerProvider.Instance)
         {
@@ -273,12 +273,6 @@ public sealed class SshUserKeysTests : IDisposable
         SshUserKeys.ExpandHome("~someone/id").Should().Be("~someone/id");
     }
 
-    private sealed class TrustingPolicy : IHostKeyPolicy
-    {
-        public Task<HostKeyDecision> EvaluateAsync(HostKeyInfo key, CancellationToken ct = default) =>
-            Task.FromResult(HostKeyDecision.Trust);
-    }
-
     private SshSession SessionWithNoLogin(
         FakeSshServer server, FakeSshAgent agent, FakeSshServer? jumpHost = null, TypedKeyPassphrases? typed = null)
     {
@@ -290,7 +284,7 @@ public sealed class SshUserKeysTests : IDisposable
             SessionId = Guid.NewGuid(),
             Profile = ProfileFor(server),
             KeyPassphrases = typed,
-            HostKeyPolicy = new TrustingPolicy(),
+            HostKeyPolicy = new AlwaysTrustHostKeyPolicy(),
             JumpChain = jumpHost is null ? [] : [new JumpHopContext { Profile = ProfileFor(jumpHost), Credential = null }],
         }, NullLogger<SshSession>.Instance, NullBundledX11ServerProvider.Instance)
         {
@@ -330,7 +324,7 @@ public sealed class SshUserKeysTests : IDisposable
             {
                 SessionId = Guid.NewGuid(),
                 Profile = new ConnectionProfile { Name = "windows-agent", ProtocolId = "ssh", Host = "127.0.0.1", Port = server.Port },
-                HostKeyPolicy = new TrustingPolicy(),
+                HostKeyPolicy = new AlwaysTrustHostKeyPolicy(),
             }, NullLogger<SshSession>.Instance, NullBundledX11ServerProvider.Instance)
             {
                 UserKeys = new SshUserKeys(new SshAgentClient(SshAgentClient.EndpointFor(authSock: null, isWindows: true)!), _keyDirectory),

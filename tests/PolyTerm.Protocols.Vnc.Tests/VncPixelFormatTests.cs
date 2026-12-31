@@ -20,14 +20,6 @@ namespace PolyTerm.Protocols.Vnc.Tests;
 /// </summary>
 public sealed class VncPixelFormatTests
 {
-    private sealed class AlwaysTrustHostKeyPolicy : IHostKeyPolicy
-    {
-        // VncSession never calls this — VNC has no host-key verification step — but SessionContext
-        // requires a policy instance to construct.
-        public Task<HostKeyDecision> EvaluateAsync(HostKeyInfo key, CancellationToken ct = default) =>
-            Task.FromResult(HostKeyDecision.Trust);
-    }
-
     [Fact]
     public async Task RegionUpdated_DeliversPixelBytes_MatchingKnownServerInput()
     {

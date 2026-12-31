@@ -15,29 +15,6 @@ namespace PolyTerm.App.Tests;
 /// </summary>
 public sealed class SessionTabViewModelCtrlAltDeleteTests
 {
-    private sealed class FakeFramebufferChannel : IFramebufferChannel
-    {
-        public int CtrlAltDeleteCallCount { get; private set; }
-        public FramebufferFormat Format => FramebufferFormat.Rgba32;
-        public int Width => 1;
-        public int Height => 1;
-#pragma warning disable CS0067
-        public event EventHandler<FramebufferRegionUpdatedEventArgs>? RegionUpdated;
-        public bool SharesClipboard => false;
-        public event EventHandler<ClipboardPayload>? ClipboardReceived;
-#pragma warning restore CS0067
-        public ValueTask SendPointerAsync(PointerEvent e, CancellationToken ct = default) => ValueTask.CompletedTask;
-        public ValueTask SendKeyAsync(KeyEvent e, CancellationToken ct = default) => ValueTask.CompletedTask;
-        public ValueTask<FramebufferResizeResult> ResizeAsync(int width, int height, CancellationToken ct = default) => ValueTask.FromResult(FramebufferResizeResult.RequestSent);
-        public ValueTask SendClipboardAsync(ClipboardPayload payload, CancellationToken ct = default) => ValueTask.CompletedTask;
-        public byte[]? CaptureSnapshot() => null;
-        public ValueTask SendCtrlAltDeleteAsync(CancellationToken ct = default)
-        {
-            CtrlAltDeleteCallCount++;
-            return ValueTask.CompletedTask;
-        }
-    }
-
     private sealed class FakeNativeHostChannel : INativeHostChannel
     {
         public int CtrlAltDeleteCallCount { get; private set; }
@@ -54,24 +31,6 @@ public sealed class SessionTabViewModelCtrlAltDeleteTests
             CtrlAltDeleteCallCount++;
             return ValueTask.CompletedTask;
         }
-    }
-
-    private sealed class FakeSession : IProtocolSession
-    {
-        public Guid SessionId { get; } = Guid.NewGuid();
-        public ConnectionProfile Profile { get; } = new() { Name = "test", ProtocolId = "test" };
-        public SessionState State => SessionState.Connected;
-        public event EventHandler<SessionStateChangedEventArgs>? StateChanged { add { } remove { } }
-        public event EventHandler<SessionErrorEventArgs>? ErrorOccurred { add { } remove { } }
-        public Task ConnectAsync(CancellationToken ct = default) => Task.CompletedTask;
-        public Task DisconnectAsync(CancellationToken ct = default) => Task.CompletedTask;
-        public ITerminalChannel? Terminal { get; init; }
-        public IFileTransferChannel? FileTransfer => null;
-        public IFramebufferChannel? Framebuffer { get; init; }
-        public ITunnelManager? Tunnels => null;
-        public INativeHostChannel? NativeHost { get; init; }
-        public IWebChannel? Web => null;
-        public ValueTask DisposeAsync() => ValueTask.CompletedTask;
     }
 
     [Fact]

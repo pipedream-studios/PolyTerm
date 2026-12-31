@@ -2,7 +2,6 @@ using Avalonia.Headless.XUnit;
 using AwesomeAssertions;
 using Microsoft.Extensions.Logging.Abstractions;
 using Moq;
-using PolyTerm.App.Serial;
 using PolyTerm.App.ViewModels;
 using PolyTerm.Engine;
 using PolyTerm.Engine.Credentials;
@@ -18,14 +17,6 @@ namespace PolyTerm.App.Tests;
 /// </summary>
 public sealed class NewConnectionViewModelCredentialTests
 {
-    private sealed class FakeComPortWatcher : IComPortWatcher
-    {
-        public IReadOnlyList<PolyTerm.Protocols.Serial.DetectedComPort> CurrentPorts { get; } = [];
-#pragma warning disable CS0067
-        public event EventHandler? PortsChanged;
-#pragma warning restore CS0067
-    }
-
     private static (NewConnectionViewModel Vm, Mock<IProfileStore> Store) MakeViewModel(
         IReadOnlyList<ICredentialProvider>? providers = null, ConnectionProfile? existing = null, ICredentialWriter? credWriter = null,
         IReadOnlyList<string>? extraProtocolIds = null)

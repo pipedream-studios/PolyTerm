@@ -14,12 +14,6 @@ namespace PolyTerm.Protocols.Telnet.Tests;
 /// </summary>
 public sealed class TelnetSessionTests
 {
-    private sealed class UnusedHostKeyPolicy : IHostKeyPolicy
-    {
-        public Task<HostKeyDecision> EvaluateAsync(HostKeyInfo key, CancellationToken ct = default) =>
-            throw new InvalidOperationException("Telnet sessions never evaluate a host key policy.");
-    }
-
     private const byte IAC = 255, DONT = 254, DO = 253, WONT = 252, WILL = 251;
 
     private static SessionContext MakeContext(int port) => new()

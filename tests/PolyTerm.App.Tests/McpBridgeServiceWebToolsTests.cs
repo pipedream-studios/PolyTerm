@@ -55,31 +55,9 @@ public sealed class McpBridgeServiceWebToolsTests
             Task.FromResult<byte[]?>(null);
     }
 
-    private sealed class FakeWebSession : IProtocolSession
-    {
-        public Guid SessionId { get; } = Guid.NewGuid();
-        public required ConnectionProfile Profile { get; init; }
-        public SessionState State => SessionState.Connected;
-        public event EventHandler<SessionStateChangedEventArgs>? StateChanged { add { } remove { } }
-        public event EventHandler<SessionErrorEventArgs>? ErrorOccurred { add { } remove { } }
-        public Task ConnectAsync(CancellationToken ct = default) => Task.CompletedTask;
-        public Task DisconnectAsync(CancellationToken ct = default) => Task.CompletedTask;
-        public ITerminalChannel? Terminal => null;
-        public IFileTransferChannel? FileTransfer => null;
-        public IFramebufferChannel? Framebuffer => null;
-        public ITunnelManager? Tunnels => null;
-        public INativeHostChannel? NativeHost => null;
-        public IWebChannel? Web { get; init; }
-        public ValueTask DisposeAsync() => ValueTask.CompletedTask;
-    }
-
     private static (McpBridgeService Service, Mock<ISessionManager> Sessions, string PipeName) MakeService(IApprovalGate gate)
     {
-        // Short prefix + truncated GUID (not the full 32 hex chars) - macOS CI runners now use a
-        // $TMPDIR long enough that 'CoreFxPipe_polyterm-...-<32 hex chars>' pushed the full Unix
-        // domain socket path past .NET's 104-byte UnixDomainSocketEndPoint limit, failing with
-        // ArgumentOutOfRangeException before the pipe ever connected - confirmed the hard way in CI.
-        var pipeName = $"pt-{Guid.NewGuid():N}"[..15];
+        var pipeName = TestPipe.NewName();
         var sessions = new Mock<ISessionManager>();
         var profiles = new Mock<IProfileStore>();
         profiles.Setup(p => p.GetAllAsync(It.IsAny<CancellationToken>())).ReturnsAsync(Array.Empty<ConnectionProfile>());
@@ -109,7 +87,7 @@ public sealed class McpBridgeServiceWebToolsTests
     {
         var (service, sessions, pipeName) = MakeService(Mock.Of<IApprovalGate>(MockBehavior.Strict));
         var channel = new FakeWebChannel(new Uri("https://example.com"));
-        var session = new FakeWebSession { Profile = new ConnectionProfile { Name = "web-box", ProtocolId = "https" }, Web = channel };
+        var session = new FakeSession { Profile = new ConnectionProfile { Name = "web-box", ProtocolId = "https" }, Web = channel };
         try
         {
             service.Start();
@@ -132,7 +110,7 @@ public sealed class McpBridgeServiceWebToolsTests
             .ReturnsAsync(ApprovalDecision.ByUser(true));
         var (service, sessions, pipeName) = MakeService(gate.Object);
         var channel = new FakeWebChannel(new Uri("https://example.com"));
-        var session = new FakeWebSession { Profile = new ConnectionProfile { Name = "web-box", ProtocolId = "https" }, Web = channel };
+        var session = new FakeSession { Profile = new ConnectionProfile { Name = "web-box", ProtocolId = "https" }, Web = channel };
         try
         {
             service.Start();
@@ -159,7 +137,7 @@ public sealed class McpBridgeServiceWebToolsTests
             .ReturnsAsync(ApprovalDecision.ByPolicy("Deny"));
         var (service, sessions, pipeName) = MakeService(gate.Object);
         var channel = new FakeWebChannel(new Uri("https://example.com"));
-        var session = new FakeWebSession { Profile = new ConnectionProfile { Name = "web-box", ProtocolId = "https" }, Web = channel };
+        var session = new FakeSession { Profile = new ConnectionProfile { Name = "web-box", ProtocolId = "https" }, Web = channel };
         try
         {
             service.Start();
@@ -183,7 +161,7 @@ public sealed class McpBridgeServiceWebToolsTests
             .ReturnsAsync(ApprovalDecision.ByPolicy("Allow"));
         var (service, sessions, pipeName) = MakeService(gate.Object);
         var channel = new FakeWebChannel(new Uri("https://example.com"));
-        var session = new FakeWebSession { Profile = new ConnectionProfile { Name = "web-box", ProtocolId = "https" }, Web = channel };
+        var session = new FakeSession { Profile = new ConnectionProfile { Name = "web-box", ProtocolId = "https" }, Web = channel };
         try
         {
             service.Start();
@@ -209,7 +187,7 @@ public sealed class McpBridgeServiceWebToolsTests
             .ReturnsAsync(ApprovalDecision.ByUser(false));
         var (service, sessions, pipeName) = MakeService(gate.Object);
         var channel = new FakeWebChannel(new Uri("https://example.com"));
-        var session = new FakeWebSession { Profile = new ConnectionProfile { Name = "web-box", ProtocolId = "https" }, Web = channel };
+        var session = new FakeSession { Profile = new ConnectionProfile { Name = "web-box", ProtocolId = "https" }, Web = channel };
         try
         {
             service.Start();
@@ -232,7 +210,7 @@ public sealed class McpBridgeServiceWebToolsTests
     {
         var (service, sessions, pipeName) = MakeService(Mock.Of<IApprovalGate>(MockBehavior.Strict));
         var channel = new FakeWebChannel(new Uri("https://example.com"));
-        var session = new FakeWebSession { Profile = new ConnectionProfile { Name = "web-box", ProtocolId = "https" }, Web = channel };
+        var session = new FakeSession { Profile = new ConnectionProfile { Name = "web-box", ProtocolId = "https" }, Web = channel };
         try
         {
             service.Start();
@@ -251,7 +229,7 @@ public sealed class McpBridgeServiceWebToolsTests
     public async Task WebGetUrl_ReturnsAClearError_ForASessionWithNoWebView()
     {
         var (service, sessions, pipeName) = MakeService(Mock.Of<IApprovalGate>());
-        var session = new FakeWebSession { Profile = new ConnectionProfile { Name = "ssh-box", ProtocolId = "ssh" } }; // no Web
+        var session = new FakeSession { Profile = new ConnectionProfile { Name = "ssh-box", ProtocolId = "ssh" } }; // no Web
         try
         {
             service.Start();

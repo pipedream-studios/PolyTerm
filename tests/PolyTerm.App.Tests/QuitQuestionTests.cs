@@ -6,7 +6,6 @@ using Avalonia.Threading;
 using Avalonia.VisualTree;
 using AwesomeAssertions;
 using Moq;
-using PolyTerm.App.Serial;
 using PolyTerm.App.ViewModels;
 using PolyTerm.App.Views;
 using PolyTerm.Engine;
@@ -30,14 +29,6 @@ public sealed class QuitQuestionTests : IDisposable
         _open.Clear(); // So that a window a failed test left open closes without asking.
     }
 
-    private sealed class NoComPorts : IComPortWatcher
-    {
-        public IReadOnlyList<PolyTerm.Protocols.Serial.DetectedComPort> CurrentPorts { get; } = [];
-#pragma warning disable CS0067
-        public event EventHandler? PortsChanged;
-#pragma warning restore CS0067
-    }
-
     private static IProtocolSession Session(SessionState state) =>
         Mock.Of<IProtocolSession>(s => s.SessionId == Guid.NewGuid() && s.State == state);
 
@@ -48,7 +39,7 @@ public sealed class QuitQuestionTests : IDisposable
         store.Setup(s => s.GetAllAsync(It.IsAny<CancellationToken>())).ReturnsAsync(Array.Empty<ConnectionProfile>());
         var manager = new Mock<ISessionManager>();
         manager.Setup(m => m.ActiveSessions).Returns(() => [.. _open]);
-        var tree = new ConnectionTreeViewModel(store.Object, manager.Object, Mock.Of<IProtocolRegistry>(), new NoComPorts());
+        var tree = new ConnectionTreeViewModel(store.Object, manager.Object, Mock.Of<IProtocolRegistry>(), new FakeComPortWatcher());
         return new MainViewModel(manager.Object, tree);
     }
 

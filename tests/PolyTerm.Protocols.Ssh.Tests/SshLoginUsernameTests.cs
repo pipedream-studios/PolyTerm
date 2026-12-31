@@ -15,12 +15,6 @@ namespace PolyTerm.Protocols.Ssh.Tests;
 /// </summary>
 public sealed class SshLoginUsernameTests
 {
-    private sealed class UnusedHostKeyPolicy : IHostKeyPolicy
-    {
-        public Task<HostKeyDecision> EvaluateAsync(HostKeyInfo key, CancellationToken ct = default) =>
-            throw new InvalidOperationException("The connection is refused before a host key is offered.");
-    }
-
     [Theory]
     [InlineData("from-profile", "from-credential", "from-profile")]
     [InlineData(null, "from-credential", "from-credential")]

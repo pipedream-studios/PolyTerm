@@ -24,12 +24,6 @@ public sealed class SerialSessionPortLossTests
     private const string RevokeSkipReason = "needs revoke(2) on a pseudo-terminal to stand in for an unplugged adapter; Linux has no revoke.";
     private const string LateWriteSkipReason = "needs a paused pseudo-terminal that still buffers a write, as macOS does.";
 
-    private sealed class UnusedHostKeyPolicy : IHostKeyPolicy
-    {
-        public Task<HostKeyDecision> EvaluateAsync(HostKeyInfo key, CancellationToken ct = default) =>
-            throw new InvalidOperationException("Serial sessions never evaluate a host key policy.");
-    }
-
     [Fact]
     public async Task PortLost_WhileConnected_FaultsTheSession_AndReportsAFatalError()
     {

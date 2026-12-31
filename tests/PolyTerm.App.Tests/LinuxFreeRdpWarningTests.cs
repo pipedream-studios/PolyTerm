@@ -9,11 +9,9 @@ using Microsoft.Extensions.Logging.Abstractions;
 using Moq;
 using PolyTerm.App.McpBridge;
 using PolyTerm.App.McpBridge.Approval;
-using PolyTerm.App.Serial;
 using PolyTerm.App.ViewModels;
 using PolyTerm.App.Views;
 using PolyTerm.Engine;
-using PolyTerm.Protocols.Serial;
 using Xunit;
 
 namespace PolyTerm.App.Tests;
@@ -25,14 +23,6 @@ public sealed class LinuxFreeRdpWarningTests
 {
     private static readonly Version OldVersion = new(3, 15, 0);
     private static readonly Version CurrentVersion = new(3, 33, 1);
-
-    private sealed class FakeComPortWatcher : IComPortWatcher
-    {
-        public IReadOnlyList<DetectedComPort> CurrentPorts { get; } = [];
-#pragma warning disable CS0067
-        public event EventHandler? PortsChanged;
-#pragma warning restore CS0067
-    }
 
     private sealed class RecordingLogger<T> : ILogger<T>
     {

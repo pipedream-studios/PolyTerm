@@ -2,7 +2,6 @@ using Avalonia.Headless.XUnit;
 using Avalonia.Threading;
 using AwesomeAssertions;
 using Moq;
-using PolyTerm.App.Serial;
 using PolyTerm.App.ViewModels;
 using PolyTerm.Engine;
 using Xunit;
@@ -17,53 +16,6 @@ namespace PolyTerm.App.Tests;
 /// </summary>
 public sealed class MainViewModelStatusBarTests
 {
-    private sealed class FakeComPortWatcher : IComPortWatcher
-    {
-        public IReadOnlyList<PolyTerm.Protocols.Serial.DetectedComPort> CurrentPorts { get; } = [];
-#pragma warning disable CS0067
-        public event EventHandler? PortsChanged;
-#pragma warning restore CS0067
-    }
-
-    private sealed class FakeTerminalChannel : ITerminalChannel
-    {
-#pragma warning disable CS0067
-        public event EventHandler<ReadOnlyMemory<byte>>? OutputReceived;
-#pragma warning restore CS0067
-        public string TerminalType => "xterm-256color";
-        public ValueTask SendInputAsync(ReadOnlyMemory<byte> data, CancellationToken ct = default) => ValueTask.CompletedTask;
-        public ValueTask ResizeAsync(int cols, int rows, CancellationToken ct = default) => ValueTask.CompletedTask;
-    }
-
-    private sealed class FakeProtocolSession(SessionState initial) : IProtocolSession
-    {
-        public Guid SessionId { get; } = Guid.NewGuid();
-        public ConnectionProfile Profile { get; } = new() { Name = "host", ProtocolId = "ssh" };
-        public SessionState State { get; private set; } = initial;
-
-        public event EventHandler<SessionStateChangedEventArgs>? StateChanged;
-#pragma warning disable CS0067
-        public event EventHandler<SessionErrorEventArgs>? ErrorOccurred;
-#pragma warning restore CS0067
-
-        public void MoveTo(SessionState next)
-        {
-            var previous = State;
-            State = next;
-            StateChanged?.Invoke(this, new SessionStateChangedEventArgs { Previous = previous, Current = next });
-        }
-
-        public Task ConnectAsync(CancellationToken ct = default) => Task.CompletedTask;
-        public Task DisconnectAsync(CancellationToken ct = default) => Task.CompletedTask;
-        public ITerminalChannel? Terminal { get; } = new FakeTerminalChannel();
-        public IFileTransferChannel? FileTransfer => null;
-        public IFramebufferChannel? Framebuffer => null;
-        public ITunnelManager? Tunnels => null;
-        public INativeHostChannel? NativeHost => null;
-        public IWebChannel? Web => null;
-        public ValueTask DisposeAsync() => ValueTask.CompletedTask;
-    }
-
     private static MainViewModel MakeViewModel(Vault.VaultStatusMonitor? vault = null)
     {
         var store = new Mock<IProfileStore>();
@@ -160,13 +112,13 @@ public sealed class MainViewModelStatusBarTests
         vm.ActiveConnectionsText.Should().Be("No active connections");
         vm.HasActiveConnections.Should().BeFalse();
 
-        var a = new FakeProtocolSession(SessionState.Connected);
-        var b = new FakeProtocolSession(SessionState.Connected);
+        var a = new FakeSession { Terminal = new FakeTerminalChannel() };
+        var b = new FakeSession { Terminal = new FakeTerminalChannel() };
         vm.Tabs.Add(new SessionTabViewModel(a));
         vm.Tabs.Add(new SessionTabViewModel(b));
         vm.ActiveConnectionsText.Should().Be("2 active connections");
 
-        b.MoveTo(SessionState.Reconnecting);
+        b.ChangeState(SessionState.Reconnecting);
         Dispatcher.UIThread.RunJobs(); // SessionTabViewModel posts state changes to the UI thread
         vm.ActiveConnectionCount.Should().Be(1);
         vm.ActiveConnectionsText.Should().Be("1 active connection");

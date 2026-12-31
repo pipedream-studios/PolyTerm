@@ -24,12 +24,6 @@ public sealed class RdpFreerdpRealServerTests
     private static readonly string? TestUsername = Environment.GetEnvironmentVariable("POLYTERM_TEST_RDP_USERNAME");
     private static readonly string? TestPassword = Environment.GetEnvironmentVariable("POLYTERM_TEST_RDP_PASSWORD");
 
-    private sealed class AlwaysTrustHostKeyPolicy : IHostKeyPolicy
-    {
-        public Task<HostKeyDecision> EvaluateAsync(HostKeyInfo key, CancellationToken ct = default) =>
-            Task.FromResult(HostKeyDecision.Trust);
-    }
-
     private static IProtocolSession CreateSessionOrSkip(CredentialMaterial credential,
         Dictionary<string, JsonElement>? settings = null)
     {

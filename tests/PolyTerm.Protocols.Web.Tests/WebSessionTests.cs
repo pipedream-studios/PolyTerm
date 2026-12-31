@@ -17,12 +17,6 @@ namespace PolyTerm.Protocols.Web.Tests;
 /// </summary>
 public sealed class WebSessionTests
 {
-    private sealed class AlwaysTrustHostKeyPolicy : IHostKeyPolicy
-    {
-        public Task<HostKeyDecision> EvaluateAsync(HostKeyInfo key, CancellationToken ct = default) =>
-            Task.FromResult(HostKeyDecision.Trust);
-    }
-
     private static SessionContext MakeContext(string host, int port = 0) => new()
     {
         SessionId = Guid.NewGuid(),

@@ -20,12 +20,6 @@ namespace PolyTerm.Protocols.LocalShell.Tests;
 /// </summary>
 public sealed class UnixPtyTerminalTests
 {
-    private sealed class UnusedHostKeyPolicy : IHostKeyPolicy
-    {
-        public Task<HostKeyDecision> EvaluateAsync(HostKeyInfo key, CancellationToken ct = default) =>
-            throw new InvalidOperationException("Local shell sessions never evaluate a host key policy.");
-    }
-
     private static bool ShouldSkip(out string reason)
     {
         if (OperatingSystem.IsWindows())

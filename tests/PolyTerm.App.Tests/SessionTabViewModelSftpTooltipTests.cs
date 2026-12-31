@@ -13,25 +13,6 @@ namespace PolyTerm.App.Tests;
 /// </summary>
 public sealed class SessionTabViewModelSftpTooltipTests
 {
-    private sealed class FakeSession : IProtocolSession
-    {
-        public Guid SessionId { get; } = Guid.NewGuid();
-        public ConnectionProfile Profile { get; } = new() { Name = "test", ProtocolId = "ssh" };
-        public SessionState State => SessionState.Connected;
-        public event EventHandler<SessionStateChangedEventArgs>? StateChanged { add { } remove { } }
-        public event EventHandler<SessionErrorEventArgs>? ErrorOccurred { add { } remove { } }
-        public Task ConnectAsync(CancellationToken ct = default) => Task.CompletedTask;
-        public Task DisconnectAsync(CancellationToken ct = default) => Task.CompletedTask;
-        public ITerminalChannel? Terminal => null;
-        public IFileTransferChannel? FileTransfer { get; init; }
-        public string? FileTransferUnavailableReason { get; init; }
-        public IFramebufferChannel? Framebuffer => null;
-        public ITunnelManager? Tunnels => null;
-        public INativeHostChannel? NativeHost => null;
-        public IWebChannel? Web => null;
-        public ValueTask DisposeAsync() => ValueTask.CompletedTask;
-    }
-
     [Fact]
     public void WhenSftpIsAvailable_TheTooltipIsTheButtonLabel()
     {

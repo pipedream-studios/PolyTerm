@@ -23,76 +23,9 @@ namespace PolyTerm.App.Tests;
 [Collection("AppSettings")]
 public sealed class McpBridgeServiceFramebufferToolsTests
 {
-    private sealed class FakeFramebufferChannel : IFramebufferChannel
-    {
-        public FramebufferFormat Format => FramebufferFormat.Rgba32;
-        public int Width => 2;
-        public int Height => 2;
-#pragma warning disable CS0067 // required by IFramebufferChannel; never raised in this fake
-        public event EventHandler<FramebufferRegionUpdatedEventArgs>? RegionUpdated;
-        public bool SharesClipboard => false;
-        public event EventHandler<ClipboardPayload>? ClipboardReceived;
-#pragma warning restore CS0067
-        public List<(PointerEvent Event, DateTime At)> PointerEvents { get; } = [];
-        public List<KeyEvent> KeyEvents { get; } = [];
-        public (int Width, int Height)? LastResize { get; private set; }
-        public FramebufferResizeResult NextResizeResult { get; set; } = FramebufferResizeResult.RequestSent;
-
-        public ValueTask SendPointerAsync(PointerEvent e, CancellationToken ct = default)
-        {
-            PointerEvents.Add((e, DateTime.UtcNow));
-            return ValueTask.CompletedTask;
-        }
-
-        public ValueTask SendKeyAsync(KeyEvent e, CancellationToken ct = default)
-        {
-            KeyEvents.Add(e);
-            return ValueTask.CompletedTask;
-        }
-
-        public ValueTask<FramebufferResizeResult> ResizeAsync(int width, int height, CancellationToken ct = default)
-        {
-            LastResize = (width, height);
-            return ValueTask.FromResult(NextResizeResult);
-        }
-
-        public ValueTask SendClipboardAsync(ClipboardPayload payload, CancellationToken ct = default) => ValueTask.CompletedTask;
-
-        public ValueTask SendCtrlAltDeleteAsync(CancellationToken ct = default) => ValueTask.CompletedTask;
-
-        // 2x2 RGBA32: distinct bytes so a real PNG round-trip would be verifiable if needed.
-        public byte[]? CaptureSnapshot() =>
-        [
-            0x10, 0x20, 0x30, 0xFF,  0x11, 0x21, 0x31, 0xFF,
-            0x12, 0x22, 0x32, 0xFF,  0x13, 0x23, 0x33, 0xFF,
-        ];
-    }
-
-    private sealed class FakeGraphicalSession : IProtocolSession
-    {
-        public Guid SessionId { get; } = Guid.NewGuid();
-        public required ConnectionProfile Profile { get; init; }
-        public SessionState State => SessionState.Connected;
-        public event EventHandler<SessionStateChangedEventArgs>? StateChanged { add { } remove { } }
-        public event EventHandler<SessionErrorEventArgs>? ErrorOccurred { add { } remove { } }
-        public Task ConnectAsync(CancellationToken ct = default) => Task.CompletedTask;
-        public Task DisconnectAsync(CancellationToken ct = default) => Task.CompletedTask;
-        public ITerminalChannel? Terminal => null;
-        public IFileTransferChannel? FileTransfer => null;
-        public IFramebufferChannel? Framebuffer { get; init; }
-        public ITunnelManager? Tunnels => null;
-        public INativeHostChannel? NativeHost => null;
-        public IWebChannel? Web => null;
-        public ValueTask DisposeAsync() => ValueTask.CompletedTask;
-    }
-
     private static (McpBridgeService Service, Mock<ISessionManager> Sessions, string PipeName) MakeService(IApprovalGate gate)
     {
-        // Short prefix + truncated GUID (not the full 32 hex chars) - macOS CI runners now use a
-        // $TMPDIR long enough that 'CoreFxPipe_polyterm-...-<32 hex chars>' pushed the full Unix
-        // domain socket path past .NET's 104-byte UnixDomainSocketEndPoint limit, failing with
-        // ArgumentOutOfRangeException before the pipe ever connected - confirmed the hard way in CI.
-        var pipeName = $"pt-{Guid.NewGuid():N}"[..15];
+        var pipeName = TestPipe.NewName();
         var sessions = new Mock<ISessionManager>();
         var profiles = new Mock<IProfileStore>();
         profiles.Setup(p => p.GetAllAsync(It.IsAny<CancellationToken>())).ReturnsAsync(Array.Empty<ConnectionProfile>());
@@ -133,7 +66,7 @@ public sealed class McpBridgeServiceFramebufferToolsTests
     {
         var (service, sessions, pipeName) = MakeService(Mock.Of<IApprovalGate>());
         var channel = new FakeFramebufferChannel();
-        var session = new FakeGraphicalSession { Profile = new ConnectionProfile { Name = "vnc-box", ProtocolId = "vnc" }, Framebuffer = channel };
+        var session = new FakeSession { Profile = new ConnectionProfile { Name = "vnc-box", ProtocolId = "vnc" }, Framebuffer = channel };
         try
         {
             service.Start();
@@ -157,7 +90,7 @@ public sealed class McpBridgeServiceFramebufferToolsTests
             .ReturnsAsync(ApprovalDecision.ByPolicy("Allow"));
         var (service, sessions, pipeName) = MakeService(gate.Object);
         var channel = new FakeFramebufferChannel();
-        var session = new FakeGraphicalSession { Profile = new ConnectionProfile { Name = "vnc-box", ProtocolId = "vnc" }, Framebuffer = channel };
+        var session = new FakeSession { Profile = new ConnectionProfile { Name = "vnc-box", ProtocolId = "vnc" }, Framebuffer = channel };
         try
         {
             service.Start();
@@ -203,7 +136,7 @@ public sealed class McpBridgeServiceFramebufferToolsTests
             .ReturnsAsync(decision);
         var (service, sessions, pipeName) = MakeService(gate.Object);
         var channel = new FakeFramebufferChannel();
-        var session = new FakeGraphicalSession { Profile = new ConnectionProfile { Name = "vnc-box", ProtocolId = "vnc" }, Framebuffer = channel };
+        var session = new FakeSession { Profile = new ConnectionProfile { Name = "vnc-box", ProtocolId = "vnc" }, Framebuffer = channel };
         try
         {
             service.Start();
@@ -227,7 +160,7 @@ public sealed class McpBridgeServiceFramebufferToolsTests
             .ReturnsAsync(ApprovalDecision.ByPolicy("Allow"));
         var (service, sessions, pipeName) = MakeService(gate.Object);
         var channel = new FakeFramebufferChannel();
-        var session = new FakeGraphicalSession { Profile = new ConnectionProfile { Name = "vnc-box", ProtocolId = "vnc" }, Framebuffer = channel };
+        var session = new FakeSession { Profile = new ConnectionProfile { Name = "vnc-box", ProtocolId = "vnc" }, Framebuffer = channel };
         try
         {
             service.Start();
@@ -253,7 +186,7 @@ public sealed class McpBridgeServiceFramebufferToolsTests
             .ReturnsAsync(ApprovalDecision.ByPolicy("Allow"));
         var (service, sessions, pipeName) = MakeService(gate.Object);
         var channel = new FakeFramebufferChannel();
-        var session = new FakeGraphicalSession { Profile = new ConnectionProfile { Name = "vnc-box", ProtocolId = "vnc" }, Framebuffer = channel };
+        var session = new FakeSession { Profile = new ConnectionProfile { Name = "vnc-box", ProtocolId = "vnc" }, Framebuffer = channel };
         try
         {
             service.Start();
@@ -290,7 +223,7 @@ public sealed class McpBridgeServiceFramebufferToolsTests
             .ReturnsAsync(decision);
         var (service, sessions, pipeName) = MakeService(gate.Object);
         var channel = new FakeFramebufferChannel();
-        var session = new FakeGraphicalSession { Profile = new ConnectionProfile { Name = "vnc-box", ProtocolId = "vnc" }, Framebuffer = channel };
+        var session = new FakeSession { Profile = new ConnectionProfile { Name = "vnc-box", ProtocolId = "vnc" }, Framebuffer = channel };
         try
         {
             service.Start();
@@ -317,7 +250,7 @@ public sealed class McpBridgeServiceFramebufferToolsTests
         {
             NextResizeResult = FramebufferResizeResult.NotSent("RDP sessions do not support dynamic desktop resizing yet."),
         };
-        var session = new FakeGraphicalSession { Profile = new ConnectionProfile { Name = "rdp-box", ProtocolId = "rdp" }, Framebuffer = channel };
+        var session = new FakeSession { Profile = new ConnectionProfile { Name = "rdp-box", ProtocolId = "rdp" }, Framebuffer = channel };
         try
         {
             service.Start();
@@ -343,7 +276,7 @@ public sealed class McpBridgeServiceFramebufferToolsTests
             .ReturnsAsync(ApprovalDecision.ByPolicy("Allow"));
         var (service, sessions, pipeName) = MakeService(gate.Object);
         var channel = new FakeFramebufferChannel();
-        var session = new FakeGraphicalSession { Profile = new ConnectionProfile { Name = "vnc-box", ProtocolId = "vnc" }, Framebuffer = channel };
+        var session = new FakeSession { Profile = new ConnectionProfile { Name = "vnc-box", ProtocolId = "vnc" }, Framebuffer = channel };
         try
         {
             service.Start();
@@ -363,7 +296,7 @@ public sealed class McpBridgeServiceFramebufferToolsTests
     public async Task FramebufferScreenshot_ReturnsAClearError_ForASessionWithNoGraphicalDesktop()
     {
         var (service, sessions, pipeName) = MakeService(Mock.Of<IApprovalGate>());
-        var session = new FakeGraphicalSession { Profile = new ConnectionProfile { Name = "ssh-box", ProtocolId = "ssh" } }; // no Framebuffer, no NativeHost
+        var session = new FakeSession { Profile = new ConnectionProfile { Name = "ssh-box", ProtocolId = "ssh" } }; // no Framebuffer, no NativeHost
         try
         {
             service.Start();

@@ -14,12 +14,6 @@ namespace PolyTerm.Protocols.Telnet.Tests;
 /// </summary>
 public sealed class RawSessionTests
 {
-    private sealed class UnusedHostKeyPolicy : IHostKeyPolicy
-    {
-        public Task<HostKeyDecision> EvaluateAsync(HostKeyInfo key, CancellationToken ct = default) =>
-            throw new InvalidOperationException("Raw TCP sessions never evaluate a host key policy.");
-    }
-
     private static SessionContext MakeContext(string? host, int? port) => new()
     {
         SessionId = Guid.NewGuid(),

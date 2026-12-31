@@ -25,7 +25,7 @@ public sealed class McpBridgeServicePipeCreationTests
     public async Task PipeCantBeCreated_LogsOneWarning_ThenListensOnceTheNameIsFree()
     {
         var ct = TestContext.Current.CancellationToken;
-        var pipeName = $"pt-{Guid.NewGuid():N}"[..15];
+        var pipeName = TestPipe.NewName();
         var blocker = new NamedPipeServerStream(pipeName, PipeDirection.InOut, 1, PipeTransmissionMode.Byte, PipeOptions.Asynchronous);
         var logger = new RecordingLogger();
 

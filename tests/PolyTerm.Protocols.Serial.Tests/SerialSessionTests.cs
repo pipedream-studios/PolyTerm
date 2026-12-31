@@ -22,13 +22,6 @@ public sealed class SerialSessionTests
     private static readonly string? HostnamePrompt = Environment.GetEnvironmentVariable("POLYTERM_TEST_SERIAL_HOSTNAME") is { Length: > 0 } h
         ? $"{h}>" : null;
 
-    /// <summary>Serial has no handshake to verify identity, so any policy satisfies <see cref="SessionContext"/>'s required property - never actually called for this protocol.</summary>
-    private sealed class UnusedHostKeyPolicy : IHostKeyPolicy
-    {
-        public Task<HostKeyDecision> EvaluateAsync(HostKeyInfo key, CancellationToken ct = default) =>
-            throw new InvalidOperationException("Serial sessions never evaluate a host key policy.");
-    }
-
     [Fact]
     public async Task ConnectAsync_OpensARealPort_AndReadWriteRoundTripsWithARealCiscoConsole()
     {

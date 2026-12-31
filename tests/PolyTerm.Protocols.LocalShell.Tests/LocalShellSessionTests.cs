@@ -28,12 +28,6 @@ namespace PolyTerm.Protocols.LocalShell.Tests;
 /// </summary>
 public sealed class LocalShellSessionTests
 {
-    internal sealed class UnusedHostKeyPolicy : IHostKeyPolicy
-    {
-        public Task<HostKeyDecision> EvaluateAsync(HostKeyInfo key, CancellationToken ct = default) =>
-            throw new InvalidOperationException("Local shell sessions never evaluate a host key policy.");
-    }
-
     [Fact]
     public async Task ConnectAsync_StartsARealShellProcess_AndProducesRealOutputWithoutCrashing()
     {

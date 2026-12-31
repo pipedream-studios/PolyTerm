@@ -2,8 +2,6 @@ using System.Text.Json;
 using Avalonia.Controls;
 using Avalonia.Headless.XUnit;
 using AwesomeAssertions;
-using Moq;
-using PolyTerm.App.Serial;
 using PolyTerm.App.Surfaces.Terminal;
 using PolyTerm.App.Themes;
 using PolyTerm.App.ViewModels;
@@ -19,44 +17,6 @@ namespace PolyTerm.App.Tests;
 /// </summary>
 public sealed class TabAndConnectionAppearanceTests
 {
-    private sealed class FakeComPortWatcher : IComPortWatcher
-    {
-        public IReadOnlyList<PolyTerm.Protocols.Serial.DetectedComPort> CurrentPorts { get; } = [];
-#pragma warning disable CS0067
-        public event EventHandler? PortsChanged;
-#pragma warning restore CS0067
-    }
-
-    private sealed class FakeTerminalChannel : ITerminalChannel
-    {
-#pragma warning disable CS0067
-        public event EventHandler<ReadOnlyMemory<byte>>? OutputReceived;
-#pragma warning restore CS0067
-        public string TerminalType => "xterm-256color";
-        public ValueTask SendInputAsync(ReadOnlyMemory<byte> data, CancellationToken ct = default) => ValueTask.CompletedTask;
-        public ValueTask ResizeAsync(int cols, int rows, CancellationToken ct = default) => ValueTask.CompletedTask;
-    }
-
-    private sealed class FakeProtocolSession(ConnectionProfile profile) : IProtocolSession
-    {
-        public Guid SessionId { get; } = Guid.NewGuid();
-        public ConnectionProfile Profile { get; } = profile;
-        public SessionState State => SessionState.Connected;
-#pragma warning disable CS0067
-        public event EventHandler<SessionStateChangedEventArgs>? StateChanged;
-        public event EventHandler<SessionErrorEventArgs>? ErrorOccurred;
-#pragma warning restore CS0067
-        public Task ConnectAsync(CancellationToken ct = default) => Task.CompletedTask;
-        public Task DisconnectAsync(CancellationToken ct = default) => Task.CompletedTask;
-        public ITerminalChannel? Terminal { get; } = new FakeTerminalChannel();
-        public IFileTransferChannel? FileTransfer => null;
-        public IFramebufferChannel? Framebuffer => null;
-        public ITunnelManager? Tunnels => null;
-        public INativeHostChannel? NativeHost => null;
-        public IWebChannel? Web => null;
-        public ValueTask DisposeAsync() => ValueTask.CompletedTask;
-    }
-
     private static ConnectionProfile Profile(params (string Key, string Value)[] settings) => new()
     {
         Name = "prod", ProtocolId = "ssh",
@@ -64,7 +24,7 @@ public sealed class TabAndConnectionAppearanceTests
     };
 
     private static SessionTabViewModel Tab(ConnectionProfile? profile = null) =>
-        new(new FakeProtocolSession(profile ?? Profile()));
+        new(new FakeSession { Profile = profile ?? Profile(), Terminal = new FakeTerminalChannel() });
 
     private static TabGroups NoGroups() => new([], () => null);
 
@@ -251,28 +211,8 @@ public sealed class TabAndConnectionAppearanceTests
 
     // ─── Connection editor ────────────────────────────────────────────────
 
-    private static (NewConnectionViewModel Vm, Func<ConnectionProfile?> Saved) MakeEditor(ConnectionProfile? existing = null)
-    {
-        ConnectionProfile? saved = null;
-        var store = new Mock<IProfileStore>();
-        store.Setup(s => s.GetAllAsync(It.IsAny<CancellationToken>())).ReturnsAsync(Array.Empty<ConnectionProfile>());
-        store.Setup(s => s.SaveAsync(It.IsAny<ConnectionProfile>(), It.IsAny<CancellationToken>()))
-            .Callback<ConnectionProfile, CancellationToken>((p, _) => saved = p)
-            .Returns<ConnectionProfile, CancellationToken>((p, _) => Task.FromResult(p));
-
-        string? reason = null;
-        var ssh = new Mock<IProtocolDescriptor>();
-        ssh.Setup(d => d.Id).Returns("ssh");
-        ssh.Setup(d => d.DisplayName).Returns("SSH");
-        ssh.Setup(d => d.DefaultPort).Returns(22);
-        ssh.Setup(d => d.IsAvailable(out reason)).Returns(true);
-        var registry = new Mock<IProtocolRegistry>();
-        registry.Setup(r => r.All).Returns([ssh.Object]);
-        registry.Setup(r => r.Find(It.IsAny<string>())).Returns((IProtocolDescriptor?)null);
-
-        var tree = new ConnectionTreeViewModel(store.Object, new Mock<ISessionManager>().Object, registry.Object, new FakeComPortWatcher());
-        return (new NewConnectionViewModel(store.Object, tree, registry.Object, existing, credentialProviders: []), () => saved);
-    }
+    private static (NewConnectionViewModel Vm, Func<ConnectionProfile?> Saved) MakeEditor(ConnectionProfile? existing = null) =>
+        ConnectionEditor.Open([ConnectionEditor.Protocol("ssh", "SSH", 22)], existing);
 
     [AvaloniaFact]
     public async Task Editor_SavesSchemeAndTabColour_AndOmitsThemWhenLeftAtInheritAndNone()

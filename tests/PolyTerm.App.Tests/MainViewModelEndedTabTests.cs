@@ -1,7 +1,6 @@
 using Avalonia.Headless.XUnit;
 using AwesomeAssertions;
 using Moq;
-using PolyTerm.App.Serial;
 using PolyTerm.App.ViewModels;
 using PolyTerm.Engine;
 using Xunit;
@@ -14,75 +13,8 @@ namespace PolyTerm.App.Tests;
 /// </summary>
 public sealed class MainViewModelEndedTabTests
 {
-    private sealed class FakeComPortWatcher : IComPortWatcher
-    {
-        public IReadOnlyList<PolyTerm.Protocols.Serial.DetectedComPort> CurrentPorts { get; } = [];
-#pragma warning disable CS0067
-        public event EventHandler? PortsChanged;
-#pragma warning restore CS0067
-    }
-
-    private sealed class FakeTerminalChannel : ITerminalChannel
-    {
-#pragma warning disable CS0067
-        public event EventHandler<ReadOnlyMemory<byte>>? OutputReceived;
-#pragma warning restore CS0067
-        public string TerminalType => "xterm-256color";
-        public ValueTask SendInputAsync(ReadOnlyMemory<byte> data, CancellationToken ct = default) => ValueTask.CompletedTask;
-        public ValueTask ResizeAsync(int cols, int rows, CancellationToken ct = default) => ValueTask.CompletedTask;
-    }
-
-    private sealed class FakeFramebufferChannel : IFramebufferChannel
-    {
-        public FramebufferFormat Format => FramebufferFormat.Rgba32;
-        public int Width => 1024;
-        public int Height => 768;
-        public bool SharesClipboard => false;
-#pragma warning disable CS0067
-        public event EventHandler<FramebufferRegionUpdatedEventArgs>? RegionUpdated;
-        public event EventHandler<ClipboardPayload>? ClipboardReceived;
-#pragma warning restore CS0067
-        public ValueTask SendPointerAsync(PointerEvent e, CancellationToken ct = default) => ValueTask.CompletedTask;
-        public ValueTask SendKeyAsync(KeyEvent e, CancellationToken ct = default) => ValueTask.CompletedTask;
-        public ValueTask SendCtrlAltDeleteAsync(CancellationToken ct = default) => ValueTask.CompletedTask;
-        public ValueTask<FramebufferResizeResult> ResizeAsync(int width, int height, CancellationToken ct = default) => ValueTask.FromResult(FramebufferResizeResult.RequestSent);
-        public ValueTask SendClipboardAsync(ClipboardPayload payload, CancellationToken ct = default) => ValueTask.CompletedTask;
-        public byte[]? CaptureSnapshot() => null;
-    }
-
-    private sealed class FakeSession : IProtocolSession
-    {
-        public Guid SessionId { get; } = Guid.NewGuid();
-        public required ConnectionProfile Profile { get; init; }
-        public SessionState State { get; private set; } = SessionState.Connected;
-
-        public event EventHandler<SessionStateChangedEventArgs>? StateChanged;
-        public event EventHandler<SessionErrorEventArgs>? ErrorOccurred;
-
-        private ITerminalChannel? _terminal = new FakeTerminalChannel();
-
-        public Task ConnectAsync(CancellationToken ct = default) => Task.CompletedTask;
-        public Task DisconnectAsync(CancellationToken ct = default) => Task.CompletedTask;
-        public ITerminalChannel? Terminal => _terminal;
-        public IFileTransferChannel? FileTransfer => null;
-        public IFramebufferChannel? Framebuffer => null;
-        public ITunnelManager? Tunnels => null;
-        public INativeHostChannel? NativeHost => null;
-        public IWebChannel? Web => null;
-        public ValueTask DisposeAsync() => ValueTask.CompletedTask;
-
-        public void RaiseError(string message) =>
-            ErrorOccurred?.Invoke(this, new SessionErrorEventArgs { Exception = new IOException(message), IsFatal = true });
-
-        /// <summary>The state change, and, as SSH does after a fault, the session letting go of its terminal.</summary>
-        public void End(SessionState next, bool letGoOfTerminal = false)
-        {
-            var prev = State;
-            State = next;
-            StateChanged?.Invoke(this, new SessionStateChangedEventArgs { Previous = prev, Current = next });
-            if (letGoOfTerminal) _terminal = null;
-        }
-    }
+    private static FakeSession Session(ConnectionProfile profile) =>
+        new() { Profile = profile, Terminal = new FakeTerminalChannel() };
 
     private static ConnectionProfile MakeProfile(string onClose = "Close") => new()
     {
@@ -136,12 +68,12 @@ public sealed class MainViewModelEndedTabTests
     public async Task RemoteExit_WithTheSettingOn_KeepsTheTab_ReadOnly_WithItsScrollback()
     {
         var (vm, sessions) = MakeViewModel(keepEndedTabs: true);
-        var session = new FakeSession { Profile = MakeProfile() };
+        var session = Session(MakeProfile());
         var tab = await OpenAsync(vm, sessions, session);
         var channel = tab.Terminal;
         channel.Should().NotBeNull();
 
-        session.End(SessionState.Closed);
+        session.ChangeState(SessionState.Closed);
         await CloseAsync(sessions, session);
 
         vm.Tabs.Should().ContainSingle().Which.Should().BeSameAs(tab);
@@ -157,10 +89,10 @@ public sealed class MainViewModelEndedTabTests
     public async Task RemoteExit_WithTheSettingOff_ClosesTheTab()
     {
         var (vm, sessions) = MakeViewModel(keepEndedTabs: false);
-        var session = new FakeSession { Profile = MakeProfile() };
+        var session = Session(MakeProfile());
         await OpenAsync(vm, sessions, session);
 
-        session.End(SessionState.Closed);
+        session.ChangeState(SessionState.Closed);
         await CloseAsync(sessions, session);
 
         vm.Tabs.Should().BeEmpty();
@@ -170,10 +102,10 @@ public sealed class MainViewModelEndedTabTests
     public async Task AClosedRequestedByTheUser_StillClosesTheTab()
     {
         var (vm, sessions) = MakeViewModel(keepEndedTabs: true);
-        var session = new FakeSession { Profile = MakeProfile() };
+        var session = Session(MakeProfile());
         await OpenAsync(vm, sessions, session);
 
-        session.End(SessionState.Closed);
+        session.ChangeState(SessionState.Closed);
         await CloseAsync(sessions, session, byRequest: true);
 
         vm.Tabs.Should().BeEmpty();
@@ -183,13 +115,14 @@ public sealed class MainViewModelEndedTabTests
     public async Task AFault_ShowsItsError_AsTheReason_AndKeepsWhatTheSessionLetGoOf()
     {
         var (vm, sessions) = MakeViewModel(keepEndedTabs: true);
-        var session = new FakeSession { Profile = MakeProfile() };
+        var session = Session(MakeProfile());
         var tab = await OpenAsync(vm, sessions, session);
         var channel = tab.Terminal;
 
         // SSH raises the error, then faults, then lets go of its terminal.
-        session.RaiseError("The connection was lost. Connect again to sign in.");
-        session.End(SessionState.Faulted, letGoOfTerminal: true);
+        session.RaiseError(new IOException("The connection was lost. Connect again to sign in."));
+        session.ChangeState(SessionState.Faulted);
+        session.Terminal = null; // as SSH does after a fault
         await CloseAsync(sessions, session);
 
         tab.IsEnded.Should().BeTrue();
@@ -202,15 +135,15 @@ public sealed class MainViewModelEndedTabTests
     public async Task AFault_WhoseErrorIsReportedAfterTheFault_StillShowsItAsTheReason()
     {
         var (vm, sessions) = MakeViewModel(keepEndedTabs: true);
-        var session = new FakeSession { Profile = MakeProfile() };
+        var session = Session(MakeProfile());
         var tab = await OpenAsync(vm, sessions, session);
 
         // Serial reports a lost port in this order.
-        session.End(SessionState.Faulted);
+        session.ChangeState(SessionState.Faulted);
         await CloseAsync(sessions, session);
         tab.EndedReason.Should().Be("The connection was lost.", "until an error says more");
 
-        session.RaiseError("Lost serial port COM3.");
+        session.RaiseError(new IOException("Lost serial port COM3."));
         await PumpDispatcher();
 
         tab.EndedReason.Should().Be("Lost serial port COM3.");
@@ -239,9 +172,9 @@ public sealed class MainViewModelEndedTabTests
     public async Task ClosingAnEndedTab_RemovesItWithoutAskingOrTouchingASession()
     {
         var (vm, sessions) = MakeViewModel(keepEndedTabs: true);
-        var session = new FakeSession { Profile = MakeProfile(onClose: "Ask") };
+        var session = Session(MakeProfile(onClose: "Ask"));
         var tab = await OpenAsync(vm, sessions, session);
-        session.End(SessionState.Closed);
+        session.ChangeState(SessionState.Closed);
         await CloseAsync(sessions, session);
         var asked = false;
         vm.ConfirmCloseAsync = _ => { asked = true; return Task.FromResult(CloseSessionChoice.Cancel); };
@@ -259,16 +192,16 @@ public sealed class MainViewModelEndedTabTests
     {
         var (vm, sessions) = MakeViewModel(keepEndedTabs: true);
         var profile = MakeProfile();
-        var first = new FakeSession { Profile = profile };
-        var other = new FakeSession { Profile = new ConnectionProfile { Name = "other", ProtocolId = "ssh" } };
-        var third = new FakeSession { Profile = new ConnectionProfile { Name = "third", ProtocolId = "ssh" } };
+        var first = Session(profile);
+        var other = Session(new ConnectionProfile { Name = "other", ProtocolId = "ssh" });
+        var third = Session(new ConnectionProfile { Name = "third", ProtocolId = "ssh" });
         var endedTab = await OpenAsync(vm, sessions, first);
         await OpenAsync(vm, sessions, other);
         await OpenAsync(vm, sessions, third);
-        first.End(SessionState.Closed);
+        first.ChangeState(SessionState.Closed);
         await CloseAsync(sessions, first);
 
-        var fresh = new FakeSession { Profile = profile };
+        var fresh = Session(profile);
         sessions.Setup(s => s.OpenAsync(profile.Id, It.IsAny<CancellationToken>()))
             .Returns(() =>
             {
@@ -289,12 +222,12 @@ public sealed class MainViewModelEndedTabTests
     {
         var (vm, sessions) = MakeViewModel(keepEndedTabs: true);
         var profile = MakeProfile();
-        var first = new FakeSession { Profile = profile };
+        var first = Session(profile);
         var endedTab = await OpenAsync(vm, sessions, first, isSaved: false);
-        first.End(SessionState.Closed);
+        first.ChangeState(SessionState.Closed);
         await CloseAsync(sessions, first);
 
-        var fresh = new FakeSession { Profile = profile };
+        var fresh = Session(profile);
         sessions.Setup(s => s.OpenDirectAsync(profile, It.IsAny<CancellationToken>()))
             .Returns(() =>
             {
@@ -315,9 +248,9 @@ public sealed class MainViewModelEndedTabTests
     {
         var (vm, sessions) = MakeViewModel(keepEndedTabs: true);
         var profile = MakeProfile();
-        var first = new FakeSession { Profile = profile };
+        var first = Session(profile);
         var endedTab = await OpenAsync(vm, sessions, first);
-        first.End(SessionState.Closed);
+        first.ChangeState(SessionState.Closed);
         await CloseAsync(sessions, first);
         sessions.Setup(s => s.OpenAsync(profile.Id, It.IsAny<CancellationToken>()))
             .ThrowsAsync(new IOException("Connection refused."));

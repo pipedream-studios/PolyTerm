@@ -18,7 +18,7 @@ public sealed class McpBridgeServiceCreateTests
 
     private sealed class Harness : IAsyncDisposable
     {
-        private readonly string _pipeName = $"pt-{Guid.NewGuid():N}"[..15]; // short, for macOS's socket path limit
+        private readonly string _pipeName = TestPipe.NewName();
         public string AuditPath { get; } = Path.Combine(Path.GetTempPath(), $"polyterm-test-audit-{Guid.NewGuid():N}.log");
         public ConnectionProfile Folder { get; } = new() { Name = "Lab", IsFolder = true, Host = "from.folder" };
         public Gate Gate { get; } = new();

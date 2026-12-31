@@ -98,13 +98,7 @@ internal static class RdpStandInServer
     }
 
     /// <summary>A policy that trusts any certificate, for tests that are about something else.</summary>
-    public static IHostKeyPolicy TrustAny { get; } = new FixedPolicy();
-
-    private sealed class FixedPolicy : IHostKeyPolicy
-    {
-        public Task<HostKeyDecision> EvaluateAsync(HostKeyInfo key, CancellationToken ct = default) =>
-            Task.FromResult(HostKeyDecision.Trust);
-    }
+    public static IHostKeyPolicy TrustAny { get; } = new AlwaysTrustHostKeyPolicy();
 
     public static X509Certificate2 CreateCertificate()
     {

@@ -1,4 +1,3 @@
-using System.Text;
 using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Automation.Peers;
@@ -33,21 +32,6 @@ namespace PolyTerm.App.Tests;
 /// </summary>
 public sealed class BroadcastTargetTests
 {
-    private sealed class RecordingTerminal : ITerminalChannel
-    {
-        public StringBuilder Got { get; } = new();
-#pragma warning disable CS0067
-        public event EventHandler<ReadOnlyMemory<byte>>? OutputReceived;
-#pragma warning restore CS0067
-        public string TerminalType => "xterm-256color";
-        public ValueTask SendInputAsync(ReadOnlyMemory<byte> data, CancellationToken ct = default)
-        {
-            Got.Append(Encoding.UTF8.GetString(data.Span));
-            return ValueTask.CompletedTask;
-        }
-        public ValueTask ResizeAsync(int cols, int rows, CancellationToken ct = default) => ValueTask.CompletedTask;
-    }
-
     private sealed class FakeSession(SessionContext context, bool hasTerminal) : IProtocolSession
     {
         public Guid SessionId => context.SessionId;
@@ -57,7 +41,7 @@ public sealed class BroadcastTargetTests
 #pragma warning disable CS0067
         public event EventHandler<SessionErrorEventArgs>? ErrorOccurred;
 #pragma warning restore CS0067
-        public RecordingTerminal Received { get; } = new();
+        public FakeTerminalChannel Received { get; } = new();
         public ITerminalChannel? Terminal => hasTerminal ? Received : null;
         public IFramebufferChannel? Framebuffer { get; } = hasTerminal ? null : Mock.Of<IFramebufferChannel>();
         public IFileTransferChannel? FileTransfer => null;

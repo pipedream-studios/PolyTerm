@@ -16,12 +16,6 @@ namespace PolyTerm.Protocols.RdpFreerdp.Tests;
 /// </summary>
 public sealed class RdpLoginUsernameTests
 {
-    private sealed class AlwaysTrustHostKeyPolicy : IHostKeyPolicy
-    {
-        public Task<HostKeyDecision> EvaluateAsync(HostKeyInfo key, CancellationToken ct = default) =>
-            Task.FromResult(HostKeyDecision.Trust);
-    }
-
     // Short names: the cookie only holds the first few characters of a username.
     [Theory]
     [InlineData("prof", "cred", "prof")]

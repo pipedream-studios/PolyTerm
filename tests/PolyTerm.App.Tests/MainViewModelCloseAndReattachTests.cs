@@ -2,10 +2,8 @@ using System.Text.Json;
 using Avalonia.Headless.XUnit;
 using AwesomeAssertions;
 using Moq;
-using PolyTerm.App.Serial;
 using PolyTerm.App.ViewModels;
 using PolyTerm.Engine;
-using Xunit;
 
 namespace PolyTerm.App.Tests;
 
@@ -16,63 +14,9 @@ namespace PolyTerm.App.Tests;
 /// </summary>
 public sealed class MainViewModelCloseAndReattachTests
 {
-    private sealed class FakeComPortWatcher : IComPortWatcher
-    {
-        public IReadOnlyList<PolyTerm.Protocols.Serial.DetectedComPort> CurrentPorts { get; } = [];
-#pragma warning disable CS0067
-        public event EventHandler? PortsChanged;
-#pragma warning restore CS0067
-    }
-
-    private sealed class FakeTerminalChannel : ITerminalChannel
-    {
-#pragma warning disable CS0067
-        public event EventHandler<ReadOnlyMemory<byte>>? OutputReceived;
-#pragma warning restore CS0067
-        public string TerminalType => "xterm-256color";
-        public ValueTask SendInputAsync(ReadOnlyMemory<byte> data, CancellationToken ct = default) => ValueTask.CompletedTask;
-        public ValueTask ResizeAsync(int cols, int rows, CancellationToken ct = default) => ValueTask.CompletedTask;
-    }
-
-    private sealed class FakeProtocolSession : IProtocolSession
-    {
-        public Guid SessionId { get; } = Guid.NewGuid();
-        public required ConnectionProfile Profile { get; init; }
-        public SessionState State { get; private set; } = SessionState.Connected;
-        public bool DisconnectCalled { get; private set; }
-
-        public event EventHandler<SessionStateChangedEventArgs>? StateChanged;
-#pragma warning disable CS0067
-        public event EventHandler<SessionErrorEventArgs>? ErrorOccurred;
-#pragma warning restore CS0067
-
-        public Task ConnectAsync(CancellationToken ct = default) => Task.CompletedTask;
-
-        public Task DisconnectAsync(CancellationToken ct = default)
-        {
-            DisconnectCalled = true;
-            return Task.CompletedTask;
-        }
-
-        // A real (fake) Terminal, not null - MainViewModel.OnSessionOpened discards any session with
-        // every capability null (nothing to render a tab for at all), which would otherwise make this
-        // fake indistinguishable from that "surfaceless" case and get silently dropped before a tab is
-        // ever created.
-        public ITerminalChannel? Terminal { get; } = new FakeTerminalChannel();
-        public IFileTransferChannel? FileTransfer => null;
-        public IFramebufferChannel? Framebuffer => null;
-        public ITunnelManager? Tunnels => null;
-        public INativeHostChannel? NativeHost => null;
-        public IWebChannel? Web => null;
-        public ValueTask DisposeAsync() => ValueTask.CompletedTask;
-
-        public void RaiseStateChange(SessionState next)
-        {
-            var prev = State;
-            State = next;
-            StateChanged?.Invoke(this, new SessionStateChangedEventArgs { Previous = prev, Current = next });
-        }
-    }
+    // With a terminal, because a session with nothing to show doesn't get a tab.
+    private static FakeSession Session(ConnectionProfile profile) =>
+        new() { Profile = profile, Terminal = new FakeTerminalChannel() };
 
     private static ConnectionProfile MakeProfile(string? onClose = null)
     {
@@ -103,7 +47,7 @@ public sealed class MainViewModelCloseAndReattachTests
     /// <c>_sessions.CloseAsync</c> directly, not the tab's own disconnect path - see that method's own
     /// comment on why).
     /// </summary>
-    private static void RouteCloseToDisconnect(Mock<ISessionManager> sessions, FakeProtocolSession session) =>
+    private static void RouteCloseToDisconnect(Mock<ISessionManager> sessions, FakeSession session) =>
         sessions.Setup(s => s.CloseAsync(session.SessionId, It.IsAny<CancellationToken>()))
             .Returns(() => session.DisconnectAsync());
 
@@ -111,7 +55,7 @@ public sealed class MainViewModelCloseAndReattachTests
     public async Task CloseTabAsync_WithOnCloseSetToClose_DisconnectsTheSession()
     {
         var (vm, sessions) = MakeViewModel();
-        var session = new FakeProtocolSession { Profile = MakeProfile("Close") };
+        var session = Session(MakeProfile("Close"));
         RouteCloseToDisconnect(sessions, session);
         var tab = new SessionTabViewModel(session);
         vm.Tabs.Add(tab);
@@ -125,7 +69,7 @@ public sealed class MainViewModelCloseAndReattachTests
     public async Task CloseTabAsync_WithOnCloseSetToDetach_DoesNotDisconnect_AndListsTheSessionAsDetached()
     {
         var (vm, _) = MakeViewModel();
-        var session = new FakeProtocolSession { Profile = MakeProfile("Detach") };
+        var session = Session(MakeProfile("Detach"));
         var tab = new SessionTabViewModel(session);
         vm.Tabs.Add(tab);
 
@@ -140,7 +84,7 @@ public sealed class MainViewModelCloseAndReattachTests
     public async Task CloseTabAsync_WithOnCloseSetToAsk_AndUserChoosesDetach_DetachesWithoutDisconnecting()
     {
         var (vm, _) = MakeViewModel();
-        var session = new FakeProtocolSession { Profile = MakeProfile("Ask") };
+        var session = Session(MakeProfile("Ask"));
         var tab = new SessionTabViewModel(session);
         vm.Tabs.Add(tab);
         vm.ConfirmCloseAsync = _ => Task.FromResult(CloseSessionChoice.Detach);
@@ -155,7 +99,7 @@ public sealed class MainViewModelCloseAndReattachTests
     public async Task CloseTabAsync_WithOnCloseSetToAsk_AndUserChoosesClose_Disconnects()
     {
         var (vm, sessions) = MakeViewModel();
-        var session = new FakeProtocolSession { Profile = MakeProfile("Ask") };
+        var session = Session(MakeProfile("Ask"));
         RouteCloseToDisconnect(sessions, session);
         var tab = new SessionTabViewModel(session);
         vm.Tabs.Add(tab);
@@ -170,7 +114,7 @@ public sealed class MainViewModelCloseAndReattachTests
     public async Task CloseTabAsync_WithOnCloseSetToAsk_AndUserCancels_LeavesTheTabOpen()
     {
         var (vm, _) = MakeViewModel();
-        var session = new FakeProtocolSession { Profile = MakeProfile("Ask") };
+        var session = Session(MakeProfile("Ask"));
         var tab = new SessionTabViewModel(session);
         vm.Tabs.Add(tab);
         vm.ConfirmCloseAsync = _ => Task.FromResult(CloseSessionChoice.Cancel);
@@ -186,7 +130,7 @@ public sealed class MainViewModelCloseAndReattachTests
     public async Task CloseTabAsync_DefaultsToAskWhenNoOnCloseSettingIsStored()
     {
         var (vm, _) = MakeViewModel();
-        var session = new FakeProtocolSession { Profile = MakeProfile(onClose: null) };
+        var session = Session(MakeProfile(onClose: null));
         var tab = new SessionTabViewModel(session);
         vm.Tabs.Add(tab);
         var askedFor = "";
@@ -208,7 +152,7 @@ public sealed class MainViewModelCloseAndReattachTests
     public async Task TheTabsOwnCloseButton_AlsoRoutesThroughTheOnCloseDecision_NotDirectlyToDisconnect()
     {
         var (vm, sessions) = MakeViewModel();
-        var session = new FakeProtocolSession { Profile = MakeProfile("Detach") };
+        var session = Session(MakeProfile("Detach"));
         // Raise the real SessionOpened event (not a direct Tabs.Add) so the tab gets constructed the
         // exact way MainViewModel.OnSessionOpened does it in the real app - including wiring
         // OnCloseRequested, which is exactly the thing this test needs to exercise.
@@ -226,7 +170,7 @@ public sealed class MainViewModelCloseAndReattachTests
     public async Task ReattachAsync_ReopensATabAroundTheSameLiveSessionInstance_NotANewOne()
     {
         var (vm, sessions) = MakeViewModel();
-        var session = new FakeProtocolSession { Profile = MakeProfile("Detach") };
+        var session = Session(MakeProfile("Detach"));
         sessions.Setup(s => s.ActiveSessions).Returns([session]);
         var tab = new SessionTabViewModel(session);
         vm.Tabs.Add(tab);

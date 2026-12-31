@@ -1,7 +1,6 @@
 using Avalonia.Headless.XUnit;
 using AwesomeAssertions;
 using Moq;
-using PolyTerm.App.Serial;
 using PolyTerm.App.ViewModels;
 using PolyTerm.Engine;
 
@@ -14,56 +13,8 @@ namespace PolyTerm.App.Tests;
 /// </summary>
 public sealed class MainViewModelSessionErrorTests
 {
-    private sealed class FakeComPortWatcher : IComPortWatcher
-    {
-        public IReadOnlyList<PolyTerm.Protocols.Serial.DetectedComPort> CurrentPorts { get; } = [];
-#pragma warning disable CS0067
-        public event EventHandler? PortsChanged;
-#pragma warning restore CS0067
-    }
-
-    private sealed class FakeFramebufferChannel : IFramebufferChannel
-    {
-        public FramebufferFormat Format => FramebufferFormat.Rgba32;
-        public int Width => 1024;
-        public int Height => 768;
-        public bool SharesClipboard => false;
-#pragma warning disable CS0067
-        public event EventHandler<FramebufferRegionUpdatedEventArgs>? RegionUpdated;
-        public event EventHandler<ClipboardPayload>? ClipboardReceived;
-#pragma warning restore CS0067
-        public ValueTask SendPointerAsync(PointerEvent e, CancellationToken ct = default) => ValueTask.CompletedTask;
-        public ValueTask SendKeyAsync(KeyEvent e, CancellationToken ct = default) => ValueTask.CompletedTask;
-        public ValueTask SendCtrlAltDeleteAsync(CancellationToken ct = default) => ValueTask.CompletedTask;
-        public ValueTask<FramebufferResizeResult> ResizeAsync(int width, int height, CancellationToken ct = default) => ValueTask.FromResult(FramebufferResizeResult.RequestSent);
-        public ValueTask SendClipboardAsync(ClipboardPayload payload, CancellationToken ct = default) => ValueTask.CompletedTask;
-        public byte[]? CaptureSnapshot() => null;
-    }
-
-    private sealed class FakeSession(string name) : IProtocolSession
-    {
-        public Guid SessionId { get; } = Guid.NewGuid();
-        public ConnectionProfile Profile { get; } = new() { Name = name, ProtocolId = "rdp" };
-        public SessionState State { get; private set; } = SessionState.Connected;
-
-#pragma warning disable CS0067
-        public event EventHandler<SessionStateChangedEventArgs>? StateChanged;
-#pragma warning restore CS0067
-        public event EventHandler<SessionErrorEventArgs>? ErrorOccurred;
-
-        public Task ConnectAsync(CancellationToken ct = default) => Task.CompletedTask;
-        public Task DisconnectAsync(CancellationToken ct = default) => Task.CompletedTask;
-        public ITerminalChannel? Terminal => null;
-        public IFileTransferChannel? FileTransfer => null;
-        public IFramebufferChannel? Framebuffer { get; } = new FakeFramebufferChannel();
-        public ITunnelManager? Tunnels => null;
-        public INativeHostChannel? NativeHost => null;
-        public IWebChannel? Web => null;
-        public ValueTask DisposeAsync() => ValueTask.CompletedTask;
-
-        public void RaiseError(Exception ex) =>
-            ErrorOccurred?.Invoke(this, new SessionErrorEventArgs { Exception = ex, IsFatal = true });
-    }
+    private static FakeSession Session(string name) =>
+        new() { Profile = new() { Name = name, ProtocolId = "rdp" }, Framebuffer = new FakeFramebufferChannel() };
 
     private static (MainViewModel Vm, Mock<ISessionManager> Sessions) MakeViewModel()
     {
@@ -84,7 +35,7 @@ public sealed class MainViewModelSessionErrorTests
     public async Task PostConnectSessionFault_ShowsReasonInConnectionErrorBannerAndClosesTab()
     {
         var (vm, sessions) = MakeViewModel();
-        var session = new FakeSession("ubuntu-xrdp");
+        var session = Session("ubuntu-xrdp");
         sessions.Raise(s => s.SessionOpened += null, sessions.Object, new SessionEventArgs { Session = session });
         await PumpDispatcher();
         vm.Tabs.Should().ContainSingle();
@@ -101,7 +52,7 @@ public sealed class MainViewModelSessionErrorTests
     public async Task PostConnectSessionFault_ErrorRaisedImmediatelyAfterSessionClosed_StillShowsInBanner()
     {
         var (vm, sessions) = MakeViewModel();
-        var session = new FakeSession("serial-port");
+        var session = Session("serial-port");
         sessions.Raise(s => s.SessionOpened += null, sessions.Object, new SessionEventArgs { Session = session });
         await PumpDispatcher();
 
@@ -118,7 +69,7 @@ public sealed class MainViewModelSessionErrorTests
     public async Task CleanSessionClose_LeavesConnectionErrorUnset_AndUnsubscribesLaterErrors()
     {
         var (vm, sessions) = MakeViewModel();
-        var session = new FakeSession("win-rdp");
+        var session = Session("win-rdp");
         sessions.Raise(s => s.SessionOpened += null, sessions.Object, new SessionEventArgs { Session = session });
         await PumpDispatcher();
 

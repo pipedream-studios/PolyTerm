@@ -27,7 +27,7 @@ public sealed class McpBridgeServiceOpenTaskTests
         private static readonly HostKeyChangeInfo Changed =
             new("web.test", 22, "ssh-ed25519", "ssh-ed25519", "old", DateTimeOffset.UnixEpoch, "new");
 
-        private readonly string _pipeName = $"pt-{Guid.NewGuid():N}"[..15]; // short, for macOS's socket path limit
+        private readonly string _pipeName = TestPipe.NewName();
         private readonly string _auditPath = Path.Combine(Path.GetTempPath(), $"polyterm-test-audit-{Guid.NewGuid():N}.log");
         private readonly TaskCompletionSource<IProtocolSession> _connect = new(TaskCreationOptions.RunContinuationsAsynchronously);
         private readonly Mock<IProtocolSession> _session = new();

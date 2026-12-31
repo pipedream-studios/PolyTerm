@@ -1,4 +1,3 @@
-using System.Text;
 using System.Text.Json;
 using Avalonia;
 using Avalonia.Controls;
@@ -22,21 +21,6 @@ namespace PolyTerm.App.Tests;
 /// </summary>
 public sealed class ClosingTabsTests
 {
-    private sealed class RecordingTerminal : ITerminalChannel
-    {
-        public StringBuilder Got { get; } = new();
-#pragma warning disable CS0067
-        public event EventHandler<ReadOnlyMemory<byte>>? OutputReceived;
-#pragma warning restore CS0067
-        public string TerminalType => "xterm-256color";
-        public ValueTask SendInputAsync(ReadOnlyMemory<byte> data, CancellationToken ct = default)
-        {
-            Got.Append(Encoding.UTF8.GetString(data.Span));
-            return ValueTask.CompletedTask;
-        }
-        public ValueTask ResizeAsync(int cols, int rows, CancellationToken ct = default) => ValueTask.CompletedTask;
-    }
-
     /// <summary>A main view model with a tab for each name. The last one opened is active.</summary>
     private sealed class Rig
     {
@@ -70,7 +54,7 @@ public sealed class ClosingTabsTests
                 Name = name, ProtocolId = "ssh",
                 Settings = { ["onClose"] = JsonSerializer.SerializeToElement(onClose) },
             };
-            var terminal = new RecordingTerminal();
+            var terminal = new FakeTerminalChannel();
             var session = Mock.Of<IProtocolSession>(s => s.SessionId == id && s.Profile == profile
                 && s.State == SessionState.Connected && s.Terminal == terminal);
             _open[name] = session;
@@ -89,7 +73,7 @@ public sealed class ClosingTabsTests
 
         public SessionTabViewModel Tab(string name) => Vm.Tabs.First(t => t.Profile.Name == name);
 
-        public string Got(string name) => ((RecordingTerminal)Tab(name).Terminal!).Got.ToString();
+        public string Got(string name) => ((FakeTerminalChannel)Tab(name).Terminal!).Got.ToString();
 
         public void Activate(string name)
         {

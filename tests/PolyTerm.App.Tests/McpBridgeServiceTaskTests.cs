@@ -156,7 +156,7 @@ public sealed class McpBridgeServiceTaskTests
     {
         private readonly Mock<ISessionManager> _sessions = new();
         private readonly Mock<IProtocolSession> _session = new();
-        private readonly string _pipeName = $"pt-{Guid.NewGuid():N}"[..15]; // short, for macOS's socket path limit
+        private readonly string _pipeName = TestPipe.NewName();
         private readonly Guid _id = Guid.NewGuid();
         public string AuditPath { get; } = Path.Combine(Path.GetTempPath(), $"polyterm-test-audit-{Guid.NewGuid():N}.log");
         public Terminal Terminal { get; } = new();

@@ -1,9 +1,7 @@
 using AwesomeAssertions;
 using Moq;
-using PolyTerm.App.Serial;
 using PolyTerm.App.ViewModels;
 using PolyTerm.Engine;
-using PolyTerm.Protocols.Serial;
 using Xunit;
 
 namespace PolyTerm.App.Tests;
@@ -14,14 +12,6 @@ namespace PolyTerm.App.Tests;
 /// </summary>
 public sealed class ConnectionTreeLoginPromptTests
 {
-    private sealed class FakeComPortWatcher : IComPortWatcher
-    {
-        public IReadOnlyList<DetectedComPort> CurrentPorts { get; } = [];
-#pragma warning disable CS0067
-        public event EventHandler? PortsChanged;
-#pragma warning restore CS0067
-    }
-
     /// <summary>A tree with one saved connection, answering each login prompt with the next of <see cref="Answers"/>.</summary>
     private sealed class Harness
     {
