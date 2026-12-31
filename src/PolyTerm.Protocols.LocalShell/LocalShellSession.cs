@@ -131,7 +131,7 @@ public sealed class LocalShellSession : IProtocolSession
             StateChanged?.Invoke(this, new SessionStateChangedEventArgs { Previous = prev, Current = next });
     }
 
-    private static IPseudoTerminal CreatePty(string shell, string? arguments, string? workingDir)
+    private IPseudoTerminal CreatePty(string shell, string? arguments, string? workingDir)
     {
         if (OperatingSystem.IsWindows())
             return CreateWindowsPtyGuarded(shell, arguments, workingDir);
@@ -141,8 +141,8 @@ public sealed class LocalShellSession : IProtocolSession
     }
 
     [SupportedOSPlatform("windows")]
-    private static IPseudoTerminal CreateWindowsPtyGuarded(string shell, string? arguments, string? workingDir) =>
-        new ConPtyTerminal(shell, arguments, workingDir, 80, 24);
+    private ConPtyTerminal CreateWindowsPtyGuarded(string shell, string? arguments, string? workingDir) =>
+        ConPtyTerminal.Start(shell, arguments, workingDir, 80, 24, _logger, ConsoleLayer.Shipped);
 
     [SupportedOSPlatform("linux")]
     [SupportedOSPlatform("macos")]

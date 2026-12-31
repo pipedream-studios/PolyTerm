@@ -90,5 +90,6 @@
     <PackageReference Include="AvaloniaUI.DiagnosticsSupport" />
   </ItemGroup>
 
+  <Import Project="..\ConsoleLayer.targets" />
   <Import Project="..\ThirdPartyNotices.targets" />
 </Project>

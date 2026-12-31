@@ -61,6 +61,11 @@
     <PackageVersion Include="System.Management" Version="10.0.16" />
   </ItemGroup>
 
+  <!-- Local shells on Windows: the console layer from Windows Terminal (issue #884) -->
+  <ItemGroup>
+    <PackageVersion Include="Microsoft.Windows.Console.ConPTY" Version="1.25.261218001" />
+  </ItemGroup>
+
   <!-- VNC -->
   <ItemGroup>
     <PackageVersion Include="MarcusW.VncClient" Version="1.0.0-alpha4" />

@@ -117,7 +117,11 @@ internal sealed class LocalShellTerminalChannel : ITerminalChannel, IDisposable
             while (!_cts.IsCancellationRequested)
             {
                 var read = await _pty.Output.ReadAsync(buf, _cts.Token).ConfigureAwait(false);
-                if (read == 0) break;
+                if (read == 0)
+                {
+                    _pty.OutputEnded();
+                    break;
+                }
                 var chunk = new ReadOnlyMemory<byte>(buf, 0, read);
                 _outputReceived?.Invoke(this, chunk);
                 _sinks?.Invoke(chunk);

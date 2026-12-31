@@ -29,8 +29,10 @@ front of the tab's title, so a glance at the tabs shows which ones are busy and 
   ([the protocol](https://www.superlogical.com/rex/docs/build/program-status)). Programs that only send progress,
   `OSC 9;4`, show as working or failed.
 - **Inside tmux and screen** nothing shows by default, because they don't pass the reports on.
-- **On Windows, Claude Code shows nothing,** in a local shell or over SSH to a Windows computer. It asks first whether
-  the terminal supports this, and Windows drops PolyTerm's answer. Programs that report without asking do show.
+- **Over SSH to a Windows computer, Claude Code shows nothing.** It asks first whether the terminal supports this, and
+  that computer's Windows drops PolyTerm's answer. Programs that report without asking do show. Local shells on Windows
+  aren't affected, because PolyTerm brings a newer console layer for them. If that can't run on your computer, PolyTerm
+  uses Windows' own, and Claude Code shows nothing there either. The log then says "console layer doesn't work here".
 - **If a program crashes while it is working,** the icon goes about a second later in a local shell on macOS and Linux,
   and at the next prompt anywhere the shell marks its prompts (fish does). Otherwise it can stay: over SSH, in a local
   shell on Windows, or when the program ran in a shell started from another shell. Right-click the tab and choose
