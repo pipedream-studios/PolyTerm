@@ -92,18 +92,23 @@ internal sealed record ThemePackage(
         if (theme is null)
             return new ThemePackage(null, themeFile, iconsFile, null, null, ReadOnlyDictionary<string, ReadOnlyMemory<byte>>.Empty, problems.Problems);
 
-        var (licenseFile, licenseText) = ReadLicense(index, themeFolder, source, problems);
+        var (licenseFile, licenseText) = ReadLicense(
+            index.GetValueOrDefault(themeFolder + ThemeLicense.FileName), "Theme", source, problems);
         return new ThemePackage(theme, themeFile, iconsFile, licenseFile, licenseText, images, problems.Problems);
     }
 
     /// <summary>
-    /// The theme's <c>LICENSE.txt</c> and its text, or neither if there isn't one or it can't be used, which is
-    /// a problem to show but doesn't refuse the theme (issue #576).
+    /// The <c>LICENSE.txt</c> of a theme or terminal scheme and its text, or neither if there isn't one or it can't be
+    /// used, which is a problem to show but doesn't refuse the theme (issue #576).
     /// </summary>
-    private static (ReadOnlyMemory<byte>?, string?) ReadLicense(
-        Dictionary<string, ZipArchiveEntry> index, string themeFolder, string source, ProblemLogger problems)
+    /// <param name="entry">The file in the zip, or null if it has none.</param>
+    /// <param name="what">What the zip holds, for messages: "Theme" or "Terminal scheme".</param>
+    /// <param name="source">What to call it in messages, such as its file name.</param>
+    /// <param name="problems">Gets why the file can't be used.</param>
+    internal static (ReadOnlyMemory<byte>? File, string? Text) ReadLicense(
+        ZipArchiveEntry? entry, string what, string source, ProblemLogger problems)
     {
-        if (!index.TryGetValue(themeFolder + ThemeLicense.FileName, out var entry)) return (null, null);
+        if (entry is null) return (null, null);
         string reason;
         try
         {
@@ -116,7 +121,7 @@ internal sealed record ThemePackage(
         {
             reason = ex.Message;
         }
-        problems.LogWarning("Theme {Source}: {Reason}, so it has no licence text.", source, reason);
+        problems.LogWarning("{What} {Source}: {Reason}, so it has no licence text.", what, source, reason);
         return (null, null);
     }
 
@@ -152,15 +157,15 @@ internal sealed record ThemePackage(
         }
     }
 
-    internal static byte[] ReadZip(Stream zip)
+    internal static byte[] ReadZip(Stream zip, int maxBytes = MaxZipBytes)
     {
         using var copy = new MemoryStream();
         var buffer = new byte[81920];
         int read;
         while ((read = zip.Read(buffer)) > 0)
         {
-            if (copy.Length + read > MaxZipBytes)
-                throw new InvalidDataException($"the zip is larger than {MaxZipBytes / (1024 * 1024)} MiB");
+            if (copy.Length + read > maxBytes)
+                throw new InvalidDataException($"the zip is larger than {maxBytes / (1024 * 1024)} MiB");
             copy.Write(buffer, 0, read);
         }
         return copy.ToArray();

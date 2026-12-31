@@ -84,14 +84,6 @@ internal sealed class MRemoteNgImporter
                         ? null
                         : TryParsePort(node.Attribute("Port")?.Value);
 
-                    var settings = new Dictionary<string, JsonElement>();
-                    if (!inherit.HasFlag(InheritanceMask.Settings))
-                    {
-                        var username = NullIfWhiteSpace(node.Attribute("Username")?.Value);
-                        if (username is not null)
-                            settings[ProfileInheritance.UsernameSettingKey] = JsonSerializer.SerializeToElement(username);
-                    }
-
                     // Leave folder.Inherit as None: PolyTerm resolves folder inheritance from stored
                     // ancestor values (not ancestor.Inherit). Dropping any field whose Inherit*
                     // attribute is True on a nested container discards mRemoteNG's stale/default
@@ -104,7 +96,7 @@ internal sealed class MRemoteNgImporter
                         ParentId = parentId,
                         Host     = host,
                         Port     = port,
-                        Settings = settings,
+                        Settings = ReadSettings(node, inherit),
                     };
                     profiles.Add(folder);
 
@@ -135,14 +127,6 @@ internal sealed class MRemoteNgImporter
                         ? null
                         : TryParsePort(node.Attribute("Port")?.Value) ?? DefaultPort(protocol);
 
-                    var settings = new Dictionary<string, JsonElement>();
-                    if (!inherit.HasFlag(InheritanceMask.Settings))
-                    {
-                        var username = NullIfWhiteSpace(node.Attribute("Username")?.Value);
-                        if (username is not null)
-                            settings[ProfileInheritance.UsernameSettingKey] = JsonSerializer.SerializeToElement(username);
-                    }
-
                     var profile = new ConnectionProfile
                     {
                         Name       = name,
@@ -150,7 +134,7 @@ internal sealed class MRemoteNgImporter
                         Host       = host,
                         Port       = port,
                         ParentId   = parentId,
-                        Settings   = settings,
+                        Settings   = ReadSettings(node, inherit),
                         Inherit    = inherit,
                     };
                     profiles.Add(profile);
@@ -187,6 +171,15 @@ internal sealed class MRemoteNgImporter
         if (IsTrueAttribute(node, "InheritUsername")) mask |= InheritanceMask.Settings;
         if (IsTrueAttribute(node, "InheritPassword")) mask |= InheritanceMask.Credential;
         return mask;
+    }
+
+    /// <summary>The settings to save: the user name, if the node has one of its own.</summary>
+    private static Dictionary<string, JsonElement> ReadSettings(XElement node, InheritanceMask inherit)
+    {
+        var settings = new Dictionary<string, JsonElement>();
+        if (!inherit.HasFlag(InheritanceMask.Settings) && NullIfWhiteSpace(node.Attribute("Username")?.Value) is { } username)
+            settings[ProfileInheritance.UsernameSettingKey] = JsonSerializer.SerializeToElement(username);
+        return settings;
     }
 
     private static bool IsTrueAttribute(XElement node, string name) =>
@@ -238,4 +231,16 @@ internal sealed record ImportResult(
 
     /// <summary>Profile id → decrypted plaintext password. Never populated by non-mRemoteNG importers.</summary>
     public IReadOnlyDictionary<Guid, string> DecryptedPasswords { get; } = DecryptedPasswords ?? new Dictionary<Guid, string>();
+
+    /// <summary>What was imported and skipped, to show the user, such as "Imported 3 connections in 1 folder".</summary>
+    /// <param name="unsupported">What the skipped entries have that PolyTerm doesn't support.</param>
+    public string Summarise(string unsupported)
+    {
+        var folders     = Profiles.Count(p => p.IsFolder);
+        var connections = Profiles.Count - folders;
+        var summary = $"Imported {connections} connection{(connections == 1 ? "" : "s")}";
+        if (folders > 0) summary += $" in {folders} folder{(folders == 1 ? "" : "s")}";
+        if (Skipped.Count > 0) summary += $" · {Skipped.Count} skipped (unsupported {unsupported})";
+        return summary;
+    }
 }

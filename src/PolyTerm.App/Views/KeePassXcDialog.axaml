@@ -1,8 +1,7 @@
 <Window xmlns="https://github.com/avaloniaui"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-        x:Class="PolyTerm.App.Views.KeePassXcPairingDialog"
-        Title="Pair with KeePassXC"
-        Width="460" SizeToContent="Height"
+        x:Class="PolyTerm.App.Views.KeePassXcDialog"
+        SizeToContent="Height"
         CanResize="False"
         ShowInTaskbar="False"
         WindowStartupLocation="CenterOwner">

@@ -97,10 +97,7 @@ internal static class IconSetLoader
 
     private static IconSet Read(JsonElement root, IconImageReader images)
     {
-        if (root.ValueKind != JsonValueKind.Object) throw Reject("it isn't a JSON object");
-        if (!root.TryGetProperty("formatVersion", out var version)
-            || version.ValueKind != JsonValueKind.Number || !version.TryGetInt32(out var number) || number != FormatVersion)
-            throw Reject($"formatVersion must be {FormatVersion}");
+        DataFile.RequireFormat(root, FormatVersion);
 
         var id = Text(root, "id", MaxNameLength) ?? throw Reject("it has no id");
         var name = Text(root, "name", MaxNameLength) ?? id;

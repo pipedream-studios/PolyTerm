@@ -52,16 +52,7 @@ internal sealed record SchemePackage(
         var problems = new ProblemLogger(logger);
         try
         {
-            using var copy = new MemoryStream();
-            var buffer = new byte[81920];
-            int read;
-            while ((read = zip.Read(buffer)) > 0)
-            {
-                if (copy.Length + read > MaxZipBytes)
-                    throw new InvalidDataException($"the zip is larger than {MaxZipBytes / (1024 * 1024)} MiB");
-                copy.Write(buffer, 0, read);
-            }
-            using var archive = ThemePackage.OpenZip(copy.ToArray());
+            using var archive = ThemePackage.OpenZip(ThemePackage.ReadZip(zip, MaxZipBytes));
             return Read(archive, source, problems);
         }
         catch (Exception ex)
@@ -89,25 +80,8 @@ internal sealed record SchemePackage(
         if (TerminalColorScheme.Exists(scheme.Name))
             return Refused(source, $"a built-in scheme is called \"{scheme.Name}\"", problems);
 
-        ReadOnlyMemory<byte>? licenseFile = null;
-        string? licenseText = null;
-        var licenseEntry = archive.Entries.FirstOrDefault(e => e.FullName == folder + ThemeLicense.FileName);
-        if (licenseEntry is not null)
-        {
-            string why;
-            try
-            {
-                var contents = ThemePackage.Read(licenseEntry, ThemeLicense.MaxBytes);
-                var (text, problem) = ThemeLicense.Check(contents.Span);
-                if (text is not null) (licenseFile, licenseText) = (contents, text);
-                why = $"{ThemeLicense.FileName} {problem}";
-            }
-            catch (InvalidDataException ex)
-            {
-                why = ex.Message;
-            }
-            if (licenseText is null) problems.LogWarning("Terminal scheme {Source}: {Reason}, so it has no licence text.", source, why);
-        }
+        var (licenseFile, licenseText) = ThemePackage.ReadLicense(
+            archive.Entries.FirstOrDefault(e => e.FullName == folder + ThemeLicense.FileName), "Terminal scheme", source, problems);
         return new SchemePackage(scheme, schemeFile, licenseFile, licenseText, problems.Problems);
     }
 

@@ -1,5 +1,4 @@
 using Microsoft.Extensions.Logging;
-using PolyTerm.App.Icons;
 using PolyTerm.App.Surfaces.Terminal;
 
 namespace PolyTerm.App.Themes;
@@ -129,59 +128,30 @@ internal sealed class InstalledSchemes(string folder, ILogger logger)
             return false;
         }
 
-        static bool Same(string path, IndexFile file)
-        {
-            // Only the two files a scheme has: a name from the index is never a path.
-            if (file.Name is not (SchemeFile or ThemeLicense.FileName)) return false;
-            var info = new FileInfo(path);
-            if (!info.Exists || InstalledThemes.IsLinkOrReparsePoint(info) || info.Length != file.Size) return false;
-            using var stream = info.OpenRead();
-            return ThemeIndex.Hash(DataFile.ReadCapped(stream, (int)Math.Min(file.Size, int.MaxValue)).Span) == file.Sha256;
-        }
+        // Only the two files a scheme has: a name from the index is never a path.
+        static bool Same(string path, IndexFile file) =>
+            file.Name is SchemeFile or ThemeLicense.FileName && InstalledFiles.IsPlainFile(path) && InstalledFiles.IsSame(path, file);
     }
 
     /// <summary>
     /// Writes a scheme that was accepted to its folder, in place of any that is there, with its <c>LICENSE.txt</c>,
-    /// which an old version's is not kept for. Other files in the folder are left alone. Both files are written beside
-    /// their places first, and <c>scheme.json</c> goes into place last, so a write that fails leaves the old scheme as
-    /// it was. Throws if it can't be written.
+    /// which an old version's is not kept for. Other files in the folder are left alone. Throws if it can't be written:
+    /// <see cref="InstalledFiles.WriteAll"/> says what is left then.
     /// </summary>
     public void Install(SchemePackage package)
     {
         var id = package.Scheme?.Id ?? throw new ArgumentException("The scheme was refused.", nameof(package));
         var path = FolderOf(id);
         // A link is someone's own copy, kept elsewhere: the scheme takes the link's place, not that copy's.
-        if (InstalledThemes.IsLink(path)) Directory.Delete(path);
+        if (InstalledFiles.IsLink(path)) Directory.Delete(path);
         Directory.CreateDirectory(path);
 
         var license = Path.Combine(path, ThemeLicense.FileName);
-        var scheme = Path.Combine(path, SchemeFile);
-        var staged = new List<(string Temporary, string Target)>();
-        try
-        {
-            if (package.LicenseFile is { } licenseFile) staged.Add((InstalledThemes.Stage(license, licenseFile), license));
-            staged.Add((InstalledThemes.Stage(scheme, package.SchemeFile), scheme));
-        }
-        catch
-        {
-            foreach (var (temporary, _) in staged) InstalledThemes.TryDelete(temporary);
-            throw;
-        }
-
-        var finished = 0;
-        try
-        {
-            foreach (var (temporary, target) in staged)
-            {
-                File.Move(temporary, target, overwrite: true);
-                finished++;
-            }
-        }
-        catch
-        {
-            foreach (var (temporary, _) in staged.Skip(finished)) InstalledThemes.TryDelete(temporary);
-            throw;
-        }
+        // scheme.json last: a scheme is only there once its file is.
+        var files = new List<(string Path, ReadOnlyMemory<byte> Contents)>();
+        if (package.LicenseFile is { } licenseFile) files.Add((license, licenseFile));
+        files.Add((Path.Combine(path, SchemeFile), package.SchemeFile));
+        InstalledFiles.WriteAll(files);
         if (package.LicenseFile is null) File.Delete(license);
         logger.LogInformation("Terminal scheme {Id} was installed.", id);
     }
@@ -193,7 +163,7 @@ internal sealed class InstalledSchemes(string folder, ILogger logger)
     public void Delete(string id)
     {
         var path = FolderOf(id);
-        if (InstalledThemes.IsLink(path))
+        if (InstalledFiles.IsLink(path))
         {
             Directory.Delete(path);
         }
@@ -211,40 +181,14 @@ internal sealed class InstalledSchemes(string folder, ILogger logger)
         InstalledThemes.WhyNotAFolderId(id) is { } reason ? throw new ArgumentException(reason, nameof(id)) : Path.Combine(folder, id);
 
     /// <summary>Whether the installed scheme <paramref name="id"/> has a <c>LICENSE.txt</c>, which may still be one that can't be shown. Never throws.</summary>
-    public bool HasLicense(string id)
-    {
-        try
-        {
-            return InstalledThemes.WhyNotAFolderId(id) is null && File.Exists(Path.Combine(folder, id, ThemeLicense.FileName));
-        }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
-        {
-            return false;
-        }
-    }
+    public bool HasLicense(string id) =>
+        InstalledThemes.WhyNotAFolderId(id) is null && InstalledFiles.HasLicense(Path.Combine(folder, id));
 
     /// <summary>
-    /// The licence text of the installed scheme <paramref name="id"/>, read from its folder each time, under the
-    /// same rules as a theme's (<see cref="ThemeLicense"/>). <c>Problem</c> says why there is no <c>Text</c> when
-    /// there is a file that can't be shown, and both are null if there is no file. A link isn't followed. Never throws.
+    /// The licence text of the installed scheme <paramref name="id"/>, read from its folder each time, or why it can't
+    /// be shown: see <see cref="InstalledFiles.ReadLicense"/>. Never throws.
     /// </summary>
-    public (string? Text, string? Problem) ReadLicense(string id)
-    {
-        if (!HasLicense(id)) return (null, null);
-        try
-        {
-            var file = new FileInfo(Path.Combine(folder, id, ThemeLicense.FileName));
-            if (InstalledThemes.IsLinkOrReparsePoint(file)
-                || file.Directory is { } schemeFolder && InstalledThemes.IsLinkOrReparsePoint(schemeFolder))
-                return (null, $"{ThemeLicense.FileName} is, or is in, a link, and links aren't followed");
-            using var stream = file.OpenRead();
-            var (text, why) = ThemeLicense.Check(DataFile.ReadCapped(stream, ThemeLicense.MaxBytes).Span);
-            return (text, why is null ? null : $"{ThemeLicense.FileName} {why}");
-        }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException)
-        {
-            logger.LogWarning("Installed terminal scheme {Source}: its licence couldn't be read: {Reason}", id, ex.Message);
-            return (null, $"{ThemeLicense.FileName} can't be read: {ex.Message}");
-        }
-    }
+    public (string? Text, string? Problem) ReadLicense(string id) => InstalledThemes.WhyNotAFolderId(id) is null
+        ? InstalledFiles.ReadLicense(Path.Combine(folder, id), "Installed terminal scheme", logger)
+        : (null, null);
 }

@@ -81,7 +81,7 @@ internal sealed class InstalledThemes(string folder, ThemeBase baseColors, ILogg
         var imageFolder = new DirectoryInfo(Path.Combine(themeFolder, IconImageReader.Folder.TrimEnd('/')));
         var file = new FileInfo(Path.Combine(imageFolder.FullName, name[IconImageReader.Folder.Length..]));
         if (!imageFolder.Exists || !file.Exists) return null;
-        if (IsLinkOrReparsePoint(imageFolder) || IsLinkOrReparsePoint(file))
+        if (InstalledFiles.IsLinkOrReparsePoint(imageFolder) || InstalledFiles.IsLinkOrReparsePoint(file))
             throw new InvalidDataException("it is, or is in, a link, and links aren't followed");
         return file.OpenRead();
     }
@@ -147,69 +147,34 @@ internal sealed class InstalledThemes(string folder, ThemeBase baseColors, ILogg
             var isImage = file.Name.StartsWith(IconImageReader.Folder, StringComparison.Ordinal);
             var path = isImage ? ImagePath(themeFolder, file.Name) : Path.Combine(themeFolder, file.Name);
             // An image that is missing, or is a link, which the loader doesn't follow, isn't the same. Nor is a licence that is one.
-            if (path is null || (isImage && !IsNotLink(path)) || (file.Name == ThemeLicense.FileName && !IsPlainFile(path))) return false;
-            var info = new FileInfo(path);
-            if (!info.Exists || info.Length != file.Size) return false;
-            using var stream = info.OpenRead();
-            return ThemeIndex.Hash(DataFile.ReadCapped(stream, (int)Math.Min(file.Size, int.MaxValue)).Span) == file.Sha256;
+            return path is not null && (!isImage || IsNotLink(path))
+                && (file.Name != ThemeLicense.FileName || InstalledFiles.IsPlainFile(path))
+                && InstalledFiles.IsSame(path, file);
         }
-
-        static bool IsPlainFile(string path) => new FileInfo(path) is { Exists: true } info && !IsLinkOrReparsePoint(info);
     }
 
     /// <summary>Whether the installed theme <paramref name="id"/> has a <c>LICENSE.txt</c>, which may still be one that can't be shown. Never throws.</summary>
-    public bool HasLicense(string id)
-    {
-        try
-        {
-            return WhyNotAnId(id) is null && File.Exists(Path.Combine(folder, id, ThemeLicense.FileName));
-        }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
-        {
-            return false;
-        }
-    }
+    public bool HasLicense(string id) => WhyNotAnId(id) is null && InstalledFiles.HasLicense(Path.Combine(folder, id));
 
     /// <summary>
-    /// The licence text of the installed theme <paramref name="id"/> (issue #576), read from its folder each time.
-    /// <c>Problem</c> says why there is no <c>Text</c> when there is a file that can't be shown, and both are null
-    /// if there is no file. A link isn't followed. Never throws.
+    /// The licence text of the installed theme <paramref name="id"/> (issue #576), read from its folder each time, or
+    /// why it can't be shown: see <see cref="InstalledFiles.ReadLicense"/>. Never throws.
     /// </summary>
-    public (string? Text, string? Problem) ReadLicense(string id)
-    {
-        if (!HasLicense(id)) return (null, null);
-        try
-        {
-            var file = new FileInfo(Path.Combine(folder, id, ThemeLicense.FileName));
-            if (IsLinkOrReparsePoint(file) || file.Directory is { } themeFolder && IsLinkOrReparsePoint(themeFolder))
-                return (null, $"{ThemeLicense.FileName} is, or is in, a link, and links aren't followed");
-            using var stream = file.OpenRead();
-            var (text, why) = ThemeLicense.Check(DataFile.ReadCapped(stream, ThemeLicense.MaxBytes).Span);
-            return (text, why is null ? null : $"{ThemeLicense.FileName} {why}");
-        }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException)
-        {
-            logger.LogWarning("Installed theme {Source}: its licence couldn't be read: {Reason}", id, ex.Message);
-            return (null, $"{ThemeLicense.FileName} can't be read: {ex.Message}");
-        }
-    }
+    public (string? Text, string? Problem) ReadLicense(string id) =>
+        WhyNotAnId(id) is null ? InstalledFiles.ReadLicense(Path.Combine(folder, id), "Installed theme", logger) : (null, null);
 
     /// <summary>
     /// Writes a theme that was accepted to its folder, in place of any that is there, with its images (issue #574)
     /// in <c>icons/</c> and without any the old version had and this one doesn't, and its <c>LICENSE.txt</c>
     /// (issue #576), which an old version's is not kept for. Other files in the folder are left alone. Throws if
-    /// it can't be written.
+    /// it can't be written: <see cref="InstalledFiles.WriteAll"/> says what is left then.
     /// </summary>
-    /// <remarks>
-    /// Every file is written beside its place first, and only when all of them are written does one go into
-    /// place, so a write that fails (a full disk, a file that is locked) leaves the old theme as it was.
-    /// </remarks>
     public void Install(ThemePackage package)
     {
         var id = package.Theme?.Id ?? throw new ArgumentException("The theme was refused.", nameof(package));
         var path = FolderOf(id);
         // A link is someone's own copy, kept elsewhere: the theme takes the link's place, not that copy's.
-        if (IsLink(path)) Directory.Delete(path);
+        if (InstalledFiles.IsLink(path)) Directory.Delete(path);
         Directory.CreateDirectory(path);
 
         var icons = Path.Combine(path, IconsFile);
@@ -218,43 +183,19 @@ internal sealed class InstalledThemes(string folder, ThemeBase baseColors, ILogg
         var oldImages = File.Exists(icons) ? IconSetLoader.ImageNames(ReadOrEmpty(icons)) : [];
 
         var imageFolder = Path.Combine(path, IconImageReader.Folder.TrimEnd('/'));
-        var staged = new List<(string Temporary, string Target)>();
-        try
-        {
-            if (package.Images.Count > 0)
-            {
-                // A link here would send the images wherever it points. The loader doesn't follow it either.
-                if (IsLink(imageFolder)) Directory.Delete(imageFolder);
-                Directory.CreateDirectory(imageFolder);
-                foreach (var (name, contents) in package.Images)
-                    staged.Add((Stage(ImagePath(path, name)!, contents), ImagePath(path, name)!));
-            }
-            if (package.IconsFile is { } iconsFile) staged.Add((Stage(icons, iconsFile), icons));
-            if (package.LicenseFile is { } licenseFile) staged.Add((Stage(license, licenseFile), license));
-            var theme = Path.Combine(path, ThemeFile);
-            staged.Add((Stage(theme, package.ThemeFile), theme));
-        }
-        catch
-        {
-            foreach (var (temporary, _) in staged) TryDelete(temporary);
-            throw;
-        }
-
         // The images first and theme.json last: a theme is only there once its file is.
-        var finished = 0;
-        try
+        var files = new List<(string Path, ReadOnlyMemory<byte> Contents)>();
+        if (package.Images.Count > 0)
         {
-            foreach (var (temporary, target) in staged)
-            {
-                File.Move(temporary, target, overwrite: true);
-                finished++;
-            }
+            // A link here would send the images wherever it points. The loader doesn't follow it either.
+            if (InstalledFiles.IsLink(imageFolder)) Directory.Delete(imageFolder);
+            Directory.CreateDirectory(imageFolder);
+            foreach (var (name, contents) in package.Images) files.Add((ImagePath(path, name)!, contents));
         }
-        catch
-        {
-            foreach (var (temporary, _) in staged.Skip(finished)) TryDelete(temporary);
-            throw;
-        }
+        if (package.IconsFile is { } iconsFile) files.Add((icons, iconsFile));
+        if (package.LicenseFile is { } licenseFile) files.Add((license, licenseFile));
+        files.Add((Path.Combine(path, ThemeFile), package.ThemeFile));
+        InstalledFiles.WriteAll(files);
 
         if (package.IconsFile is null) File.Delete(icons);
         // The old version's licence is no longer this theme's.
@@ -285,7 +226,7 @@ internal sealed class InstalledThemes(string folder, ThemeBase baseColors, ILogg
     public void Delete(string id)
     {
         var path = FolderOf(id);
-        if (IsLink(path))
+        if (InstalledFiles.IsLink(path))
         {
             Directory.Delete(path);
         }
@@ -306,15 +247,10 @@ internal sealed class InstalledThemes(string folder, ThemeBase baseColors, ILogg
     private string FolderOf(string id) =>
         WhyNotAnId(id) is { } reason ? throw new ArgumentException(reason, nameof(id)) : Path.Combine(folder, id);
 
-    internal static bool IsLink(string path) => new DirectoryInfo(path) is { Exists: true, LinkTarget: not null };
-
-    internal static bool IsLinkOrReparsePoint(FileSystemInfo info) =>
-        info.LinkTarget is not null || info.Attributes.HasFlag(FileAttributes.ReparsePoint);
-
     /// <summary>Whether the image file at <paramref name="file"/> is there and is a plain one, in a folder that is too.</summary>
     private static bool IsNotLink(string file) =>
-        new FileInfo(file) is { Exists: true } info && !IsLinkOrReparsePoint(info)
-        && info.Directory is { } imageFolder && !IsLinkOrReparsePoint(imageFolder);
+        InstalledFiles.IsPlainFile(file)
+        && new FileInfo(file).Directory is { } imageFolder && !InstalledFiles.IsLinkOrReparsePoint(imageFolder);
 
     /// <summary>Where the image <paramref name="name"/> (<c>icons/new.png</c>) of the theme in <paramref name="themeFolder"/> is, or null if the name isn't one a theme can have.</summary>
     private static string? ImagePath(string themeFolder, string name) =>
@@ -327,13 +263,13 @@ internal sealed class InstalledThemes(string folder, ThemeBase baseColors, ILogg
     {
         if (ImagePath(themeFolder, name) is not { } file) return;
         var imageFolder = new DirectoryInfo(Path.GetDirectoryName(file)!);
-        if (!imageFolder.Exists || IsLinkOrReparsePoint(imageFolder)) return;
+        if (!imageFolder.Exists || InstalledFiles.IsLinkOrReparsePoint(imageFolder)) return;
         File.Delete(file);
     }
 
     private static void DeleteIfEmpty(string directory)
     {
-        if (Directory.Exists(directory) && !IsLink(directory) && !Directory.EnumerateFileSystemEntries(directory).Any())
+        if (Directory.Exists(directory) && !InstalledFiles.IsLink(directory) && !Directory.EnumerateFileSystemEntries(directory).Any())
             Directory.Delete(directory);
     }
 
@@ -347,37 +283,6 @@ internal sealed class InstalledThemes(string folder, ThemeBase baseColors, ILogg
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException)
         {
             return default;
-        }
-    }
-
-    /// <summary>Writes <paramref name="contents"/> beside <paramref name="path"/> and returns where. It is moved into place by the caller.</summary>
-    internal static string Stage(string path, ReadOnlyMemory<byte> contents)
-    {
-        var temporary = path + ".tmp";
-        // Not written through whatever is there, such as a link left by something that was cut short.
-        File.Delete(temporary);
-        try
-        {
-            using var stream = new FileStream(temporary, FileMode.CreateNew, FileAccess.Write);
-            stream.Write(contents.Span);
-        }
-        catch
-        {
-            TryDelete(temporary);
-            throw;
-        }
-        return temporary;
-    }
-
-    internal static void TryDelete(string file)
-    {
-        try
-        {
-            File.Delete(file);
-        }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
-        {
-            // It was only a temporary file.
         }
     }
 

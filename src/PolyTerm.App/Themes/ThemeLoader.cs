@@ -63,10 +63,7 @@ internal static class ThemeLoader
     {
         public ThemeDefinition Theme(JsonElement root)
         {
-            if (root.ValueKind != JsonValueKind.Object) throw Reject("it isn't a JSON object");
-            if (!root.TryGetProperty("formatVersion", out var version)
-                || version.ValueKind != JsonValueKind.Number || !version.TryGetInt32(out var number) || number != FormatVersion)
-                throw Reject($"formatVersion must be {FormatVersion}");
+            DataFile.RequireFormat(root, FormatVersion);
 
             var id = Name(root, "id") ?? throw Reject("it has no id, or its id isn't a short string");
             var name = About(root, "name", MaxNameLength) ?? id;

@@ -264,11 +264,14 @@ public sealed partial class ConnectionTreeViewModel : ViewModelBase
     /// the user said it was fixed fails the connect instead of asking again. Jump hosts' credentials are resolved
     /// with the connection's, so one unlock covers the whole chain.
     /// </summary>
-    internal Task ConnectNodeAsync(ConnectionNodeViewModel node) => ConnectCoreAsync(
+    internal Task ConnectNodeAsync(ConnectionNodeViewModel node) => ConnectNodeAsync(node, batch: null);
+
+    private Task ConnectNodeAsync(ConnectionNodeViewModel node, FolderOpenBatch? batch) => ConnectCoreAsync(
         node.Name,
         node.Profile.ProtocolId,
         (login, passphrases) => node.IsAdHoc ? OpenTransientAsync(node.Profile, login, passphrases) : OpenSavedAsync(node.Profile.Id, login, passphrases),
-        savedProfileId: node.IsAdHoc ? null : node.Profile.Id);
+        savedProfileId: node.IsAdHoc ? null : node.Profile.Id,
+        batch: batch);
 
     private Task OpenSavedAsync(Guid profileId, TypedLogin? login, TypedKeyPassphrases? passphrases) => (login, passphrases) switch
     {
@@ -340,12 +343,7 @@ public sealed partial class ConnectionTreeViewModel : ViewModelBase
         using var _ = batch.Scope?.Track(node.Profile.Id, order);
         try
         {
-            await ConnectCoreAsync(
-                node.Name,
-                node.Profile.ProtocolId,
-                (login, passphrases) => node.IsAdHoc ? OpenTransientAsync(node.Profile, login, passphrases) : OpenSavedAsync(node.Profile.Id, login, passphrases),
-                savedProfileId: node.IsAdHoc ? null : node.Profile.Id,
-                batch: batch).ConfigureAwait(false);
+            await ConnectNodeAsync(node, batch).ConfigureAwait(false);
             return null;
         }
         catch (Exception ex)

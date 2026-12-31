@@ -138,7 +138,7 @@ public sealed partial class SessionTabViewModel : ViewModelBase, IDisposable
     /// <summary>True while recording and not paused — i.e. when the "Pause Recording" action (as opposed to "Resume Recording") should be shown.</summary>
     public bool IsRecordingActive => IsRecording && !IsRecordingPaused;
 
-    private ISessionRecorder? _recorder;
+    private SessionRecorder? _recorder;
 
     /// <summary>What the program in the terminal says it is doing (issue #869).</summary>
     public TabStatus Status { get; }

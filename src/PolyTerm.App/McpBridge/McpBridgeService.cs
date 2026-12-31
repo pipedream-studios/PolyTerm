@@ -1782,14 +1782,7 @@ internal sealed class McpBridgeService : IDisposable, IAsyncDisposable
         var kind   = @params.GetProperty("kind").GetString()!; // "press" | "release" | "move"
 
         var entry = GetEntry(sessionId);
-        var pointerButton = button.ToLowerInvariant() switch
-        {
-            "left"   => PointerButton.Left,
-            "right"  => PointerButton.Right,
-            "middle" => PointerButton.Middle,
-            "none"   => PointerButton.None,
-            _ => throw new InvalidOperationException($"Unknown button '{button}' — expected left, right, middle, or none."),
-        };
+        var pointerButton = ParseButton(button, allowNone: true);
         var eventKind = kind.ToLowerInvariant() switch
         {
             "press"   => PointerEventKind.Press,
@@ -1832,6 +1825,16 @@ internal sealed class McpBridgeService : IDisposable, IAsyncDisposable
         return new { ok = true, sent = true, width, height };
     }
 
+    private static PointerButton ParseButton(string button, bool allowNone) => button.ToLowerInvariant() switch
+    {
+        "left"                => PointerButton.Left,
+        "right"               => PointerButton.Right,
+        "middle"              => PointerButton.Middle,
+        "none" when allowNone => PointerButton.None,
+        _ => throw new InvalidOperationException(
+            $"Unknown button '{button}' — expected {(allowNone ? "left, right, middle, or none" : "left, right, or middle")}."),
+    };
+
     private async Task<object> FramebufferClickAsync(JsonElement @params, CancellationToken callCt, CancellationToken shutdownCt)
     {
         var sessionId = GetSessionId(@params);
@@ -1843,13 +1846,7 @@ internal sealed class McpBridgeService : IDisposable, IAsyncDisposable
         var approval = await GateCheckAsync(McpAction.FramebufferClick, entry, $"click ({button}) at ({x}, {y})", callCt).ConfigureAwait(false);
         callCt.ThrowIfCancellationRequested();
 
-        var pointerButton = button.ToLowerInvariant() switch
-        {
-            "left"   => PointerButton.Left,
-            "right"  => PointerButton.Right,
-            "middle" => PointerButton.Middle,
-            _ => throw new InvalidOperationException($"Unknown button '{button}' — expected left, right, or middle."),
-        };
+        var pointerButton = ParseButton(button, allowNone: false);
 
         // Keep Press+Release paired under shutdownCt so cancellation never leaves a button held down.
         await SendPointerToSessionAsync(entry, x, y, pointerButton, PointerEventKind.Press, shutdownCt).ConfigureAwait(false);
