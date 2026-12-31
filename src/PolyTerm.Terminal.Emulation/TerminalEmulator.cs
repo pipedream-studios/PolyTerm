@@ -339,8 +339,8 @@ public sealed class TerminalEmulator : IVtHandler, ITerminalEmulator
         var p0 = parameters.Length > 0 ? parameters[0] : 0;
         var p1 = parameters.Length > 1 ? parameters[1] : 0;
 
-        // SGR, the erase commands and status queries don't move the cursor, so they leave a pending wrap alone.
-        if (finalByte is not ((byte)'m' or (byte)'J' or (byte)'K' or (byte)'n'))
+        // SGR, the erase commands and queries don't move the cursor, so they leave a pending wrap alone.
+        if (finalByte is not ((byte)'m' or (byte)'J' or (byte)'K' or (byte)'n' or (byte)'c'))
             _wrapPending = false;
 
         switch (finalByte)
@@ -365,6 +365,9 @@ public sealed class TerminalEmulator : IVtHandler, ITerminalEmulator
             case (byte)'T': ScrollDown(Math.Max(p0, 1), _scrollTop); break;
             case (byte)'X': // ECH
                 Screen.ClearRegion(_cursorCol, _cursorRow, Math.Min(_cursorCol + Math.Max(p0, 1), Cols) - 1, _currentAttr);
+                break;
+            case (byte)'c': // DA
+                if (p0 == 0) ReportAttributes(intermediates);
                 break;
             case (byte)'d': SetCursor(_cursorCol, Math.Max(p0, 1) - 1); break; // VPA
             case (byte)'m': ApplySgr(parameters); break;
@@ -468,6 +471,17 @@ public sealed class TerminalEmulator : IVtHandler, ITerminalEmulator
             _ => null,
         };
         if (reply is not null) Reply?.Invoke(this, Encoding.ASCII.GetBytes(reply));
+    }
+
+    /// <summary>
+    /// Answers what the terminal can do (CSI c) and which one it is (CSI > c). tmux and Emacs wait seconds at start without
+    /// an answer (issue #883). The rest isn't answered: CSI = c asks for a serial number, and CSI ? c is itself an answer.
+    /// </summary>
+    private void ReportAttributes(ReadOnlySpan<byte> prefix)
+    {
+        if (prefix.IsEmpty) Reply?.Invoke(this, "\x1b[?61;22c"u8.ToArray()); // the lowest level (VT100) that can add 22, colour
+        // Programs switch on xterm features by the version, the second number, so it claims none.
+        else if (prefix.SequenceEqual(">"u8)) Reply?.Invoke(this, "\x1b[>0;0;0c"u8.ToArray());
     }
 
     private void SetCursor(int col, int row)
