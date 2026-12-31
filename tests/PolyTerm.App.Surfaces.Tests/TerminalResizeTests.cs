@@ -6,6 +6,7 @@ using Avalonia.Headless.XUnit;
 using Avalonia.Input;
 using Avalonia.Threading;
 using AwesomeAssertions;
+using Microsoft.Extensions.Logging.Abstractions;
 using PolyTerm.App.Surfaces.Terminal;
 using PolyTerm.Engine;
 using PolyTerm.Terminal;
@@ -24,8 +25,6 @@ public sealed class TerminalResizeTests
         public ValueTask ResizeAsync(int cols, int rows, CancellationToken ct = default) => ValueTask.CompletedTask;
         public void Output(string text) => OutputReceived?.Invoke(this, Encoding.UTF8.GetBytes(text));
     }
-
-    private static string Flat(string text) => string.Concat(text.Where(c => c is not ('\r' or '\n')));
 
     [AvaloniaTheory]
     [InlineData(0)]
@@ -56,13 +55,28 @@ public sealed class TerminalResizeTests
                 window.Width = width;
                 Dispatcher.UIThread.RunJobs();
                 TerminalChannelState.Find(channel)!.Emulator.Cols.Should().BeInRange(1, width / 5);
-                Flat(surface.GetSelectedText()).Should().Be(Flat(selected));
+                surface.GetSelectedText().Should().Be(selected, "a line that wraps gets no line break");
             }
-            surface.GetSelectedText().Should().Be(selected);
         }
         finally
         {
             window.Close();
         }
+    }
+
+    private static string AllText(TerminalEmulator e) =>
+        TerminalSurface.TextBetween(e, new(0, 0), new(e.ScrollbackLineCount + e.Rows - 1, e.Cols - 1)).ReplaceLineEndings("\n");
+
+    [Theory]
+    [InlineData("abcdefghijkl\r\nx", "abcdefghijkl\nx")]                 // wrapped, partly in the scrollback
+    [InlineData("abcd\r\nefgh\r\n\r\nx", "abcd\nefgh\n\nx")]             // full rows and an empty one the program ended
+    [InlineData("abc  de\r\nx  \r\ny", "abc  de\nx\ny")]                 // spaces where it wraps stay, those at the end don't
+    [InlineData("abc日d\r\nx", "abc日d\nx")]                             // the gap before a wide character isn't a space
+    [InlineData("abcdefghijkl\u001b[?1049h\u001b[Hvim", "abcd\nvim")]    // a full-screen program doesn't carry on the scrollback
+    public void CopiedText_BreaksOnlyWhereALineEnded(string output, string expected)
+    {
+        var emulator = new TerminalEmulator(4, 2, 100, NullLogger<TerminalEmulator>.Instance);
+        emulator.Feed(Encoding.UTF8.GetBytes(output));
+        AllText(emulator).Should().Be(expected);
     }
 }

@@ -214,6 +214,15 @@ public sealed class TerminalEmulator : IVtHandler, ITerminalEmulator
     public int ScrollbackLineCount => Scrollback.Count;
     /// <inheritdoc/>
     public Cell[] GetScrollbackLine(int index) => Scrollback[index];
+    /// <inheritdoc/>
+    public Cell[] GetLine(int line, out bool wrapped)
+    {
+        var history = Scrollback.Count;
+        var row = line < history ? Scrollback.Row(line) : Screen.GetRow(line - history);
+        // The scrollback carries on in the main screen, not in a full-screen program's.
+        wrapped = row.Wrapped && !(_usingAlternate && line == history - 1);
+        return row.ToArray();
+    }
 
     // ─── IVtHandler ───────────────────────────────────────────────────────────
 

@@ -629,33 +629,30 @@ public sealed class TerminalSurface : Control
         lock (_emuLock)
         {
             if (_emulator is null) return "";
-            var lines = new List<string>();
-
-            static string RowText(Cell[] row)
-            {
-                var sb = new StringBuilder(row.Length);
-                foreach (var cell in row)
-                {
-                    if (cell.IsContinuation) continue;
-                    sb.Append(cell.IsBlank ? ' ' : CellText(cell));
-                }
-                return sb.ToString().TrimEnd();
-            }
-
-            for (var i = 0; i < _emulator.ScrollbackLineCount; i++)
-                lines.Add(RowText(_emulator.GetScrollbackLine(i)));
-
-            var snap = _emulator.GetScreenSnapshot();
-            for (var r = 0; r < _emulator.Rows; r++)
-            {
-                var row = new Cell[_emulator.Cols];
-                for (var c = 0; c < row.Length; c++) row[c] = snap[r, c];
-                lines.Add(RowText(row));
-            }
-
-            while (lines.Count > 0 && lines[^1].Length == 0) lines.RemoveAt(lines.Count - 1);
-            return string.Join(Environment.NewLine, lines);
+            return TextBetween(_emulator, new(0, 0), new(_emulator.ScrollbackLineCount + _emulator.Rows - 1, _emulator.Cols - 1));
         }
+    }
+
+    /// <summary>
+    /// The text from <paramref name="first"/> up to and including <paramref name="last"/>, without trailing blanks. There is
+    /// a line break only where a line ended, not where it wrapped by itself.
+    /// </summary>
+    internal static string TextBetween(ITerminalEmulator emulator, TerminalPosition first, TerminalPosition last)
+    {
+        var sb = new StringBuilder();
+        var end = Math.Min(last.Line, emulator.ScrollbackLineCount + emulator.Rows - 1);
+        for (var line = Math.Max(first.Line, 0); line <= end; line++)
+        {
+            var row = emulator.GetLine(line, out var wrapped);
+            var stop = line == last.Line ? Math.Min(last.Col, row.Length - 1) : row.Length - 1;
+            for (var c = line == first.Line ? first.Col : 0; c <= stop; c++)
+                if (!row[c].IsContinuation) sb.Append(row[c].IsBlank ? " " : CellText(row[c]));
+
+            if (wrapped || line == end) continue;
+            while (sb.Length > 0 && sb[^1] == ' ') sb.Length--;
+            sb.AppendLine();
+        }
+        return sb.ToString().TrimEnd();
     }
 
     // ─── Clipboard ────────────────────────────────────────────────────────────
@@ -853,52 +850,8 @@ public sealed class TerminalSurface : Control
         var (c2, r2) = _selEnd.Value;
         if (r1 > r2 || (r1 == r2 && c1 > c2)) { (c1, r1, c2, r2) = (c2, r2, c1, r1); }
 
-        var scrollbackCount = _emulator.ScrollbackLineCount;
-        var sb = new StringBuilder();
-
-        for (var dr = r1; dr <= r2; dr++)
-        {
-            var virtualLine = scrollbackCount - _scrollOffset + dr;
-            if (virtualLine < 0) continue;
-
-            Cell[]? row = null;
-            if (virtualLine < scrollbackCount)
-            {
-                row = _emulator.GetScrollbackLine(virtualLine);
-            }
-            else
-            {
-                var snap = _emulator.GetScreenSnapshot();
-                var screenRow = virtualLine - scrollbackCount;
-                if (screenRow < _emulator.Rows)
-                {
-                    row = new Cell[_emulator.Cols];
-                    for (var c = 0; c < _emulator.Cols; c++)
-                        row[c] = snap[screenRow, c];
-                }
-            }
-
-            if (row is null) continue;
-
-            var colStart = dr == r1 ? c1 : 0;
-            var colEnd   = dr == r2 ? c2 : _emulator.Cols - 1;
-
-            for (var c = colStart; c <= Math.Min(colEnd, row.Length - 1); c++)
-            {
-                var cell = row[c];
-                if (cell.IsContinuation) continue;
-                sb.Append(cell.IsBlank ? ' ' : CellText(cell));
-            }
-
-            if (dr < r2)
-            {
-                // Trim trailing spaces per line
-                while (sb.Length > 0 && sb[sb.Length - 1] == ' ') sb.Length--;
-                sb.AppendLine();
-            }
-        }
-
-        return sb.ToString().TrimEnd();
+        var viewTop = _emulator.ScrollbackLineCount - _scrollOffset;
+        return TextBetween(_emulator, new(viewTop + r1, c1), new(viewTop + r2, c2));
     }
 
     // ─── Color mapping ────────────────────────────────────────────────────────

@@ -94,4 +94,11 @@ public interface ITerminalEmulator
     /// Returns a scrollback line by logical index (0 = oldest, Count-1 = most recent).
     /// </summary>
     Cell[] GetScrollbackLine(int index);
+
+    /// <summary>
+    /// Returns the text of a row, numbered as in <see cref="TerminalPosition.Line"/>, without the empty cells after it.
+    /// </summary>
+    /// <param name="line">The row, in the scrollback or on the screen.</param>
+    /// <param name="wrapped">Whether the line wrapped by itself and carries on in the next row.</param>
+    Cell[] GetLine(int line, out bool wrapped);
 }
