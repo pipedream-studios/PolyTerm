@@ -83,7 +83,8 @@ public sealed class HostileOutputTests
         emulator.Resize(4, 2);
         emulator.Feed(Encoding.UTF8.GetBytes(restore + "x"));
 
+        // Column 10 of a row that is now 4 wide: the second column of its third row.
         emulator.CursorRow.Should().Be(1);
-        Row(emulator, 1).Should().Be("   x");
+        Row(emulator, 1).Should().Be(" x  ");
     }
 }

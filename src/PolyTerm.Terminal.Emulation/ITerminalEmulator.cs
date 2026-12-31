@@ -68,8 +68,24 @@ public interface ITerminalEmulator
     /// <summary>Feeds raw output bytes from the remote/child process into the emulator, updating grid, cursor, and title state.</summary>
     void Feed(ReadOnlySpan<byte> data);
 
-    /// <summary>Resizes the active and alternate screens, clamping the cursor to remain in bounds.</summary>
-    void Resize(int cols, int rows);
+    /// <summary>
+    /// Changes the size. Lines on the main screen and in the scrollback that wrapped by themselves are wrapped again at
+    /// the new width, and the cursor stays on its character. The alternate screen is cut, as its program draws it again.
+    /// </summary>
+    /// <param name="cols">The new width.</param>
+    /// <param name="rows">The new height.</param>
+    /// <param name="positions">
+    /// Places in the text, such as a selection's ends, changed to where they are afterwards. A place past the end of its
+    /// line can end up past the last column.
+    /// </param>
+    void Resize(int cols, int rows, Span<TerminalPosition> positions = default);
+
+    /// <summary>
+    /// Whether the other side draws the whole screen again after a resize without knowing the scrollback, as Windows'
+    /// console layer does. Then nothing comes back from the scrollback, as it would be drawn over and lost. Also turns
+    /// on by itself when that layer announces itself, for example over SSH.
+    /// </summary>
+    bool RedrawsItself { get; set; }
 
     /// <summary>Returns the current screen as a [row, col] cell array.</summary>
     Cell[,] GetScreenSnapshot();

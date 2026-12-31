@@ -52,6 +52,9 @@ PolyTerm.Cli   PolyTerm.Mcp   PolyTerm.App (Avalonia UI) + PolyTerm.App.Surfaces
 - **`PolyTerm.Terminal.Emulation`** — a from-scratch VT/ANSI parser (Paul Williams state machine)
   and cell-grid terminal emulator, consumed by any protocol whose surface is `SurfaceKind.Terminal`
   (six of the eight descriptors — RDP and VNC render pixels instead, Web has no surface at all).
+  After a resize it wraps the main screen and the scrollback again at the new width. Rows scrolled off come back
+  when there is room, except where Windows' console layer is in between (a local shell on Windows, or SSH to a
+  Windows computer): that draws its whole screen again, over whatever came back.
 - **`PolyTerm.App` + `PolyTerm.App.Surfaces`** — the Avalonia desktop UI. `App.Surfaces` hosts one
   rendering control per `SurfaceKind`: `TerminalSurface` (`ITerminalChannel`, VT-aware) and
   `FramebufferSurface` (`IFramebufferChannel`, blits RDP's and VNC's decoded RGBA32 bytes into a

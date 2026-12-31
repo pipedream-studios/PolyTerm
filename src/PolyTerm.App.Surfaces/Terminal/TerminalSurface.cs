@@ -391,8 +391,17 @@ public sealed class TerminalSurface : Control
         var rows = Math.Max(1, (int)(size.Height / _cellHeight));
         lock (_emuLock)
         {
-            _emulator?.Resize(cols, rows);
-            _scrollOffset = Math.Min(_scrollOffset, _emulator?.ScrollbackLineCount ?? 0);
+            // The selection and, when scrolled back, the first line in view stay on the same text.
+            var viewTop = _emulator.ScrollbackLineCount - _scrollOffset;
+            TerminalPosition At((int Col, int Row)? place) => new(viewTop + (place?.Row ?? 0), place?.Col ?? 0);
+            Span<TerminalPosition> places = [new(viewTop, 0), At(_selStart), At(_selEnd)];
+            _emulator.Resize(cols, rows, places);
+
+            var history = _emulator.ScrollbackLineCount;
+            _scrollOffset = _scrollOffset == 0 ? 0 : Math.Clamp(history - places[0].Line, 0, history);
+            viewTop = history - _scrollOffset;
+            if (_selStart is not null) _selStart = (places[1].Col, places[1].Line - viewTop);
+            if (_selEnd is not null) _selEnd = (places[2].Col, places[2].Line - viewTop);
         }
         _ = SendTarget?.ResizeAsync(cols, rows).AsTask();
     }
@@ -831,7 +840,7 @@ public sealed class TerminalSurface : Control
         return true;
     }
 
-    private string GetSelectedText()
+    internal string GetSelectedText()
     {
         lock (_emuLock) return GetSelectedTextLocked();
     }

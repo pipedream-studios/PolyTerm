@@ -47,7 +47,10 @@ internal sealed class TerminalChannelState
     private TerminalChannelState(ITerminalChannel channel, int cols, int rows)
     {
         Emulator = new TerminalEmulator(cols, rows, 5000,
-            Microsoft.Extensions.Logging.Abstractions.NullLogger<TerminalEmulator>.Instance);
+            Microsoft.Extensions.Logging.Abstractions.NullLogger<TerminalEmulator>.Instance)
+        {
+            RedrawsItself = channel.RedrawsAfterResize,
+        };
         Emulator.ScreenUpdated += (_, _) => ScreenUpdated?.Invoke();
         Emulator.TitleChanged  += (_, title) => { _title = title; TitleChanged?.Invoke(title); };
         Emulator.StatusChanged += (_, status) => StatusChanged?.Invoke(status);

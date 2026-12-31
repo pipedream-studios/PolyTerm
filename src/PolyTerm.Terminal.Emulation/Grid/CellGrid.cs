@@ -29,6 +29,32 @@ public sealed class CellGrid
         Fill(Cell.Empty);
     }
 
+    /// <summary>Creates a grid that shows <paramref name="text"/> from the top; rows that don't fit are left out.</summary>
+    internal CellGrid(int cols, int rows, ReadOnlySpan<TextRow> text) : this(cols, rows)
+    {
+        for (var r = 0; r < Math.Min(rows, text.Length); r++)
+        {
+            var row = _cells.AsSpan(r * cols, cols);
+            text[r].Cells.CopyTo(row);
+            if (text[r].Wrapped) row[text[r].Length..].Clear(); // not part of the line, see GetRow
+            _wrapped[r] = text[r].Wrapped;
+        }
+    }
+
+    /// <summary>
+    /// The row's text. A wrapped row can end in cells that aren't part of its line (codepoint 0), where a wide character
+    /// didn't fit; those are left out. Any other row ends at its last cell that shows something.
+    /// </summary>
+    internal TextRow GetRow(int row)
+    {
+        var cells = _cells.AsSpan(row * _cols, _cols);
+        var wrapped = _wrapped[row];
+        var length = _cols;
+        while (length > 0 && cells[length - 1] is { IsContinuation: false } cell
+            && (wrapped ? cell.Codepoint == 0 : cell.IsBlank && cell.Attribute == CellAttribute.Default)) length--;
+        return new TextRow(cells[..length].ToArray(), wrapped);
+    }
+
     /// <summary>Gets a mutable reference to the cell at the given column/row.</summary>
     public ref Cell this[int col, int row] => ref _cells[row * _cols + col];
 
@@ -76,6 +102,7 @@ public sealed class CellGrid
             Array.Copy(_cells, src * _cols, _cells, dst * _cols, count * _cols);
             Array.Copy(_wrapped, src, _wrapped, dst, count);
         }
+        if (top > 0) _wrapped[top - 1] = false; // the row it carried on in has gone
         // Clear vacated rows
         for (var r = bottom - lines + 1; r <= bottom; r++)
             ClearRow(r);
@@ -93,6 +120,8 @@ public sealed class CellGrid
             Array.Copy(_cells, src * _cols, _cells, dst * _cols, count * _cols);
             Array.Copy(_wrapped, src, _wrapped, dst, count);
         }
+        if (top > 0) _wrapped[top - 1] = false;
+        _wrapped[bottom] = false;
         for (var r = top; r < top + lines; r++)
             ClearRow(r);
     }
@@ -100,8 +129,7 @@ public sealed class CellGrid
     /// <summary>Clears an entire row to blank cells, optionally applying <paramref name="attr"/> (e.g. background color) to the blanks.</summary>
     public void ClearRow(int row, CellAttribute? attr = null)
     {
-        var blank = Cell.Empty;
-        if (attr.HasValue) blank.Attribute = attr.Value;
+        var blank = Erased(attr);
         for (var c = 0; c < _cols; c++)
             _cells[row * _cols + c] = blank;
         _wrapped[row] = false;
@@ -110,11 +138,15 @@ public sealed class CellGrid
     /// <summary>Clears cells <paramref name="colStart"/>..<paramref name="colEnd"/> (inclusive) on <paramref name="row"/> to blank, optionally applying <paramref name="attr"/>.</summary>
     public void ClearRegion(int colStart, int row, int colEnd, CellAttribute? attr = null)
     {
-        var blank = Cell.Empty;
-        if (attr.HasValue) blank.Attribute = attr.Value;
+        var blank = Erased(attr);
         for (var c = colStart; c <= colEnd; c++)
             _cells[row * _cols + c] = blank;
+        if (colEnd == _cols - 1) _wrapped[row] = false; // as xterm: the line now ends here
     }
+
+    // Only the background of an erased cell shows. Codepoint 0 tells it from a space, which is text and can wrap.
+    private static Cell Erased(CellAttribute? attr) =>
+        attr is { } a && a.Background != TerminalColor.Default ? new Cell { Attribute = a } : Cell.Empty;
 
     /// <summary>Returns a defensive copy of the backing cell array, in row-major order.</summary>
     public Cell[] TakeSnapshot() => (Cell[])_cells.Clone();
