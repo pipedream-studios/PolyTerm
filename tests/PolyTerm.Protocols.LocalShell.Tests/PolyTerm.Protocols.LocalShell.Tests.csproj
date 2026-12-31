@@ -16,4 +16,6 @@
     <PackageReference Include="AwesomeAssertions" />
     <PackageReference Include="Microsoft.Extensions.Logging.Abstractions" />
   </ItemGroup>
+
+  <Import Project="..\..\src\ConsoleLayer.targets" />
 </Project>

@@ -1,7 +1,9 @@
 using System.ComponentModel;
+using System.Diagnostics;
 using System.IO.Pipes;
 using System.Runtime.InteropServices;
 using System.Runtime.Versioning;
+using Microsoft.Extensions.Logging;
 
 namespace PolyTerm.Protocols.LocalShell.Platform;
 
@@ -12,6 +14,10 @@ namespace PolyTerm.Protocols.LocalShell.Platform;
 [SupportedOSPlatform("windows")]
 internal sealed class ConPtyTerminal : IPseudoTerminal
 {
+    private static readonly TimeSpan s_startLimit = TimeSpan.FromSeconds(10);
+
+    private readonly ConsoleLayer _layer;
+    private readonly ILogger _logger;
     private readonly AnonymousPipeServerStream _inputRead;
     private readonly AnonymousPipeClientStream _inputWrite;
     private readonly AnonymousPipeServerStream _outputWrite;
@@ -19,7 +25,7 @@ internal sealed class ConPtyTerminal : IPseudoTerminal
     private readonly nint _pty;
     private readonly nint _procInfo;
     private readonly Task _processExited;
-    private bool _disposed;
+    private volatile bool _disposed;
 
     /// <inheritdoc/>
     public Stream Input => _inputWrite;
@@ -27,9 +33,52 @@ internal sealed class ConPtyTerminal : IPseudoTerminal
     /// <inheritdoc/>
     public Stream Output => _outputRead;
 
-    /// <summary>Creates the ConPTY, starts <paramref name="shell"/> with <paramref name="arguments"/> inside it, and begins tracking process exit.</summary>
-    public ConPtyTerminal(string shell, string? arguments, string? workingDir, int cols, int rows)
+    /// <summary>
+    /// Starts <paramref name="shell"/> in the console layer that ships beside PolyTerm, or in the one built into Windows
+    /// if that one doesn't work here, for example where a computer's policy blocks programs it doesn't know (issue #884).
+    /// </summary>
+    /// <param name="shipped">The one that ships beside PolyTerm: <see cref="ConsoleLayer.Shipped"/>, except in tests.</param>
+    public static ConPtyTerminal Start(
+        string shell, string? arguments, string? workingDir, int cols, int rows, ILogger logger, ConsoleLayer? shipped)
     {
+        Exception? problem = null;
+        if (shipped is { HasFailed: false })
+        {
+            try
+            {
+                return Start(shipped);
+            }
+            catch (Exception ex)
+            {
+                problem = ex;
+            }
+        }
+
+        // If the shell itself can't start, this fails too, and the layer isn't to blame.
+        var terminal = Start(ConsoleLayer.BuiltIn);
+        if (problem is not null)
+        {
+            shipped!.HasFailed = true;
+            logger.LogWarning(problem, "{Layer} console layer doesn't work here. Local shells use {Other} until PolyTerm restarts.",
+                shipped.Name, ConsoleLayer.BuiltIn.Name);
+        }
+        return terminal;
+
+        ConPtyTerminal Start(ConsoleLayer layer)
+        {
+            var started = new ConPtyTerminal(layer, shell, arguments, workingDir, cols, rows, logger);
+            logger.LogDebug("The shell runs in {Layer} console layer.", layer.Name);
+            return started;
+        }
+    }
+
+    /// <summary>Creates the ConPTY, starts <paramref name="shell"/> with <paramref name="arguments"/> inside it, and begins tracking process exit.</summary>
+    private ConPtyTerminal(
+        ConsoleLayer layer, string shell, string? arguments, string? workingDir, int cols, int rows, ILogger logger)
+    {
+        _layer = layer;
+        _logger = logger;
+
         // NOTE: do not call DisposeLocalCopyOfClientHandle() here — AnonymousPipeClientStream's
         // constructor adopts the exact SafeHandle object returned by ClientSafePipeHandle (no
         // duplication) for this same-process usage, so disposing the server's "local copy" also
@@ -41,15 +90,23 @@ internal sealed class ConPtyTerminal : IPseudoTerminal
         _outputWrite = new AnonymousPipeServerStream(PipeDirection.Out, HandleInheritability.Inheritable);
         _outputRead  = new AnonymousPipeClientStream(PipeDirection.In,  _outputWrite.ClientSafePipeHandle);
 
-        var hr = NativeMethods.CreatePseudoConsole(
-            new NativeMethods.COORD { X = (short)cols, Y = (short)rows },
-            _inputRead.SafePipeHandle.DangerousGetHandle(),
-            _outputWrite.SafePipeHandle.DangerousGetHandle(),
-            0, out _pty);
-        if (hr != 0)
-            Marshal.ThrowExceptionForHR(hr);
-
-        _procInfo = NativeMethods.StartProcessInPseudoConsole(shell, arguments, workingDir, _pty);
+        try
+        {
+            Marshal.ThrowExceptionForHR(layer.Create(cols, rows,
+                _inputRead.SafePipeHandle.DangerousGetHandle(),
+                _outputWrite.SafePipeHandle.DangerousGetHandle(),
+                out _pty));
+            _procInfo = NativeMethods.StartProcessInPseudoConsole(shell, arguments, workingDir, _pty);
+        }
+        catch
+        {
+            if (_pty != 0) layer.Close(_pty);
+            _inputWrite.Dispose();
+            _outputRead.Dispose();
+            _inputRead.Dispose();
+            _outputWrite.Dispose();
+            throw;
+        }
 
         // Per Microsoft's documented ConPTY sample ("Creating a Pseudoconsole session"): once the
         // child is created, the PTY-side handles we passed to CreatePseudoConsole should be closed
@@ -63,6 +120,13 @@ internal sealed class ConPtyTerminal : IPseudoTerminal
         _inputRead.SafePipeHandle.Dispose();
         _outputWrite.SafePipeHandle.Dispose();
 
+        if (layer != ConsoleLayer.BuiltIn && !HasLayerStarted())
+        {
+            _ = NativeMethods.TerminateProcess(_procInfo, 1);
+            Dispose();
+            throw new IOException("The console layer ended as soon as it had started, or never answered.");
+        }
+
         var exitHandle = new Microsoft.Win32.SafeHandles.SafeWaitHandle(_procInfo, false);
         _processExited = Task.Run(() =>
         {
@@ -70,10 +134,36 @@ internal sealed class ConPtyTerminal : IPseudoTerminal
         });
     }
 
+    /// <summary>
+    /// Waits for the layer's first output, an escape sequence it sends before anything of the shell's. False if it ended
+    /// instead, which can take seconds on a busy computer, or says nothing for longer than that. Nothing may be reading the output yet: looking into a pipe waits for a read that's under way.
+    /// </summary>
+    private bool HasLayerStarted()
+    {
+        for (var waited = Stopwatch.StartNew(); waited.Elapsed < s_startLimit; Thread.Sleep(5))
+        {
+            if (!NativeMethods.PeekNamedPipe(_outputRead.SafePipeHandle, out var first, 1, out var read, 0, 0)) return false;
+            if (read > 0 && first == 0x1B) return true;
+        }
+        return false;
+    }
+
+    /// <summary>
+    /// The layer keeps running after its shell has ended, until <see cref="Dispose"/>. So if its output ends before that,
+    /// the layer itself did, and took the shell with it.
+    /// </summary>
+    public void OutputEnded()
+    {
+        if (_disposed || _layer == ConsoleLayer.BuiltIn || _layer.HasFailed) return;
+        _layer.HasFailed = true;
+        _logger.LogWarning("{Layer} console layer ended by itself. New local shells use {Other} until PolyTerm restarts.",
+            _layer.Name, ConsoleLayer.BuiltIn.Name);
+    }
+
     /// <inheritdoc/>
     public void Resize(int cols, int rows)
     {
-        _ = NativeMethods.ResizePseudoConsole(_pty, new NativeMethods.COORD { X = (short)cols, Y = (short)rows });
+        _layer.Resize(_pty, cols, rows);
     }
 
     /// <inheritdoc/>
@@ -84,7 +174,7 @@ internal sealed class ConPtyTerminal : IPseudoTerminal
     {
         if (_disposed) return;
         _disposed = true;
-        NativeMethods.ClosePseudoConsole(_pty);
+        _layer.Close(_pty);
         // A real, confirmed leak until this line: pi.hProcess (the hosted shell process's own kernel
         // HANDLE, captured into _procInfo by StartProcessInPseudoConsole) was never closed anywhere —
         // a bare nint field gets no automatic cleanup the way a SafeHandle would. Found auditing this
@@ -116,18 +206,6 @@ internal sealed class ConPtyTerminal : IPseudoTerminal
 
     private static class NativeMethods
     {
-        [StructLayout(LayoutKind.Sequential)]
-        public struct COORD { public short X; public short Y; }
-
-        [DllImport("kernel32", SetLastError = true)]
-        public static extern int CreatePseudoConsole(COORD size, nint hInput, nint hOutput, uint flags, out nint phPC);
-
-        [DllImport("kernel32")]
-        public static extern void ClosePseudoConsole(nint hPC);
-
-        [DllImport("kernel32")]
-        public static extern int ResizePseudoConsole(nint hPC, COORD size);
-
         [DllImport("kernel32", SetLastError = true)]
         public static extern uint WaitForSingleObject(nint hHandle, uint dwMilliseconds);
 
@@ -207,6 +285,13 @@ internal sealed class ConPtyTerminal : IPseudoTerminal
 
         [DllImport("kernel32")]
         public static extern bool CloseHandle(nint hObject);
+
+        [DllImport("kernel32")]
+        public static extern bool TerminateProcess(nint hProcess, uint uExitCode);
+
+        [DllImport("kernel32")]
+        public static extern bool PeekNamedPipe(Microsoft.Win32.SafeHandles.SafePipeHandle hNamedPipe, out byte lpBuffer,
+            uint nBufferSize, out uint lpBytesRead, nint lpTotalBytesAvail, nint lpBytesLeftThisMessage);
 
         [StructLayout(LayoutKind.Sequential)]
         private struct STARTUPINFO { public int cb; private nint _reserved1; private nint _desktop; private nint _title; private int _x, _y, _xSize, _ySize, _xCountChars, _yCountChars, _fillAttribute; public int dwFlags; private short _showWindow, _reserved2; private nint _reserved3; private nint _hStdInput, _hStdOutput, _hStdError; }

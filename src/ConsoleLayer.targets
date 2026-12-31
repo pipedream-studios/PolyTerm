@@ -1,0 +1,12 @@
+<Project>
+  <!-- Windows' newer console layer, from Windows Terminal, for local shells (issue #884). Its two files must be in one
+       folder, beside PolyTerm, which the package's own build files don't do. For programs, not libraries: only a program's
+       project knows which platform it's published for. -->
+  <ItemGroup>
+    <PackageReference Include="Microsoft.Windows.Console.ConPTY" ExcludeAssets="all" PrivateAssets="all" GeneratePathProperty="true" />
+  </ItemGroup>
+  <ItemGroup Condition="'$(RuntimeIdentifier)' == 'win-x64' Or ('$(RuntimeIdentifier)' == '' And $([MSBuild]::IsOSPlatform('Windows')))">
+    <None Include="$(PkgMicrosoft_Windows_Console_ConPTY)\runtimes\win-x64\native\conpty.dll;$(PkgMicrosoft_Windows_Console_ConPTY)\build\native\runtimes\x64\OpenConsole.exe"
+          Link="%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+</Project>

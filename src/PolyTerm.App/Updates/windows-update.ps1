@@ -54,11 +54,12 @@ catch {
   }
 }
 
-# The user was told about the first; the second is the X server for the sessions that have just ended. They'd stop a
-# portable folder being renamed. An MSI closes them itself, but takes half a minute over it (issue #705). One for
-# everyone is left to, because the user can still say no to it.
+# The user was told about the first; the second is the X server for the sessions that have just ended, and the third runs
+# their local shells, and stays while a program in one won't close (issue #884). They'd stop a portable folder being
+# renamed or deleted. An MSI closes them itself, but takes half a minute over it (issue #705). One for everyone is left
+# to, because the user can still say no to it.
 if ($closeFirst -or -not $msiexec) {
-  Get-Process -Name polyterm-mcp, vcxsrv -ErrorAction SilentlyContinue |
+  Get-Process -Name polyterm-mcp, vcxsrv, OpenConsole -ErrorAction SilentlyContinue |
     Where-Object { $_.Path -and $_.Path.StartsWith("$folder\", 'OrdinalIgnoreCase') } |
     Stop-Process -Force -ErrorAction SilentlyContinue
 }

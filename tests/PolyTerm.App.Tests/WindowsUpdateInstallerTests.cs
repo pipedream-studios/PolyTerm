@@ -320,6 +320,41 @@ public sealed class WindowsUpdateInstallerTests : IDisposable
         File.ReadAllText(Path.Combine(_folder, "PolyTerm.exe")).Should().Be("new");
     }
 
+    [Theory]
+    [InlineData("polyterm-mcp.exe")]
+    [InlineData("OpenConsole.exe")]
+    public async Task AProgramStillRunningInThePortableFolder_IsStopped_ButNotOneElsewhere(string file)
+    {
+        Assert.SkipUnless(OperatingSystem.IsWindows(), "Windows PowerShell");
+        var elsewhere = Directory.CreateTempSubdirectory("polyterm-elsewhere");
+        var running = new List<Process>();
+        try
+        {
+            foreach (var folder in new[] { _folder, elsewhere.FullName })
+            {
+                // Something small that waits until it's stopped.
+                var program = Path.Combine(folder, file);
+                File.Copy(Path.Combine(Environment.SystemDirectory, "PING.EXE"), program);
+                running.Add(Process.Start(new ProcessStartInfo(program, "-t 127.0.0.1") { RedirectStandardOutput = true, CreateNoWindow = true })!);
+            }
+
+            (await RunAsync(i => i.ZipValues(Path.Combine(Download, "PolyTerm.zip"), New))).Should().Be("new [] []");
+
+            running.Select(process => process.HasExited).Should().Equal(true, false);
+            Directory.EnumerateDirectories(_root).Should().Equal(_folder);
+        }
+        finally
+        {
+            foreach (var process in running)
+            {
+                TryKill(process);
+                process.WaitForExit(5000);
+                process.Dispose();
+            }
+            Updater.DeleteFolder(elsewhere.FullName);
+        }
+    }
+
     [Fact]
     public async Task APortableFolderInUse_IsLeftAsItWas()
     {

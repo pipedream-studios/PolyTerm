@@ -55,6 +55,11 @@ PolyTerm.Cli   PolyTerm.Mcp   PolyTerm.App (Avalonia UI) + PolyTerm.App.Surfaces
   After a resize it wraps the main screen and the scrollback again at the new width. Rows scrolled off come back
   when there is room, except where Windows' console layer is in between (a local shell on Windows, or SSH to a
   Windows computer): that draws its whole screen again, over whatever came back.
+- **`PolyTerm.Protocols.LocalShell`** — on Windows a shell runs in the console layer (ConPTY) from Windows Terminal,
+  `conpty.dll` and `OpenConsole.exe` beside `PolyTerm.exe`, because the one in Windows drops some answers programs ask
+  a terminal for (#884). If it can't start, ends at once or ends by itself later, local shells use Windows' own until
+  PolyTerm restarts. `ConPtyTerminal.Start` chooses, and the log says which one a shell got. An SSH session to a Windows
+  computer always has that computer's own.
 - **`PolyTerm.App` + `PolyTerm.App.Surfaces`** — the Avalonia desktop UI. `App.Surfaces` hosts one
   rendering control per `SurfaceKind`: `TerminalSurface` (`ITerminalChannel`, VT-aware) and
   `FramebufferSurface` (`IFramebufferChannel`, blits RDP's and VNC's decoded RGBA32 bytes into a

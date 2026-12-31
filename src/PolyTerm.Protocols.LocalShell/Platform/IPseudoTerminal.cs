@@ -15,6 +15,9 @@ internal interface IPseudoTerminal : IDisposable
     /// <summary>Completes when the shell process exits.</summary>
     Task WaitForExitAsync(CancellationToken ct);
 
+    /// <summary>Called when <see cref="Output"/> has nothing more to read.</summary>
+    void OutputEnded() { }
+
     /// <summary>Notifies the shell of a terminal window size change.</summary>
     void Resize(int cols, int rows);
 

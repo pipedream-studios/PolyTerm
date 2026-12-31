@@ -42,6 +42,7 @@ Every package also has the notices of the third-party libraries in it, in its `l
 | .NET runtime, and Microsoft's .NET packages | MIT, except two Windows files (`dotnet-windows-NOTICE.txt`) | All |
 | Avalonia, `Avalonia.Controls.WebView`, MicroCom | MIT | All |
 | ANGLE | BSD 3-Clause | Windows |
+| Windows Terminal's console layer (`conpty.dll`, `OpenConsole.exe`) | MIT. The parts in it have others, listed in its `-NOTICE.txt` | Windows |
 | SkiaSharp and HarfBuzzSharp, with the native Skia and HarfBuzz | MIT. The native parts have others, listed in the `-NOTICE.txt` files | All |
 | SSH.NET, BouncyCastle, `MarcusW.VncClient`, Tmds.DBus, CommunityToolkit.Mvvm | MIT | All |
 | Serilog, SQLitePCLRaw | Apache 2.0 | All |

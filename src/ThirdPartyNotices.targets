@@ -70,6 +70,11 @@
     <Error Condition="'$(_IsPolyTermApp)' == 'true' And '$(_VcpkgTriplet)' != '' And '@(_VcpkgPort)' == ''"
            Text="$(_VcpkgInstalled)vcpkg/info doesn't say which libraries are in the RDP shim, so their licence notices can't be shipped. Build the shim again." />
 
+    <!-- ConsoleLayer.targets copies these files itself, so they don't say which package they're from. -->
+    <ItemGroup>
+      <_NeededNotice Include="Microsoft.Windows.Console.ConPTY" Condition="'%(ResolvedFileToPublish.Filename)' == 'OpenConsole'" />
+    </ItemGroup>
+
     <RemoveDuplicates Inputs="@(_NeededNotice)">
       <Output TaskParameter="Filtered" ItemName="_RequiredNotice" />
     </RemoveDuplicates>
