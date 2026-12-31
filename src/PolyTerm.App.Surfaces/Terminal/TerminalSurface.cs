@@ -391,8 +391,17 @@ public sealed class TerminalSurface : Control
         var rows = Math.Max(1, (int)(size.Height / _cellHeight));
         lock (_emuLock)
         {
-            _emulator?.Resize(cols, rows);
-            _scrollOffset = Math.Min(_scrollOffset, _emulator?.ScrollbackLineCount ?? 0);
+            // The selection and, when scrolled back, the first line in view stay on the same text.
+            var viewTop = _emulator.ScrollbackLineCount - _scrollOffset;
+            TerminalPosition At((int Col, int Row)? place) => new(viewTop + (place?.Row ?? 0), place?.Col ?? 0);
+            Span<TerminalPosition> places = [new(viewTop, 0), At(_selStart), At(_selEnd)];
+            _emulator.Resize(cols, rows, places);
+
+            var history = _emulator.ScrollbackLineCount;
+            _scrollOffset = _scrollOffset == 0 ? 0 : Math.Clamp(history - places[0].Line, 0, history);
+            viewTop = history - _scrollOffset;
+            if (_selStart is not null) _selStart = (places[1].Col, places[1].Line - viewTop);
+            if (_selEnd is not null) _selEnd = (places[2].Col, places[2].Line - viewTop);
         }
         _ = SendTarget?.ResizeAsync(cols, rows).AsTask();
     }
@@ -620,33 +629,30 @@ public sealed class TerminalSurface : Control
         lock (_emuLock)
         {
             if (_emulator is null) return "";
-            var lines = new List<string>();
-
-            static string RowText(Cell[] row)
-            {
-                var sb = new StringBuilder(row.Length);
-                foreach (var cell in row)
-                {
-                    if (cell.IsContinuation) continue;
-                    sb.Append(cell.IsBlank ? ' ' : CellText(cell));
-                }
-                return sb.ToString().TrimEnd();
-            }
-
-            for (var i = 0; i < _emulator.ScrollbackLineCount; i++)
-                lines.Add(RowText(_emulator.GetScrollbackLine(i)));
-
-            var snap = _emulator.GetScreenSnapshot();
-            for (var r = 0; r < _emulator.Rows; r++)
-            {
-                var row = new Cell[_emulator.Cols];
-                for (var c = 0; c < row.Length; c++) row[c] = snap[r, c];
-                lines.Add(RowText(row));
-            }
-
-            while (lines.Count > 0 && lines[^1].Length == 0) lines.RemoveAt(lines.Count - 1);
-            return string.Join(Environment.NewLine, lines);
+            return TextBetween(_emulator, new(0, 0), new(_emulator.ScrollbackLineCount + _emulator.Rows - 1, _emulator.Cols - 1));
         }
+    }
+
+    /// <summary>
+    /// The text from <paramref name="first"/> up to and including <paramref name="last"/>, without trailing blanks. There is
+    /// a line break only where a line ended, not where it wrapped by itself.
+    /// </summary>
+    internal static string TextBetween(ITerminalEmulator emulator, TerminalPosition first, TerminalPosition last)
+    {
+        var sb = new StringBuilder();
+        var end = Math.Min(last.Line, emulator.ScrollbackLineCount + emulator.Rows - 1);
+        for (var line = Math.Max(first.Line, 0); line <= end; line++)
+        {
+            var row = emulator.GetLine(line, out var wrapped);
+            var stop = line == last.Line ? Math.Min(last.Col, row.Length - 1) : row.Length - 1;
+            for (var c = line == first.Line ? first.Col : 0; c <= stop; c++)
+                if (!row[c].IsContinuation) sb.Append(row[c].IsBlank ? " " : CellText(row[c]));
+
+            if (wrapped || line == end) continue;
+            while (sb.Length > 0 && sb[^1] == ' ') sb.Length--;
+            sb.AppendLine();
+        }
+        return sb.ToString().TrimEnd();
     }
 
     // ─── Clipboard ────────────────────────────────────────────────────────────
@@ -831,7 +837,7 @@ public sealed class TerminalSurface : Control
         return true;
     }
 
-    private string GetSelectedText()
+    internal string GetSelectedText()
     {
         lock (_emuLock) return GetSelectedTextLocked();
     }
@@ -844,52 +850,8 @@ public sealed class TerminalSurface : Control
         var (c2, r2) = _selEnd.Value;
         if (r1 > r2 || (r1 == r2 && c1 > c2)) { (c1, r1, c2, r2) = (c2, r2, c1, r1); }
 
-        var scrollbackCount = _emulator.ScrollbackLineCount;
-        var sb = new StringBuilder();
-
-        for (var dr = r1; dr <= r2; dr++)
-        {
-            var virtualLine = scrollbackCount - _scrollOffset + dr;
-            if (virtualLine < 0) continue;
-
-            Cell[]? row = null;
-            if (virtualLine < scrollbackCount)
-            {
-                row = _emulator.GetScrollbackLine(virtualLine);
-            }
-            else
-            {
-                var snap = _emulator.GetScreenSnapshot();
-                var screenRow = virtualLine - scrollbackCount;
-                if (screenRow < _emulator.Rows)
-                {
-                    row = new Cell[_emulator.Cols];
-                    for (var c = 0; c < _emulator.Cols; c++)
-                        row[c] = snap[screenRow, c];
-                }
-            }
-
-            if (row is null) continue;
-
-            var colStart = dr == r1 ? c1 : 0;
-            var colEnd   = dr == r2 ? c2 : _emulator.Cols - 1;
-
-            for (var c = colStart; c <= Math.Min(colEnd, row.Length - 1); c++)
-            {
-                var cell = row[c];
-                if (cell.IsContinuation) continue;
-                sb.Append(cell.IsBlank ? ' ' : CellText(cell));
-            }
-
-            if (dr < r2)
-            {
-                // Trim trailing spaces per line
-                while (sb.Length > 0 && sb[sb.Length - 1] == ' ') sb.Length--;
-                sb.AppendLine();
-            }
-        }
-
-        return sb.ToString().TrimEnd();
+        var viewTop = _emulator.ScrollbackLineCount - _scrollOffset;
+        return TextBetween(_emulator, new(viewTop + r1, c1), new(viewTop + r2, c2));
     }
 
     // ─── Color mapping ────────────────────────────────────────────────────────

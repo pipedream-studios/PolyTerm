@@ -33,4 +33,9 @@ public interface ITerminalChannel
     /// told, as over a network.
     /// </summary>
     bool? ShellInFront => null;
+
+    /// <summary>
+    /// Whether the other side draws the whole screen again after <see cref="ResizeAsync"/>, as Windows' console layer does.
+    /// </summary>
+    bool RedrawsAfterResize => false;
 }

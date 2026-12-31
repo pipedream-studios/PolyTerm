@@ -111,15 +111,60 @@ public sealed class TerminalEmulator : IVtHandler, ITerminalEmulator
     }
 
     /// <inheritdoc/>
-    public void Resize(int cols, int rows)
+    public bool RedrawsItself { get; set; }
+
+    /// <inheritdoc/>
+    public void Resize(int cols, int rows, Span<TerminalPosition> positions = default)
     {
-        _active.Resize(cols, rows);
+        if (cols == Cols && rows == Rows) return;
+
+        // While a full-screen program runs, the cursor to go back to on the main screen is the saved one.
+        var history = Scrollback.Count;
+        var saved   = new TerminalPosition(history + _savedRow, _savedCol);
+        var cursor  = _usingAlternate ? saved : new(history + _cursorRow, _cursorCol + (_wrapPending ? 1 : 0));
+
+        // All the text, down to the cursor or the last row with something on it.
+        var last = _active.Rows - 1;
+        while (history + last > cursor.Line && _active.GetRow(last) is { Wrapped: false, Length: 0 }) last--;
+        var text = new List<TextRow>(history + last + 1);
+        for (var i = 0; i < history; i++) text.Add(Scrollback.Row(i));
+        for (var r = 0; r <= last; r++) text.Add(_active.GetRow(r));
+        var oldCount = text.Count;
+
+        TerminalPosition[] moved = [cursor, saved, new(history, 0), .. positions];
+        if (cols != Cols) text = Rewrap.Run(text, cols, moved, separateAt: RedrawsItself ? history : -1);
+        cursor = moved[0];
+
+        // Keep the last row in place when the screen was full, bringing scrollback back if there is room, and the first
+        // row otherwise, so that what was cleared away stays away. Windows' console layer has no scrollback and draws
+        // over the whole screen, so with it nothing comes back. The cursor always stays on the screen.
+        var top = RedrawsItself || last < _active.Rows - 1 ? moved[2].Line : 0;
+        top = Math.Max(0, Math.Min(cursor.Line, Math.Max(top, text.Count - rows)));
+
+        var all = System.Runtime.InteropServices.CollectionsMarshal.AsSpan(text);
+        Scrollback.Replace(all[..top]);
+        _active = new CellGrid(cols, rows, all[top..]);
         _alternate.Resize(cols, rows);
-        _cursorCol    = Math.Min(_cursorCol, cols - 1);
-        _cursorRow    = Math.Min(_cursorRow, rows - 1);
-        _wrapPending  = false;
-        _savedCol     = Math.Min(_savedCol, cols - 1);
-        _savedRow     = Math.Min(_savedRow, rows - 1);
+
+        for (var i = 0; i < positions.Length; i++)
+        {
+            var old = positions[i];
+            positions[i] = _usingAlternate && old.Line >= history ? old with { Line = top + old.Line - history }
+                : old.Line >= oldCount ? old with { Line = text.Count + old.Line - oldCount }
+                : moved[i + 3];
+        }
+
+        _wrapPending = !_usingAlternate && _autowrap && cursor.Col >= cols;
+        if (!_usingAlternate) (_cursorRow, _cursorCol) = (cursor.Line - top, cursor.Col);
+        _cursorCol = Math.Min(_cursorCol, cols - 1);
+        _cursorRow = Math.Min(_cursorRow, rows - 1);
+        // Never saved is the same as saved at the top left, which stays there.
+        if (_usingAlternate || (_savedRow, _savedCol) != (0, 0))
+        {
+            var line = saved.Line >= oldCount ? text.Count + saved.Line - oldCount : moved[1].Line;
+            _savedRow = Math.Clamp(line - top, 0, rows - 1);
+            _savedCol = Math.Min(moved[1].Col, cols - 1);
+        }
         _scrollTop    = 0;
         _scrollBottom = rows - 1;
         ScreenUpdated?.Invoke(this, EventArgs.Empty);
@@ -169,6 +214,15 @@ public sealed class TerminalEmulator : IVtHandler, ITerminalEmulator
     public int ScrollbackLineCount => Scrollback.Count;
     /// <inheritdoc/>
     public Cell[] GetScrollbackLine(int index) => Scrollback[index];
+    /// <inheritdoc/>
+    public Cell[] GetLine(int line, out bool wrapped)
+    {
+        var history = Scrollback.Count;
+        var row = line < history ? Scrollback.Row(line) : Screen.GetRow(line - history);
+        // The scrollback carries on in the main screen, not in a full-screen program's.
+        wrapped = row.Wrapped && !(_usingAlternate && line == history - 1);
+        return row.ToArray();
+    }
 
     // ─── IVtHandler ───────────────────────────────────────────────────────────
 
@@ -183,10 +237,12 @@ public sealed class TerminalEmulator : IVtHandler, ITerminalEmulator
 
         if (_autowrap && (_wrapPending || _cursorCol + width > Cols))
         {
+            // A wide character that doesn't fit leaves the last column empty, which isn't part of the line.
+            if (!_wrapPending && _cursorCol > 0) Screen[_cursorCol, _cursorRow] = default;
             _wrapPending = false;
             Screen.SetWrapped(_cursorRow, true);
             CarriageReturn();
-            LineFeed();
+            LineFeed(wrapping: true);
         }
 
         if (_insertMode)
@@ -266,7 +322,7 @@ public sealed class TerminalEmulator : IVtHandler, ITerminalEmulator
                 break;
             case (byte)'M': // RI — reverse index
                 if (_cursorRow == _scrollTop)
-                    Screen.ScrollDown(1, _scrollTop, _scrollBottom);
+                    ScrollDown(1, _scrollTop);
                 else if (_cursorRow > 0)
                     _cursorRow--;
                 break;
@@ -305,8 +361,8 @@ public sealed class TerminalEmulator : IVtHandler, ITerminalEmulator
             case (byte)'M': DeleteLines(Math.Max(p0, 1)); break;
             case (byte)'@': InsertChars(Math.Max(p0, 1)); break;      // ICH
             case (byte)'P': DeleteChars(Math.Max(p0, 1)); break;
-            case (byte)'S': Screen.ScrollUp(Math.Max(p0, 1), _scrollTop, _scrollBottom); break;
-            case (byte)'T': Screen.ScrollDown(Math.Max(p0, 1), _scrollTop, _scrollBottom); break;
+            case (byte)'S': ScrollUp(Math.Max(p0, 1), _scrollTop); break;
+            case (byte)'T': ScrollDown(Math.Max(p0, 1), _scrollTop); break;
             case (byte)'X': // ECH
                 Screen.ClearRegion(_cursorCol, _cursorRow, Math.Min(_cursorCol + Math.Max(p0, 1), Cols) - 1, _currentAttr);
                 break;
@@ -356,16 +412,17 @@ public sealed class TerminalEmulator : IVtHandler, ITerminalEmulator
 
     // ─── Helpers ──────────────────────────────────────────────────────────────
 
-    private void LineFeed()
+    private void LineFeed(bool wrapping = false)
     {
         if (_cursorRow == _scrollBottom)
         {
+            if (!wrapping) Screen.SetWrapped(_cursorRow, false);
             // Push top row into scrollback before scrolling
             if (!_usingAlternate)
             {
-                var row = new Cell[Cols];
-                for (var c = 0; c < Cols; c++)
-                    row[c] = Screen[c, _scrollTop];
+                var row = Screen.GetRow(_scrollTop);
+                // From below rows that stay, so it isn't next to the lines before and after it.
+                if (_scrollTop > 0) { Scrollback.EndLastLine(); row = row with { Wrapped = false }; }
                 Scrollback.Push(row);
             }
             Screen.ScrollUp(1, _scrollTop, _scrollBottom);
@@ -423,6 +480,7 @@ public sealed class TerminalEmulator : IVtHandler, ITerminalEmulator
 
     private void EraseInDisplay(int mode)
     {
+        if (mode is 1 or 2 or 3 || (_cursorRow, _cursorCol) == (0, 0)) EndScrollbackLine();
         switch (mode)
         {
             case 0: // from cursor to end
@@ -449,8 +507,27 @@ public sealed class TerminalEmulator : IVtHandler, ITerminalEmulator
         }
     }
 
-    private void InsertLines(int n) => Screen.ScrollDown(n, _cursorRow, _scrollBottom);
-    private void DeleteLines(int n) => Screen.ScrollUp(n, _cursorRow, _scrollBottom);
+    private void InsertLines(int n) => ScrollDown(n, _cursorRow);
+    private void DeleteLines(int n) => ScrollUp(n, _cursorRow);
+
+    private void ScrollDown(int n, int top)
+    {
+        if (top > _scrollBottom) return;
+        if (top == 0) EndScrollbackLine();
+        Screen.ScrollDown(n, top, _scrollBottom);
+    }
+
+    /// <summary>Removes rows without keeping them in the scrollback, unlike <see cref="LineFeed"/>.</summary>
+    private void ScrollUp(int n, int top)
+    {
+        if (top > _scrollBottom) return;
+        if (top == 0) EndScrollbackLine();
+        Screen.SetWrapped(_scrollBottom, false);
+        Screen.ScrollUp(n, top, _scrollBottom);
+    }
+
+    /// <summary>For when the screen's first row goes or is erased: the scrollback's last line can't carry on in what comes there.</summary>
+    private void EndScrollbackLine() { if (!_usingAlternate) Scrollback.EndLastLine(); }
 
     private void DeleteChars(int n)
     {
@@ -572,6 +649,7 @@ public sealed class TerminalEmulator : IVtHandler, ITerminalEmulator
                         if (!enable) { _cursorCol = _savedCol; _cursorRow = _savedRow; }
                         break;
                     case 2004: _bracketedPaste = enable; break;
+                    case 9001 when enable: RedrawsItself = true; break; // only Windows' console layer asks for this
                 }
             }
             else
@@ -598,6 +676,7 @@ public sealed class TerminalEmulator : IVtHandler, ITerminalEmulator
         _active    = new CellGrid(Cols, Rows);
         _alternate = new CellGrid(Cols, Rows);
         _usingAlternate = false;
+        Scrollback.EndLastLine();
         _cursorCol = 0; _cursorRow = 0;
         _wrapPending = false;
         _savedCol  = 0; _savedRow  = 0;

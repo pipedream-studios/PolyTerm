@@ -102,6 +102,9 @@ internal sealed class LocalShellTerminalChannel : ITerminalChannel, IDisposable
     /// <inheritdoc/>
     public bool? ShellInFront => _disposed ? null : _pty.ShellInFront;
 
+    /// <inheritdoc/>
+    public bool RedrawsAfterResize => OperatingSystem.IsWindows();
+
     /// <summary>
     /// Continuously reads from the pseudo-terminal's output stream and fans each chunk out to
     /// <see cref="OutputReceived"/> subscribers and registered sinks until cancelled or the process exits.
