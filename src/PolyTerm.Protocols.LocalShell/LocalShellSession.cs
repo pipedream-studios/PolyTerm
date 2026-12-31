@@ -1,6 +1,5 @@
 using System.Runtime.InteropServices;
 using System.Runtime.Versioning;
-using System.Text.Json;
 using Microsoft.Extensions.Logging;
 using PolyTerm.Engine;
 using PolyTerm.Protocols.LocalShell.Platform;
@@ -52,10 +51,9 @@ public sealed class LocalShellSession : IProtocolSession
         SetState(SessionState.Connecting);
         try
         {
-            var settings   = _ctx.Profile.Settings;
-            var shell      = GetSetting(settings, "shell") ?? DefaultShell();
-            var arguments  = GetSetting(settings, "arguments");
-            var workingDir = GetSetting(settings, "workingDir");
+            var shell      = GetSetting("shell") ?? DefaultShell();
+            var arguments  = GetSetting("arguments");
+            var workingDir = GetSetting("workingDir");
 
             var pty = OperatingSystem.IsWindows()
                 ? await Task.Run(() => CreatePty(shell, arguments, workingDir), ct).ConfigureAwait(false)
@@ -164,8 +162,6 @@ public sealed class LocalShellSession : IProtocolSession
             ? "powershell.exe"
             : Environment.GetEnvironmentVariable("SHELL") ?? "/bin/bash";
 
-    private static string? GetSetting(Dictionary<string, JsonElement> settings, string key) =>
-        settings.TryGetValue(key, out var v) && v.ValueKind == JsonValueKind.String && !string.IsNullOrWhiteSpace(v.GetString())
-            ? v.GetString()!.Trim()
-            : null;
+    private string? GetSetting(string key) =>
+        _ctx.Profile.Settings.GetString(key)?.Trim() is { Length: > 0 } value ? value : null;
 }

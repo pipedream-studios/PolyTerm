@@ -72,6 +72,7 @@ public sealed class RdpDriveSharesTests
     [InlineData("C:", "C")]
     [InlineData("C:\\Users\\me", "me")]
     [InlineData("/", "root")]
+    [InlineData("d:", "D")]
     [InlineData("/home/me/", "me")]
     [InlineData("share", "share")]
     public void NameFromPath(string path, string expected)

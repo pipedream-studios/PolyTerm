@@ -49,7 +49,7 @@ public sealed class SerialSession : IProtocolSession
         }
         catch (Exception ex)
         {
-            _logger.LogError(ex, "Serial connect failed for {Port}.", GetSetting(_ctx.Profile.Settings, "portName"));
+            _logger.LogError(ex, "Serial connect failed for {Port}.", _ctx.Profile.Settings.GetString("portName"));
             SetState(SessionState.Faulted);
             ErrorOccurred?.Invoke(this, new SessionErrorEventArgs { Exception = ex, IsFatal = true });
             throw;
@@ -60,13 +60,13 @@ public sealed class SerialSession : IProtocolSession
     /// <summary>An unopened port configured from a profile's settings; a missing or unrecognised line setting falls back to 9600 8N1 with no flow control.</summary>
     internal static SerialPort CreatePort(Dictionary<string, JsonElement> settings)
     {
-        var portName = GetSetting(settings, "portName")
+        var portName = settings.GetString("portName")
             ?? throw new InvalidOperationException("No serial port configured.");
-        var baudRate = GetIntSetting(settings, "baudRate") ?? 9600;
-        var dataBits = GetIntSetting(settings, "dataBits") ?? 8;
-        var parity   = Enum.TryParse<Parity>(GetSetting(settings, "parity"), true, out var p) ? p : Parity.None;
-        var stopBits = Enum.TryParse<StopBits>(GetSetting(settings, "stopBits"), true, out var sb) ? sb : StopBits.One;
-        var handshake = Enum.TryParse<Handshake>(GetSetting(settings, "flowControl"), true, out var h) ? h : Handshake.None;
+        var baudRate = settings.GetInt("baudRate") ?? 9600;
+        var dataBits = settings.GetInt("dataBits") ?? 8;
+        var parity   = Enum.TryParse<Parity>(settings.GetString("parity"), true, out var p) ? p : Parity.None;
+        var stopBits = Enum.TryParse<StopBits>(settings.GetString("stopBits"), true, out var sb) ? sb : StopBits.One;
+        var handshake = Enum.TryParse<Handshake>(settings.GetString("flowControl"), true, out var h) ? h : Handshake.None;
 
         return new SerialPort(portName, baudRate, parity, dataBits, stopBits) { Handshake = handshake };
     }
@@ -122,7 +122,7 @@ public sealed class SerialSession : IProtocolSession
     /// </summary>
     private void OnReadFailed(object? sender, Exception ex)
     {
-        var portName = GetSetting(_ctx.Profile.Settings, "portName");
+        var portName = _ctx.Profile.Settings.GetString("portName");
         lock (_stateLock)
         {
             if (_state != SessionState.Connected) return;
@@ -150,10 +150,4 @@ public sealed class SerialSession : IProtocolSession
         if (prev != next)
             StateChanged?.Invoke(this, new SessionStateChangedEventArgs { Previous = prev, Current = next });
     }
-
-    private static string? GetSetting(Dictionary<string, JsonElement> s, string key) =>
-        s.TryGetValue(key, out var v) && v.ValueKind == JsonValueKind.String ? v.GetString() : null;
-
-    private static int? GetIntSetting(Dictionary<string, JsonElement> s, string key) =>
-        s.TryGetValue(key, out var v) && v.ValueKind == JsonValueKind.Number ? v.GetInt32() : null;
 }

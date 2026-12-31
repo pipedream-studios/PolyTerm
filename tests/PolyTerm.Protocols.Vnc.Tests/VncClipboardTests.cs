@@ -1,5 +1,4 @@
 using System.Text;
-using System.Text.Json;
 using AwesomeAssertions;
 using PolyTerm.Engine;
 using Xunit;
@@ -10,16 +9,6 @@ namespace PolyTerm.Protocols.Vnc.Tests;
 public sealed class VncClipboardTests
 {
     private static ClipboardPayload Local(string text) => new() { Text = text };
-
-    /// <summary>Only an explicit <c>false</c> turns sharing off (issues #390, #393); older profiles have no value at all.</summary>
-    [Theory]
-    [InlineData("{}", true)]
-    [InlineData("""{ "shareClipboard": true }""", true)]
-    [InlineData("""{ "shareClipboard": false }""", false)]
-    [InlineData("""{ "shareClipboard": null }""", true)]
-    public void IsShared_IsOnUnlessTheProfileSaysOtherwise(string settingsJson, bool expected) =>
-        VncClipboard.IsShared(JsonSerializer.Deserialize<Dictionary<string, JsonElement>>(settingsJson)!)
-            .Should().Be(expected);
 
     [Fact]
     public void PrepareToSend_EncodesAsLatin1()

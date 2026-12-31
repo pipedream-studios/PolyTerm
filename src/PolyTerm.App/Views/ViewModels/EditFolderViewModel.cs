@@ -204,7 +204,7 @@ public sealed partial class EditFolderViewModel : ViewModelBase
 
         var items = new List<FolderItem> { new(null, "— Root —") };
         items.AddRange(all.Where(p => p.IsFolder && !excluded.Contains(p.Id))
-            .Select(p => new FolderItem(p.Id, Path(p, byId)))
+            .Select(p => new FolderItem(p.Id, NewConnectionViewModel.BuildFolderPath(p, byId)))
             .OrderBy(f => f.DisplayName, StringComparer.OrdinalIgnoreCase));
         return items;
     }
@@ -230,16 +230,6 @@ public sealed partial class EditFolderViewModel : ViewModelBase
 
         port = null;
         return false;
-    }
-
-    private static string Path(ConnectionProfile folder, IReadOnlyDictionary<Guid, ConnectionProfile> byId)
-    {
-        var parts = new List<string>();
-        var seen = new HashSet<Guid>();
-        for (var current = folder; current is not null && seen.Add(current.Id);
-             current = current.ParentId is { } pid && byId.TryGetValue(pid, out var p) ? p : null)
-            parts.Insert(0, current.Name);
-        return string.Join(" / ", parts);
     }
 
     /// <summary>

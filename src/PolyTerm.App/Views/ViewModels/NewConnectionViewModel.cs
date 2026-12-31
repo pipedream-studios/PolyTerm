@@ -10,6 +10,7 @@ using PolyTerm.App.McpBridge;
 using PolyTerm.App.Vault;
 using PolyTerm.Engine;
 using PolyTerm.Protocols.Ssh.X11;
+using DriveShareSettings = PolyTerm.Protocols.RdpFreerdp.RdpDriveShares;
 
 namespace PolyTerm.App.ViewModels;
 
@@ -715,33 +716,31 @@ public sealed partial class NewConnectionViewModel : ViewModelBase
             _host              = existing.Host ?? "";
             _portText          = existing.Port?.ToString(CultureInfo.InvariantCulture)
                                  ?? (_inheritPort ? "" : defaultPort.ToString(CultureInfo.InvariantCulture));
-            _username          = GetSetting(existing.Settings, ProfileInheritance.UsernameSettingKey) ?? "";
-            _privateKeyPath = GetSetting(existing.Settings, "privateKeyPath") ?? "";
-            _domain         = GetSetting(existing.Settings, "domain") ?? "";
-            // Anything but an explicit false means on, matching how the RDP module reads it at connect time.
-            _shareClipboard = !(existing.Settings.TryGetValue("shareClipboard", out var share)
-                                && share.ValueKind == JsonValueKind.False);
-            var keyboardMode = GetSetting(existing.Settings, "keyboardMode");
+            _username          = existing.Settings.GetString(ProfileInheritance.UsernameSettingKey) ?? "";
+            _privateKeyPath = existing.Settings.GetString("privateKeyPath") ?? "";
+            _domain         = existing.Settings.GetString("domain") ?? "";
+            _shareClipboard = existing.Settings.SharesClipboard();
+            var keyboardMode = existing.Settings.GetString("keyboardMode");
             _selectedKeyboardMode = KeyboardModeChoices.FirstOrDefault(c => string.Equals(c.Value, keyboardMode, StringComparison.OrdinalIgnoreCase))
                                     ?? KeyboardModeChoices[0];
-            var keyboardLayout = GetSetting(existing.Settings, "keyboardLayout");
+            var keyboardLayout = existing.Settings.GetString("keyboardLayout");
             _selectedKeyboardLayout = KeyboardLayoutChoices.FirstOrDefault(c => string.Equals(c.Value, keyboardLayout, StringComparison.OrdinalIgnoreCase))
                                       ?? KeyboardLayoutChoices[0];
             _tunnels        = existing.Settings.GetTunnels();
-            _serialPortName = GetSetting(existing.Settings, "portName") ?? existing.Host ?? "";
-            _baudRateText   = GetNumberSetting(existing.Settings, "baudRate")?.ToString(CultureInfo.InvariantCulture) ?? "9600";
-            _dataBitsText   = GetNumberSetting(existing.Settings, "dataBits")?.ToString(CultureInfo.InvariantCulture) ?? "8";
-            _selectedParity = GetSetting(existing.Settings, "parity") ?? "None";
-            _selectedStopBits = GetSetting(existing.Settings, "stopBits") ?? "One";
-            var flowControl = GetSetting(existing.Settings, "flowControl");
+            _serialPortName = existing.Settings.GetString("portName") ?? existing.Host ?? "";
+            _baudRateText   = existing.Settings.GetInt("baudRate")?.ToString(CultureInfo.InvariantCulture) ?? "9600";
+            _dataBitsText   = existing.Settings.GetInt("dataBits")?.ToString(CultureInfo.InvariantCulture) ?? "8";
+            _selectedParity = existing.Settings.GetString("parity") ?? "None";
+            _selectedStopBits = existing.Settings.GetString("stopBits") ?? "One";
+            var flowControl = existing.Settings.GetString("flowControl");
             _selectedFlowControl = FlowControlChoices.FirstOrDefault(c => string.Equals(c.Value, flowControl, StringComparison.OrdinalIgnoreCase))
                                    ?? FlowControlChoices[0];
-            _shellProgram          = GetSetting(existing.Settings, "shell") ?? "";
-            _shellArguments        = GetSetting(existing.Settings, "arguments") ?? "";
-            _shellWorkingDirectory = GetSetting(existing.Settings, "workingDir") ?? "";
-            _selectedMcpPolicy = GetSetting(existing.Settings, "mcpPolicy") ?? "Inherit";
-            _selectedOnClose = GetSetting(existing.Settings, "onClose") ?? "Ask";
-            var scheme = GetSetting(existing.Settings, "colorScheme");
+            _shellProgram          = existing.Settings.GetString("shell") ?? "";
+            _shellArguments        = existing.Settings.GetString("arguments") ?? "";
+            _shellWorkingDirectory = existing.Settings.GetString("workingDir") ?? "";
+            _selectedMcpPolicy = existing.Settings.GetString("mcpPolicy") ?? "Inherit";
+            _selectedOnClose = existing.Settings.GetString("onClose") ?? "Ask";
+            var scheme = existing.Settings.GetString("colorScheme");
             if (string.IsNullOrWhiteSpace(scheme))
             {
                 _selectedColorScheme = InheritColorSchemeLabel;
@@ -756,10 +755,10 @@ public sealed partial class NewConnectionViewModel : ViewModelBase
                 ColorSchemeOptions = [.. ColorSchemeOptions, MissingColorSchemeLabel];
                 _selectedColorScheme = MissingColorSchemeLabel;
             }
-            _selectedTabColor = TabColors.Normalize(GetSetting(existing.Settings, "tabColor")) ?? "None";
-            _x11Forwarding  = GetBoolSetting(existing.Settings, "x11Forwarding");
-            _openExternally = GetBoolSetting(existing.Settings, "openExternally");
-            foreach (var (shareName, sharePath) in ReadRdpDriveShares(existing.Settings))
+            _selectedTabColor = TabColors.Normalize(existing.Settings.GetString("tabColor")) ?? "None";
+            _x11Forwarding  = existing.Settings.IsOn("x11Forwarding");
+            _openExternally = existing.Settings.IsOn("openExternally");
+            foreach (var (shareName, sharePath) in DriveShareSettings.Read(existing.Settings))
                 RdpDriveShares.Add(new RdpDriveShareItem(shareName, sharePath, RemoveRdpDriveShare));
         }
         else
@@ -1160,7 +1159,7 @@ public sealed partial class NewConnectionViewModel : ViewModelBase
             settings[ProfileInheritance.UsernameSettingKey] = JsonSerializer.SerializeToElement(Username.Trim());
 
         if (SupportsShareClipboard && !ShareClipboard)
-            settings["shareClipboard"] = JsonSerializer.SerializeToElement(false);
+            settings[ProfileSettings.ShareClipboardKey] = JsonSerializer.SerializeToElement(false);
 
         if (IsRdpSelected)
         {
@@ -1180,11 +1179,11 @@ public sealed partial class NewConnectionViewModel : ViewModelBase
             var shares = RdpDriveShares
                 .Where(s => !string.IsNullOrWhiteSpace(s.Path))
                 .Select(s => new DriveShareSetting(
-                    string.IsNullOrWhiteSpace(s.Name) ? ShareNameFromPath(s.Path) : s.Name.Trim(),
+                    string.IsNullOrWhiteSpace(s.Name) ? DriveShareSettings.NameFromPath(s.Path) : s.Name.Trim(),
                     s.Path.Trim()))
                 .ToList();
             if (shares.Count > 0)
-                settings["driveShares"] = JsonSerializer.SerializeToElement(shares, DriveShareJson);
+                settings[DriveShareSettings.DriveSharesKey] = JsonSerializer.SerializeToElement(shares, DriveShareJson);
         }
         else if (IsSshSelected)
         {
@@ -1338,7 +1337,7 @@ public sealed partial class NewConnectionViewModel : ViewModelBase
     {
         if (PickFolderAsync is null) return;
         if (await PickFolderAsync() is { Length: > 0 } path)
-            AddRdpDriveShare(path, ShareNameFromPath(path));
+            AddRdpDriveShare(path, DriveShareSettings.NameFromPath(path));
     }
 
     /// <summary>Shares the user's home folder as "Home", unless it's already in the list.</summary>
@@ -1382,85 +1381,15 @@ public sealed partial class NewConnectionViewModel : ViewModelBase
         string.Equals(a.Trim().TrimEnd('/', '\\'), b.Trim().TrimEnd('/', '\\'),
             OperatingSystem.IsLinux() ? StringComparison.Ordinal : StringComparison.OrdinalIgnoreCase);
 
-    /// <summary>
-    /// The profile's shares: <c>driveShares</c> if present, otherwise the old checklist's
-    /// <c>redirectedDrives</c> roots migrated to named shares (<c>C:\</c> → <c>C</c>), unless
-    /// <c>redirectDrives</c> is explicitly false. Mirrors how <c>RdpDriveShares</c> in
-    /// PolyTerm.Protocols.RdpFreerdp reads the same settings at connect time.
-    /// </summary>
-    internal static IReadOnlyList<(string Name, string Path)> ReadRdpDriveShares(Dictionary<string, JsonElement> settings)
-    {
-        var result = new List<(string Name, string Path)>();
-        if (settings.TryGetValue("driveShares", out var shares) && shares.ValueKind == JsonValueKind.Array)
-        {
-            foreach (var item in shares.EnumerateArray())
-            {
-                if (item.ValueKind != JsonValueKind.Object) continue;
-                var path = GetProperty(item, "path");
-                if (string.IsNullOrWhiteSpace(path)) continue;
-                var name = GetProperty(item, "name");
-                result.Add((string.IsNullOrWhiteSpace(name) ? ShareNameFromPath(path) : name.Trim(), path));
-            }
-            return result;
-        }
-
-        if (settings.TryGetValue("redirectDrives", out var enabled) && enabled.ValueKind == JsonValueKind.False)
-            return result;
-
-        foreach (var drive in GetStringArraySetting(settings, "redirectedDrives"))
-            result.Add((ShareNameFromPath(drive), drive));
-        return result;
-
-        static string? GetProperty(JsonElement obj, string name) =>
-            obj.TryGetProperty(name, out var v) && v.ValueKind == JsonValueKind.String ? v.GetString() : null;
-    }
-
-    /// <summary>Default share name for a folder: the drive letter for a Windows drive root, "root" for <c>/</c>, otherwise the folder's own name.</summary>
-    internal static string ShareNameFromPath(string path)
-    {
-        var trimmed = path.Trim();
-        if (trimmed.Length >= 2 && char.IsAsciiLetter(trimmed[0]) && trimmed[1] == ':'
-            && trimmed[2..].Trim('\\', '/').Length == 0)
-            return char.ToUpperInvariant(trimmed[0]).ToString();
-
-        var withoutTrailing = trimmed.TrimEnd('\\', '/');
-        if (withoutTrailing.Length == 0)
-            return "root";
-
-        var lastSeparator = withoutTrailing.LastIndexOfAny(['\\', '/']);
-        return lastSeparator < 0 ? withoutTrailing : withoutTrailing[(lastSeparator + 1)..];
-    }
-
-    private static string? GetSetting(Dictionary<string, JsonElement> s, string key) =>
-        s.TryGetValue(key, out var v) && v.ValueKind == JsonValueKind.String ? v.GetString() : null;
-
-    private static IReadOnlyList<string> GetStringArraySetting(Dictionary<string, JsonElement> s, string key)
-    {
-        if (!s.TryGetValue(key, out var v) || v.ValueKind != JsonValueKind.Array) return [];
-        var result = new List<string>();
-        foreach (var item in v.EnumerateArray())
-            if (item.ValueKind == JsonValueKind.String && item.GetString() is { Length: > 0 } str)
-                result.Add(str);
-        return result;
-    }
-
-    private static int? GetNumberSetting(Dictionary<string, JsonElement> s, string key) =>
-        s.TryGetValue(key, out var v) && v.ValueKind == JsonValueKind.Number ? v.GetInt32() : null;
-
-    private static bool GetBoolSetting(Dictionary<string, JsonElement> s, string key) =>
-        s.TryGetValue(key, out var v) && v.ValueKind is JsonValueKind.True or JsonValueKind.False && v.GetBoolean();
-
-    private static string BuildFolderPath(ConnectionProfile folder,
-                                          IReadOnlyDictionary<Guid, ConnectionProfile> byId)
+    /// <summary>The names from the top folder down to <paramref name="folder"/>, such as "Work / Servers", for the folder pickers.</summary>
+    internal static string BuildFolderPath(ConnectionProfile folder,
+                                           IReadOnlyDictionary<Guid, ConnectionProfile> byId)
     {
         var parts = new List<string>();
         var seen = new HashSet<Guid>();
-        var current = folder;
-        while (current is not null && seen.Add(current.Id))
-        {
+        for (var current = folder; current is not null && seen.Add(current.Id);
+             current = current.ParentId is { } pid && byId.TryGetValue(pid, out var p) ? p : null)
             parts.Insert(0, current.Name);
-            current = current.ParentId.HasValue && byId.TryGetValue(current.ParentId.Value, out var p) ? p : null;
-        }
         return string.Join(" / ", parts);
     }
 }

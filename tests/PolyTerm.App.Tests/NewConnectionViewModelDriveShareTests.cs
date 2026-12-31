@@ -60,15 +60,6 @@ public sealed class NewConnectionViewModelDriveShareTests
     private static IEnumerable<(string Name, string Path)> Shares(NewConnectionViewModel vm) =>
         vm.RdpDriveShares.Select(s => (s.Name, s.Path));
 
-    [Theory]
-    [InlineData(@"C:\", "C")]
-    [InlineData(@"d:", "D")]
-    [InlineData("/", "root")]
-    [InlineData("/Users/rob/Projects/", "Projects")]
-    [InlineData(@"C:\Users\rob\Projects", "Projects")]
-    public void ShareNameFromPath_UsesTheDriveLetterOrFolderName(string path, string expected) =>
-        NewConnectionViewModel.ShareNameFromPath(path).Should().Be(expected);
-
     [AvaloniaFact]
     public async Task NoSharesAreListedByDefault_AndNothingIsSaved()
     {
