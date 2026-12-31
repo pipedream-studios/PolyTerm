@@ -5,7 +5,6 @@ using Moq;
 using PolyTerm.App.Serial;
 using PolyTerm.App.ViewModels;
 using PolyTerm.Engine;
-using Xunit;
 
 namespace PolyTerm.App.Tests;
 
