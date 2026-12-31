@@ -289,7 +289,7 @@ public sealed partial class ConnectionTreeViewModel : ViewModelBase
 
     /// <summary>
     /// Opens a transient (unsaved) profile — such as from Quick Connect (issues #555, #556) — sharing
-    /// the status-bar progress and connect-time login prompt flow with <see cref="ConnectNodeAsync"/>,
+    /// the status-bar progress and connect-time login prompt flow with <see cref="ConnectNodeAsync(ConnectionNodeViewModel)"/>,
     /// without offering to save the login since there is no stored profile to save it to.
     /// </summary>
     internal Task ConnectDirectAsync(ConnectionProfile profile) => ConnectCoreAsync(
