@@ -2,8 +2,10 @@ using System.ComponentModel;
 using System.Diagnostics;
 using System.Runtime.Versioning;
 using System.Text;
+using System.Text.Json;
 using AwesomeAssertions;
 using Microsoft.Extensions.Logging.Abstractions;
+using PolyTerm.Engine;
 using PolyTerm.Protocols.LocalShell.Platform;
 using Xunit;
 
@@ -131,6 +133,29 @@ public sealed class ConsoleLayerTests : IDisposable
 
         start.Should().Throw<Win32Exception>().WithMessage("*no-such-shell.exe*");
         layer.HasFailed.Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task ClosingASession_WhileItsShellStarts_LeavesNoShellBehind()
+    {
+        OnlyOnWindows();
+        // Under a name of its own, so that no other test's shell counts.
+        var name = "shell" + Guid.NewGuid().ToString("N");
+        var shell = Path.Combine(_folder, name + ".exe");
+        File.Copy(Path.Combine(Environment.SystemDirectory, "cmd.exe"), shell);
+        var profile = new ConnectionProfile { Name = "closed early", ProtocolId = "local-shell" };
+        profile.Settings["shell"] = JsonSerializer.SerializeToElement(shell);
+        await using var session = new LocalShellSession(
+            new SessionContext { SessionId = Guid.NewGuid(), Profile = profile, HostKeyPolicy = new LocalShellSessionTests.UnusedHostKeyPolicy() },
+            NullLogger<LocalShellSession>.Instance);
+
+        var connecting = session.ConnectAsync(TestContext.Current.CancellationToken);
+        await session.DisconnectAsync(TestContext.Current.CancellationToken);
+        try { await connecting; }
+        catch (OperationCanceledException) { }
+
+        session.State.Should().Be(SessionState.Closed);
+        (await UntilAsync(() => Process.GetProcessesByName(name).Length == 0)).Should().BeTrue();
     }
 
     [Theory]

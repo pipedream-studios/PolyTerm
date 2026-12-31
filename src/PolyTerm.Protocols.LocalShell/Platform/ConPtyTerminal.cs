@@ -14,7 +14,7 @@ namespace PolyTerm.Protocols.LocalShell.Platform;
 [SupportedOSPlatform("windows")]
 internal sealed class ConPtyTerminal : IPseudoTerminal
 {
-    private static readonly TimeSpan s_startLimit = TimeSpan.FromSeconds(1);
+    private static readonly TimeSpan s_startLimit = TimeSpan.FromSeconds(10);
 
     private readonly ConsoleLayer _layer;
     private readonly ILogger _logger;
@@ -124,7 +124,7 @@ internal sealed class ConPtyTerminal : IPseudoTerminal
         {
             _ = NativeMethods.TerminateProcess(_procInfo, 1);
             Dispose();
-            throw new IOException("The console layer ended as soon as it had started.");
+            throw new IOException("The console layer ended as soon as it had started, or never answered.");
         }
 
         var exitHandle = new Microsoft.Win32.SafeHandles.SafeWaitHandle(_procInfo, false);
@@ -136,7 +136,7 @@ internal sealed class ConPtyTerminal : IPseudoTerminal
 
     /// <summary>
     /// Waits for the layer's first output, an escape sequence it sends before anything of the shell's. False if it ended
-    /// instead. Nothing may be reading the output yet: looking into a pipe waits for a read that's under way.
+    /// instead, which can take seconds on a busy computer, or says nothing for longer than that. Nothing may be reading the output yet: looking into a pipe waits for a read that's under way.
     /// </summary>
     private bool HasLayerStarted()
     {
@@ -145,7 +145,7 @@ internal sealed class ConPtyTerminal : IPseudoTerminal
             if (!NativeMethods.PeekNamedPipe(_outputRead.SafePipeHandle, out var first, 1, out var read, 0, 0)) return false;
             if (read > 0 && first == 0x1B) return true;
         }
-        return true; // Only slow, as far as anyone can tell.
+        return false;
     }
 
     /// <summary>

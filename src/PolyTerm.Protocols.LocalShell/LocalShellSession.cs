@@ -43,11 +43,11 @@ public sealed class LocalShellSession : IProtocolSession
     }
 
     /// <summary>
-    /// Starts the configured shell (or platform default) in a new pseudo-terminal. Synchronous under the hood;
-    /// returns a completed task. On failure, transitions to <see cref="SessionState.Faulted"/> and raises
+    /// Starts the configured shell (or platform default) in a new pseudo-terminal: on Windows in the background, because
+    /// its console layer can take a while (issue #884), elsewhere before this returns. On failure, transitions to <see cref="SessionState.Faulted"/> and raises
     /// <see cref="ErrorOccurred"/> before rethrowing.
     /// </summary>
-    public Task ConnectAsync(CancellationToken ct = default)
+    public async Task ConnectAsync(CancellationToken ct = default)
     {
         SetState(SessionState.Connecting);
         try
@@ -57,22 +57,31 @@ public sealed class LocalShellSession : IProtocolSession
             var arguments  = GetSetting(settings, "arguments");
             var workingDir = GetSetting(settings, "workingDir");
 
-            IPseudoTerminal pty = CreatePty(shell, arguments, workingDir);
+            var pty = OperatingSystem.IsWindows()
+                ? await Task.Run(() => CreatePty(shell, arguments, workingDir), ct).ConfigureAwait(false)
+                : CreatePty(shell, arguments, workingDir);
 
             var terminal = new LocalShellTerminalChannel(pty);
-            _terminal = terminal;
-            SetState(SessionState.Connected);
+            lock (_disconnectLock)
+            {
+                if (_state == SessionState.Closed)
+                {
+                    terminal.Dispose();
+                    throw new OperationCanceledException("The session was closed while its shell was starting.");
+                }
+                _terminal = terminal;
+                SetState(SessionState.Connected);
+            }
             _logger.LogInformation("Local shell started: {Shell}", shell);
             _ = CloseWhenShellExitsAsync(pty, terminal);
         }
-        catch (Exception ex)
+        catch (Exception ex) when (_state != SessionState.Closed)
         {
             _logger.LogError(ex, "Local shell failed to start.");
             SetState(SessionState.Faulted);
             ErrorOccurred?.Invoke(this, new SessionErrorEventArgs { Exception = ex, IsFatal = true });
             throw;
         }
-        return Task.CompletedTask;
     }
 
     /// <summary>
