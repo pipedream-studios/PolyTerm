@@ -1,4 +1,5 @@
 using Avalonia;
+using PolyTerm.App.Surfaces.Web;
 
 namespace PolyTerm.App;
 
@@ -14,6 +15,7 @@ internal static class Program
         BuildAvaloniaApp().StartWithClassicDesktopLifetime(args);
         // Writes out anything still queued. A crash doesn't get here; CrashLog closes the log then.
         FileLog.CloseCurrent();
+        LinuxWebExit.SkipExitHandlers();
     }
 
     /// <summary>Configures the Avalonia <see cref="App"/> with platform auto-detection, the Inter font, and trace logging.</summary>

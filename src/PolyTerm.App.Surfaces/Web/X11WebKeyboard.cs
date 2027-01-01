@@ -314,7 +314,10 @@ internal static unsafe partial class X11WebKeyboard
         public readonly TaskCompletionSource Done = new(TaskCreationOptions.RunContinuationsAsynchronously);
     }
 
-    private static void RunOnGtkThread(Action action)
+    private static void RunOnGtkThread(Action action) => InvokeOnGtkThreadAsync(action).Wait(TimeSpan.FromMilliseconds(100));
+
+    /// <summary>Runs <paramref name="action"/> on GTK's thread, after what it was asked to do before. Done at once where there is no GTK.</summary>
+    internal static Task InvokeOnGtkThreadAsync(Action action)
     {
         try
         {
@@ -322,17 +325,18 @@ internal static unsafe partial class X11WebKeyboard
             if (ctx != 0 && g_main_context_is_owner(ctx) != 0)
             {
                 action();
-                return;
+                return Task.CompletedTask;
             }
 
             var work = new GtkWork(action);
             var gc = GCHandle.Alloc(work);
             g_main_context_invoke(ctx, &InvokeCallback, GCHandle.ToIntPtr(gc));
-            work.Done.Task.Wait(TimeSpan.FromMilliseconds(100));
+            return work.Done.Task;
         }
         catch (Exception ex) when (ex is DllNotFoundException or EntryPointNotFoundException)
         {
             // Not running under GLib/GTK.
+            return Task.CompletedTask;
         }
     }
 
