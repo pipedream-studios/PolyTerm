@@ -52,6 +52,11 @@ jobs:
           dotnet-version: "10.0.x"
       - run: dotnet restore PolyTerm.slnx
       - run: dotnet build PolyTerm.slnx -c Release --no-restore
+      # Off by default. SshUserKeysTests signs in with a key it holds (issue #194), as in ci.yml.
+      - name: Start the OpenSSH agent
+        run: |
+          Set-Service ssh-agent -StartupType Manual
+          Start-Service ssh-agent
       # Same split as ci.yml (issue #202): PolyTerm.FlaUI.Tests runs on its own, after everything else,
       # so its real UI automation isn't competing with the other test projects for the machine.
       - run: dotnet test --solution PolyTerm.slnx -c Release --no-restore --no-build -p:SkipFlaUITests=true --results-directory TestResults --hangdump --hangdump-timeout 5m --hangdump-type Mini
