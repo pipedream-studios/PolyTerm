@@ -128,13 +128,14 @@ public sealed class SerialSession : IProtocolSession
             if (_state != SessionState.Connected) return;
             _logger.LogWarning(ex, "Serial port {Port} failed; closing the session.", portName);
             _channel?.Dispose();
+            // Before the state change, because the app stops listening for errors once the session has ended.
+            ErrorOccurred?.Invoke(this, new SessionErrorEventArgs
+            {
+                Exception = new IOException($"Lost serial port {portName}: {ex.Message}", ex),
+                IsFatal = true,
+            });
             SetState(SessionState.Faulted);
         }
-        ErrorOccurred?.Invoke(this, new SessionErrorEventArgs
-        {
-            Exception = new IOException($"Lost serial port {portName}: {ex.Message}", ex),
-            IsFatal = true,
-        });
     }
 
     public async ValueTask DisposeAsync()

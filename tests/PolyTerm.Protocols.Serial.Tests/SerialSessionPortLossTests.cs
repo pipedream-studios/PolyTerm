@@ -40,7 +40,8 @@ public sealed class SerialSessionPortLossTests
         try
         {
             var errors = new List<SessionErrorEventArgs>();
-            session.ErrorOccurred += (_, e) => { lock (errors) errors.Add(e); };
+            var stateAtError = SessionState.Created;
+            session.ErrorOccurred += (_, e) => { lock (errors) { errors.Add(e); stateAtError = session.State; } };
             var output = new StringBuilder();
             await session.ConnectAsync(TestContext.Current.CancellationToken);
             session.Terminal!.OutputReceived += (_, data) => { lock (output) output.Append(Encoding.ASCII.GetString(data.Span)); };
@@ -59,6 +60,8 @@ public sealed class SerialSessionPortLossTests
                 errors.Should().ContainSingle();
                 errors[0].IsFatal.Should().BeTrue();
                 errors[0].Exception.Message.Should().Contain(secondaryPath);
+                stateAtError.Should().Be(SessionState.Connected,
+                    "the app stops listening once the session has ended, so the reason has to come first (issue #889)");
             }
         }
         finally

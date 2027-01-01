@@ -105,7 +105,7 @@ public sealed class MainViewModelSessionErrorTests
         sessions.Raise(s => s.SessionOpened += null, sessions.Object, new SessionEventArgs { Session = session });
         await PumpDispatcher();
 
-        // SerialSession.OnReadFailed transitions to Faulted (triggering SessionClosed) before raising ErrorOccurred.
+        // Sessions raise the error first, but one that didn't is still heard if it's quick.
         sessions.Raise(s => s.SessionClosed += null, sessions.Object, new SessionEventArgs { Session = session });
         session.RaiseError(new IOException("Lost serial port COM3."));
         await PumpDispatcher();
