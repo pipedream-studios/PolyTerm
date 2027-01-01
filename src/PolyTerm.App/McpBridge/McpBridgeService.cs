@@ -9,7 +9,6 @@ using Avalonia.Platform;
 using Avalonia.Threading;
 using Microsoft.Extensions.Logging;
 using PolyTerm.App.McpBridge.Approval;
-using PolyTerm.App.Surfaces.Terminal;
 using PolyTerm.Engine;
 
 namespace PolyTerm.App.McpBridge;
@@ -42,7 +41,8 @@ internal sealed class McpBridgeService : IDisposable, IAsyncDisposable
     private readonly string _pipeName;
     private readonly ISessionManager _sessions;
     private readonly IProfileStore _profiles;
-    private readonly IApprovalGate _gate;
+    private readonly McpSessionTracker _tracker;
+    private readonly McpApprovalCheck _approvals;
     private readonly IProtocolRegistry? _protocols;
     private readonly ILogger<McpBridgeService> _logger;
     private readonly McpAuditLogger _audit;
@@ -50,17 +50,12 @@ internal sealed class McpBridgeService : IDisposable, IAsyncDisposable
     private readonly LinuxFreeRdpVersionCheck? _freeRdpVersionCheck;
     private readonly ConnectPromptQueue? _connectPrompts;
 
-    private readonly Dictionary<Guid, SessionEntry> _tracked = [];
-    private readonly HashSet<Guid> _attached = [];
-    private readonly object _lock = new();
     private readonly McpSessionQueue _sessionQueue = new();
 
     // Calls that may become tasks. They outlive the connection they came from, so the bridge waits for them itself.
     private readonly HashSet<Task> _taskCalls = [];
+    private readonly object _taskCallsLock = new();
 
-    // Set for each call to the token for its client disconnecting, so that GateCheckAsync can cancel an approval
-    // prompt if the client leaves, without every tool method having to pass it along.
-    private readonly AsyncLocal<CancellationToken> _clientGone = new();
     private CancellationTokenSource? _cts;
     private Task _loops = Task.CompletedTask;
     private bool _disposed;
@@ -98,48 +93,6 @@ internal sealed class McpBridgeService : IDisposable, IAsyncDisposable
 
     internal McpTaskStore Tasks { get; init; } = new(TimeProvider.System);
 
-    private sealed record SessionEntry(IProtocolSession Session, TerminalOutputBuffer Buffer, FramebufferVersionTracker FramebufferVersion)
-    {
-        /// <summary>
-        /// The delegate subscribed to <c>Session.Framebuffer.RegionUpdated</c> in <see cref="OnSessionOpened"/>,
-        /// kept here so <see cref="OnSessionClosed"/> can unsubscribe the exact same instance. Null for
-        /// sessions with no framebuffer capability.
-        /// </summary>
-        public EventHandler<FramebufferRegionUpdatedEventArgs>? FramebufferRegionHandler { get; init; }
-
-        /// <summary><see cref="SessionEventArgs.IsSaved"/> from the event that announced the session.</summary>
-        public required bool IsSaved { get; init; }
-
-        /// <summary>
-        /// The session's shell as identified by <c>terminal_execute</c>'s probe; null until probed, and reset when a
-        /// command may have switched shells or a marker never arrived.
-        /// </summary>
-        public ShellKind? Shell { get; set; }
-
-        private int _ctrlCs;
-
-        /// <summary>How many times a client, or someone at the window, has sent Ctrl+C.</summary>
-        public int CtrlCs => Volatile.Read(ref _ctrlCs);
-
-        public void NoteKeys(string keys)
-        {
-            if (keys.Contains('\x03')) NoteCtrlC();
-        }
-
-        public void NoteCtrlC() => Interlocked.Increment(ref _ctrlCs);
-
-        private TaskCompletionSource<string> _lost = new();
-
-        /// <summary>Completes, saying why, when what's running in the session's shell now can't be followed any more.</summary>
-        public Task<string> ShellLost => Volatile.Read(ref _lost).Task;
-
-        /// <summary>The connection dropped, so the shell is gone. Reconnecting starts another.</summary>
-        public void ShellReplaced() => Interlocked.Exchange(ref _lost, new()).TrySetResult("connection_lost");
-
-        /// <summary>The session closed, for good.</summary>
-        public void ShellClosed() => Volatile.Read(ref _lost).TrySetResult("session_closed");
-    }
-
     /// <summary>
     /// <paramref name="pipeName"/> defaults to <see cref="McpPipe.DefaultName"/> (the real app's pipe) — overridable
     /// so <c>PolyTerm.App.Tests</c> can run a real instance on a private pipe name without conflicting
@@ -157,14 +110,11 @@ internal sealed class McpBridgeService : IDisposable, IAsyncDisposable
         _freeRdpVersionCheck = freeRdpVersionCheck;
         _sessions = sessions;
         _profiles = profiles;
-        _gate     = gate;
         _logger   = logger;
         _pipeName = pipeName ?? McpPipe.DefaultName();
         _audit    = new McpAuditLogger(auditLogPath);
-
-        _sessions.SessionOpened += OnSessionOpened;
-        _sessions.SessionClosed += OnSessionClosed;
-        TerminalInput.CtrlCSent += OnCtrlCSentFromWindow;
+        _approvals = new McpApprovalCheck(gate, profiles);
+        _tracker   = new McpSessionTracker(sessions, logger); // with this logger, so that its messages stay in the bridge's category
     }
 
     /// <summary>Starts accepting pipe connections on <see cref="MaxConcurrentClients"/> background tasks, so that many clients can be connected at once.</summary>
@@ -235,123 +185,14 @@ internal sealed class McpBridgeService : IDisposable, IAsyncDisposable
     /// <summary>Completes when the calls that may be tasks have ended. They never throw.</summary>
     private Task TaskCallsEnded()
     {
-        lock (_lock) { return Task.WhenAll([.. _taskCalls]); }
+        lock (_taskCallsLock) { return Task.WhenAll([.. _taskCalls]); }
     }
 
     private void DisposeCore()
     {
         _disposed = true;
         _cts?.Dispose();
-        _sessions.SessionOpened -= OnSessionOpened;
-        _sessions.SessionClosed -= OnSessionClosed;
-        TerminalInput.CtrlCSent -= OnCtrlCSentFromWindow;
-    }
-
-    // ── Session tracking ────────────────────────────────────────────────────
-
-    /// <summary>
-    /// Starts tracking a newly opened session: creates its output buffer, registers the buffer
-    /// as an output sink on the session's terminal (if any), and subscribes to state changes so
-    /// the sink can be re-registered across a reconnect (see <see cref="OnTrackedSessionStateChanged"/>).
-    /// </summary>
-    private void OnSessionOpened(object? sender, SessionEventArgs e)
-    {
-        var session   = e.Session;
-        var buffer    = new TerminalOutputBuffer();
-        var fbVersion = new FramebufferVersionTracker();
-
-        // Only bumps a counter — no pixel data touched here. INativeHostChannel has no equivalent
-        // change-notification event (unimplemented by any real protocol today — both VNC and RDP
-        // implement IFramebufferChannel directly), so there's deliberately no native-host branch here.
-        EventHandler<FramebufferRegionUpdatedEventArgs>? fbHandler = null;
-        if (session.Framebuffer is { } fb)
-        {
-            fbHandler = (_, _) => fbVersion.Bump();
-            fb.RegionUpdated += fbHandler;
-        }
-
-        var entry = new SessionEntry(session, buffer, fbVersion) { FramebufferRegionHandler = fbHandler, IsSaved = e.IsSaved };
-        lock (_lock) { _tracked[session.SessionId] = entry; }
-
-        if (session.Terminal is { } terminal)
-            terminal.RegisterOutputSink(data => buffer.Append(data));
-
-        session.StateChanged += OnTrackedSessionStateChanged;
-
-        _logger.LogDebug("MCP bridge: tracking session {Id}", session.SessionId);
-    }
-
-    /// <summary>Stops tracking a closed session: unsubscribes from state changes and drops its buffer.</summary>
-    private void OnSessionClosed(object? sender, SessionEventArgs e)
-    {
-        e.Session.StateChanged -= OnTrackedSessionStateChanged;
-
-        SessionEntry? entry;
-        lock (_lock)
-        {
-            _tracked.Remove(e.Session.SessionId, out entry);
-            _attached.Remove(e.Session.SessionId);
-        }
-
-        entry?.ShellClosed();
-
-        if (entry?.FramebufferRegionHandler is not null && e.Session.Framebuffer is { } fb)
-            fb.RegionUpdated -= entry.FramebufferRegionHandler;
-
-        _logger.LogDebug("MCP bridge: dropped session {Id}", e.Session.SessionId);
-    }
-
-    // Auto-reconnect swaps in a new ITerminalChannel instance; re-subscribe the buffer
-    // to it so recording doesn't silently go stale after the session recovers.
-    /// <summary>
-    /// Re-registers the session's output buffer as a sink on the session's (new) terminal channel
-    /// when a session transitions Reconnecting → Connected. This is necessary because SSH
-    /// auto-reconnect replaces <see cref="IProtocolSession.Terminal"/> with a brand-new
-    /// <c>SshTerminalChannel</c> instance — the buffer's original sink registration was on the old,
-    /// now-discarded channel, so without this it would silently stop receiving output after a
-    /// successful reconnect even though the session itself recovers normally.
-    /// </summary>
-    private void OnTrackedSessionStateChanged(object? sender, SessionStateChangedEventArgs e)
-    {
-        // No framebuffer branch: VNC keeps the same IFramebufferChannel when it reconnects, and RDP doesn't
-        // reconnect. A protocol that swaps the channel would need RegionUpdated subscribed again here.
-        var reconnected = e.Previous == SessionState.Reconnecting && e.Current == SessionState.Connected;
-        if (!reconnected && e.Current != SessionState.Reconnecting) return;
-        if (sender is not IProtocolSession session) return;
-
-        SessionEntry? entry;
-        lock (_lock) { _tracked.TryGetValue(session.SessionId, out entry); }
-
-        // The shell the running command was in went with the old connection.
-        if (!reconnected)
-        {
-            entry?.ShellReplaced();
-            return;
-        }
-
-        if (entry is null || session.Terminal is not { } terminal) return;
-
-        terminal.RegisterOutputSink(data => entry.Buffer.Append(data));
-    }
-
-    private void OnCtrlCSentFromWindow(ITerminalChannel channel)
-    {
-        SessionEntry? entry;
-        lock (_lock) { entry = _tracked.Values.FirstOrDefault(e => ReferenceEquals(e.Session.Terminal, channel)); }
-        entry?.NoteCtrlC();
-    }
-
-    /// <summary>Looks up a tracked session by its string session ID, or throws if it's not (or no longer) tracked.</summary>
-    private SessionEntry GetEntry(string sessionId)
-    {
-        var id = Guid.Parse(sessionId);
-        lock (_lock)
-        {
-            return _tracked.TryGetValue(id, out var entry)
-                ? entry
-                : throw new KeyNotFoundException(
-                    $"Session '{sessionId}' not found. Use session_list to get current session IDs.");
-        }
+        _tracker.Dispose();
     }
 
     // ── Pipe server loop ────────────────────────────────────────────────────
@@ -632,7 +473,7 @@ internal sealed class McpBridgeService : IDisposable, IAsyncDisposable
         var @params = root.TryGetProperty("params", out var p) ? p.Clone() : default;
 
         var sessionId = TryGetSessionId(@params);
-        return new PendingCall(id, method, @params, sessionId, TryGetProfileName(sessionId), RedactParamsForAudit(@params, method))
+        return new PendingCall(id, method, @params, sessionId, _tracker.TryGetProfileName(sessionId), RedactParamsForAudit(@params, method))
         {
             AllowTask = method is "terminal_execute" or "connection_open" or "connection_create"
                 && root.TryGetProperty("allow_task", out var allow) && allow.ValueKind == JsonValueKind.True,
@@ -695,8 +536,8 @@ internal sealed class McpBridgeService : IDisposable, IAsyncDisposable
             task.RunningInBackground = turn.LetOthersRunBeside;
 
         var running = Task.Run(RunToEndAsync, CancellationToken.None);
-        lock (_lock) { _taskCalls.Add(running); }
-        _ = running.ContinueWith(_ => { lock (_lock) { _taskCalls.Remove(running); } }, TaskScheduler.Default);
+        lock (_taskCallsLock) { _taskCalls.Add(running); }
+        _ = running.ContinueWith(_ => { lock (_taskCallsLock) { _taskCalls.Remove(running); } }, TaskScheduler.Default);
 
         using (var finished = CancellationTokenSource.CreateLinkedTokenSource(ct))
         {
@@ -744,7 +585,7 @@ internal sealed class McpBridgeService : IDisposable, IAsyncDisposable
     private async Task<CallOutcome> RunCallCoreAsync(PendingCall call, McpSessionQueue.Ticket? turn, McpTask? task, CancellationToken clientGone, CancellationToken ct, CancellationToken callCancelled)
     {
         var (_, method, @params, sessionId, profile, detail) = call;
-        _clientGone.Value = clientGone;
+        _approvals.SetClientGone(clientGone);
 
         try
         {
@@ -853,13 +694,6 @@ internal sealed class McpBridgeService : IDisposable, IAsyncDisposable
         TryGetSessionId(@params)
         ?? throw new InvalidOperationException("Missing required parameter 'session_id' (alias: 'id').");
 
-    /// <summary>Resolves a tracked session's profile name for the audit log, or null if the session id is missing/unknown (e.g. connection_open, which has no session yet at call time).</summary>
-    private string? TryGetProfileName(string? sessionId)
-    {
-        if (sessionId is null || !Guid.TryParse(sessionId, out var id)) return null;
-        lock (_lock) { return _tracked.TryGetValue(id, out var entry) ? entry.Session.Profile.Name : null; }
-    }
-
     /// <summary>
     /// Renders <paramref name="params"/> as a flat <c>key=value</c> summary for the audit log, with
     /// bulk content-bearing fields ("content", "text" — i.e. sftp_write's payload) replaced by their
@@ -892,12 +726,9 @@ internal sealed class McpBridgeService : IDisposable, IAsyncDisposable
 
     private object SessionList()
     {
-        IProtocolSession[] sessions;
-        lock (_lock) { sessions = [.. _tracked.Values.Select(e => e.Session)]; }
-
         return new
         {
-            sessions = sessions.Select(s => new
+            sessions = _tracker.GetSessions().Select(s => new
             {
                 id       = s.SessionId.ToString(),
                 name     = s.Profile.Name,
@@ -953,7 +784,7 @@ internal sealed class McpBridgeService : IDisposable, IAsyncDisposable
     /// (case-insensitive: exact matches win over substring ones, and either is only accepted if
     /// it's the only one), gate-checks opening it, and opens it via
     /// <see cref="ISessionManager.OpenAsync"/>. Newly opened sessions are picked up automatically by
-    /// <see cref="OnSessionOpened"/> — the same handler used for GUI-opened ones — so no separate
+    /// <see cref="McpSessionTracker"/> — the same way as GUI-opened ones — so no separate
     /// tracking step is needed here, and the session shows up as a real tab in the running app too.
     /// A failed connect gets no tab, so it's reported to the window through <see cref="McpConnectionReporter"/>
     /// as well as being returned to the client. If the call is cancelled as it connects, the session is closed again,
@@ -966,7 +797,7 @@ internal sealed class McpBridgeService : IDisposable, IAsyncDisposable
 
         task?.Report("Waiting for approval in PolyTerm.");
         var detail   = await DescribeOpenAsync(profile, ct).ConfigureAwait(false);
-        var approval = await GateCheckAsync(McpAction.ConnectionOpen, profile, detail, ct).ConfigureAwait(false);
+        var approval = await _approvals.CheckAsync(McpAction.ConnectionOpen, profile, detail, ct).ConfigureAwait(false);
 
         var session = await OpenAndReportAsync(profile, task, ct).ConfigureAwait(false);
 
@@ -998,8 +829,7 @@ internal sealed class McpBridgeService : IDisposable, IAsyncDisposable
         var draft = NewConnectionDraft.Read(@params, await _profiles.GetAllAsync(ct).ConfigureAwait(false), _protocols);
 
         task?.Report("Waiting for the user to check and save the connection in PolyTerm.");
-        using var waiting = CancellationTokenSource.CreateLinkedTokenSource(ct, _clientGone.Value);
-        var (decision, saved) = await _gate.AskForConnectionAsync(draft, waiting.Token).ConfigureAwait(false);
+        var (decision, saved) = await _approvals.AskForConnectionAsync(draft, ct).ConfigureAwait(false);
         if (saved is null)
             throw new UnauthorizedAccessException(decision.Prompted
                 ? "The user closed the New Connection dialog without saving. No connection was created."
@@ -1149,7 +979,7 @@ internal sealed class McpBridgeService : IDisposable, IAsyncDisposable
         var sessionId = GetSessionId(@params);
         var lines     = @params.TryGetProperty("lines", out var l) ? l.GetInt32() : 50;
 
-        var buffer  = GetEntry(sessionId).Buffer;
+        var buffer  = _tracker.GetEntry(sessionId).Buffer;
         var pending = buffer.VisiblePendingLine;
         if (pending is null)
             return new { text = string.Join('\n', buffer.GetRecentLines(lines)) };
@@ -1178,12 +1008,12 @@ internal sealed class McpBridgeService : IDisposable, IAsyncDisposable
                       : task is null ? 30 : (int)DefaultTaskRunLimit.TotalSeconds;
         var shellArg  = @params.TryGetProperty("shell", out var sh) ? sh.GetString() : null;
 
-        var entry = GetEntry(sessionId);
+        var entry = _tracker.GetEntry(sessionId);
         if (entry.Session.Terminal is null)
             throw new InvalidOperationException("Session has no terminal.");
 
         task?.Report("Waiting for approval in PolyTerm.");
-        var approval = await GateCheckAsync(McpAction.TerminalExecute, entry, command, ct).ConfigureAwait(false);
+        var approval = await _approvals.CheckAsync(McpAction.TerminalExecute, entry, command, ct).ConfigureAwait(false);
         task?.Report("Preparing the session's shell.");
 
         var deadline = DateTime.UtcNow.AddSeconds(timeout);
@@ -1304,7 +1134,7 @@ internal sealed class McpBridgeService : IDisposable, IAsyncDisposable
                 if (asking is null)
                 {
                     task.Report("Waiting for approval in PolyTerm to send Ctrl+C.");
-                    asking = GateCheckAsync(McpAction.TerminalSendKeys, entry, $"Ctrl+C, to stop: {command}", ended.Token);
+                    asking = _approvals.CheckAsync(McpAction.TerminalSendKeys, entry, $"Ctrl+C, to stop: {command}", ended.Token);
                 }
                 else if (answered)
                 {
@@ -1457,11 +1287,11 @@ internal sealed class McpBridgeService : IDisposable, IAsyncDisposable
         var sessionId = GetSessionId(@params);
         var keys      = @params.GetProperty("keys").GetString()!;
 
-        var entry = GetEntry(sessionId);
+        var entry = _tracker.GetEntry(sessionId);
         if (entry.Session.Terminal is null)
             throw new InvalidOperationException("Session has no terminal.");
 
-        var approval = await GateCheckAsync(McpAction.TerminalSendKeys, entry, EscapeForDisplay(keys), ct).ConfigureAwait(false);
+        var approval = await _approvals.CheckAsync(McpAction.TerminalSendKeys, entry, EscapeForDisplay(keys), ct).ConfigureAwait(false);
 
         await entry.Session.Terminal
             .SendInputAsync(Encoding.UTF8.GetBytes(keys), ct)
@@ -1473,7 +1303,7 @@ internal sealed class McpBridgeService : IDisposable, IAsyncDisposable
 
     // ── Attach (issues #77, #114–#116: PolyTerm.Cli's `polyterm attach`) ────────────────────────────
     // A person driving their own open session over the pipe, not an agent, so these methods never call
-    // GateCheckAsync, just as typing in the session's tab isn't gated. session_list gives the sessions to
+    // McpApprovalCheck, just as typing in the session's tab isn't gated. session_list gives the sessions to
     // choose from, including those whose tab has been closed. A session has a terminal or a framebuffer,
     // never both: attach_start and attach_stop serve either, and the other methods are for one of them.
 
@@ -1488,13 +1318,10 @@ internal sealed class McpBridgeService : IDisposable, IAsyncDisposable
     {
         var sessionId = GetSessionId(@params);
         var id    = Guid.Parse(sessionId);
-        var entry = GetEntry(sessionId);
+        var entry = _tracker.GetEntry(sessionId);
 
-        lock (_lock)
-        {
-            if (!_attached.Add(id))
-                throw new InvalidOperationException($"Session '{sessionId}' is already attached from another client.");
-        }
+        if (!_tracker.TryAttach(id))
+            throw new InvalidOperationException($"Session '{sessionId}' is already attached from another client.");
 
         try
         {
@@ -1518,7 +1345,7 @@ internal sealed class McpBridgeService : IDisposable, IAsyncDisposable
         {
             // Roll back the claim above — otherwise a session with no attachable capability would be
             // permanently unattachable after one failed attach_start call.
-            lock (_lock) { _attached.Remove(id); }
+            _tracker.Detach(id);
             throw;
         }
     }
@@ -1527,7 +1354,7 @@ internal sealed class McpBridgeService : IDisposable, IAsyncDisposable
     private object AttachStop(JsonElement @params)
     {
         var id = Guid.Parse(GetSessionId(@params));
-        lock (_lock) { _attached.Remove(id); }
+        _tracker.Detach(id);
         return new { ok = true };
     }
 
@@ -1542,7 +1369,7 @@ internal sealed class McpBridgeService : IDisposable, IAsyncDisposable
         var sessionId = GetSessionId(@params);
         var since     = @params.GetProperty("since").GetInt64();
 
-        var buffer = GetEntry(sessionId).Buffer;
+        var buffer = _tracker.GetEntry(sessionId).Buffer;
         return new
         {
             text        = string.Join('\n', buffer.GetLinesSince(since)),
@@ -1550,13 +1377,13 @@ internal sealed class McpBridgeService : IDisposable, IAsyncDisposable
         };
     }
 
-    /// <summary>Sends raw input to an attached session's terminal — see this section's header comment for why this bypasses <c>GateCheckAsync</c>, unlike <see cref="TerminalSendKeysAsync"/>.</summary>
+    /// <summary>Sends raw input to an attached session's terminal — see this section's header comment for why this bypasses <see cref="McpApprovalCheck"/>, unlike <see cref="TerminalSendKeysAsync"/>.</summary>
     private async Task<object> AttachSendInputAsync(JsonElement @params, CancellationToken ct)
     {
         var sessionId = GetSessionId(@params);
         var data      = @params.GetProperty("data").GetString()!;
 
-        var entry = GetEntry(sessionId);
+        var entry = _tracker.GetEntry(sessionId);
         if (entry.Session.Terminal is null)
             throw new InvalidOperationException("Session has no terminal.");
 
@@ -1570,7 +1397,7 @@ internal sealed class McpBridgeService : IDisposable, IAsyncDisposable
         var sessionId = GetSessionId(@params);
         var path      = @params.TryGetProperty("path", out var p) ? p.GetString()! : "/";
 
-        var entry = GetEntry(sessionId);
+        var entry = _tracker.GetEntry(sessionId);
         if (entry.Session.FileTransfer is null)
             throw new InvalidOperationException("Session has no SFTP channel.");
 
@@ -1594,7 +1421,7 @@ internal sealed class McpBridgeService : IDisposable, IAsyncDisposable
         var sessionId = GetSessionId(@params);
         var path      = @params.GetProperty("path").GetString()!;
 
-        var entry = GetEntry(sessionId);
+        var entry = _tracker.GetEntry(sessionId);
         if (entry.Session.FileTransfer is null)
             throw new InvalidOperationException("Session has no SFTP channel.");
 
@@ -1618,11 +1445,11 @@ internal sealed class McpBridgeService : IDisposable, IAsyncDisposable
         var path      = @params.GetProperty("path").GetString()!;
         var content   = @params.GetProperty("content").GetString()!;
 
-        var entry = GetEntry(sessionId);
+        var entry = _tracker.GetEntry(sessionId);
         if (entry.Session.FileTransfer is null)
             throw new InvalidOperationException("Session has no SFTP channel.");
 
-        var approval = await GateCheckAsync(McpAction.SftpWrite, entry, $"write {path}", callCt).ConfigureAwait(false);
+        var approval = await _approvals.CheckAsync(McpAction.SftpWrite, entry, $"write {path}", callCt).ConfigureAwait(false);
         callCt.ThrowIfCancellationRequested();
 
         // Once the upload starts, let it finish rather than risking a partial remote file (issue #423).
@@ -1638,11 +1465,11 @@ internal sealed class McpBridgeService : IDisposable, IAsyncDisposable
         var sessionId = GetSessionId(@params);
         var path      = @params.GetProperty("path").GetString()!;
 
-        var entry = GetEntry(sessionId);
+        var entry = _tracker.GetEntry(sessionId);
         if (entry.Session.FileTransfer is null)
             throw new InvalidOperationException("Session has no SFTP channel.");
 
-        var approval = await GateCheckAsync(McpAction.SftpDelete, entry, $"delete {path}", callCt).ConfigureAwait(false);
+        var approval = await _approvals.CheckAsync(McpAction.SftpDelete, entry, $"delete {path}", callCt).ConfigureAwait(false);
         callCt.ThrowIfCancellationRequested();
 
         await entry.Session.FileTransfer.DeleteAsync(path, shutdownCt).ConfigureAwait(false);
@@ -1656,11 +1483,11 @@ internal sealed class McpBridgeService : IDisposable, IAsyncDisposable
         var source      = @params.GetProperty("source").GetString()!;
         var destination = @params.GetProperty("destination").GetString()!;
 
-        var entry = GetEntry(sessionId);
+        var entry = _tracker.GetEntry(sessionId);
         if (entry.Session.FileTransfer is null)
             throw new InvalidOperationException("Session has no SFTP channel.");
 
-        var approval = await GateCheckAsync(McpAction.SftpRename, entry, $"rename {source} -> {destination}", callCt).ConfigureAwait(false);
+        var approval = await _approvals.CheckAsync(McpAction.SftpRename, entry, $"rename {source} -> {destination}", callCt).ConfigureAwait(false);
         callCt.ThrowIfCancellationRequested();
 
         await entry.Session.FileTransfer.RenameAsync(source, destination, shutdownCt).ConfigureAwait(false);
@@ -1680,7 +1507,7 @@ internal sealed class McpBridgeService : IDisposable, IAsyncDisposable
     private async Task<object> FramebufferScreenshotAsync(JsonElement @params)
     {
         var sessionId = GetSessionId(@params);
-        var entry = GetEntry(sessionId);
+        var entry = _tracker.GetEntry(sessionId);
         ThrowIfReconnecting(entry);
         return await EncodeFramebufferOrThrowAsync(entry).ConfigureAwait(false);
     }
@@ -1733,7 +1560,7 @@ internal sealed class McpBridgeService : IDisposable, IAsyncDisposable
         var sessionId    = GetSessionId(@params);
         var sinceVersion = @params.TryGetProperty("since_version", out var s) ? s.GetInt64() : 0;
 
-        var entry          = GetEntry(sessionId);
+        var entry          = _tracker.GetEntry(sessionId);
         var currentVersion = entry.FramebufferVersion.Value;
 
         if (sinceVersion > 0 && sinceVersion >= currentVersion)
@@ -1744,7 +1571,7 @@ internal sealed class McpBridgeService : IDisposable, IAsyncDisposable
 
     /// <summary>
     /// Sends one raw pointer event to an attached framebuffer session — see the "Attach" section header
-    /// comment above for why this bypasses <c>GateCheckAsync</c>, unlike the gated
+    /// comment above for why this bypasses <see cref="McpApprovalCheck"/>, unlike the gated
     /// <see cref="FramebufferClickAsync"/>. Deliberately does NOT send an implicit press+release pair
     /// like the gated click tool does: a human dragging or holding a button needs the two edges
     /// independently timed by their own input loop, not collapsed into one call.
@@ -1757,7 +1584,7 @@ internal sealed class McpBridgeService : IDisposable, IAsyncDisposable
         var button = @params.TryGetProperty("button", out var b) ? b.GetString() ?? "left" : "left";
         var kind   = @params.GetProperty("kind").GetString()!; // "press" | "release" | "move"
 
-        var entry = GetEntry(sessionId);
+        var entry = _tracker.GetEntry(sessionId);
         var pointerButton = ParseButton(button, allowNone: true);
         var eventKind = kind.ToLowerInvariant() switch
         {
@@ -1780,7 +1607,7 @@ internal sealed class McpBridgeService : IDisposable, IAsyncDisposable
         var keySymbol = @params.GetProperty("keysym").GetString()!;
         var kind      = @params.GetProperty("kind").GetString()!; // "press" | "release"
 
-        var entry = GetEntry(sessionId);
+        var entry = _tracker.GetEntry(sessionId);
         var eventKind = kind.ToLowerInvariant() switch
         {
             "press"   => KeyEventKind.Press,
@@ -1800,7 +1627,7 @@ internal sealed class McpBridgeService : IDisposable, IAsyncDisposable
         var width     = @params.GetProperty("width").GetInt32();
         var height    = @params.GetProperty("height").GetInt32();
 
-        await ResizeSessionAsync(GetEntry(sessionId), width, height, ct).ConfigureAwait(false);
+        await ResizeSessionAsync(_tracker.GetEntry(sessionId), width, height, ct).ConfigureAwait(false);
         return new { ok = true, sent = true, width, height };
     }
 
@@ -1821,7 +1648,7 @@ internal sealed class McpBridgeService : IDisposable, IAsyncDisposable
         var y      = @params.GetProperty("y").GetInt32();
         var button = @params.TryGetProperty("button", out var b) ? b.GetString() ?? "left" : "left";
 
-        var entry = GetEntry(sessionId);
+        var entry = _tracker.GetEntry(sessionId);
         var approval = await GateFramebufferInputAsync(McpAction.FramebufferClick, entry, $"click ({button}) at ({x}, {y})", callCt).ConfigureAwait(false);
         callCt.ThrowIfCancellationRequested();
 
@@ -1839,7 +1666,7 @@ internal sealed class McpBridgeService : IDisposable, IAsyncDisposable
         var sessionId = GetSessionId(@params);
         var text      = @params.GetProperty("text").GetString()!;
 
-        var entry = GetEntry(sessionId);
+        var entry = _tracker.GetEntry(sessionId);
         var approval = await GateFramebufferInputAsync(McpAction.FramebufferType, entry, $"type {text.Length} character(s)", callCt).ConfigureAwait(false);
 
         foreach (var c in text)
@@ -1876,7 +1703,7 @@ internal sealed class McpBridgeService : IDisposable, IAsyncDisposable
         var sessionId = GetSessionId(@params);
         var key       = @params.GetProperty("key").GetString()!;
 
-        var entry = GetEntry(sessionId);
+        var entry = _tracker.GetEntry(sessionId);
         var approval = await GateFramebufferInputAsync(McpAction.FramebufferKey, entry, $"press {key}", callCt).ConfigureAwait(false);
         callCt.ThrowIfCancellationRequested();
 
@@ -1894,7 +1721,7 @@ internal sealed class McpBridgeService : IDisposable, IAsyncDisposable
     private async Task<ApprovalDecision> GateFramebufferInputAsync(McpAction action, SessionEntry entry, string detail, CancellationToken ct)
     {
         ThrowIfReconnecting(entry);
-        var approval = await GateCheckAsync(action, entry, detail, ct).ConfigureAwait(false);
+        var approval = await _approvals.CheckAsync(action, entry, detail, ct).ConfigureAwait(false);
         ThrowIfReconnecting(entry);
         return approval;
     }
@@ -1912,8 +1739,8 @@ internal sealed class McpBridgeService : IDisposable, IAsyncDisposable
         var width     = @params.GetProperty("width").GetInt32();
         var height    = @params.GetProperty("height").GetInt32();
 
-        var entry = GetEntry(sessionId);
-        var approval = await GateCheckAsync(McpAction.FramebufferResize, entry, $"resize to {width}x{height}", callCt).ConfigureAwait(false);
+        var entry = _tracker.GetEntry(sessionId);
+        var approval = await _approvals.CheckAsync(McpAction.FramebufferResize, entry, $"resize to {width}x{height}", callCt).ConfigureAwait(false);
         callCt.ThrowIfCancellationRequested();
 
         await ResizeSessionAsync(entry, width, height, shutdownCt).ConfigureAwait(false);
@@ -1955,7 +1782,7 @@ internal sealed class McpBridgeService : IDisposable, IAsyncDisposable
         var sessionId = GetSessionId(@params);
         var url       = @params.GetProperty("url").GetString()!;
 
-        var entry = GetEntry(sessionId);
+        var entry = _tracker.GetEntry(sessionId);
         if (entry.Session.Web is not { } web)
             throw new InvalidOperationException("Session has no embedded web view.");
 
@@ -1963,7 +1790,7 @@ internal sealed class McpBridgeService : IDisposable, IAsyncDisposable
         if (!Uri.TryCreate(url, UriKind.Absolute, out var uri) || (uri.Scheme != Uri.UriSchemeHttp && uri.Scheme != Uri.UriSchemeHttps))
             throw new InvalidOperationException("The url has to be a full http:// or https:// address.");
 
-        var approval = await GateCheckAsync(McpAction.WebNavigate, entry, $"navigate to {url}", ct).ConfigureAwait(false);
+        var approval = await _approvals.CheckAsync(McpAction.WebNavigate, entry, $"navigate to {url}", ct).ConfigureAwait(false);
         await web.NavigateAsync(uri, ct).ConfigureAwait(false);
         return new { ok = true, approval = approval.ToResponse() };
     }
@@ -1971,7 +1798,7 @@ internal sealed class McpBridgeService : IDisposable, IAsyncDisposable
     private object WebGetUrl(JsonElement @params)
     {
         var sessionId = GetSessionId(@params);
-        var entry = GetEntry(sessionId);
+        var entry = _tracker.GetEntry(sessionId);
         if (entry.Session.Web is not { } web)
             throw new InvalidOperationException("Session has no embedded web view.");
 
@@ -1981,7 +1808,7 @@ internal sealed class McpBridgeService : IDisposable, IAsyncDisposable
     private async Task<object> WebScreenshotAsync(JsonElement @params, CancellationToken ct)
     {
         var sessionId = GetSessionId(@params);
-        var entry = GetEntry(sessionId);
+        var entry = _tracker.GetEntry(sessionId);
         if (entry.Session.Web is not { } web)
             throw new InvalidOperationException("Session has no embedded web view.");
 
@@ -1999,11 +1826,11 @@ internal sealed class McpBridgeService : IDisposable, IAsyncDisposable
         var sessionId = GetSessionId(@params);
         var script    = @params.GetProperty("script").GetString()!;
 
-        var entry = GetEntry(sessionId);
+        var entry = _tracker.GetEntry(sessionId);
         if (entry.Session.Web is not { } web)
             throw new InvalidOperationException("Session has no embedded web view.");
 
-        var approval = await GateCheckAsync(McpAction.WebInvokeScript, entry, $"run script: {script}", ct).ConfigureAwait(false);
+        var approval = await _approvals.CheckAsync(McpAction.WebInvokeScript, entry, $"run script: {script}", ct).ConfigureAwait(false);
         var result = await WebScript.RunAsync(web, script, ct).ConfigureAwait(false);
         return new { result, approval = approval.ToResponse() };
     }
@@ -2051,60 +1878,6 @@ internal sealed class McpBridgeService : IDisposable, IAsyncDisposable
         });
 
     // ── Helpers ──────────────────────────────────────────────────────────────
-
-    /// <summary>
-    /// Gate-checks an action on an open session, against the approval policy that applies to it now rather than the
-    /// one it had when it opened (issue #369).
-    /// </summary>
-    private async Task<ApprovalDecision> GateCheckAsync(McpAction action, SessionEntry entry, string detail, CancellationToken ct)
-    {
-        var profile = await CurrentProfileForApprovalAsync(entry, ct).ConfigureAwait(false);
-        return await GateCheckAsync(action, profile, detail, ct).ConfigureAwait(false);
-    }
-
-    /// <summary>
-    /// The session's own profile, which dates from when it opened, with the approval policy brought up to date:
-    /// <list type="bullet">
-    /// <item>a saved connection uses the policy saved now, including none (the app-wide default);</item>
-    /// <item>a session that was never saved keeps its own;</item>
-    /// <item>a connection deleted since the session opened is denied if the session's own settings resolve to Deny,
-    /// and prompts otherwise, so deleting it can't leave an Allow behind.</item>
-    /// </list>
-    /// Only the policy is replaced, so that the prompt names the connection as the rest of the app shows the session.
-    /// If the store can't be read this throws, and the action doesn't run. <c>GetByIdAsync</c> is enough because
-    /// folders don't pass <c>mcpPolicy</c> down.
-    /// </summary>
-    private async Task<ConnectionProfile> CurrentProfileForApprovalAsync(SessionEntry entry, CancellationToken ct)
-    {
-        var opened = entry.Session.Profile;
-        if (!entry.IsSaved) return opened;
-
-        var settings = new Dictionary<string, JsonElement>(opened.Settings);
-        if (await _profiles.GetByIdAsync(opened.Id, ct).ConfigureAwait(false) is not { } saved)
-            settings["mcpPolicy"] = JsonSerializer.SerializeToElement(ApprovalGateService.ResolvePolicy(opened) == "Deny" ? "Deny" : "Prompt");
-        else if (saved.Settings.TryGetValue("mcpPolicy", out var policy))
-            settings["mcpPolicy"] = policy;
-        else
-            settings.Remove("mcpPolicy");
-
-        return new ConnectionProfile { Id = opened.Id, Name = opened.Name, ProtocolId = opened.ProtocolId, Settings = settings };
-    }
-
-    /// <summary>
-    /// Returns the gate's decision, which every gated tool reports in its response as <c>approval</c> (#228), so
-    /// an agent can tell a person approving it at a prompt from policy allowing it. Throws
-    /// <see cref="UnauthorizedAccessException"/> (surfaced to the agent as a normal tool error, not a crash) giving
-    /// the reason if the gate denies the action.
-    /// </summary>
-    private async Task<ApprovalDecision> GateCheckAsync(McpAction action, ConnectionProfile profile, string detail, CancellationToken ct)
-    {
-        // Cancels waiting for another approval dialog and closes this call's dialog if it's already open (#423).
-        using var waiting = CancellationTokenSource.CreateLinkedTokenSource(ct, _clientGone.Value);
-        var decision = await _gate.CheckAsync(action, profile, detail, waiting.Token).ConfigureAwait(false);
-        if (!decision.Allowed)
-            throw new UnauthorizedAccessException($"Denied by MCP approval policy for '{profile.Name}': {decision.DenialReason}.");
-        return decision;
-    }
 
     /// <summary>Renders control characters (e.g. the \x03 in a Ctrl+C send_keys call) as visible escapes for the approval prompt, instead of raw bytes.</summary>
     private static string EscapeForDisplay(string s) =>

@@ -302,7 +302,7 @@ set after that doesn't outlast the connection being deleted: its next action pro
 
 `McpBridgeService` never called `ISessionManager.OpenAsync` at all until `connection_open` was
 added — every tool before that only ever *observed* sessions the GUI had already opened, tracked in
-its own `Dictionary<Guid, SessionEntry>` populated by subscribing to `SessionOpened`/`SessionClosed`.
+`McpSessionTracker`'s `Dictionary<Guid, SessionEntry>`, populated by subscribing to `SessionOpened`/`SessionClosed`.
 `connection_open` resolves a saved profile by name (case-insensitive exact match, else substring match;
 if several match, a clear error lists them with host and folder, because names needn't be unique, #836) or by exact `profile_id`, then
 calls `OpenAsync` like the GUI does — the resulting session shows up as a real tab automatically,
