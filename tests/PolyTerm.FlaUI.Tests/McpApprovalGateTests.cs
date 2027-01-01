@@ -40,7 +40,7 @@ public sealed class McpApprovalGateTests : PolyTermUiTest, IClassFixture<PolyTer
         // created - matters once a second test in this class has already left an earlier one open.
         var sessionId = sessions.GetProperty("sessions").EnumerateArray().Last().GetProperty("id").GetString()!;
 
-        // Don't await yet - GateCheckAsync inside the server blocks on the real dialog closing, so the
+        // Don't await yet - McpApprovalCheck inside the server blocks on the real dialog closing, so the
         // call only completes once this test clicks through it below.
         var executeTask = mcp.CallAsync("terminal_execute", new { session_id = sessionId, command = "echo mcp-approval-test-marker" }, TestContext.Current.CancellationToken);
 

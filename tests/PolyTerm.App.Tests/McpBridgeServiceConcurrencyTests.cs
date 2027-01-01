@@ -351,6 +351,46 @@ public sealed class McpBridgeServiceConcurrencyTests
         h.A.Terminal.Sent.Should().BeEmpty();
     }
 
+    /// <summary>Each call's prompt belongs to its own client, and stays open when another one leaves.</summary>
+    [Fact]
+    public async Task WhenOneOfTwoClientsLeaves_OnlyItsOwnPromptCloses()
+    {
+        var asked   = new ConcurrentDictionary<string, TaskCompletionSource>();
+        var gaveUp  = new ConcurrentDictionary<string, TaskCompletionSource>();
+        var approve = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        foreach (var name in new[] { "a", "b" })
+        {
+            asked[name]  = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            gaveUp[name] = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        }
+        var gate = new Mock<IApprovalGate>();
+        gate.Setup(g => g.CheckAsync(It.IsAny<McpAction>(), It.IsAny<ConnectionProfile>(), It.IsAny<string>(), It.IsAny<CancellationToken>()))
+            .Returns(async (McpAction _, ConnectionProfile profile, string _, CancellationToken ct) =>
+            {
+                asked[profile.Name].TrySetResult();
+                try { await approve.Task.WaitAsync(ct); }
+                catch (OperationCanceledException) { gaveUp[profile.Name].TrySetResult(); throw; }
+                return ApprovalDecision.ByUser(true);
+            });
+        await using var h = await StartAsync(gate.Object);
+        await using var staying = await h.ConnectAsync();
+        var leaving = await h.ConnectAsync();
+
+        // The one that leaves asks first, so that the other's call comes after it in everything they share.
+        await leaving.SendAsync(1, "terminal_send_keys", Keys(h.A, "never"));
+        await asked["a"].Task.WaitAsync(Soon, TestContext.Current.CancellationToken);
+        await staying.SendAsync(2, "terminal_send_keys", Keys(h.B, "approved"));
+        await asked["b"].Task.WaitAsync(Soon, TestContext.Current.CancellationToken);
+        await leaving.DisposeAsync();
+        await gaveUp["a"].Task.WaitAsync(Soon, TestContext.Current.CancellationToken);
+
+        gaveUp["b"].Task.IsCompleted.Should().BeFalse();
+        approve.SetResult();
+        (await staying.NextAnsweredIdAsync()).Should().Be(2);
+        h.A.Terminal.Sent.Should().BeEmpty();
+        h.B.Terminal.Sent.Should().Equal("approved");
+    }
+
     /// <summary>
     /// Both ends writing more than the pipe can buffer, at once: if either stopped reading while it wrote, they'd
     /// block each other for good (as in issue #321). The client here reads and writes at the same time, as
