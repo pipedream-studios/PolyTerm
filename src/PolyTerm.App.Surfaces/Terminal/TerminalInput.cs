@@ -1,3 +1,4 @@
+using System.Text;
 using Avalonia.Interactivity;
 using PolyTerm.Engine;
 
@@ -9,6 +10,19 @@ namespace PolyTerm.App.Surfaces.Terminal;
 public sealed class TerminalInput(byte[] bytes, byte[]? applicationCursorBytes = null)
 {
     private const byte CtrlC = 0x03;
+
+    // What a terminal in bracketed paste mode is sent instead.
+    private byte[]? _bracketedBytes;
+
+    /// <summary>Text pasted: marked as such for a program that asked for that, and otherwise sent as if typed.</summary>
+    public static TerminalInput Pasted(string text) =>
+        new(Encoding.UTF8.GetBytes(text)) { _bracketedBytes = Encoding.UTF8.GetBytes($"\u001b[200~{Cleaned(text)}\u001b[201~") };
+
+    // Nothing in the text may end the paste early, or the shell would run the rest. The end marker does, and in bash so
+    // do Ctrl+C, Ctrl+Z and Ctrl+\, so control characters are left out. A line ending is one Enter, as programs take
+    // \r\n as two.
+    private static string Cleaned(string text) =>
+        string.Concat(text.Replace("\r\n", "\r").Replace('\n', '\r').Where(c => c is '\r' or '\t' || !char.IsControl(c)));
 
     /// <summary>
     /// Raised when Ctrl+C was sent to a terminal from the window. The MCP bridge can't see what a person types, and
@@ -25,9 +39,12 @@ public sealed class TerminalInput(byte[] bytes, byte[]? applicationCursorBytes =
     /// <summary>Sends it, as the program in that terminal expects it. A failure is left to the session to report.</summary>
     public void SendTo(ITerminalChannel channel)
     {
-        var application = TerminalChannelState.Find(channel)?.Emulator.CursorKeyApplicationMode == true;
-        _ = SendAsync(channel, application ? applicationCursorBytes ?? bytes : bytes);
-        NoteSent(channel, bytes);
+        var emulator = TerminalChannelState.Find(channel)?.Emulator;
+        var data = (emulator?.BracketedPasteMode == true ? _bracketedBytes : null)
+            ?? (emulator?.CursorKeyApplicationMode == true ? applicationCursorBytes : null)
+            ?? bytes;
+        _ = SendAsync(channel, data);
+        NoteSent(channel, data);
     }
 
     // Async, so that a channel that throws at once doesn't stop the input reaching the next one.

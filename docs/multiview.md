@@ -38,6 +38,8 @@ and other Ctrl keys, and text you paste. There is no undo, so look at the bar be
   terminals that is, and those tiles say **typing** next to their title. The active tile's title is in bold.
 - **Only the tiles get it,** never a terminal that isn't on show. A terminal that opens while it is on, and gets a tile,
   gets the typing too.
+- **Pasted text** reaches each terminal as its program asked for it, so several lines may wait at the prompt in one and
+  run at once in another.
 - **Serial consoles are left out,** as they are from broadcast, and so is a session that has ended or is reconnecting.
   What you type in a serial console's own tile goes to that one alone.
 - **Copying, selecting, scrolling and clearing** stay in the tile you do them in. So do macros.

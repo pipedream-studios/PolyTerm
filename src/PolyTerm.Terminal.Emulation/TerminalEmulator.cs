@@ -69,6 +69,8 @@ public sealed class TerminalEmulator : IVtHandler, ITerminalEmulator
     /// <inheritdoc/>
     public bool CursorKeyApplicationMode => _cursorKeyMode;
     /// <inheritdoc/>
+    public bool BracketedPasteMode => _bracketedPaste;
+    /// <inheritdoc/>
     public string Title => _title;
 
     /// <inheritdoc/>
@@ -701,6 +703,7 @@ public sealed class TerminalEmulator : IVtHandler, ITerminalEmulator
         _originMode  = false;
         _cursorVisible = true;
         _cursorKeyMode = false;
+        _bracketedPaste = false;
         _insertMode    = false;
         _lineFeedMode  = false;
         _title = string.Empty;

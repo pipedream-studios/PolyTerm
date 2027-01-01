@@ -476,6 +476,24 @@ public sealed class MultiviewTests : IDisposable
     }
 
     [AvaloniaFact]
+    public async Task PastedText_IsMarkedOnlyWhereTheProgramAskedForThat()
+    {
+        var a = Open("a");
+        var b = Open("b");
+        Toggle();
+        TypeInAll();
+        _terminals[a].Print("\u001b[?2004h"); // Bracketed paste (issue #894).
+        Settle();
+
+        Text("x");
+        await _window.Clipboard!.SetTextAsync("one\ntwo");
+        Press(Key.V, OperatingSystem.IsMacOS() ? RawInputModifiers.Meta : RawInputModifiers.Control | RawInputModifiers.Shift);
+
+        _terminals[a].Sent.Should().Be("x\u001b[200~one\rtwo\u001b[201~");
+        _terminals[b].Sent.Should().Be("xone\ntwo");
+    }
+
+    [AvaloniaFact]
     public void ASerialConsole_IsLeftOut_AndTypingInItStaysThere()
     {
         var a = Open("a");

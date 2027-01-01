@@ -663,7 +663,7 @@ public sealed class TerminalSurface : Control
         var text = await (TopLevel.GetTopLevel(this)?.Clipboard?.TryGetTextAsync()
             ?? Task.FromResult<string?>(null)).ConfigureAwait(true);
         if (string.IsNullOrEmpty(text) || SendTarget is not { } channel) return;
-        Type(channel, new TerminalInput(Encoding.UTF8.GetBytes(text)));
+        Type(channel, TerminalInput.Pasted(text));
     }
 
     // ─── Render ───────────────────────────────────────────────────────────────

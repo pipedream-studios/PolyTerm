@@ -44,6 +44,23 @@ public sealed class TerminalEmulatorModeTests
         emulator.CursorKeyApplicationMode.Should().BeFalse();
     }
 
+    // ─── Bracketed paste (private mode 2004) ───────────────────────────────────
+
+    [Theory]
+    [InlineData("\u001b[?2004l")]
+    [InlineData("\u001bc")] // RIS, a full reset
+    public void BracketedPasteMode_IsOnOnlyBetweenTheProgramsRequestAndItsEnd(string end)
+    {
+        var emulator = MakeEmulator();
+        emulator.BracketedPasteMode.Should().BeFalse();
+
+        emulator.Feed("\u001b[?2004h"u8);
+        emulator.BracketedPasteMode.Should().BeTrue();
+
+        emulator.Feed(System.Text.Encoding.ASCII.GetBytes(end));
+        emulator.BracketedPasteMode.Should().BeFalse();
+    }
+
     // ─── ICH (CSI n @) ──────────────────────────────────────────────────────────
 
     [Fact]

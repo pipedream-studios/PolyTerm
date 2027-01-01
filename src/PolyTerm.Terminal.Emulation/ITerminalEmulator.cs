@@ -29,6 +29,12 @@ public interface ITerminalEmulator
     /// </summary>
     bool CursorKeyApplicationMode { get; }
 
+    /// <summary>
+    /// Whether the program wants pasted text between <c>ESC [ 200~</c> and <c>ESC [ 201~</c> (private mode 2004), so
+    /// that it can tell it from typing. For the surface layer, which does the pasting.
+    /// </summary>
+    bool BracketedPasteMode { get; }
+
     /// <summary>The current terminal title, as last set via OSC 0/1/2.</summary>
     string Title { get; }
 
