@@ -91,6 +91,7 @@ With no exit code, check that the prompt is back with `terminal_read` before goi
 - `framebuffer_type` types where the focus is, so click the field first. Press Enter with `framebuffer_key` and `Return`.
 - `framebuffer_key` takes one key by its exact name: `Return`, `Escape`, `BackSpace`, `Prior` (page up), `Next` (page down), `F5`. An unknown name does nothing and gives no error. Combinations such as Ctrl+C aren't possible.
 - `framebuffer_resize` works only on VNC, and only if the server supports it.
+- If a VNC connection drops, PolyTerm keeps trying to reconnect. Until `session_list` shows `Connected` again, these tools give an error.
 
 ## Web pages
 

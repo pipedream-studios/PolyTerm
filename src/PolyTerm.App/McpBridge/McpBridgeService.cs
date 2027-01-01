@@ -313,12 +313,8 @@ internal sealed class McpBridgeService : IDisposable, IAsyncDisposable
     /// </summary>
     private void OnTrackedSessionStateChanged(object? sender, SessionStateChangedEventArgs e)
     {
-        // No equivalent framebuffer branch here: unlike SSH's terminal channel, neither VncSession nor
-        // RdpFreerdpSession currently declares ProtocolCapabilities.Reconnect, and each assigns its
-        // IFramebufferChannel exactly once in ConnectAsync — so this Reconnecting→Connected transition
-        // never fires for a framebuffer-capable session today. If a future protocol change gives
-        // RDP/VNC reconnect-with-channel-swap semantics, this will need a branch that re-subscribes
-        // RegionUpdated on the new channel, mirroring the terminal case below.
+        // No framebuffer branch: VNC keeps the same IFramebufferChannel when it reconnects, and RDP doesn't
+        // reconnect. A protocol that swaps the channel would need RegionUpdated subscribed again here.
         var reconnected = e.Previous == SessionState.Reconnecting && e.Current == SessionState.Connected;
         if (!reconnected && e.Current != SessionState.Reconnecting) return;
         if (sender is not IProtocolSession session) return;
@@ -1684,7 +1680,9 @@ internal sealed class McpBridgeService : IDisposable, IAsyncDisposable
     private async Task<object> FramebufferScreenshotAsync(JsonElement @params)
     {
         var sessionId = GetSessionId(@params);
-        return await EncodeFramebufferOrThrowAsync(GetEntry(sessionId)).ConfigureAwait(false);
+        var entry = GetEntry(sessionId);
+        ThrowIfReconnecting(entry);
+        return await EncodeFramebufferOrThrowAsync(entry).ConfigureAwait(false);
     }
 
     /// <summary>
@@ -1768,6 +1766,8 @@ internal sealed class McpBridgeService : IDisposable, IAsyncDisposable
             "move"    => PointerEventKind.Move,
             _ => throw new InvalidOperationException($"Unknown pointer event kind '{kind}' — expected press, release, or move."),
         };
+        // A release still goes through, or the channel would think the button is held once it has reconnected.
+        if (eventKind != PointerEventKind.Release) ThrowIfReconnecting(entry);
 
         await SendPointerToSessionAsync(entry, x, y, pointerButton, eventKind, ct).ConfigureAwait(false);
         return new { ok = true };
@@ -1787,6 +1787,7 @@ internal sealed class McpBridgeService : IDisposable, IAsyncDisposable
             "release" => KeyEventKind.Release,
             _ => throw new InvalidOperationException($"Unknown key event kind '{kind}' — expected press or release."),
         };
+        if (eventKind != KeyEventKind.Release) ThrowIfReconnecting(entry);
 
         await SendKeyToSessionAsync(entry, keySymbol, eventKind, ct).ConfigureAwait(false);
         return new { ok = true };
@@ -1821,7 +1822,7 @@ internal sealed class McpBridgeService : IDisposable, IAsyncDisposable
         var button = @params.TryGetProperty("button", out var b) ? b.GetString() ?? "left" : "left";
 
         var entry = GetEntry(sessionId);
-        var approval = await GateCheckAsync(McpAction.FramebufferClick, entry, $"click ({button}) at ({x}, {y})", callCt).ConfigureAwait(false);
+        var approval = await GateFramebufferInputAsync(McpAction.FramebufferClick, entry, $"click ({button}) at ({x}, {y})", callCt).ConfigureAwait(false);
         callCt.ThrowIfCancellationRequested();
 
         var pointerButton = ParseButton(button, allowNone: false);
@@ -1839,11 +1840,12 @@ internal sealed class McpBridgeService : IDisposable, IAsyncDisposable
         var text      = @params.GetProperty("text").GetString()!;
 
         var entry = GetEntry(sessionId);
-        var approval = await GateCheckAsync(McpAction.FramebufferType, entry, $"type {text.Length} character(s)", callCt).ConfigureAwait(false);
+        var approval = await GateFramebufferInputAsync(McpAction.FramebufferType, entry, $"type {text.Length} character(s)", callCt).ConfigureAwait(false);
 
         foreach (var c in text)
         {
             callCt.ThrowIfCancellationRequested();
+            ThrowIfReconnecting(entry);
 
             if (entry.Session.Framebuffer is { } vnc)
             {
@@ -1875,7 +1877,7 @@ internal sealed class McpBridgeService : IDisposable, IAsyncDisposable
         var key       = @params.GetProperty("key").GetString()!;
 
         var entry = GetEntry(sessionId);
-        var approval = await GateCheckAsync(McpAction.FramebufferKey, entry, $"press {key}", callCt).ConfigureAwait(false);
+        var approval = await GateFramebufferInputAsync(McpAction.FramebufferKey, entry, $"press {key}", callCt).ConfigureAwait(false);
         callCt.ThrowIfCancellationRequested();
 
         // Keep Press+Release paired under shutdownCt so cancellation never leaves a key stuck down.
@@ -1883,6 +1885,25 @@ internal sealed class McpBridgeService : IDisposable, IAsyncDisposable
         await SendKeyToSessionAsync(entry, key, KeyEventKind.Release, shutdownCt).ConfigureAwait(false);
 
         return new { ok = true, approval = approval.ToResponse() };
+    }
+
+    /// <summary>
+    /// Gate-checks input for a remote desktop. Refuses while the session is reconnecting, both before asking anyone
+    /// to approve it and after, as the connection can drop while the question is open.
+    /// </summary>
+    private async Task<ApprovalDecision> GateFramebufferInputAsync(McpAction action, SessionEntry entry, string detail, CancellationToken ct)
+    {
+        ThrowIfReconnecting(entry);
+        var approval = await GateCheckAsync(action, entry, detail, ct).ConfigureAwait(false);
+        ThrowIfReconnecting(entry);
+        return approval;
+    }
+
+    /// <summary>Until a remote desktop has reconnected, its picture is an old one and input sent to it is dropped (issue #900).</summary>
+    private static void ThrowIfReconnecting(SessionEntry entry)
+    {
+        if (entry.Session.State == SessionState.Reconnecting)
+            throw new InvalidOperationException("The connection was lost and PolyTerm is reconnecting. Try again when session_list shows the session as Connected.");
     }
 
     private async Task<object> FramebufferResizeAsync(JsonElement @params, CancellationToken callCt, CancellationToken shutdownCt)

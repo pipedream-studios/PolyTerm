@@ -192,6 +192,8 @@ fixed by `VncProtocolImplementation`, which replaces the library's send and rece
 stream of Bell messages, and one that has already dropped the connection. It also sends mouse and
 keyboard input nonstop while a connection closes or drops: the library throws if input is queued
 then, which ended the app when it came from the UI thread.
+`VncReconnectTests` covers a connection the server drops: the session shows `Reconnecting`, then
+`Connected` with a new picture once the server is back, and can be closed in between (issue #900).
 `VncProtocolImplementationTests` checks that failures on a connection nobody is closing are still
 reported. A regression of the crash can't show up as a failed assertion: it kills the test process,
 which fails the run.

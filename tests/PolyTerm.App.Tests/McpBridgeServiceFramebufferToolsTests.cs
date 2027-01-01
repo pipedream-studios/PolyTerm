@@ -302,4 +302,63 @@ public sealed class McpBridgeServiceFramebufferToolsTests
         }
         finally { await service.DisposeAsync(); }
     }
+
+    /// <summary>
+    /// The picture is an old one then, and input is dropped, so neither may look like it worked (issue #900).
+    /// Nobody is asked to approve it either.
+    /// </summary>
+    [Theory]
+    [InlineData("framebuffer_screenshot")]
+    [InlineData("framebuffer_click")]
+    [InlineData("framebuffer_type")]
+    [InlineData("framebuffer_key")]
+    [InlineData("attach_framebuffer_send_pointer")]
+    [InlineData("attach_framebuffer_send_key")]
+    public async Task WhileReconnecting_TheCallFails_AndNothingIsSent(string method)
+    {
+        var gate = new Mock<IApprovalGate>();
+        var (service, sessions, pipeName) = MakeService(gate.Object);
+        var channel = new FakeFramebufferChannel();
+        var session = new FakeSession { Profile = new ConnectionProfile { Name = "vnc-box", ProtocolId = "vnc" }, Framebuffer = channel };
+        try
+        {
+            service.Start();
+            await Task.Delay(200, TestContext.Current.CancellationToken);
+            sessions.Raise(s => s.SessionOpened += null, new SessionEventArgs { Session = session });
+            session.ChangeState(SessionState.Reconnecting);
+
+            var root = await CallAsync(pipeName, method,
+                new { session_id = session.SessionId.ToString(), x = 1, y = 1, text = "a", key = "Return", keysym = "Return", kind = "press" });
+
+            root.GetProperty("error").GetString().Should().Contain("reconnecting");
+            channel.PointerEvents.Should().BeEmpty();
+            channel.KeyEvents.Should().BeEmpty();
+            gate.VerifyNoOtherCalls();
+        }
+        finally { await service.DisposeAsync(); }
+    }
+
+    [Fact]
+    public async Task AConnectionLostWhileApprovalIsAsked_FailsTheClick_AndSendsNothing()
+    {
+        var channel = new FakeFramebufferChannel();
+        var session = new FakeSession { Profile = new ConnectionProfile { Name = "vnc-box", ProtocolId = "vnc" }, Framebuffer = channel };
+        var gate = new Mock<IApprovalGate>();
+        gate.Setup(g => g.CheckAsync(McpAction.FramebufferClick, It.IsAny<ConnectionProfile>(), It.IsAny<string>(), It.IsAny<CancellationToken>()))
+            .Callback(() => session.ChangeState(SessionState.Reconnecting))
+            .ReturnsAsync(ApprovalDecision.ByPolicy("Allow"));
+        var (service, sessions, pipeName) = MakeService(gate.Object);
+        try
+        {
+            service.Start();
+            await Task.Delay(200, TestContext.Current.CancellationToken);
+            sessions.Raise(s => s.SessionOpened += null, new SessionEventArgs { Session = session });
+
+            var root = await CallAsync(pipeName, "framebuffer_click", new { session_id = session.SessionId.ToString(), x = 5, y = 7 });
+
+            root.GetProperty("error").GetString().Should().Contain("reconnecting");
+            channel.PointerEvents.Should().BeEmpty();
+        }
+        finally { await service.DisposeAsync(); }
+    }
 }
