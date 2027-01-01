@@ -8,7 +8,7 @@ namespace PolyTerm.App.Tests;
 
 /// <summary>
 /// Covers the reconnect-survival fix for both recorders: after an SSH auto-reconnect swaps in a
-/// fresh <see cref="ITerminalChannel"/>, <see cref="ISessionRecorder.Rebind"/> should make the
+/// fresh <see cref="ITerminalChannel"/>, <see cref="SessionRecorder.Rebind"/> should make the
 /// recorder tail the new channel while continuing to append to the same file — not restart it
 /// (which would truncate everything captured before the reconnect) and not keep listening to the
 /// dead old channel.

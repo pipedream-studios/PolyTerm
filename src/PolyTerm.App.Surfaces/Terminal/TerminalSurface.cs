@@ -821,15 +821,16 @@ public sealed class TerminalSurface : Control
 
     // ─── Selection helpers ────────────────────────────────────────────────────
 
+    /// <summary>The first and last selected cells, whichever way the user dragged, or null if nothing is selected.</summary>
+    private (int FirstCol, int FirstRow, int LastCol, int LastRow)? Selection()
+    {
+        if (_selStart is not var (c1, r1) || _selEnd is not var (c2, r2)) return null;
+        return r1 > r2 || (r1 == r2 && c1 > c2) ? (c2, r2, c1, r1) : (c1, r1, c2, r2);
+    }
+
     private bool IsInSelection(int displayRow, int col)
     {
-        if (_selStart is null || _selEnd is null) return false;
-
-        var (c1, r1) = _selStart.Value;
-        var (c2, r2) = _selEnd.Value;
-
-        // Normalize so r1/c1 ≤ r2/c2
-        if (r1 > r2 || (r1 == r2 && c1 > c2)) { (c1, r1, c2, r2) = (c2, r2, c1, r1); }
+        if (Selection() is not var (c1, r1, c2, r2)) return false;
 
         if (displayRow < r1 || displayRow > r2) return false;
         if (displayRow == r1 && col < c1) return false;
@@ -844,11 +845,7 @@ public sealed class TerminalSurface : Control
 
     private string GetSelectedTextLocked()
     {
-        if (_selStart is null || _selEnd is null || _emulator is null) return "";
-
-        var (c1, r1) = _selStart.Value;
-        var (c2, r2) = _selEnd.Value;
-        if (r1 > r2 || (r1 == r2 && c1 > c2)) { (c1, r1, c2, r2) = (c2, r2, c1, r1); }
+        if (_emulator is null || Selection() is not var (c1, r1, c2, r2)) return "";
 
         var viewTop = _emulator.ScrollbackLineCount - _scrollOffset;
         return TextBetween(_emulator, new(viewTop + r1, c1), new(viewTop + r2, c2));

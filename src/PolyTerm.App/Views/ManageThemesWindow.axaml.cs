@@ -207,17 +207,23 @@ public sealed partial class ManageThemesWindow : Window
     }
 
     /// <summary>Opens the licence of a theme in the repository, whose zip is downloaded first if it isn't here yet.</summary>
-    internal async Task ShowLicenseAsync(BrowseRow row)
+    internal Task ShowLicenseAsync(BrowseRow row) =>
+        ShowDownloadedLicenseAsync(row.Name, busy => row.Busy = busy, async () => (await PackageOf(row)).LicenseText);
+
+    private Task ShowLicenseAsync(BrowseSchemeRow row) =>
+        ShowDownloadedLicenseAsync(row.Name, busy => row.Busy = busy, async () => (await SchemePackageOf(row)).LicenseText);
+
+    private async Task ShowDownloadedLicenseAsync(string name, Action<bool> setBusy, Func<Task<string?>> download)
     {
-        ThemePackage package;
-        row.Busy = true;
+        string? text;
+        setBusy(true);
         try
         {
-            package = await PackageOf(row);
+            text = await download();
         }
         catch (Exception ex) when (ex is ThemeDownloadException or InvalidDataException)
         {
-            ShowResult("error", $"The licence of \"{row.Name}\" can't be shown.", [ex.Message]);
+            ShowResult("error", $"The licence of \"{name}\" can't be shown.", [ex.Message]);
             return;
         }
         catch (OperationCanceledException) when (_closed.IsCancellationRequested)
@@ -226,9 +232,9 @@ public sealed partial class ManageThemesWindow : Window
         }
         finally
         {
-            row.Busy = false;
+            setBusy(false);
         }
-        await ShowLicenseAsync(row.Name, (package.LicenseText, package.LicenseText is null ? "It has a licence file that can't be shown." : null));
+        await ShowLicenseAsync(name, (text, text is null ? "It has a licence file that can't be shown." : null));
     }
 
     /// <summary>Opens a theme's licence text, or says why it can't be shown (issue #576).</summary>
@@ -801,26 +807,7 @@ public sealed partial class ManageThemesWindow : Window
                 await ShowLicenseAsync(row.Name, _schemes!.ReadLicense(id));
                 break;
             case BrowseSchemeRow row:
-                row.Busy = true;
-                SchemePackage package;
-                try
-                {
-                    package = await SchemePackageOf(row);
-                }
-                catch (Exception ex) when (ex is ThemeDownloadException or InvalidDataException)
-                {
-                    ShowResult("error", $"The licence of \"{row.Name}\" can't be shown.", [ex.Message]);
-                    return;
-                }
-                catch (OperationCanceledException) when (_closed.IsCancellationRequested)
-                {
-                    return;
-                }
-                finally
-                {
-                    row.Busy = false;
-                }
-                await ShowLicenseAsync(row.Name, (package.LicenseText, package.LicenseText is null ? "It has a licence file that can't be shown." : null));
+                await ShowLicenseAsync(row);
                 break;
         }
     }

@@ -686,12 +686,7 @@ public sealed partial class MainWindow : Window
 
         await vm.ConnectionTree.LoadCommand.ExecuteAsync(null);
 
-        var conns   = result.Profiles.Count(p => !p.IsFolder);
-        var folders = result.Profiles.Count(p => p.IsFolder);
-        var msg     = $"Imported {conns} connection{(conns == 1 ? "" : "s")}";
-        if (folders > 0) msg += $" in {folders} folder{(folders == 1 ? "" : "s")}";
-        if (result.Skipped.Count > 0)
-            msg += $" · {result.Skipped.Count} skipped (unsupported protocol)";
+        var msg = result.Summarise("protocol");
         if (importedPasswordCount > 0)
             msg += $" · {importedPasswordCount} password{(importedPasswordCount == 1 ? "" : "s")} imported";
         if (result.PasswordDecryptFailedCount > 0)
@@ -764,14 +759,7 @@ public sealed partial class MainWindow : Window
 
         await vm.ConnectionTree.LoadCommand.ExecuteAsync(null);
 
-        var conns   = result.Profiles.Count(p => !p.IsFolder);
-        var folders = result.Profiles.Count(p => p.IsFolder);
-        var msg     = $"Imported {conns} connection{(conns == 1 ? "" : "s")}";
-        if (folders > 0) msg += $" in {folders} folder{(folders == 1 ? "" : "s")}";
-        if (result.Skipped.Count > 0)
-            msg += $" · {result.Skipped.Count} skipped (unsupported session type)";
-        msg += " · Passwords were not imported";
-        vm.ImportResult = msg;
+        vm.ImportResult = result.Summarise("session type") + " · Passwords were not imported";
     }
 
     /// <summary>
