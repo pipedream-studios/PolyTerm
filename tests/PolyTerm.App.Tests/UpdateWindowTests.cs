@@ -14,6 +14,7 @@ using Avalonia.Themes.Fluent;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
 using AwesomeAssertions;
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
 using Org.BouncyCastle.Crypto.Parameters;
 using Org.BouncyCastle.Math.EC.Rfc8032;
@@ -622,6 +623,118 @@ public sealed class UpdateWindowTests
 
         Open<UpdateWindow>(main).Should().BeSameAs(window, "it may be downloading");
         Notice(main).Should().Be("PolyTerm 1.5.1 is available");
+    }
+
+    // In the app's whole window, with its menu and its sessions.
+
+    private const string AutomaticChecks = "action.help.automaticUpdateChecks";
+
+    private MainWindowHost Host(bool automatic = true) =>
+        new(s => s.AddSingleton(Checker(Release("1.5.0"), automatic)));
+
+    [AvaloniaFact]
+    public void AutomaticChecks_AreSwitchedOnAndOffInTheMenu()
+    {
+        using var host = Host();
+        var item = host.Item(AutomaticChecks);
+        (item.IsVisible, item.IsChecked).Should().Be((true, false));
+
+        host.Choose(AutomaticChecks);
+        (item.IsChecked, _settings.CheckForUpdates).Should().Be((true, true));
+        host.Choose(AutomaticChecks);
+        (item.IsChecked, _settings.CheckForUpdates).Should().Be((false, false));
+    }
+
+    [AvaloniaFact]
+    public void WhereItCannotCheckByItself_TheMenuHasNoSwitch()
+    {
+        using var host = Host(automatic: false);
+        host.Item(AutomaticChecks).IsVisible.Should().BeFalse();
+    }
+
+    [AvaloniaFact]
+    public async Task StartingUp_SaysWhatFailed_ThenAsks_AndQuittingStopsTheCheck()
+    {
+        using var host = Host();
+        var main = host.Window;
+        using var quit = new CancellationTokenSource();
+        main.StartUpdateChecks(Checker(Release("1.5.0")), "It was in use.", quit.Token);
+        Headline(Open<UpdateWindow>(main)!).Should().Be("PolyTerm wasn't updated");
+        Open<UpdateWindow>(main)!.Close();
+        await Until(() => Open<UpdateQuestionDialog>(main) is not null);
+
+        Click(Open<UpdateQuestionDialog>(main)!, "YesButton");
+        host.Settle();
+        host.Item(AutomaticChecks).IsChecked.Should().BeTrue("the menu shows the answer");
+        quit.Cancel();
+        host.Settle();
+
+        _requests.Should().Be(0, "the check waits a while after the start");
+        host.Vm.ConnectionError.Should().BeNull("quitting isn't a failure");
+    }
+
+    [AvaloniaFact]
+    public async Task QuittingWhileAFoundUpdateWaitsForADialog_StopsIt()
+    {
+        _settings.CheckForUpdates = true;
+        var main = ShowMain();
+        var dialog = new ConfirmDialog();
+        _ = dialog.ShowDialog(main);
+        using var quit = new CancellationTokenSource();
+        var start = main.CheckForUpdatesAtStartUpAsync(Checker(Release("1.5.0")), quit.Token, TimeSpan.Zero);
+        await Until(() => _settings.LastUpdateCheck is not null);
+        Dispatcher.UIThread.RunJobs();
+
+        quit.Cancel();
+        await FluentActions.Awaiting(() => start).Should().ThrowAsync<OperationCanceledException>();
+        Open<UpdateWindow>(main).Should().BeNull();
+    }
+
+    [AvaloniaFact]
+    public async Task HelpCheckForUpdates_Checks_UnlessAFoundUpdateIsOpen()
+    {
+        _settings.CheckForUpdates = true;
+        using var host = Host();
+        var main = host.Window;
+        await main.CheckForUpdatesAtStartUpAsync(Checker(Release("1.5.0")), Cancel, TimeSpan.Zero);
+        var found = Open<UpdateWindow>(main);
+
+        host.Choose("action.help.checkForUpdates");
+        Open<UpdateWindow>(main).Should().BeSameAs(found);
+        _requests.Should().Be(1);
+
+        found!.Close();
+        host.Choose("action.help.checkForUpdates");
+        await Until(() => _requests == 2);
+        await Until(() => Headline(Open<UpdateWindow>(main)!) == "PolyTerm 1.5.0 is available");
+        Open<UpdateWindow>(main)!.IsDialog.Should().BeTrue();
+        Open<UpdateWindow>(main)!.Close();
+    }
+
+    [AvaloniaFact]
+    public async Task TheWindowFromTheNotice_KnowsTheSessions_GivesTheKeyboardBack_AndQuitsWithoutAskingAgain()
+    {
+        using var host = Host();
+        var main = host.Window;
+        var terminal = host.OpenTerminal();
+        await ADayLater(main, Release("1.5.0"));
+        Find<Button>(main, "UpdateNotice").Focus();
+
+        Click(main, "UpdateNotice");
+        await Until(() => Open<UpdateWindow>(main) is not null);
+        var window = Open<UpdateWindow>(main)!;
+        window.OpenSessions().Should().Be(1);
+        window.Close();
+        host.Settle();
+        main.KeyTextInput("1");
+        terminal.Got.ToString().Should().Be("1");
+
+        window.Quit();
+        // Shutdown raises Closing even though it can't be stopped.
+        QuitQuestionTests.CloseFor(main, WindowCloseReason.ApplicationShutdown, force: true);
+        Dispatcher.UIThread.RunJobs();
+        Open<ConfirmDialog>(main).Should().BeNull();
+        main.IsVisible.Should().BeFalse();
     }
 
     private sealed class Handler(Func<HttpRequestMessage, CancellationToken, Task<HttpResponseMessage>> answer) : HttpMessageHandler

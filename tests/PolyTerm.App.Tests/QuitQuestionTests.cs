@@ -1,5 +1,7 @@
 using System.Reflection;
+using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Controls.ApplicationLifetimes;
 using Avalonia.Headless.XUnit;
 using Avalonia.Interactivity;
 using Avalonia.Threading;
@@ -59,7 +61,7 @@ public sealed class QuitQuestionTests : IDisposable
     }
 
     /// <summary>Closes the window as Avalonia's desktop lifetime does, for a reason that <c>Close()</c> can't give.</summary>
-    private static void CloseFor(Window window, WindowCloseReason reason, bool isProgrammatic = true, bool force = false) =>
+    internal static void CloseFor(Window window, WindowCloseReason reason, bool isProgrammatic = true, bool force = false) =>
         typeof(Window).GetMethod("CloseCore", BindingFlags.Instance | BindingFlags.NonPublic)!
             .Invoke(window, [reason, isProgrammatic, force]);
 
@@ -184,6 +186,103 @@ public sealed class QuitQuestionTests : IDisposable
         CloseFor(main, WindowCloseReason.ApplicationShutdown, force: true);
         Question(main).Should().BeNull();
         main.IsVisible.Should().BeFalse();
+    }
+
+    /// <summary>A log-out on Windows and Quit in the macOS Dock menu look the same, so the platform decides.</summary>
+    [AvaloniaFact]
+    public void AShutdownPolyTermDidNotStart_IsALogOutOnWindows_AndQuittingElsewhere()
+    {
+        var main = ShowMain(SessionState.Connected);
+        CloseFor(main, WindowCloseReason.ApplicationShutdown, isProgrammatic: false);
+
+        (Question(main) is null).Should().Be(OperatingSystem.IsWindows());
+        main.IsVisible.Should().Be(!OperatingSystem.IsWindows());
+    }
+
+    [AvaloniaFact]
+    public void AComputerShuttingDown_BeforeTheQuestionIsUp_LeavesNoQuestion()
+    {
+        var main = ShowMain(SessionState.Connected);
+        main.Close();
+        CloseFor(main, WindowCloseReason.OSShutdown, isProgrammatic: false);
+
+        Question(main).Should().BeNull();
+        main.IsVisible.Should().BeFalse();
+    }
+
+    [AvaloniaFact]
+    public void AMinimisedWindow_ComesBackAsItWas_ToAsk()
+    {
+        var main = ShowMain(SessionState.Connected);
+        main.WindowState = WindowState.Maximized;
+        main.WindowState = WindowState.Minimized;
+
+        main.Close();
+
+        Question(main).Should().NotBeNull();
+        main.WindowState.Should().Be(WindowState.Maximized);
+    }
+
+    [AvaloniaFact]
+    public void WhenAnotherWindowRefuses_QuittingAsksAgainNextTime()
+    {
+        var main = ShowMain(SessionState.Connected);
+        main.TryQuit();
+        main.TryQuit = () => _quits++; // As when another window stays open: the lifetime never gets to this one.
+
+        Answer(Question(main)!, "Quit");
+        (main.IsVisible, _quits).Should().Be((true, 2));
+
+        main.Close();
+        main.IsVisible.Should().BeTrue();
+        Question(main).Should().NotBeNull();
+    }
+
+    [AvaloniaFact]
+    public void ACloseThatIsRefusedAlready_IsNotAskedAbout()
+    {
+        var main = ShowMain(SessionState.Connected);
+        main.Closing += (_, e) => e.Cancel = _open.Count > 0;
+        main.Close();
+
+        Question(main).Should().BeNull();
+        main.IsVisible.Should().BeTrue();
+    }
+
+    [AvaloniaFact]
+    public void TheAppsWindow_CountsItsOwnSessions()
+    {
+        using var host = new MainWindowHost();
+        host.OpenTerminal();
+        host.OpenTerminal();
+        host.Window.Close();
+        var question = Question(host.Window);
+        Message(question!).Should().Be("2 open sessions will be disconnected.");
+        Answer(question!, "Cancel");
+    }
+
+    /// <summary>Which way of quitting reaches Avalonia's desktop lifetime: only one of them can be refused.</summary>
+    [AvaloniaFact]
+    public void Exit_CanBeRefused_AndAnUpdateCannot()
+    {
+        var lifetime = new Mock<IClassicDesktopStyleApplicationLifetime>();
+        var current = typeof(Application).GetField("_applicationLifetime", BindingFlags.Instance | BindingFlags.NonPublic)!;
+        current.SetValue(Application.Current, lifetime.Object);
+        try
+        {
+            using var host = new MainWindowHost();
+            host.Choose("action.app.exit");
+            lifetime.Verify(l => l.TryShutdown(0), Times.Once);
+            lifetime.Verify(l => l.Shutdown(It.IsAny<int>()), Times.Never);
+
+            host.Window.QuitForUpdate();
+            lifetime.Verify(l => l.TryShutdown(It.IsAny<int>()), Times.Once);
+            lifetime.Verify(l => l.Shutdown(0), Times.Once);
+        }
+        finally
+        {
+            current.SetValue(Application.Current, null);
+        }
     }
 
     [AvaloniaFact]
