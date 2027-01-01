@@ -394,6 +394,60 @@ public sealed class McpBridgeServiceTaskTests
     }
 
     [Fact]
+    public async Task TheCtrlCOfACancelledTask_IsInTheAuditLog()
+    {
+        await using var h = new Harness();
+        await using var client = await h.ConnectAsync();
+        var id = await h.StartTaskAsync(client, "make");
+
+        await client.CallAsync("task_cancel", new { task_id = id });
+        await client.EndedTaskAsync(id);
+
+        (await File.ReadAllLinesAsync(h.AuditPath, TestContext.Current.CancellationToken))
+            .Select(line => JsonSerializer.Deserialize<JsonElement>(line))
+            .Single(e => e.GetProperty("tool").GetString() == "terminal_send_keys")
+            .Should().Match<JsonElement>(e =>
+                e.GetProperty("session_id").GetString() == h.SessionId
+                && e.GetProperty("profile").GetString() == "box"
+                && e.GetProperty("detail").GetString() == @"{keys=\x03, to cancel a task}"
+                && e.GetProperty("success").GetBoolean());
+    }
+
+    [Fact]
+    public async Task CancellingWhileTheShellIsIdentified_NeverTypesTheCommand()
+    {
+        await using var h = new Harness();
+        await using var client = await h.ConnectAsync();
+        var response = await client.CallAsync("terminal_execute", new { session_id = h.SessionId, command = "make" }, allowTask: true);
+        var task = response.GetProperty("result").GetProperty("task");
+        Message(task).Should().Be("Preparing the session's shell.");
+        var id = task.GetProperty("task_id").GetString()!;
+
+        await client.CallAsync("task_cancel", new { task_id = id });
+
+        var ended = await client.EndedTaskAsync(id);
+        Status(ended).Should().Be("cancelled");
+        Message(ended).Should().Be("Cancelled before the command was sent to the terminal.");
+        h.Terminal.Sent.Should().ContainSingle().Which.Should().Contain("__PT_SH_");
+    }
+
+    [Fact]
+    public async Task ASessionThatClosesWhileApprovalIsAsked_EndsTheTask_AndNothingIsTyped()
+    {
+        await using var h = new Harness();
+        await using var client = await h.ConnectAsync();
+        var prompt = h.Gate.Prompt(McpAction.TerminalExecute);
+        var response = await client.CallAsync("terminal_execute", h.Command("make"), allowTask: true);
+        var id = response.GetProperty("result").GetProperty("task").GetProperty("task_id").GetString()!;
+
+        h.CloseSession();
+        prompt.SetResult(ApprovalDecision.ByUser(true));
+
+        (await client.EndedTaskAsync(id)).GetProperty("error").GetString().Should().Be("The session closed before the command was sent.");
+        h.Terminal.Sent.Should().BeEmpty();
+    }
+
+    [Fact]
     public async Task IfCtrlCIsDenied_TheTaskGoesOn()
     {
         await using var h = new Harness();
