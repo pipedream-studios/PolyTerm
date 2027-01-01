@@ -28,7 +28,7 @@ internal sealed class ConPtyTerminal : IPseudoTerminal
     private readonly AnonymousPipeClientStream _outputRead;
     private readonly nint _pty;
     private readonly nint _procInfo;
-    private readonly SafeProcessHandle? _shell; // a copy of _procInfo that stays open until the shell has ended
+    private readonly ManualResetEvent _closing = new(false); // not disposed: the shell's thread may still be waiting on it
     private readonly Task _processExited;
     private volatile bool _disposed;
 
@@ -123,27 +123,30 @@ internal sealed class ConPtyTerminal : IPseudoTerminal
             throw new IOException("The console layer ended as soon as it had started, or never answered.");
         }
 
-        var shellHandle = _shell = NativeMethods.CopyProcessHandle(_procInfo);
-        _processExited = Task.Run(() =>
-        {
-            _ = NativeMethods.WaitForSingleObject(shellHandle, 0xFFFFFFFF /*INFINITE*/);
-        });
+        // A copy of the handle, because Dispose closes ours. And a thread of its own, because it's blocked for as long as
+        // the shell runs: a few of those take every thread of the thread pool, which then ends closed shells far too
+        // late (issue #921).
+        var shellHandle = NativeMethods.CopyProcessHandle(_procInfo);
+        _processExited = Task.Factory.StartNew(() => WaitForShell(shellHandle),
+            CancellationToken.None, TaskCreationOptions.LongRunning, TaskScheduler.Default);
     }
 
     /// <summary>
-    /// Ends the shell if closing its console doesn't. A shell that hasn't attached to the console yet isn't told that it
-    /// closed, and would wait for it forever (issue #903).
+    /// Waits for the shell to end, and ends it if closing its console doesn't. A shell that hasn't attached to the console
+    /// yet isn't told that it closed, and would wait for it forever (issue #903).
     /// </summary>
-    private async Task EndShellAsync(SafeProcessHandle shell)
+    private void WaitForShell(SafeProcessHandle shell)
     {
-        await Task.WhenAny(_processExited, Task.Delay(s_endLimit)).ConfigureAwait(false);
-        if (!_processExited.IsCompleted)
+        using (shell)
+        using (var ended = new ProcessWaitHandle(shell))
         {
+            if (WaitHandle.WaitAny([ended, _closing]) == 0 || ended.WaitOne(s_endLimit)) return;
+
             _logger.LogDebug("The shell didn't end with its console, so it's being stopped.");
-            _ = NativeMethods.TerminateProcess(shell, 1);
-            await _processExited.ConfigureAwait(false);
+            if (!NativeMethods.TerminateProcess(shell, 1))
+                _logger.LogDebug("Stopping the shell failed with error {Error}.", Marshal.GetLastPInvokeError());
+            ended.WaitOne();
         }
-        shell.Dispose();
     }
 
     /// <summary>
@@ -186,7 +189,7 @@ internal sealed class ConPtyTerminal : IPseudoTerminal
     {
         if (_disposed) return;
         _disposed = true;
-        if (_shell is not null) _ = EndShellAsync(_shell);
+        _closing.Set();
         _layer.Close(_pty);
         // A plain nint, so nothing else closes it. No test covers this: other tests running at the same time
         // change the process's handle count too.
@@ -198,11 +201,15 @@ internal sealed class ConPtyTerminal : IPseudoTerminal
         _outputWrite.Dispose();
     }
 
+    /// <summary>Lets .NET wait for a process by its handle, which stays the caller's to close.</summary>
+    private sealed class ProcessWaitHandle : WaitHandle
+    {
+        public ProcessWaitHandle(SafeProcessHandle process) =>
+            SafeWaitHandle = new SafeWaitHandle(process.DangerousGetHandle(), ownsHandle: false);
+    }
+
     private static class NativeMethods
     {
-        [DllImport("kernel32", SetLastError = true)]
-        public static extern uint WaitForSingleObject(SafeProcessHandle hHandle, uint dwMilliseconds);
-
         public static SafeProcessHandle CopyProcessHandle(nint process)
         {
             const uint DUPLICATE_SAME_ACCESS = 2;
@@ -285,7 +292,7 @@ internal sealed class ConPtyTerminal : IPseudoTerminal
         [DllImport("kernel32")]
         public static extern bool TerminateProcess(nint hProcess, uint uExitCode);
 
-        [DllImport("kernel32")]
+        [DllImport("kernel32", SetLastError = true)]
         public static extern bool TerminateProcess(SafeProcessHandle hProcess, uint uExitCode);
 
         [DllImport("kernel32")]
