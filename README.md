@@ -2,16 +2,16 @@
 
 **One client for every remote connection.** PolyTerm is a cross-platform, tabbed, multi-protocol
 remote connections manager for Windows, macOS, and Linux — SSH, RDP, VNC, Telnet, Serial, and
-HTTP/S in one app, with a hierarchical connection tree, SFTP sidebar, tunnels, jump hosts,
+HTTP/S in one app, with a hierarchical connection tree, SFTP panel, tunnels, jump hosts,
 multi-session broadcast, and a built-in MCP server so an AI agent can drive your infrastructure
 alongside you.
 
 The name: *poly* (many) + *term* (terminal/protocol endpoint) — one client, every protocol.
 
-> **Status:** pre-1.0, actively developed. No tagged release yet — see
-> [Building from source](#building-from-source) below. The desktop app, CLI, and MCP server build
-> and run on Windows and Linux; macOS support is in progress (see
-> [Platform support](#platform-support)).
+> **Downloads:** Grab the latest installer or portable archive from
+> [Releases](https://github.com/pipedream-studios/PolyTerm/releases/latest) for Windows, Linux, and
+> macOS (see [Platform support](#platform-support)), or build from source
+> [below](#building-from-source).
 
 ## Why PolyTerm
 
@@ -32,18 +32,18 @@ The name: *poly* (many) + *term* (terminal/protocol endpoint) — one client, ev
 ## Features
 
 **Protocols**
-- SSH — terminal, SFTP/SCP, local/remote/dynamic tunnels, jump host chaining, X11 forwarding, SSH
+- SSH — terminal, SFTP, local/remote/dynamic tunnels, jump host chaining, X11 forwarding, SSH
   agent support, keyboard-interactive auth, auto-reconnect with backoff
 - RDP — FreeRDP 3 via a small native shim, on every platform (certificate trust UI, drive
-  redirection, audio redirection, clipboard, dynamic resolution where the server supports it)
+  redirection, clipboard)
 - VNC — managed RFB client with real pixel-format-verified rendering, auto-reconnect
 - Telnet, raw TCP, and rlogin
 - Serial/COM — plus automatic detection of USB-attached COM ports, surfaced as one-click
   quick-connect entries at the bottom of the connection tree
 - Local shell (Windows Terminal's ConPTY on Windows, pty on Unix), opened from the menu or saved as a connection with its own
   program and arguments, such as a [remote PowerShell over WinRM](docs/powershell-remoting.md)
-- HTTP/S — embedded browser tab by default (Avalonia WebView / WebView2), with a per-profile
-  opt-out to your system's default browser instead
+- HTTP/S — embedded browser tab by default (Avalonia WebView — WebView2 on Windows, WKWebView on
+  macOS, WebKitGTK on Linux), with a per-profile opt-out to your system's default browser instead
 
 **Terminal**
 - From-scratch VT/ANSI emulator (DEC-compatible parser, 256-color and truecolor SGR, alternate
@@ -57,26 +57,31 @@ The name: *poly* (many) + *term* (terminal/protocol endpoint) — one client, ev
 - [Tab status](docs/tab-status.md) — an icon in the tab when a program such as Claude Code is working, waiting for
   you, finished or failed
 
-**Connection management**
-- Hierarchical connection tree with folders and per-property inheritance (a profile can defer any
-  field to its parent folder, resolved at connect time)
+**Connection management & interface**
+- Hierarchical connection tree with folders and inheritance (a profile can defer host, port,
+  username, or credential to its parent folder, resolved at connect time)
 - Quick connect (`user@host:port` parsing, promotable to a saved profile)
-- Command palette (Ctrl+Shift+P) — every app action, fuzzy-searchable
+- Command palette (`Ctrl+Shift+P`; `⌘+Shift+P` on macOS) — every app action, fuzzy-searchable
 - Macros/snippets with variable expansion
 - Import from mRemoteNG (`confCons.xml`, including encrypted passwords) and MobaXterm
   (`.mxtsessions`)
-- SFTP sidebar auto-attached to any connected SSH session, including remote-file
+- Collapsible SFTP panel on any connected SSH session, including remote-file
   edit-in-local-editor round-tripping
+- [Themes, terminal colour schemes, and icon sets](docs/themes.md) — installable from
+  [PolyTerm-Themes](https://github.com/pipedream-studios/PolyTerm-Themes) or a zip file, plus
+  [customisable main and SFTP toolbars](docs/toolbars.md) with drag-and-drop editing
+- Companion CLI (`polyterm`) for connecting, running commands (`exec`), managing profiles and host
+  keys, and attaching to live desktop sessions (`attach`)
 
 **AI integration (MCP)**
-- A local MCP server (`polyterm-mcp`) exposes terminal, SFTP, framebuffer (RDP/VNC
-  screenshot/click/type/key), and embedded web page (get address/navigate/run script) tools,
-  capability-scoped rather than protocol-scoped — any new protocol module gets terminal/file-transfer
-  MCP support for free
+- A local MCP server (`polyterm-mcp`) exposes connection management, terminal, SFTP, framebuffer
+  (RDP/VNC screenshot/click/type/key, plus VNC resize), and embedded web page (get address/navigate/run
+  script) tools, capability-scoped rather than protocol-scoped — any new protocol module gets
+  terminal/file-transfer MCP support for free — with MCP Tasks for long-running calls
 - A built-in skill that teaches an agent how to use those tools, for clients that support MCP's Skills extension.
   Claude Code asks before loading it
-- Human-in-the-loop approval gate in front of every state-changing tool, with a configurable
-  per-connection or global policy (prompt / allow / deny) and rate limiting
+- Human-in-the-loop approval gate in front of every state-changing tool (apart from `connection_close`),
+  with a configurable per-connection or global policy (prompt / allow / deny) and rate limiting
 - No network-exposed endpoint — local named pipe / stdio only
 
 Every package ships the server in an `mcp/` folder next to the app:
@@ -155,18 +160,19 @@ The answer is the same on every platform: JSON, with the script's value in `resu
 |---|---|
 | Windows (x64) | Full support. MSI and portable zip. |
 | Linux (x64) | Desktop app, CLI, and MCP server, shipped as a portable tarball with `install.sh` (and an AUR `PKGBUILD` under `packaging/linux/aur/`). No `.deb`/`.rpm`/AppImage yet. |
-| macOS (Intel, Apple Silicon) | In progress. Builds and runs, shipped as `.dmg` and tarball, ad-hoc signed (not notarized). CI tests on Intel only. |
+| macOS (Intel, Apple Silicon) | Full support. Shipped as `.dmg` and tarball for both architectures, ad-hoc signed (not notarized). CI tests on Apple Silicon (`arm64`) and compile-checks Intel (`x64`). |
 
 Everything except the Windows-only UI-automation tests targets plain `net10.0` and builds
 cross-platform, including the Avalonia desktop app. CI builds and tests on Windows, Linux, and
-macOS (Intel) on every pull request that changes more than documentation; the macOS leg also publishes the app for Apple Silicon as a
-compile check.
+macOS (Apple Silicon) on every pull request that changes more than documentation; the macOS leg also
+publishes the app for Intel (`osx-x64`) as a compile check.
 
 RDP uses a small native FreeRDP shim (`native/PolyTerm-rdp-shim`), built with CMake before
 `dotnet build`; if it's missing, RDP shows as unavailable and everything else still works. On Linux
-it links the system FreeRDP 3 (`apt install freerdp3-dev`). On Windows and macOS FreeRDP comes from
-vcpkg; on macOS, `packaging/macos/build-native-shims.sh` builds it together with the PTY shim that
-local-shell resize needs, both as universal binaries.
+it links the system FreeRDP 3 (`apt install freerdp3-dev`), and `packaging/linux/build-turbojpeg.sh`
+builds `libjpeg-turbo` for VNC Tight JPEG decoding. On Windows and macOS FreeRDP and `libjpeg-turbo`
+come from vcpkg; on macOS, `packaging/macos/build-native-shims.sh` builds the RDP shim, the PTY shim
+that local-shell resize needs, and `libjpeg-turbo`, all as universal binaries.
 
 ### Installing on Windows
 
@@ -398,11 +404,13 @@ git clone https://github.com/pipedream-studios/PolyTerm.git
 cd PolyTerm
 ```
 
-On Windows, build the full solution:
+On Windows, build the full solution (to include RDP and VNC Tight JPEG decoding, build the native
+libraries via `packaging/windows/checkout-vcpkg.ps1` and CMake first, as in
+`.github/workflows/release.yml`):
 
 ```powershell
 dotnet build PolyTerm.slnx -c Release
-dotnet run --project src/PolyTerm.App      # launch the desktop app
+dotnet run --project src/PolyTerm.App -c Release      # launch the desktop app
 ```
 
 On Linux and macOS, build the portable solution. It has everything except the Windows-only test
@@ -410,10 +418,11 @@ projects:
 
 ```bash
 cmake -S native/PolyTerm-rdp-shim -B native/PolyTerm-rdp-shim/build && cmake --build native/PolyTerm-rdp-shim/build   # Linux RDP shim
+# Linux VNC Tight JPEG (optional): packaging/linux/build-turbojpeg.sh
 # macOS: packaging/macos/build-native-shims.sh instead
 dotnet build PolyTerm.Portable.slnx -c Release
-dotnet run --project src/PolyTerm.App      # launch the desktop app
-dotnet run --project src/PolyTerm.Cli -- --help
+dotnet run --project src/PolyTerm.App -c Release      # launch the desktop app
+dotnet run --project src/PolyTerm.Cli -c Release -- --help
 ```
 
 Packaging is scripted under `packaging/` and wired into `.github/workflows/release.yml` on a
@@ -435,6 +444,7 @@ notarized, so the first launch needs System Settings → Privacy & Security → 
 | [`docs/keepass.md`](docs/keepass.md) | Setting up KeePass and KeePassRPC so PolyTerm can pair with them (Windows) |
 | [`docs/keepassxc.md`](docs/keepassxc.md) | Setting up KeePassXC so PolyTerm can pair with it, and giving entries URLs |
 | [`docs/vault-clients.md`](docs/vault-clients.md) | How to add a new vault app |
+| [`docs/themes.md`](docs/themes.md) | UI themes, terminal colour schemes, and the themes repository |
 | [`docs/icon-sets.md`](docs/icon-sets.md) | The icon set format, its limits, and updating the Lucide set |
 | [`docs/toolbars.md`](docs/toolbars.md) | The saved toolbar layout format and its rules |
 | [`docs/tab-groups.md`](docs/tab-groups.md) | Grouping tabs under a name and a colour |
@@ -474,7 +484,7 @@ VNC Tight JPEG decoding uses [libjpeg-turbo](https://libjpeg-turbo.org/) (IJG an
 BSD). This software is based in part on the work of the Independent JPEG Group. The licence notices
 are in [`libjpeg-turbo-LICENSE.txt`](src/PolyTerm.App/Assets/libjpeg-turbo-LICENSE.txt), which ships
 with the app in its `licenses` folder. It uses [libspng](https://libspng.org)
-(BSD 2-clause; notice in [`libspng-LICENSE.txt`](src/PolyTerm.App/Assets/libspng-LICENSE.txt)) and
+(BSD 2-clause and libpng 2.0; notice in [`libspng-LICENSE.txt`](src/PolyTerm.App/Assets/libspng-LICENSE.txt)) and
 [zlib](https://zlib.net).
 
 On Windows and macOS, PolyTerm ships [FreeRDP](https://www.freerdp.com) and

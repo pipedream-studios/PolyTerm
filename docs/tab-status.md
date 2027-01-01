@@ -9,7 +9,7 @@ front of the tab's title, so a glance at the tabs shows which ones are busy and 
 | Amber mark | Waiting for you: for permission, an answer or a sign-in |
 | Green tick | Finished |
 | Red cross | Failed |
-| Faint dot | At rest, or finished and you have seen it |
+| Faint dot | At rest, or finished/failed and you have seen it |
 
 - **Point at the icon** for the state in words, how far along it is, and the program's own message, if it sent them.
 - **The tick and the cross go** when you select the tab. If the tab is already selected but another app is in front,

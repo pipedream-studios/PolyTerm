@@ -96,7 +96,7 @@ terminals**, or one group. Next to it is how many sessions that reaches now.
 
 `TabGroups` (`Views/ViewModels/TabGroups.cs`, `MainViewModel.Groups`) owns the groups and decides where
 grouped tabs go. Add tabs with its `Add`, not `Tabs.Add`, and don't move the active tab with `Tabs.Move`:
-the `TabControl` drops its selection. `MoveTab`, `MoveGroup` and `Step` move tabs by hand. `MembersChanged` and `Closed` tell of changes once they are complete.
+the `TabControl` drops its selection. `MoveTab`, `MoveGroup`, `Step` and `StepGroup` move tabs and groups by hand. `MembersChanged` and `Closed` tell of changes once they are complete.
 
 `TabDrag` (`Views/TabDrag.cs`) turns a drag on the strip into one of those moves. It captures the pointer instead of
 starting a system drag, so headless tests can run real drags. It moves nothing before the drop, because moving the
@@ -106,11 +106,11 @@ While someone types in the box, `BroadcastBar` sets `SurfaceFocus.HeldBack` on t
 send the rest of a broadcast to one session. A surface that focuses itself when shown must check it, as `WebTabPages`
 does for the page of a web tab. On X11, a web page clears its GTK key masks (`X11WebKeyboard`) whenever focus is
 outside `WebSurface` or held back, so X11 delivers keys to Avalonia while the mouse rests over the page without
-blocking clicks or scrolling on the page. On macOS, `MacWebKeyboard` stops the page taking the keyboard by itself then.
+blocking clicks or scrolling on the page. On macOS, `MacWebKeyboard` stops the page taking the keyboard by itself then; on Windows, `Win32WebKeyboard` handles WebView2 focus.
 
 A connection stores its group's name (`tabGroup` in its settings). The names and colours are one list in
 `settings.json`, `tabGroups`: `[{"name": "prod", "color": "Red"}]`. A name that isn't in the list still works, and
-gets a colour when it is first opened. `SavedTabGroups` keeps both in step with `TabGroups`.
+gets a colour when it is first opened. `SavedTabGroups` (backed by `TabGroupStore`) keeps both in step with `TabGroups`.
 
 `BroadcastTarget` (`Views/ViewModels/BroadcastTarget.cs`) is where broadcasts go. It works out the sessions at the
 moment of sending, and `ISessionManager.AcceptsBroadcast` is the one rule for which take input, so the count shown
