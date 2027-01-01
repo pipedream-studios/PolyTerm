@@ -3,6 +3,7 @@ using Avalonia.Headless.XUnit;
 using Avalonia.Interactivity;
 using Avalonia.Threading;
 using AwesomeAssertions;
+using Microsoft.Extensions.DependencyInjection;
 using PolyTerm.App.Updates;
 using PolyTerm.App.Views;
 using Xunit;
@@ -107,11 +108,11 @@ public sealed class EveryoneCopyTests
     private readonly FakeCopy _copy = new();
     private int _saves;
 
-    private Task Offer(MainWindow main) => main.OfferToRemoveEveryoneCopyAsync(_settings, () => _saves++);
+    private Task Offer(MainWindow main) => main.Updates.OfferToRemoveEveryoneCopyAsync(_settings, () => _saves++);
 
     private static MainWindow ShowMain(IEveryoneCopy? copy)
     {
-        var main = new MainWindow { EveryoneCopy = copy };
+        var main = new MainWindow { Updates = { EveryoneCopy = copy } };
         main.Show();
         return main;
     }
@@ -190,5 +191,47 @@ public sealed class EveryoneCopyTests
 
         dialog.Close();
         await offer;
+    }
+
+    [AvaloniaFact]
+    public async Task QuittingWithTheOfferOpen_IsNoAnswer_SoItComesBack()
+    {
+        var main = ShowMain(_copy);
+        var offer = Offer(main);
+
+        QuitQuestionTests.CloseFor(await Dialog(main), WindowCloseReason.ApplicationShutdown);
+        await offer;
+
+        (_settings.OfferedToRemoveEveryoneCopy, _saves).Should().Be((false, 0));
+        offer = Offer(main);
+        (await Dialog(main)).Close();
+        await offer;
+    }
+
+    [AvaloniaFact]
+    public async Task TheHelpMenu_HasIt_WhileThereIsACopyToRemove()
+    {
+        const string id = "action.help.removeEveryoneCopy";
+        using var host = new MainWindowHost(s => s.AddSingleton<IEveryoneCopy>(_copy));
+        host.Item(id).IsVisible.Should().BeFalse("nothing has looked for a copy yet");
+
+        var offer = Offer(host.Window);
+        (await Dialog(host.Window)).Close();
+        await offer;
+        host.Item(id).IsVisible.Should().BeTrue();
+
+        host.Choose(id);
+        (await Dialog(host.Window)).Close();
+        host.Settle();
+        host.Item(id).IsVisible.Should().BeTrue("it's still there");
+
+        host.Choose(id);
+        var dialog = await Dialog(host.Window);
+        Click(dialog, "RemoveButton");
+        _copy.Answer.SetResult(null);
+        host.Settle();
+        dialog.Close();
+        host.Settle();
+        host.Item(id).IsVisible.Should().BeFalse();
     }
 }

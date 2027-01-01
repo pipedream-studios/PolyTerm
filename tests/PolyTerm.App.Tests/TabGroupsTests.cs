@@ -496,7 +496,7 @@ public sealed class TabGroupsTests
         }
         finally
         {
-            window.OpenSessions = () => 0;
+            window.Quitting.OpenSessions = () => 0;
             window.Close();
         }
 

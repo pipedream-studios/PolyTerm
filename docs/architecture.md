@@ -166,10 +166,10 @@ each [tab group](tab-groups.md)'s tabs together (issue #723). The engine knows n
 session IDs for `BroadcastInputAsync` as it sends (issue #725). [Multiview](multiview.md) shows several terminals at once
 (issue #607): `MultiviewHost` swaps the tab control's content for the tiles, as a terminal must never be on show twice.
 
-Quitting ends every session. `MainWindow.OnClosing` is where every way to quit meets, so it asks there first when
-sessions are open (issue #701), unless View → Ask Before Quitting is off, an update has already asked, or the computer
-is shutting down. Because the answer can be no, nothing may be stopped on `ShutdownRequested`, which is raised before
-it: `App` stops its services on `Exit`.
+Quitting ends every session. `MainWindow.OnClosing` is where every way to quit meets, so `WindowQuitting` asks there
+first when sessions are open (issue #701), unless View → Ask Before Quitting is off, an update has already asked, or the
+computer is shutting down. Because the answer can be no, nothing may be stopped on `ShutdownRequested`, which is raised
+before it: `App` stops its services on `Exit`.
 
 ## Capability model
 

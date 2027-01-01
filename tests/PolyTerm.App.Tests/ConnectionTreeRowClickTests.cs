@@ -41,7 +41,7 @@ public sealed class ConnectionTreeRowClickTests
         vm.RootNodes.Single(n => n.Name == "Prod").IsExpanded = true;
 
         ThemeTestHost.FluentApp();
-        var window = new MainWindow { Width = 1200, Height = 500, OpenSessions = () => 0 };
+        var window = new MainWindow { Width = 1200, Height = 500, Quitting = { OpenSessions = () => 0 } };
         // Not the window's own DataContext, as its menu bar needs the app's themes.
         window.FindControl<Grid>("MainContentGrid")!.DataContext = new MainViewModel(sessions.Object, vm);
         window.Show();
