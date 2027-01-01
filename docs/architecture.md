@@ -149,7 +149,8 @@ material is already zeroed by the time a reconnect is needed.
 VNC also reconnects, but `MarcusW.VncClient` does it: every 5 seconds without limit, with the password
 it was given at the start. `VncSession` only shows it as `Reconnecting` (issue #900). The MCP
 `framebuffer_*` tools refuse to work on a session in that state, as its picture is an old one and input
-is dropped.
+is dropped. `VncKeepAlive` makes the system notice a server that vanished without closing the connection,
+after about a minute.
 
 `SessionManager.OnSessionStateChanged` only reacts to `SessionState.Closed`/`Faulted` — a session in
 `Reconnecting` stays registered and its tab survives in the App with no special-casing required

@@ -24,6 +24,7 @@
 // SOFTWARE.
 
 using System.Collections.Immutable;
+using System.Net.Sockets;
 using MarcusW.VncClient.Protocol;
 using MarcusW.VncClient.Protocol.Implementation;
 using MarcusW.VncClient.Protocol.Implementation.Services.Communication;
@@ -84,10 +85,23 @@ internal sealed class VncMessageReceiver : BackgroundThread, IRfbMessageReceiver
     protected override void ThreadWorker(CancellationToken cancellationToken) =>
         VncBackgroundLoop.Run(() => ReceiveMessages(cancellationToken), cancellationToken);
 
+    private void EnableKeepAlive(Socket socket)
+    {
+        try
+        {
+            VncKeepAlive.Enable(socket);
+        }
+        catch (SocketException ex)
+        {
+            _logger.LogWarning(ex, "Couldn't turn on TCP keep-alive; a network that goes away may not be noticed.");
+        }
+    }
+
     private void ReceiveMessages(CancellationToken cancellationToken)
     {
         var transport = _context.Transport ?? throw new InvalidOperationException("No transport to receive from.");
         var transportStream = transport.Stream;
+        if (transportStream is NetworkStream network) EnableKeepAlive(network.Socket);
 
         var incomingMessageTypes = _context.SupportedMessageTypes!.OfType<IIncomingMessageType>()
             .ToImmutableDictionary(type => type.Id);
