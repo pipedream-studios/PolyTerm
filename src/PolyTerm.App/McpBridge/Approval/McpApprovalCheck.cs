@@ -5,19 +5,19 @@ namespace PolyTerm.App.McpBridge.Approval;
 
 /// <summary>
 /// Asks the <see cref="IApprovalGate"/> on behalf of the MCP tools: under the policy that applies to a session's
-/// connection now, and only for as long as the client that made the call is there.
+/// connection now, and only for as long as the client that made the call is there and the bridge is running.
 /// </summary>
 internal sealed class McpApprovalCheck(IApprovalGate gate, IProfileStore profiles)
 {
-    // Set for each call to the token for its client disconnecting, so that CheckAsync can cancel an approval
-    // prompt if the client leaves, without every tool method having to pass it along.
-    private readonly AsyncLocal<CancellationToken> _clientGone = new();
+    // Set for each call to the tokens for its client disconnecting and for the bridge stopping, so that AskAsync can
+    // end an approval prompt, without every tool method having to pass them along.
+    private readonly AsyncLocal<(CancellationToken ClientGone, CancellationToken Stopping)> _call = new();
 
     /// <summary>
-    /// Sets the token that closes the prompts of the call being run, in the calling async method and all it goes on to
+    /// Sets the tokens that end the prompts of the call being run, in the calling async method and all it goes on to
     /// call. Not async itself, because what an async method sets is undone when it returns.
     /// </summary>
-    public void SetClientGone(CancellationToken clientGone) => _clientGone.Value = clientGone;
+    public void SetCallTokens(CancellationToken clientGone, CancellationToken stopping) => _call.Value = (clientGone, stopping);
 
     /// <summary>
     /// Gate-checks an action on an open session, against the approval policy that applies to it now rather than the
@@ -65,18 +65,35 @@ internal sealed class McpApprovalCheck(IApprovalGate gate, IProfileStore profile
     /// </summary>
     public async Task<ApprovalDecision> CheckAsync(McpAction action, ConnectionProfile profile, string detail, CancellationToken ct)
     {
-        // Cancels waiting for another approval dialog and closes this call's dialog if it's already open (#423).
-        using var waiting = CancellationTokenSource.CreateLinkedTokenSource(ct, _clientGone.Value);
-        var decision = await gate.CheckAsync(action, profile, detail, waiting.Token).ConfigureAwait(false);
+        var decision = await AskAsync(waiting => gate.CheckAsync(action, profile, detail, waiting), ct).ConfigureAwait(false);
         if (!decision.Allowed)
             throw new UnauthorizedAccessException($"Denied by MCP approval policy for '{profile.Name}': {decision.DenialReason}.");
         return decision;
     }
 
     /// <summary><see cref="IApprovalGate.AskForConnectionAsync"/>, with the dialog closing if the client leaves.</summary>
-    public async Task<(ApprovalDecision Decision, ConnectionProfile? Saved)> AskForConnectionAsync(NewConnectionDraft draft, CancellationToken ct)
+    public Task<(ApprovalDecision Decision, ConnectionProfile? Saved)> AskForConnectionAsync(NewConnectionDraft draft, CancellationToken ct) =>
+        AskAsync(waiting => gate.AskForConnectionAsync(draft, waiting), ct);
+
+    /// <summary>
+    /// Runs <paramref name="ask"/> with a token that stops it waiting for another dialog, and closes its own if that's
+    /// already open, when the call is cancelled or its client leaves (#423). It then waits for the dialog to have
+    /// closed, except when the bridge is stopping: PolyTerm does that on the UI thread as it quits, which the dialog
+    /// needs to finish closing, so they'd wait for each other (#924). Whatever the dialog ends with then is ignored.
+    /// </summary>
+    private async Task<T> AskAsync<T>(Func<CancellationToken, Task<T>> ask, CancellationToken ct)
     {
-        using var waiting = CancellationTokenSource.CreateLinkedTokenSource(ct, _clientGone.Value);
-        return await gate.AskForConnectionAsync(draft, waiting.Token).ConfigureAwait(false);
+        var (clientGone, stopping) = _call.Value;
+        using var waiting = CancellationTokenSource.CreateLinkedTokenSource(ct, clientGone);
+        try
+        {
+            return await ask(waiting.Token).WaitAsync(stopping).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException) when (stopping.IsCancellationRequested)
+        {
+            // It may not have been yet, and disposing it would leave the dialog open.
+            await waiting.CancelAsync().ConfigureAwait(false);
+            throw new OperationCanceledException("PolyTerm quit while waiting for the user.", stopping);
+        }
     }
 }

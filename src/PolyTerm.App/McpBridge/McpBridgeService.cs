@@ -271,7 +271,7 @@ internal sealed class McpBridgeService : IDisposable, IAsyncDisposable
     private async Task<CallOutcome> RunCallCoreAsync(PendingCall call, McpSessionQueue.Ticket? turn, McpTask? task, CancellationToken clientGone, CancellationToken ct, CancellationToken callCancelled)
     {
         var (_, method, @params, sessionId, profile, detail) = call;
-        _approvals.SetClientGone(clientGone);
+        _approvals.SetCallTokens(clientGone, stopping: ct);
 
         try
         {

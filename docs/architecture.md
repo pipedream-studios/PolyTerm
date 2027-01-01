@@ -299,11 +299,13 @@ The app's side, in `PolyTerm.App/McpBridge`:
 | `McpPipeServer` | Accepts up to four clients, reads their requests and writes the answers: order, cancelling, the rate limit, and retrying a pipe that can't be created |
 | `Tools/` | What the calls do, a class for each group: `McpConnectionTools`, `McpTerminalTools`, `McpSftpTools`, `McpFramebufferTools`, `McpWebTools`, and `McpAttachTools` for `polyterm attach` |
 | `McpSessionTracker` | The sessions open in the app, each a `SessionEntry` with its recent output |
-| `Approval/McpApprovalCheck` | Asks the approval gate for the tools, under the policy that applies now. Its prompt closes if the client leaves |
+| `Approval/McpApprovalCheck` | Asks the approval gate for the tools, under the policy that applies now. Its prompt closes if the client leaves, and nothing waits for it once the bridge is stopping |
 
 **Stopping** ends the pipe server first, because its clients can start calls until then. Next come calls that became tasks,
 and the session tracker last. PolyTerm waits up to 2 seconds for this as it exits: on macOS and Linux the pipe is a
-socket file, left behind if the process ends before the pipe is closed (#226).
+socket file, left behind if the process ends before the pipe is closed (#226). This blocks the UI thread, so a call
+waiting for an approval prompt or the `connection_create` dialog ends at once, without an approval, and not when the
+dialog has closed, which needs that thread too (#924).
 
 An action on an open session is checked against the policy as it stands now (#369), not the copy of the
 profile the session was opened with. For a saved connection the bridge reads `mcpPolicy` from the store
