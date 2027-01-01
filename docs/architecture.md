@@ -357,11 +357,27 @@ PolyTerm.Mcp). It is off by default, because opening a window is a visible side 
 - **`McpAuditCall.Current`** is the call that code runs for, so that `McpApprovalCheck` can record a decision with it. The
   Ctrl+C that cancels a task is a call of its own, with its own approval.
 - **Not logged:** `task_get` unless it fails, because a client asks every few seconds.
+- **Logged when its turn has come,** not when it's read, because a call may have to wait for earlier ones, and those decide
+  whether the terminal is at a password prompt.
 - **The app log's "MCP approval" line** gives the call's ID and not what was asked, so that only one file has to leave
   out secrets.
-- **What is left out:** file content, text typed into a remote desktop and input from `polyterm attach`, of which only
-  the length is logged. Commands, keys, scripts and addresses are logged in full, passwords in them included. Leaving out
-  only the secret is the next part of #831.
+- **Only secrets are left out** (`McpCallSecrets`), each replaced by why, such as `<hidden: marked by agent>`. The same
+  checks apply to every parameter and to the error:
+
+  | Check | Where it comes from |
+  | --- | --- |
+  | Marked by the agent | The tool's `secrets` parameter |
+  | A password PolyTerm uses | `SessionManager` adds each saved or typed login to `KnownSecrets`, which keeps only hashes |
+  | Typed at a password prompt | `terminal_send_keys` while the terminal's last line looks like one, up to the first Enter |
+  | Looks like a secret | The patterns in `McpSecretForms`: `PGPASSWORD=`, `user:…@`, private keys, token formats |
+  | Hidden earlier in this session | Any of the above but the second, from 6 characters. By form only if it has 8 and a digit, as it could be a word |
+
+- **A call that marks wrongly isn't run:** if a marked value isn't in it exactly (its quotes are escaped, say), the secret
+  would be logged. Nor is one that marks a whole command, script, address or path, which would hide what was done.
+- **Known limits.** A secret that isn't marked and that no other check recognises is logged, as is one typed a key at a
+  time with `framebuffer_key`. An agent can hide something by marking it, but the log says that the agent did.
+- **File content** over 64 KB is logged as its size and SHA-256.
+- **`polyterm attach`** is a person typing, a key at a time, so only the number of characters is logged.
 - **Size and age.** At 10 MB, or when its first entry is a month old, the file is renamed to `mcp-audit-<date>.log`.
   Those are deleted a year after they were last written, and the oldest sooner to keep everything under 100 MB.
 - **Two copies of the app** can share the file. Each opens it for one entry at a time and tries again if it's locked.

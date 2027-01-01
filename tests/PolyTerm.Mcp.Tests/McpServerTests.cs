@@ -147,6 +147,27 @@ public sealed class McpServerTests
             .Should().BeEquivalentTo(["command"]);
     }
 
+    /// <summary>So that PolyTerm can leave them out of its log (issue #831).</summary>
+    [Fact]
+    public async Task ToolsList_EveryToolThatSendsText_TakesSecrets()
+    {
+        var server = new McpServer(new FakePolyTermClient());
+
+        using var doc = await RunAndParseAsync(server, new { id = 1, method = "tools/list" });
+
+        var tools = doc.RootElement.GetProperty("result").GetProperty("tools").EnumerateArray()
+            .Where(t => t.GetProperty("inputSchema").GetProperty("properties").TryGetProperty("secrets", out _)).ToList();
+        tools.Select(t => t.GetProperty("name").GetString()).Should().BeEquivalentTo(
+            "terminal_execute", "terminal_send_keys", "sftp_write", "framebuffer_type", "framebuffer_key", "webview_navigate", "webview_invoke_script");
+        foreach (var schema in tools.Select(t => t.GetProperty("inputSchema")))
+        {
+            var secrets = schema.GetProperty("properties").GetProperty("secrets");
+            secrets.GetProperty("type").GetString().Should().Be("array");
+            secrets.GetProperty("items").GetProperty("type").GetString().Should().Be("string");
+            schema.GetProperty("required").EnumerateArray().Select(r => r.GetString()).Should().NotContain("secrets");
+        }
+    }
+
     [Fact]
     public async Task ToolsCall_ForwardsMethodAndArguments_ToTheClient()
     {

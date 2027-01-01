@@ -36,9 +36,10 @@ Opening a connection, and anything that sends input or changes something, may ne
 
 ## Passwords and logins
 
-Never ask for a password, passphrase or one-time code in the chat, and never send one with a tool. PolyTerm logs in with the connection's saved credential, and no tool can read it.
+Never ask for a password, passphrase or one-time code in the chat. PolyTerm logs in with the connection's saved credential, and no tool can read it.
 
 - **A password prompt in a terminal** (such as `sudo`): ask the user to type it in that PolyTerm tab, then follow with `terminal_read`. A task goes on by itself once they have. Do the same for a login on a remote desktop or web page.
+- **If you have to send a secret,** because the user gave you one or you made it up: list it in the tool's `secrets`, exactly as it's written in the call, with any quoting. PolyTerm logs every call for the user and leaves those values out. List only the secret, never the whole command. A call is refused if a listed value isn't in it: correct the list and send it again.
 - **`connection_open` fails because the vault is locked or the login is refused:** ask the user to unlock the vault or correct the connection in PolyTerm, then try again.
 - **The server's host key or certificate has changed:** PolyTerm asks the user, and `connection_open` waits. Tell them, and leave that decision to them.
 

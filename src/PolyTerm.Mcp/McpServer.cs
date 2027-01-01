@@ -346,8 +346,8 @@ internal sealed class McpServer
                  "running or waiting for input. If your client supports tasks, a command that takes more than " +
                  "a few seconds becomes one, and you get its result when it ends; one waiting for input stays " +
                  "'working'. Either way, follow the command with terminal_read and answer a prompt with " +
-                 "terminal_send_keys. Never send a password that way: ask the user to type it in " +
-                 "PolyTerm instead. " +
+                 "terminal_send_keys. For a password prompt, prefer asking the user to type it in PolyTerm. If " +
+                 "you have to send a password, list it in secrets. " +
                  "May require human approval depending on the session's MCP policy.",
                  Schema(
                      Prop("session_id",      "string",  "Session ID from session_list"),
@@ -594,6 +594,10 @@ internal sealed class McpServer
         return null;
     }
 
+    /// <summary>The tools that send something an agent wrote, which may have a secret in it (issue #831).</summary>
+    private static bool TakesSecrets(string tool) => tool is "terminal_execute" or "terminal_send_keys" or "sftp_write"
+        or "framebuffer_type" or "framebuffer_key" or "webview_navigate" or "webview_invoke_script";
+
     // ── Schema helpers ────────────────────────────────────────────────────────
 
     /// <summary>
@@ -610,6 +614,16 @@ internal sealed class McpServer
         var props = (Dictionary<string, object>)inputSchema["properties"];
         if (props.ContainsKey("session_id") && !props.ContainsKey("id"))
             props["id"] = new { type = "string", description = "Alias for session_id — use if session_id is not passed through" };
+
+        // Trial runs of this text are on issue #831. PolyTerm refuses a call if a value isn't in it.
+        if (TakesSecrets(name))
+            props["secrets"] = new
+            {
+                type = "array", items = new { type = "string" },
+                description = "Required whenever this call contains a password, passphrase, token, key or other secret, " +
+                    "wherever it came from: list each one exactly as it appears in the call. PolyTerm keeps a log of " +
+                    "every call for the user, and leaves these values out of it. Only the secret itself, not the text around it.",
+            };
 
         var req = (required ?? []).Where(r => r != "session_id").ToArray();
         if (req.Length > 0) inputSchema["required"] = req;

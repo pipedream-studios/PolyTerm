@@ -27,6 +27,7 @@ public static class EngineServiceCollectionExtensions
 
         services.AddSingleton<IHostKeyPolicy, TofuHostKeyPolicy>();
         services.AddSingleton<IProtocolRegistry, ProtocolRegistry>();
+        services.AddSingleton<KnownSecrets>();
         services.AddSingleton<ISessionManager, SessionManager>();
 
         // OS keychain — single instance registered under both interfaces

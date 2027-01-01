@@ -16,6 +16,9 @@ public sealed class TypedKeyPassphrases
     /// <summary>Whether the user has answered for this key file. If so, <paramref name="passphrase"/> is null for a skipped one.</summary>
     public bool TryGet(string keyPath, out string? passphrase) => _answers.TryGetValue(keyPath, out passphrase);
 
+    /// <summary>The passphrases given, without the skipped ones.</summary>
+    public IEnumerable<string> Given => _answers.Values.OfType<string>();
+
     /// <summary>A copy the engine can clear once its connect is over, leaving the caller's for another try.</summary>
     public TypedKeyPassphrases Copy()
     {

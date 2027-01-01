@@ -19,6 +19,7 @@ internal sealed partial class TerminalOutputBuffer
     /// <summary>The most characters to hold in finished lines.</summary>
     internal const   int            MaxChars = 8 * 1024 * 1024;
     private          long           _lineChars; // in _lines, and guarded by it
+    private          string?        _leftByMoving; // guarded by _partial
     private          long           _totalLinesWritten;
     private          long           _lastOutputTicks;
 
@@ -40,6 +41,7 @@ internal sealed partial class TerminalOutputBuffer
             {
                 Commit(_partial.ToString());
                 _partial.Clear();
+                _leftByMoving = null;
             }
             // ESC and BEL are kept until Commit so StripAnsi can see whole escape sequences - dropping
             // ESC here left their parameter text behind ("[?2004h", "]0;user@host: ~").
@@ -55,7 +57,7 @@ internal sealed partial class TerminalOutputBuffer
                 {
                     // Cleared even with nothing visible in it: kept, it would be cleaned again at every
                     // move, and a program that only moves the cursor would take ever longer.
-                    CommitVisible(_partial.ToString());
+                    _leftByMoving = CommitVisible(_partial.ToString()) ?? _leftByMoving;
                     _partial.Clear();
                 }
                 else if (_partial.Length >= MaxLineLength)
@@ -93,11 +95,13 @@ internal sealed partial class TerminalOutputBuffer
             _partial.Append(raw, esc, 2);
     }
 
-    /// <summary>Cleans a line and enqueues it, unless nothing in it can be seen.</summary>
-    private void CommitVisible(string raw)
+    /// <summary>Cleans a line and enqueues it, unless nothing in it can be seen: null then.</summary>
+    private string? CommitVisible(string raw)
     {
         var line = Clean(raw);
-        if (line.Trim().Length > 0) Enqueue(line);
+        if (line.Trim().Length == 0) return null;
+        Enqueue(line);
+        return line;
     }
 
     /// <summary>Cleans a completed line and enqueues it.</summary>
@@ -132,6 +136,15 @@ internal sealed partial class TerminalOutputBuffer
     /// prompt with no newline after it (<c>switch&gt;</c>, <c>Password: </c>, <c>--More--</c>) isn't lost.
     /// </summary>
     public string? VisiblePendingLine => PendingLine is { } line && line.Trim().Length > 0 ? line : null;
+
+    /// <summary>
+    /// The line that a program waiting for input has left on the screen: <see cref="VisiblePendingLine"/>, or on Windows
+    /// perhaps one that ended with the cursor being put after it, which counts as finished here (see <see cref="Append"/>).
+    /// </summary>
+    public string? PromptLine
+    {
+        get { lock (_partial) return VisiblePendingLine ?? _leftByMoving; }
+    }
 
     /// <summary>Returns the last <paramref name="count"/> committed lines.</summary>
     public string[] GetRecentLines(int count)

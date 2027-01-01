@@ -9,8 +9,8 @@ namespace PolyTerm.App.McpBridge;
 /// The record of what MCP clients did (spec §4.7 design rule 5), as JSON lines in <c>mcp-audit.log</c> in the app's
 /// config directory, separate from the app log. Each call has an entry when it starts, with what was asked, and one
 /// when it ends, with how that went, so that a crash in between leaves a trace (issue #831). Both have the same
-/// <c>call</c>. It holds no session output, and parameters that carry content are left out (see
-/// <see cref="McpBridgeService.RedactParamsForAudit"/>).
+/// <c>call</c>. It holds no session output, and what seems to be a secret is left out (see
+/// <see cref="McpCallSecrets"/>).
 /// <list type="bullet">
 /// <item>Only the user can read it, on macOS and Linux. On Windows the config directory sees to that.</item>
 /// <item>At <see cref="MaxFileBytes"/>, or when its first entry is older than <see cref="MaxFileAge"/>, it's renamed to
@@ -51,16 +51,25 @@ internal sealed class McpAuditLogger
     }
 
     /// <summary>Writes the entry for a call that starts now. Its <see cref="McpAuditCall.End"/> writes the other one.</summary>
-    public McpAuditCall Begin(string tool, string? sessionId, string? profile, string detail)
+    public McpAuditCall Begin(string tool, string? sessionId, string? profile, string detail) =>
+        Begin(new McpAuditCall(this, tool, sessionId, profile), detail);
+
+    /// <summary>As above, for a call with parameters, of which <paramref name="secrets"/> leaves the secrets out.</summary>
+    public McpAuditCall Begin(PendingCall call, McpCallSecrets secrets) =>
+        Begin(new McpAuditCall(this, call.Method, call.SessionId, call.Profile, secrets), secrets.Detail);
+
+    private McpAuditCall Begin(McpAuditCall call, string detail)
     {
-        var call = new McpAuditCall(this, tool, sessionId, profile);
-        Write(new { timestamp = Now(), @event = "start", call = call.Id, tool, session_id = sessionId, profile, detail });
+        Write(new { timestamp = Now(), @event = "start", call = call.Id, tool = call.Tool, session_id = call.SessionId, profile = call.Profile, detail });
         return call;
     }
 
     /// <summary>Writes both entries at once, for something that is already over.</summary>
     public void Record(string tool, string? sessionId, string? profile, string detail, bool success, string? error = null) =>
         Begin(tool, sessionId, profile, detail).End(success, error);
+
+    /// <summary>As above, for a call that wasn't run.</summary>
+    public void Record(PendingCall call, McpCallSecrets secrets, string error) => Begin(call, secrets).End(success: false, error);
 
     internal void WriteEnd(McpAuditCall call, bool success, string? error) => Write(new
     {

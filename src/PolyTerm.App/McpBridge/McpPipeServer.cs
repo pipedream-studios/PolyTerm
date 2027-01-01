@@ -13,9 +13,12 @@ namespace PolyTerm.App.McpBridge;
 /// <paramref name="readCall"/> and <paramref name="runCall"/>.
 /// </summary>
 /// <param name="tasks">Where the tasks that calls were answered with are, to drop one whose request was cancelled meanwhile.</param>
+/// <param name="audit">Where a call refused for the rate limit is recorded.</param>
+/// <param name="readSecrets">What the audit log may say about such a call.</param>
 /// <param name="logger">The bridge's, so that the messages stay in its category.</param>
 internal sealed class McpPipeServer(
-    string pipeName, Func<JsonElement, PendingCall> readCall, McpPipeServer.RunCall runCall, McpTaskStore tasks, McpAuditLogger audit, ILogger logger)
+    string pipeName, Func<JsonElement, PendingCall> readCall, McpPipeServer.RunCall runCall, McpTaskStore tasks, McpAuditLogger audit,
+    Func<PendingCall, McpCallSecrets> readSecrets, ILogger logger)
 {
     /// <summary>
     /// Carries out a call and returns the line to answer it with. Mustn't throw, and has to dispose
@@ -246,7 +249,7 @@ internal sealed class McpPipeServer(
                 if (!rateLimiter.TryAcquire(App.Settings.McpMaxCallsPerMinute))
                 {
                     var limitError = $"Rate limit exceeded ({App.Settings.McpMaxCallsPerMinute} calls/minute). Slow down and retry.";
-                    audit.Record(call.Method, call.SessionId, call.Profile, call.Detail, success: false, error: limitError);
+                    audit.Record(call, readSecrets(call), limitError);
                     await SendResponseAsync(writer, writeLock, BuildError(call.Id, limitError), ct).ConfigureAwait(false);
                     continue;
                 }
