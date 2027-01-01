@@ -4,8 +4,6 @@ using Avalonia.Headless.XUnit;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
 using AwesomeAssertions;
-using Moq;
-using PolyTerm.App.Serial;
 using PolyTerm.App.ViewModels;
 using PolyTerm.Engine;
 using Xunit;
@@ -15,40 +13,9 @@ namespace PolyTerm.App.Tests;
 /// <summary>Local shell in the connection editor (issue #860).</summary>
 public sealed class NewConnectionViewModelLocalShellTests
 {
-    private sealed class FakeComPortWatcher : IComPortWatcher
-    {
-        public IReadOnlyList<PolyTerm.Protocols.Serial.DetectedComPort> CurrentPorts { get; } = [];
-#pragma warning disable CS0067
-        public event EventHandler? PortsChanged;
-#pragma warning restore CS0067
-    }
-
-    private static IProtocolDescriptor Protocol(string id, string name, int port)
-    {
-        string? reason = null;
-        var protocol = new Mock<IProtocolDescriptor>();
-        protocol.Setup(d => d.Id).Returns(id);
-        protocol.Setup(d => d.DisplayName).Returns(name);
-        protocol.Setup(d => d.DefaultPort).Returns(port);
-        protocol.Setup(d => d.IsAvailable(out reason)).Returns(true);
-        return protocol.Object;
-    }
-
-    private static (NewConnectionViewModel Vm, Func<ConnectionProfile?> Saved) MakeEditor(ConnectionProfile? existing = null)
-    {
-        ConnectionProfile? saved = null;
-        var store = new Mock<IProfileStore>();
-        store.Setup(s => s.GetAllAsync(It.IsAny<CancellationToken>())).ReturnsAsync(Array.Empty<ConnectionProfile>());
-        store.Setup(s => s.SaveAsync(It.IsAny<ConnectionProfile>(), It.IsAny<CancellationToken>()))
-            .Callback<ConnectionProfile, CancellationToken>((p, _) => saved = p)
-            .Returns<ConnectionProfile, CancellationToken>((p, _) => Task.FromResult(p));
-        var registry = new Mock<IProtocolRegistry>();
-        registry.Setup(r => r.All).Returns([Protocol("ssh", "SSH", 22), Protocol("local-shell", "Local Shell", 0)]);
-        registry.Setup(r => r.Find(It.IsAny<string>())).Returns((IProtocolDescriptor?)null);
-
-        var tree = new ConnectionTreeViewModel(store.Object, new Mock<ISessionManager>().Object, registry.Object, new FakeComPortWatcher());
-        return (new NewConnectionViewModel(store.Object, tree, registry.Object, existing, credentialProviders: []), () => saved);
-    }
+    private static (NewConnectionViewModel Vm, Func<ConnectionProfile?> Saved) MakeEditor(ConnectionProfile? existing = null) =>
+        ConnectionEditor.Open(
+            [ConnectionEditor.Protocol("ssh", "SSH", 22), ConnectionEditor.Protocol("local-shell", "Local Shell")], existing);
 
     private static void Choose(NewConnectionViewModel vm, string id) => vm.SelectedProtocol = vm.Protocols.Single(p => p.Id == id);
 

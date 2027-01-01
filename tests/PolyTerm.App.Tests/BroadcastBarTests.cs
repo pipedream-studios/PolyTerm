@@ -6,7 +6,6 @@ using Avalonia.Input;
 using Avalonia.Threading;
 using AwesomeAssertions;
 using Moq;
-using PolyTerm.App.Serial;
 using PolyTerm.App.ViewModels;
 using PolyTerm.App.Views;
 using PolyTerm.Engine;
@@ -20,14 +19,6 @@ namespace PolyTerm.App.Tests;
 /// </summary>
 public sealed class BroadcastBarTests
 {
-    private sealed class FakeComPortWatcher : IComPortWatcher
-    {
-        public IReadOnlyList<PolyTerm.Protocols.Serial.DetectedComPort> CurrentPorts { get; } = [];
-#pragma warning disable CS0067
-        public event EventHandler? PortsChanged;
-#pragma warning restore CS0067
-    }
-
     /// <summary>A view model with broadcast armed, recording every payload that reaches the session manager.</summary>
     private static (MainViewModel Vm, List<string> Sent, Mock<ISessionManager> Sessions) MakeViewModel()
     {

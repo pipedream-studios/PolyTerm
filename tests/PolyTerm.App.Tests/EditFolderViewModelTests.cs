@@ -6,7 +6,6 @@ using Avalonia.VisualTree;
 using AwesomeAssertions;
 using Microsoft.Extensions.Logging.Abstractions;
 using Moq;
-using PolyTerm.App.Serial;
 using PolyTerm.App.ViewModels;
 using PolyTerm.App.Views;
 using PolyTerm.Engine;
@@ -22,14 +21,6 @@ namespace PolyTerm.App.Tests;
 /// </summary>
 public sealed class EditFolderViewModelTests
 {
-    private sealed class FakeComPortWatcher : IComPortWatcher
-    {
-        public IReadOnlyList<PolyTerm.Protocols.Serial.DetectedComPort> CurrentPorts { get; } = [];
-#pragma warning disable CS0067
-        public event EventHandler? PortsChanged;
-#pragma warning restore CS0067
-    }
-
     private static ConnectionProfile Folder(
         string name,
         Guid? parent = null,

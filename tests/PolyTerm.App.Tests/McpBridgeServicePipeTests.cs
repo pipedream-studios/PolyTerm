@@ -24,11 +24,7 @@ public sealed class McpBridgeServicePipeTests
     [Fact]
     public async Task RoundTrip_CompletesWithoutHanging()
     {
-        // Short prefix + truncated GUID (not the full 32 hex chars) - macOS CI runners now use a
-        // $TMPDIR long enough that 'CoreFxPipe_polyterm-test-<32 hex chars>' pushed the full Unix
-        // domain socket path past .NET's 104-byte UnixDomainSocketEndPoint limit, failing with
-        // ArgumentOutOfRangeException before the pipe ever connected - confirmed the hard way in CI.
-        var pipeName = $"pt-{Guid.NewGuid():N}"[..15];
+        var pipeName = TestPipe.NewName();
 
         var sessions = Mock.Of<ISessionManager>();
         var profiles = new Mock<IProfileStore>();
@@ -79,11 +75,7 @@ public sealed class McpBridgeServicePipeTests
     [Fact]
     public async Task MultipleClients_CanBeConnectedSimultaneously()
     {
-        // Short prefix + truncated GUID (not the full 32 hex chars) - macOS CI runners now use a
-        // $TMPDIR long enough that 'CoreFxPipe_polyterm-test-<32 hex chars>' pushed the full Unix
-        // domain socket path past .NET's 104-byte UnixDomainSocketEndPoint limit, failing with
-        // ArgumentOutOfRangeException before the pipe ever connected - confirmed the hard way in CI.
-        var pipeName = $"pt-{Guid.NewGuid():N}"[..15];
+        var pipeName = TestPipe.NewName();
 
         var sessions = Mock.Of<ISessionManager>();
         var profiles = new Mock<IProfileStore>();

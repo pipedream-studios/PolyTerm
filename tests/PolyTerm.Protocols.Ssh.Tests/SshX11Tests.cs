@@ -18,12 +18,6 @@ namespace PolyTerm.Protocols.Ssh.Tests;
 /// </summary>
 public sealed class SshX11Tests
 {
-    private sealed class AlwaysTrustHostKeyPolicy : IHostKeyPolicy
-    {
-        public Task<HostKeyDecision> EvaluateAsync(HostKeyInfo key, CancellationToken ct = default) =>
-            Task.FromResult(HostKeyDecision.Trust);
-    }
-
     /// <summary>
     /// Windows' own sshd accepts <c>X11Forwarding yes</c> in its settings, but refuses every "x11-req". That
     /// has to give a clear exception, both from the channel and from <see cref="SshSession.ConnectAsync"/>.

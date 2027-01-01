@@ -273,10 +273,4 @@ public sealed class VncResizeTests
         parsed = default;
         return false;
     }
-
-    private sealed class AlwaysTrustHostKeyPolicy : IHostKeyPolicy
-    {
-        public Task<HostKeyDecision> EvaluateAsync(HostKeyInfo key, CancellationToken ct = default) =>
-            Task.FromResult(HostKeyDecision.Trust);
-    }
 }

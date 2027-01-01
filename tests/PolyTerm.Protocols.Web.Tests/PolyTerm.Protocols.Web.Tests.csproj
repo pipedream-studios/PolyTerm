@@ -10,6 +10,11 @@
   </ItemGroup>
 
   <ItemGroup>
+    <Compile Include="..\Shared\HostKeys\*.cs" Link="Shared\HostKeys\%(Filename).cs" />
+    <Using Include="PolyTerm.Tests.HostKeys" />
+  </ItemGroup>
+
+  <ItemGroup>
     <PackageReference Include="xunit.v3" />
     <PackageReference Include="xunit.runner.visualstudio" />
     <PackageReference Include="Microsoft.NET.Test.Sdk" />

@@ -1,6 +1,5 @@
 using AwesomeAssertions;
 using Moq;
-using PolyTerm.App.Serial;
 using PolyTerm.App.ViewModels;
 using PolyTerm.Engine;
 using Xunit;
@@ -10,14 +9,6 @@ namespace PolyTerm.App.Tests;
 /// <summary>Covers <see cref="MainViewModel.ConnectionTreeVisible"/> (issue #74's View &gt; Connection Tree toggle).</summary>
 public sealed class MainViewModelTests
 {
-    private sealed class FakeComPortWatcher : IComPortWatcher
-    {
-        public IReadOnlyList<PolyTerm.Protocols.Serial.DetectedComPort> CurrentPorts { get; } = [];
-#pragma warning disable CS0067
-        public event EventHandler? PortsChanged;
-#pragma warning restore CS0067
-    }
-
     private static MainViewModel MakeViewModel()
     {
         var store = new Mock<IProfileStore>();

@@ -139,8 +139,7 @@ public sealed class McpBridgeServiceConcurrencyTests
 
     private static async Task<Harness> StartAsync(IApprovalGate? gate = null)
     {
-        // Short on purpose: macOS limits the pipe's socket path to about 104 characters.
-        var pipeName  = $"pt-{Guid.NewGuid():N}"[..15];
+        var pipeName  = TestPipe.NewName();
         var auditPath = Path.Combine(Path.GetTempPath(), $"polyterm-test-audit-{Guid.NewGuid():N}.log");
 
         var slowProfile = new ConnectionProfile { Name = "slow", ProtocolId = "rdp" };

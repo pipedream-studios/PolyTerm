@@ -1,4 +1,3 @@
-using System.Text;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Headless;
@@ -10,7 +9,6 @@ using Avalonia.Threading;
 using AwesomeAssertions;
 using PolyTerm.App.Surfaces.Terminal;
 using PolyTerm.App.Views;
-using PolyTerm.Engine;
 using Xunit;
 
 namespace PolyTerm.App.Tests;
@@ -36,15 +34,6 @@ public sealed class TerminalCopyOnSelectTests : IDisposable
         App.Settings.TerminalCopyOnSelect = _originalSetting;
         Environment.SetEnvironmentVariable("POLYTERM_DATA_DIR", _originalDataDir);
         Directory.Delete(_dataDir, recursive: true);
-    }
-
-    private sealed class FakeTerminalChannel : ITerminalChannel
-    {
-        public event EventHandler<ReadOnlyMemory<byte>>? OutputReceived;
-        public string TerminalType => "xterm-256color";
-        public ValueTask SendInputAsync(ReadOnlyMemory<byte> data, CancellationToken ct = default) => ValueTask.CompletedTask;
-        public ValueTask ResizeAsync(int cols, int rows, CancellationToken ct = default) => ValueTask.CompletedTask;
-        public void Emit(string text) => OutputReceived?.Invoke(this, Encoding.UTF8.GetBytes(text));
     }
 
     private sealed class Terminal : IDisposable

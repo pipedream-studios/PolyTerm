@@ -33,12 +33,6 @@ public sealed class SshX11InboundBridgeTests
         Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData),
         "MobaXterm", "slash", "bin", "xlsclients.exe");
 
-    private sealed class AlwaysTrustHostKeyPolicy : IHostKeyPolicy
-    {
-        public Task<HostKeyDecision> EvaluateAsync(HostKeyInfo key, CancellationToken ct = default) =>
-            Task.FromResult(HostKeyDecision.Trust);
-    }
-
     [Fact]
     public async Task X11Forwarder_BridgesARealInboundXclockConnectionToTheLocalXServer()
     {

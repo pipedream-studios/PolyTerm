@@ -11,7 +11,6 @@ using PolyTerm.App.Vault;
 using PolyTerm.App.ViewModels;
 using PolyTerm.Engine;
 using PolyTerm.Engine.Credentials;
-using PolyTerm.Protocols.Serial;
 using PolyTerm.TestSupport;
 using Xunit;
 
@@ -24,14 +23,6 @@ namespace PolyTerm.App.Tests;
 public sealed class ConnectionTreeVaultPromptTests
 {
     private const string LockedMessage = "Bitwarden vault is not unlocked.";
-
-    private sealed class FakeComPortWatcher : IComPortWatcher
-    {
-        public IReadOnlyList<DetectedComPort> CurrentPorts { get; } = [];
-#pragma warning disable CS0067
-        public event EventHandler? PortsChanged;
-#pragma warning restore CS0067
-    }
 
     /// <summary>A tree with one saved connection; each connect attempt does the next of <see cref="Attempts"/>, and each vault prompt answers with the next of <see cref="Answers"/>.</summary>
     private sealed class Harness

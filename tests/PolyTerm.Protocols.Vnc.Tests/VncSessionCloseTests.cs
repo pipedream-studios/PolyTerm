@@ -251,10 +251,4 @@ public sealed class VncSessionCloseTests
     /// </summary>
     private static Task GiveAnEscapedExceptionTimeToEndTheProcessAsync() =>
         Task.Delay(500, TestContext.Current.CancellationToken);
-
-    private sealed class AlwaysTrustHostKeyPolicy : IHostKeyPolicy
-    {
-        public Task<HostKeyDecision> EvaluateAsync(HostKeyInfo key, CancellationToken ct = default) =>
-            Task.FromResult(HostKeyDecision.Trust);
-    }
 }

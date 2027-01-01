@@ -6,7 +6,6 @@ using Avalonia.Threading;
 using Avalonia.VisualTree;
 using AwesomeAssertions;
 using Moq;
-using PolyTerm.App.Serial;
 using PolyTerm.App.ViewModels;
 using PolyTerm.App.Views;
 using PolyTerm.Engine;
@@ -21,14 +20,6 @@ namespace PolyTerm.App.Tests;
 public sealed class ConnectionErrorCopyTests
 {
     private const string Error = "freerdp_connect failed: The connection transport layer failed. (0x0002000D)";
-
-    private sealed class FakeComPortWatcher : IComPortWatcher
-    {
-        public IReadOnlyList<PolyTerm.Protocols.Serial.DetectedComPort> CurrentPorts { get; } = [];
-#pragma warning disable CS0067
-        public event EventHandler? PortsChanged;
-#pragma warning restore CS0067
-    }
 
     private static MainViewModel MakeViewModel()
     {

@@ -32,37 +32,18 @@ public sealed class SessionTabViewModelResizeTests
         }
     }
 
-    private sealed class FakeGraphicalSession : IProtocolSession
-    {
-        public Guid SessionId { get; } = Guid.NewGuid();
-        public ConnectionProfile Profile { get; } = new() { Name = "test-rdp", ProtocolId = "rdp" };
-        public SessionState State => SessionState.Connected;
-        public event EventHandler<SessionStateChangedEventArgs>? StateChanged { add { } remove { } }
-        public event EventHandler<SessionErrorEventArgs>? ErrorOccurred { add { } remove { } }
-        public Task ConnectAsync(CancellationToken ct = default) => Task.CompletedTask;
-        public Task DisconnectAsync(CancellationToken ct = default) => Task.CompletedTask;
-        public ITerminalChannel? Terminal => null;
-        public IFileTransferChannel? FileTransfer => null;
-        public IFramebufferChannel? Framebuffer => null;
-        public ITunnelManager? Tunnels => null;
-        public FakeNativeHostChannel NativeHostFake { get; } = new();
-        public INativeHostChannel? NativeHost => NativeHostFake;
-        public IWebChannel? Web => null;
-        public ValueTask DisposeAsync() => ValueTask.CompletedTask;
-    }
-
     private static async Task PumpDispatcher() =>
         await Avalonia.Threading.Dispatcher.UIThread.InvokeAsync(() => { });
 
     [AvaloniaFact]
     public async Task LiveResizeUnsupported_IsFalse_UntilTheChannelReportsUnsupported()
     {
-        var session = new FakeGraphicalSession();
-        using var tab = new SessionTabViewModel(session);
+        var nativeHost = new FakeNativeHostChannel();
+        using var tab = new SessionTabViewModel(new FakeSession { NativeHost = nativeHost });
 
         tab.LiveResizeUnsupported.Should().BeFalse();
 
-        session.NativeHostFake.SetSupportsLiveResize(false);
+        nativeHost.SetSupportsLiveResize(false);
         await PumpDispatcher();
 
         tab.LiveResizeUnsupported.Should().BeTrue();
@@ -71,13 +52,13 @@ public sealed class SessionTabViewModelResizeTests
     [AvaloniaFact]
     public async Task LiveResizeUnsupported_GoesFalseAgain_IfTheChannelLaterReportsSupported()
     {
-        var session = new FakeGraphicalSession();
-        using var tab = new SessionTabViewModel(session);
-        session.NativeHostFake.SetSupportsLiveResize(false);
+        var nativeHost = new FakeNativeHostChannel();
+        using var tab = new SessionTabViewModel(new FakeSession { NativeHost = nativeHost });
+        nativeHost.SetSupportsLiveResize(false);
         await PumpDispatcher();
         tab.LiveResizeUnsupported.Should().BeTrue();
 
-        session.NativeHostFake.SetSupportsLiveResize(true);
+        nativeHost.SetSupportsLiveResize(true);
         await PumpDispatcher();
 
         tab.LiveResizeUnsupported.Should().BeFalse();
@@ -86,11 +67,11 @@ public sealed class SessionTabViewModelResizeTests
     [AvaloniaFact]
     public async Task Dispose_UnsubscribesFromSupportsLiveResizeChanged_SoLaterChangesAreIgnored()
     {
-        var session = new FakeGraphicalSession();
-        var tab = new SessionTabViewModel(session);
+        var nativeHost = new FakeNativeHostChannel();
+        var tab = new SessionTabViewModel(new FakeSession { NativeHost = nativeHost });
         tab.Dispose();
 
-        session.NativeHostFake.SetSupportsLiveResize(false);
+        nativeHost.SetSupportsLiveResize(false);
         await PumpDispatcher();
 
         tab.LiveResizeUnsupported.Should().BeFalse();

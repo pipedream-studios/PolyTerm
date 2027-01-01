@@ -9,7 +9,6 @@ using Avalonia.VisualTree;
 using AwesomeAssertions;
 using Moq;
 using PolyTerm.App.Actions;
-using PolyTerm.App.Serial;
 using PolyTerm.App.Surfaces;
 using PolyTerm.App.Surfaces.Terminal;
 using PolyTerm.App.ViewModels;
@@ -226,14 +225,6 @@ public sealed class TabDragTests
 
     // ─── Real drags ────────────────────────────────────────────────────────
 
-    private sealed class NoComPorts : IComPortWatcher
-    {
-        public IReadOnlyList<PolyTerm.Protocols.Serial.DetectedComPort> CurrentPorts { get; } = [];
-#pragma warning disable CS0067
-        public event EventHandler? PortsChanged;
-#pragma warning restore CS0067
-    }
-
     /// <summary>The real main window, with a tab for each letter of a layout.</summary>
     private sealed class Main : IDisposable
     {
@@ -249,7 +240,7 @@ public sealed class TabDragTests
             var store = new Mock<IProfileStore>();
             store.Setup(s => s.GetAllAsync(It.IsAny<CancellationToken>())).ReturnsAsync(Array.Empty<ConnectionProfile>());
             Vm = new MainViewModel(sessions.Object, new ConnectionTreeViewModel(store.Object, sessions.Object,
-                Mock.Of<IProtocolRegistry>(), new NoComPorts()));
+                Mock.Of<IProtocolRegistry>(), new FakeComPortWatcher()));
             Fill(Vm.Groups, (name, group) => Vm.Groups.Add(Tab(name), group), layout);
             Vm.ActiveTab = Vm.Tabs[0];
             Window = new MainWindow { Width = 1200, Height = 500 };

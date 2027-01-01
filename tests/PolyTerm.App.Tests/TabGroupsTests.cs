@@ -11,7 +11,6 @@ using Avalonia.Threading;
 using Avalonia.VisualTree;
 using AwesomeAssertions;
 using Moq;
-using PolyTerm.App.Serial;
 using PolyTerm.App.Surfaces.Terminal;
 using PolyTerm.App.Themes;
 using PolyTerm.App.ViewModels;
@@ -24,24 +23,6 @@ namespace PolyTerm.App.Tests;
 /// <summary>Tab groups (issue #723): where grouped tabs go, what happens as tabs come and go, and how they look.</summary>
 public sealed class TabGroupsTests
 {
-    private sealed class NoComPorts : IComPortWatcher
-    {
-        public IReadOnlyList<PolyTerm.Protocols.Serial.DetectedComPort> CurrentPorts { get; } = [];
-#pragma warning disable CS0067
-        public event EventHandler? PortsChanged;
-#pragma warning restore CS0067
-    }
-
-    private sealed class FakeTerminal : ITerminalChannel
-    {
-#pragma warning disable CS0067
-        public event EventHandler<ReadOnlyMemory<byte>>? OutputReceived;
-#pragma warning restore CS0067
-        public string TerminalType => "xterm-256color";
-        public ValueTask SendInputAsync(ReadOnlyMemory<byte> data, CancellationToken ct = default) => ValueTask.CompletedTask;
-        public ValueTask ResizeAsync(int cols, int rows, CancellationToken ct = default) => ValueTask.CompletedTask;
-    }
-
     private static ConnectionProfile Profile(string name, string onClose = "Close") => new()
     {
         Name = name, ProtocolId = "ssh",
@@ -51,7 +32,7 @@ public sealed class TabGroupsTests
     private static IProtocolSession Session(ConnectionProfile profile)
     {
         var id = Guid.NewGuid();
-        var terminal = new FakeTerminal();
+        var terminal = new FakeTerminalChannel();
         return Mock.Of<IProtocolSession>(s => s.SessionId == id && s.Profile == profile
             && s.State == SessionState.Connected && s.Terminal == terminal);
     }
@@ -295,7 +276,7 @@ public sealed class TabGroupsTests
                     return Task.CompletedTask;
                 });
             Vm = new MainViewModel(Sessions.Object, new ConnectionTreeViewModel(store.Object, Sessions.Object,
-                Mock.Of<IProtocolRegistry>(), new NoComPorts()));
+                Mock.Of<IProtocolRegistry>(), new FakeComPortWatcher()));
         }
 
         public SessionTabViewModel Open(ConnectionProfile profile)

@@ -1,7 +1,5 @@
-using System.Text;
 using AwesomeAssertions;
 using PolyTerm.App.ViewModels;
-using PolyTerm.Engine;
 using Xunit;
 
 namespace PolyTerm.App.Tests;
@@ -15,34 +13,7 @@ namespace PolyTerm.App.Tests;
 /// </summary>
 public sealed class SessionTabViewModelRecordingTests
 {
-    private sealed class FakeTerminalChannel : ITerminalChannel
-    {
-        public event EventHandler<ReadOnlyMemory<byte>>? OutputReceived;
-        public string TerminalType => "xterm-256color";
-        public ValueTask SendInputAsync(ReadOnlyMemory<byte> data, CancellationToken ct = default) => ValueTask.CompletedTask;
-        public ValueTask ResizeAsync(int cols, int rows, CancellationToken ct = default) => ValueTask.CompletedTask;
-        public void Emit(string text) => OutputReceived?.Invoke(this, Encoding.UTF8.GetBytes(text));
-    }
-
-    private sealed class FakeProtocolSession : IProtocolSession
-    {
-        public Guid SessionId { get; } = Guid.NewGuid();
-        public ConnectionProfile Profile { get; } = new() { Name = "test-session", ProtocolId = "ssh" };
-        public SessionState State => SessionState.Connected;
-        public event EventHandler<SessionStateChangedEventArgs>? StateChanged { add { } remove { } }
-        public event EventHandler<SessionErrorEventArgs>? ErrorOccurred { add { } remove { } }
-        public Task ConnectAsync(CancellationToken ct = default) => Task.CompletedTask;
-        public Task DisconnectAsync(CancellationToken ct = default) => Task.CompletedTask;
-        public ITerminalChannel? Terminal { get; } = new FakeTerminalChannel();
-        public IFileTransferChannel? FileTransfer => null;
-        public IFramebufferChannel? Framebuffer => null;
-        public ITunnelManager? Tunnels => null;
-        public INativeHostChannel? NativeHost => null;
-        public IWebChannel? Web => null;
-        public ValueTask DisposeAsync() => ValueTask.CompletedTask;
-    }
-
-    private static SessionTabViewModel MakeTab() => new(new FakeProtocolSession());
+    private static SessionTabViewModel MakeTab() => new(new FakeSession { Terminal = new FakeTerminalChannel() });
 
     private static string TempPath(string ext) => Path.Combine(Path.GetTempPath(), $"polyterm-test-{Guid.NewGuid():N}.{ext}");
 

@@ -77,8 +77,7 @@ public sealed class McpBridgeServiceLivePolicyTests
                 return Task.FromResult(ApprovalDecision.ByUser(false));
             });
 
-            // Short prefix + truncated GUID - see McpBridgeServiceAttachTests.StartAsync for the macOS socket path limit.
-            var pipeName = $"pt-{Guid.NewGuid():N}"[..15];
+            var pipeName = TestPipe.NewName();
             var sessions = new Mock<ISessionManager>();
             h._service = new McpBridgeService(sessions.Object, h.Profiles.Object, gate, NullLogger<McpBridgeService>.Instance, pipeName);
             h._service.Start();

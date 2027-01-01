@@ -27,12 +27,6 @@ public sealed class RemoteCloseTests : IDisposable
         _cts.Dispose();
     }
 
-    private sealed class UnusedHostKeyPolicy : IHostKeyPolicy
-    {
-        public Task<HostKeyDecision> EvaluateAsync(HostKeyInfo key, CancellationToken ct = default) =>
-            throw new InvalidOperationException("These protocols never evaluate a host key policy.");
-    }
-
     private TcpSessionBase MakeSession(string protocol)
     {
         var ctx = new SessionContext

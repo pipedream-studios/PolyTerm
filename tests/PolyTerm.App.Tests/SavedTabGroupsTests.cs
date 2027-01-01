@@ -3,7 +3,6 @@ using Avalonia.Headless.XUnit;
 using Avalonia.Threading;
 using AwesomeAssertions;
 using Moq;
-using PolyTerm.App.Serial;
 using PolyTerm.App.ViewModels;
 using PolyTerm.App.Views;
 using PolyTerm.Engine;
@@ -17,14 +16,6 @@ namespace PolyTerm.App.Tests;
 /// </summary>
 public sealed class SavedTabGroupsTests
 {
-    private sealed class NoComPorts : IComPortWatcher
-    {
-        public IReadOnlyList<PolyTerm.Protocols.Serial.DetectedComPort> CurrentPorts { get; } = [];
-#pragma warning disable CS0067
-        public event EventHandler? PortsChanged;
-#pragma warning restore CS0067
-    }
-
     /// <summary>Hands out copies, as the real store does.</summary>
     private sealed class Store(params ConnectionProfile[] profiles) : IProfileStore
     {
@@ -83,7 +74,7 @@ public sealed class SavedTabGroupsTests
             Store    = store;
             Registry = registry.Object;
             _sessions.Setup(s => s.ActiveSessions).Returns([]);
-            Tree = new ConnectionTreeViewModel(store, _sessions.Object, Registry, new NoComPorts());
+            Tree = new ConnectionTreeViewModel(store, _sessions.Object, Registry, new FakeComPortWatcher());
             Vm   = new MainViewModel(_sessions.Object, Tree, groupStore: new TabGroupStore(settings, () => { }));
         }
 

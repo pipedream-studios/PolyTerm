@@ -146,7 +146,7 @@ public sealed class ConsoleLayerTests : IDisposable
         var profile = new ConnectionProfile { Name = "closed early", ProtocolId = "local-shell" };
         profile.Settings["shell"] = JsonSerializer.SerializeToElement(shell);
         await using var session = new LocalShellSession(
-            new SessionContext { SessionId = Guid.NewGuid(), Profile = profile, HostKeyPolicy = new LocalShellSessionTests.UnusedHostKeyPolicy() },
+            new SessionContext { SessionId = Guid.NewGuid(), Profile = profile, HostKeyPolicy = new UnusedHostKeyPolicy() },
             NullLogger<LocalShellSession>.Instance);
 
         var connecting = session.ConnectAsync(TestContext.Current.CancellationToken);

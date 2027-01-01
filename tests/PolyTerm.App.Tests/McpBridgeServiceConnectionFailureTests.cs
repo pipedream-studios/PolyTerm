@@ -6,7 +6,6 @@ using Microsoft.Extensions.Logging.Abstractions;
 using Moq;
 using PolyTerm.App.McpBridge;
 using PolyTerm.App.McpBridge.Approval;
-using PolyTerm.App.Serial;
 using PolyTerm.App.ViewModels;
 using PolyTerm.Engine;
 using Xunit;
@@ -21,14 +20,6 @@ public sealed class McpBridgeServiceConnectionFailureTests
 {
     private const string Error = "Connection failed to establish within 30000 milliseconds";
     private const string BannerText = "MCP: couldn't connect to 'web': " + Error;
-
-    private sealed class FakeComPortWatcher : IComPortWatcher
-    {
-        public IReadOnlyList<PolyTerm.Protocols.Serial.DetectedComPort> CurrentPorts { get; } = [];
-#pragma warning disable CS0067
-        public event EventHandler? PortsChanged;
-#pragma warning restore CS0067
-    }
 
     private sealed record Harness(McpBridgeService Service, MainViewModel Vm, Mock<ISessionManager> Sessions,
                                   Mock<IApprovalGate> Gate, ConnectionProfile Profile)

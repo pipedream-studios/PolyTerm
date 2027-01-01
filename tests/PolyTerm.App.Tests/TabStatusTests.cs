@@ -31,34 +31,8 @@ public sealed class TabStatusTests : IAsyncDisposable
         public void Report(string body) => OutputReceived?.Invoke(this, Encoding.UTF8.GetBytes($"\u001b]7501;{body}\a"));
     }
 
-    private sealed class Session(Terminal terminal) : IProtocolSession
-    {
-        public Guid SessionId { get; } = Guid.NewGuid();
-        public ConnectionProfile Profile { get; } = new() { Name = "web-1", ProtocolId = "ssh" };
-        public SessionState State { get; private set; } = SessionState.Connected;
-        public event EventHandler<SessionStateChangedEventArgs>? StateChanged;
-#pragma warning disable CS0067
-        public event EventHandler<SessionErrorEventArgs>? ErrorOccurred;
-#pragma warning restore CS0067
-        public Task ConnectAsync(CancellationToken ct = default) => Task.CompletedTask;
-        public Task DisconnectAsync(CancellationToken ct = default) => Task.CompletedTask;
-        public ITerminalChannel? Terminal { get; set; } = terminal;
-        public IFileTransferChannel? FileTransfer => null;
-        public IFramebufferChannel? Framebuffer => null;
-        public ITunnelManager? Tunnels => null;
-        public INativeHostChannel? NativeHost => null;
-        public IWebChannel? Web => null;
-        public ValueTask DisposeAsync() => ValueTask.CompletedTask;
-        public void Change(SessionState to)
-        {
-            var from = State;
-            State = to;
-            StateChanged?.Invoke(this, new SessionStateChangedEventArgs { Previous = from, Current = to });
-        }
-    }
-
     private readonly Terminal _terminal = new();
-    private readonly Session _session;
+    private readonly FakeSession _session;
     private readonly SessionTabViewModel _tab;
     private bool _lookedAt;
 
@@ -69,7 +43,7 @@ public sealed class TabStatusTests : IAsyncDisposable
     public TabStatusTests()
     {
         TabStatusIcon.AnimationsAreOff = () => _animationsOff;
-        _session = new Session(_terminal);
+        _session = new FakeSession { Profile = new() { Name = "web-1", ProtocolId = "ssh" }, Terminal = _terminal };
         _tab = new SessionTabViewModel(_session) { OnIsLookedAt = _ => _lookedAt };
         Dispatcher.UIThread.RunJobs();
     }
@@ -145,7 +119,7 @@ public sealed class TabStatusTests : IAsyncDisposable
     public void WhenTheSessionEnds_OnlyAResultStays(string state, ProgramState after)
     {
         Report("state=" + state);
-        _session.Change(SessionState.Closed);
+        _session.ChangeState(SessionState.Closed);
         Dispatcher.UIThread.RunJobs();
         _tab.Status.Shown.Should().Be(after);
     }
@@ -154,10 +128,10 @@ public sealed class TabStatusTests : IAsyncDisposable
     public void AfterReconnecting_ItFollowsTheNewTerminal()
     {
         Report("state=working");
-        _session.Change(SessionState.Reconnecting);
+        _session.ChangeState(SessionState.Reconnecting);
         var fresh = new Terminal();
         _session.Terminal = fresh;
-        _session.Change(SessionState.Connected);
+        _session.ChangeState(SessionState.Connected);
         Dispatcher.UIThread.RunJobs();
         _tab.Status.HasStatus.Should().BeFalse();
 
@@ -185,7 +159,7 @@ public sealed class TabStatusTests : IAsyncDisposable
         Report("state=blocked").Should().Be(ProgramState.Blocked, "the program can report again");
 
         Report("state=done");
-        _session.Change(SessionState.Closed);
+        _session.ChangeState(SessionState.Closed);
         Dispatcher.UIThread.RunJobs();
         _tab.Status.Clear();
         _tab.Status.HasStatus.Should().BeFalse("a result left by a session that ended goes too");

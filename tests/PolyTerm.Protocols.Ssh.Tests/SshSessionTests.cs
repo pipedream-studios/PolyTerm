@@ -20,12 +20,6 @@ namespace PolyTerm.Protocols.Ssh.Tests;
 /// </summary>
 public sealed class SshSessionTests
 {
-    private sealed class AlwaysTrustHostKeyPolicy : IHostKeyPolicy
-    {
-        public Task<HostKeyDecision> EvaluateAsync(HostKeyInfo key, CancellationToken ct = default) =>
-            Task.FromResult(HostKeyDecision.Trust);
-    }
-
     /// <summary>
     /// Trusts calls before <paramref name="blockOnCall"/>, then blocks on <see cref="Release"/> without
     /// observing the cancellation token so tests can verify <see cref="SshSession.DisconnectAsync"/> cancels

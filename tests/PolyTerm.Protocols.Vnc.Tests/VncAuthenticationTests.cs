@@ -13,12 +13,6 @@ public sealed class VncAuthenticationTests
 {
     private const string ServerPassword = "secret!";
 
-    private sealed class AlwaysTrustHostKeyPolicy : IHostKeyPolicy
-    {
-        public Task<HostKeyDecision> EvaluateAsync(HostKeyInfo key, CancellationToken ct = default) =>
-            Task.FromResult(HostKeyDecision.Trust);
-    }
-
     private static VncSession CreateSession(int port, string? password)
     {
         var profile = new ConnectionProfile

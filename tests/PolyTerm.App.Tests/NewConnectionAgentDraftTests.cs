@@ -8,7 +8,6 @@ using Microsoft.Extensions.Logging.Abstractions;
 using Moq;
 using PolyTerm.App.McpBridge;
 using PolyTerm.App.McpBridge.Approval;
-using PolyTerm.App.Serial;
 using PolyTerm.App.ViewModels;
 using PolyTerm.App.Views;
 using PolyTerm.Engine;
@@ -20,14 +19,6 @@ namespace PolyTerm.App.Tests;
 [Collection("AppSettings")]
 public sealed class NewConnectionAgentDraftTests
 {
-    private sealed class FakeComPortWatcher : IComPortWatcher
-    {
-        public IReadOnlyList<PolyTerm.Protocols.Serial.DetectedComPort> CurrentPorts { get; } = [];
-#pragma warning disable CS0067
-        public event EventHandler? PortsChanged;
-#pragma warning restore CS0067
-    }
-
     private static readonly ConnectionProfile Folder = new()
     {
         Name = "Lab", IsFolder = true, Host = "from.folder", Credential = new CredentialReference("vault", "item"),

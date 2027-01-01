@@ -1,4 +1,3 @@
-using System.Text;
 using AwesomeAssertions;
 using PolyTerm.App.Recording;
 using PolyTerm.Engine;
@@ -15,16 +14,6 @@ namespace PolyTerm.App.Tests;
 /// </summary>
 public sealed class SessionRecorderRebindTests
 {
-    private sealed class FakeTerminalChannel : ITerminalChannel
-    {
-        public event EventHandler<ReadOnlyMemory<byte>>? OutputReceived;
-        public string TerminalType => "xterm-256color";
-        public ValueTask SendInputAsync(ReadOnlyMemory<byte> data, CancellationToken ct = default) => ValueTask.CompletedTask;
-        public ValueTask ResizeAsync(int cols, int rows, CancellationToken ct = default) => ValueTask.CompletedTask;
-        public void Emit(string text) => OutputReceived?.Invoke(this, Encoding.UTF8.GetBytes(text));
-        public bool HasSubscribers => OutputReceived is not null;
-    }
-
     [Fact]
     public void RawSessionRecorder_Rebind_StopsTailingOldChannel_AndTailsNewOneIntoSameFile()
     {

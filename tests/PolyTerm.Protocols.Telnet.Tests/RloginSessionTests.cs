@@ -14,12 +14,6 @@ namespace PolyTerm.Protocols.Telnet.Tests;
 /// </summary>
 public sealed class RloginSessionTests
 {
-    private sealed class UnusedHostKeyPolicy : IHostKeyPolicy
-    {
-        public Task<HostKeyDecision> EvaluateAsync(HostKeyInfo key, CancellationToken ct = default) =>
-            throw new InvalidOperationException("Rlogin sessions never evaluate a host key policy.");
-    }
-
     private static SessionContext MakeContext(int port, string? remoteUsername = null, string? localUsername = null,
         CredentialMaterial? credential = null)
     {

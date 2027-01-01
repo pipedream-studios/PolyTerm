@@ -22,7 +22,7 @@ namespace PolyTerm.App.Tests;
 [Collection("AppSettings")]
 public sealed class McpBridgeServiceTerminalExecuteTests
 {
-    private sealed class FakeTerminalChannel : ITerminalChannel
+    private sealed class ShellTerminal : ITerminalChannel
     {
         private Action<ReadOnlyMemory<byte>>? _sink;
         public List<string> SentInput { get; } = [];
@@ -53,31 +53,7 @@ public sealed class McpBridgeServiceTerminalExecuteTests
         public void RegisterOutputSink(Action<ReadOnlyMemory<byte>> sink) => _sink = sink;
     }
 
-    private sealed class FakeProtocolSession : IProtocolSession
-    {
-        public Guid SessionId { get; } = Guid.NewGuid();
-        public required ConnectionProfile Profile { get; init; }
-        public SessionState State { get; set; } = SessionState.Connected;
-        public required FakeTerminalChannel FakeTerminal { get; init; }
-
-#pragma warning disable CS0067
-        public event EventHandler<SessionStateChangedEventArgs>? StateChanged;
-        public event EventHandler<SessionErrorEventArgs>? ErrorOccurred;
-#pragma warning restore CS0067
-
-        public Task ConnectAsync(CancellationToken ct = default) => Task.CompletedTask;
-        public Task DisconnectAsync(CancellationToken ct = default) => Task.CompletedTask;
-
-        public ITerminalChannel? Terminal => FakeTerminal;
-        public IFileTransferChannel? FileTransfer => null;
-        public IFramebufferChannel? Framebuffer => null;
-        public ITunnelManager? Tunnels => null;
-        public INativeHostChannel? NativeHost => null;
-        public IWebChannel? Web => null;
-        public ValueTask DisposeAsync() => ValueTask.CompletedTask;
-    }
-
-    private sealed record Harness(McpBridgeService Service, FakeTerminalChannel Terminal, FakeProtocolSession Session,
+    private sealed record Harness(McpBridgeService Service, ShellTerminal Terminal, FakeSession Session,
                                   NamedPipeClientStream Pipe, StreamReader Reader, StreamWriter Writer) : IAsyncDisposable
     {
         private int _nextId;
@@ -121,8 +97,7 @@ public sealed class McpBridgeServiceTerminalExecuteTests
     {
         var ct = TestContext.Current.CancellationToken;
 
-        // Short prefix + truncated GUID - see McpBridgeServiceAttachTests.StartAsync for the macOS socket path limit.
-        var pipeName = $"pt-{Guid.NewGuid():N}"[..15];
+        var pipeName = TestPipe.NewName();
         var sessions = new Mock<ISessionManager>();
         var profiles = new Mock<IProfileStore>();
         profiles.Setup(p => p.GetAllAsync(It.IsAny<CancellationToken>())).ReturnsAsync(Array.Empty<ConnectionProfile>());
@@ -134,8 +109,8 @@ public sealed class McpBridgeServiceTerminalExecuteTests
         service.Start();
         await Task.Delay(200, ct);
 
-        var terminal = new FakeTerminalChannel();
-        var session = new FakeProtocolSession { Profile = new ConnectionProfile { Name = "exec-test", ProtocolId = "ssh" }, FakeTerminal = terminal };
+        var terminal = new ShellTerminal();
+        var session = new FakeSession { Terminal = terminal };
         sessions.Raise(s => s.SessionOpened += null, sessions.Object, new SessionEventArgs { Session = session });
 
         var pipe = new NamedPipeClientStream(".", pipeName, PipeDirection.InOut, PipeOptions.Asynchronous);
@@ -151,7 +126,7 @@ public sealed class McpBridgeServiceTerminalExecuteTests
     /// A bash-like responder: answers the shell probe as bash would, and for a marked command echoes it, then
     /// after <paramref name="pause"/> prints <paramref name="output"/> and the marker with <paramref name="exitCode"/>.
     /// </summary>
-    private static Func<string, string> Bash(FakeTerminalChannel terminal, TimeSpan pause, string output, int exitCode) => line =>
+    private static Func<string, string> Bash(ShellTerminal terminal, TimeSpan pause, string output, int exitCode) => line =>
     {
         var probe = Regex.Match(line, @"__PT_SH_(\w+)_\$FISH_VERSION");
         if (probe.Success)

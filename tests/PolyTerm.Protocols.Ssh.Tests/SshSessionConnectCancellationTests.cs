@@ -15,15 +15,6 @@ namespace PolyTerm.Protocols.Ssh.Tests;
 /// </summary>
 public sealed class SshSessionConnectCancellationTests
 {
-    private sealed class TrustAllPolicy : IHostKeyPolicy
-    {
-        public Task<HostKeyDecision> EvaluateAsync(HostKeyInfo key, CancellationToken ct = default) =>
-            Task.FromResult(HostKeyDecision.Trust);
-
-        public Task<IReadOnlyList<string>> GetTrustedAlgorithmsAsync(string host, int port, CancellationToken ct = default) =>
-            Task.FromResult<IReadOnlyList<string>>([]);
-    }
-
     [Fact]
     public async Task ConnectAsync_CancelledAgainstSilentServer_AbortsPromptly_AndClosesSocket()
     {
@@ -39,7 +30,7 @@ public sealed class SshSessionConnectCancellationTests
             SessionId     = Guid.NewGuid(),
             Profile       = new ConnectionProfile { Name = "ssh-hang", ProtocolId = "ssh", Host = "127.0.0.1", Port = port },
             Credential    = new CredentialMaterial { Username = "test", Secret = "pw"u8.ToArray() },
-            HostKeyPolicy = new TrustAllPolicy(),
+            HostKeyPolicy = new AlwaysTrustHostKeyPolicy(),
         }, NullLogger<SshSession>.Instance, NullBundledX11ServerProvider.Instance);
 
         var errorRaised = false;
