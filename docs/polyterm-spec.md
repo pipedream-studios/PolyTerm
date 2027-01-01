@@ -1,8 +1,12 @@
 # PolyTerm — Engineering Specification
 
 **Version:** 0.1 (founding document)
-**Status:** Draft for implementation
+**Status:** Historical founding document — preserved for original design rationale. For the current v1.7.0+ codebase, see [`architecture.md`](architecture.md), [`storage.md`](storage.md), [`protocols.md`](protocols.md), [`testing.md`](testing.md), and the feature guides in `docs/`.
 **License:** GPL-2.0-or-later (inherits spiritual lineage from mRemoteNG; confirmed — see §14 open question 1)
+
+> **Historical status (checked 2027-01-01, v1.7.0):** Many parts of this founding spec shipped as designed, several were superseded during implementation, and a handful remain **historical / not yet implemented (pending implementation if prioritised)**:
+> - **Superseded by what shipped:** MSTSC ActiveX (`PolyTerm.Protocols.Rdp`) was replaced by cross-platform FreeRDP (`PolyTerm.Protocols.RdpFreerdp`); `PolyTerm.App` targets plain `net10.0` on Windows, macOS, and Linux (Avalonia 12); `BitwardenProvider` uses the direct HTTP API with in-process decryption instead of `bw serve`; `KeePassXcProvider` was added on all three platforms; `PolyTerm.Mcp` is a thin stdio bridge referencing only `Engine.Abstractions`, with tool logic, `IApprovalGate`, `McpRateLimiter`, and `McpAuditLogger` in `PolyTerm.App/McpBridge/`; HTTP/S uses embedded `SurfaceKind.WebView` (`IWebChannel`) by default; importers live in `PolyTerm.App/Import/`; tests use 14 projects with in-process fake servers instead of a docker-compose lab; the bundled Windows VcXsrv X server shipped.
+> - **Historical — not yet implemented (pending implementation):** SSH SCP and a dedicated `Exec` channel; RDP audio redirection and client-requested dynamic resolution on FreeRDP; `SettingsSchema`-generated connection UI; `PolyTerm export`/`import` CLI JSON round-trip; PuTTY session importer; destructive-command confirmation for broadcast (#354); terminal URL detection, in-terminal search, and user-configurable OSC 52 clipboard; a global secret-scrubbing logger filter; per-tool pattern MCP policy file; engine daemon / cross-close session reattach (#77, #93, #94, #132); Linux `.deb`/`.rpm`/AppImage/Flatpak packages, notarised macOS `.dmg`, and release SBOMs; Mosh (deferred after investigation).
 
 ---
 
@@ -63,13 +67,15 @@ PolyTerm/
 └── docs/
 ```
 
-Target framework: **.NET 10 LTS** across all projects (migrated from .NET 8 LTS — every dependency in the graph, including the WinForms/MSTSC RDP interop and the real FlaUI GUI-automation suite, restored/built/ran clean with zero compatibility breaks; the only build fallout was a newer, stricter analyzer rule (`CA1873`) suppressed for the same reasoning `CA1848` already was). C# 14, nullable enabled, `TreatWarningsAsErrors`.
+Target framework: **.NET 10 LTS** across all projects (originally migrated from .NET 8 LTS; `PolyTerm.App` and all protocol modules now target plain `net10.0`, with only `PolyTerm.FlaUI.Tests` targeting `net10.0-windows`). C# 14, nullable enabled, `TreatWarningsAsErrors`.
+
+*(Historical note on the tree above: `PolyTerm.Engine.Abstractions` is its own project; `PolyTerm.Protocols.Rdp` was replaced by `PolyTerm.Protocols.RdpFreerdp`; `PolyTerm.App.Surfaces` has `Web/` instead of `NativeHost/`; `PolyTerm.Importers` lives inside `PolyTerm.App/Import/` (mRemoteNG and MobaXterm only — PuTTY import is historical / not yet implemented); `PolyTerm.Mcp` references `Engine.Abstractions` only; and `tests/` has 14 projects using in-process fake servers rather than `Protocols.IntegrationTests` / docker-compose. See [`architecture.md`](architecture.md) and [`testing.md`](testing.md).)*
 
 `PolyTerm.Cli` exists from M0 not as a product priority but as an architectural enforcement mechanism: if a feature can't be exercised from the CLI, the engine isn't actually headless.
 
 ## 4. Core contracts
 
-These interfaces live in `PolyTerm.Engine.Abstractions` (single small assembly that protocol modules reference; nothing else leaks). Sketches below are normative in shape, not final in every signature.
+These interfaces live in `PolyTerm.Engine.Abstractions` (single small assembly that protocol modules reference; nothing else leaks). Sketches below are the founding design shapes, not the current exact signatures (see [`architecture.md`](architecture.md) and [`protocols.md`](protocols.md) for current contracts including `IWebChannel`, `SurfaceKind.WebView`, `ProtocolCapabilities.WebContent`, `SessionState.Reconnecting`, `IProtocolRegistry.Find`, and `byte[]?` `CredentialMaterial`).
 
 ### 4.1 Protocol contract
 
@@ -189,9 +195,9 @@ public sealed class ConnectionProfile
 }
 ```
 
-- Storage backend v1: single **SQLite** database (`PolyTerm.db`) in the platform config dir (`%APPDATA%`, `~/Library/Application Support`, `~/.config`). SQLite over JSON for atomic writes, painless migrations, and a future sync story. A `PolyTerm export` / `import` round-trips the tree as JSON for portability and VCS-friendly backup.
-- **Inheritance:** any property may defer to the parent folder, resolved at connect time. This is a first-class feature of the profile tree, not an importer shim.
-- Profile `Settings` are validated against the protocol's `SettingsSchema`, so unknown protocols degrade gracefully instead of corrupting.
+- Storage backend v1: single **SQLite** database (`PolyTerm.db`) in the platform config dir (`%APPDATA%`, `~/Library/Application Support`, `~/.config`). SQLite over JSON for atomic writes, painless migrations, and a future sync story. A `PolyTerm export` / `import` round-trips the tree as JSON for portability and VCS-friendly backup *(Historical — not yet implemented; pending implementation)*.
+- **Inheritance:** any property may defer to the parent folder, resolved at connect time. This is a first-class feature of the profile tree, not an importer shim. *(Currently implemented for `Host`, `Port`, `Credential`, and `Settings["username"]`; other `Settings` keys stay local — see [`storage.md`](storage.md).)*
+- Profile `Settings` are validated against the protocol's `SettingsSchema`, so unknown protocols degrade gracefully instead of corrupting. *(Historical — schema-driven validation is not yet implemented; pending implementation.)*
 
 ### 4.4 Credential providers: no owned vault
 
@@ -220,15 +226,17 @@ public sealed class CredentialMaterial : IDisposable
 }
 ```
 
-- **`KeePassProvider`** — talks to a running KeePass instance (KeePassRPC/KPScript-style local IPC) rather than reading `.kdbx` directly, so PolyTerm never implements database unlock or the KDBX crypto format itself. If KeePass isn't running or the database is locked, `IsAvailableAsync()` returns false and the App prompts the user to unlock it — PolyTerm never caches a copy of the unlocked state.
-- **`BitwardenProvider`** — talks to the Bitwarden CLI in `bw serve` mode (local REST API, session-key-gated) or the desktop app's native messaging host. Same availability/locked semantics.
+- **`KeePassProvider`** — talks to a running KeePass instance (KeePassRPC/KPScript-style local IPC) rather than reading `.kdbx` directly, so PolyTerm never implements database unlock or the KDBX crypto format itself. If KeePass isn't running or the database is locked, `IsAvailableAsync()` returns false and the App prompts the user to unlock it — PolyTerm never caches a copy of the unlocked state. *(Shipped on Windows via KeePassRPC; **`KeePassXcProvider`** was also added on Windows, macOS, and Linux via KeePassXC browser integration — see [`keepass.md`](keepass.md) and [`keepassxc.md`](keepassxc.md).)*
+- **`BitwardenProvider`** — talks to the Bitwarden CLI in `bw serve` mode (local REST API, session-key-gated) or the desktop app's native messaging host. Same availability/locked semantics. *(Historical approach — superseded: `BitwardenProvider` talks directly to the Bitwarden/Vaultwarden HTTP API with in-process decryption and no `bw` CLI dependency, and also supports Bitwarden SSH Key items.)*
 - **`OsKeychainProvider`** — DPAPI / macOS Keychain / libsecret-kwallet (KWallet is untested), used for (a) people with no external vault, and (b) storing the session unlock key/token for a KeePass/Bitwarden provider if the user opts in to reduce re-prompting.
-- **SSH key files and agents are unaffected by this change** — an SSH credential can still point at a key file on disk or resolve via an SSH agent (§5.1); the credential provider is only in the loop for passwords/passphrases, not for the agent protocol itself.
+- **SSH key files and agents are unaffected by this change** — an SSH credential can still point at a key file on disk or resolve via an SSH agent (§5.1); the credential provider is only in the loop for passwords/passphrases, not for the agent protocol itself. *(Bitwarden SSH Key items also supply in-memory `PrivateKey` material.)*
 - **Host key store stays in PolyTerm's own SQLite** — it's a trust ledger, not a secret, so it doesn't belong in KeePass/Bitwarden. TOFU model via `IHostKeyPolicy`; fingerprints (SHA-256), first-seen, change-detection; the App supplies the accept/reject prompt; changed keys are never auto-accepted.
-- **Memory hygiene unchanged in spirit:** `CredentialMaterial` buffers are `byte[]`/`Span<byte>`, zeroed on dispose, never placed in a `string`, never logged. The scrubbing filter on the logger stays a hard requirement (§11).
+- **Memory hygiene unchanged in spirit:** `CredentialMaterial` buffers are `byte[]`/`Span<byte>`, zeroed on dispose, never placed in a `string`, never logged. The scrubbing filter on the logger stays a hard requirement (§11). *(Historical — a global secret-scrubbing logger filter is not yet implemented; pending implementation if needed. Secrets are instead kept out of logs at call sites, with VNC keystroke log filtering and URL/MCP audit redaction.)*
 - **No provider available:** if KeePass/Bitwarden aren't running and OS-keychain has nothing stored, the App prompts inline for a one-off credential (not persisted) — PolyTerm remains usable with zero configured provider, just less convenient.
 
 ### 4.5 Settings schema (the extensibility keystone)
+
+> *Historical — not yet implemented (pending implementation):* `SettingsSchema` is defined on `IProtocolDescriptor`, but nothing in `PolyTerm.App` renders a property grid or validates settings from it yet; `NewConnectionViewModel` hand-codes per-protocol fields instead.
 
 Each protocol publishes a `SettingsSchema`: a typed description of its options (name, type, default, group, validation, display hints, capability/OS conditions). The App renders the connection property grid *from the schema* — meaning a new protocol gets a complete settings UI without touching `PolyTerm.App`. The schema also drives serialization validation and importer mapping. This single decision is what makes "add new protocols easily" true rather than aspirational.
 
@@ -264,9 +272,9 @@ PolyTerm.Mcp/                # new project, references Engine.Abstractions + Eng
 
 1. **No credential tools, ever.** There is no `CredentialRead` MCP tool and there never will be — the engine resolves credentials internally inside `ISessionManager.OpenAsync`, using whatever `ICredentialProvider` the profile references. An agent can ask to open a connection; it cannot ask for what's inside it. This is strictly stronger than Conduit's "credential read requires approval" model, because there is no code path at all, not just a gate. Nor can an agent choose a login for a connection it suggests with `connection_create` (#196): the user does, in the dialog.
 2. **Capability-scoped tools, not protocol-scoped.** Mirrors §1 design principle 3: `TerminalTools.Execute` works against any session whose `IProtocolSession.Terminal` is non-null (SSH, serial, telnet, local shell) rather than being SSH-specific. New protocols automatically gain MCP terminal/file-transfer tool support for free.
-3. **Approval gate on anything state-changing.** `IApprovalGate` sits in front of session-open, terminal-send, framebuffer-input, and file-write tools; the App renders the approval prompt (risk-leveled, matching the industry pattern we saw in Conduit's dev-community writeup) when running with a UI, or the CLI prompts interactively, or — for unattended/automation use — a policy file (allow/deny patterns per tool, fail-closed) can pre-authorize, matching the `mcp-ssh-manager` restricted-mode pattern rather than inventing a new one.
-4. **Rate limiting is a local policy knob, not a monetization lever.** Config-file `[mcp] max_calls_per_minute` defaulting to something generous; no artificial daily cap.
-5. **Every tool call logged** (timestamp, tool, profile, result) to the same structured log pipeline as everything else, through the same secret-scrubbing filter (§11).
+3. **Approval gate on anything state-changing.** `IApprovalGate` sits in front of session-open, terminal-send, framebuffer-input, and file-write tools; the App renders the approval prompt (risk-leveled, matching the industry pattern we saw in Conduit's dev-community writeup) when running with a UI, or the CLI prompts interactively, or — for unattended/automation use — a policy file (allow/deny patterns per tool, fail-closed) can pre-authorize, matching the `mcp-ssh-manager` restricted-mode pattern rather than inventing a new one. *(Note: tool logic, `IApprovalGate`, `McpRateLimiter`, and `McpAuditLogger` live in `PolyTerm.App/McpBridge/` while `PolyTerm.Mcp` is a thin stdio transport referencing `Engine.Abstractions` only; policy is configured globally in `settings.json` and per-connection in `Settings["mcpPolicy"]`. Per-tool pattern policy files and interactive CLI approval prompts are historical — not yet implemented; pending implementation if needed.)*
+4. **Rate limiting is a local policy knob, not a monetization lever.** Config-file `[mcp] max_calls_per_minute` defaulting to something generous; no artificial daily cap. *(Implemented as `mcpMaxCallsPerMinute` in `settings.json`, default 120.)*
+5. **Every tool call logged** (timestamp, tool, profile, result) to the same structured log pipeline as everything else, through the same secret-scrubbing filter (§11). *(Implemented in `McpAuditLogger` writing JSON lines to `mcp-audit.log` with sensitive parameter redaction.)*
 6. **Transport:** local-only in v1 (stdio or a Unix socket / named pipe, matching Conduit's approach) — no network-exposed MCP endpoint until there's an actual multi-machine use case and an auth story to match.
 
 MCP lands at **M1**, immediately after the SSH module is solid (§13) — it is a first-class milestone deliverable, not a stretch goal.
@@ -289,7 +297,7 @@ MCP lands at **M1**, immediately after the SSH module is solid (§13) — it is 
 ### 5.1 SSH module (flagship — sets the pattern)
 
 - One `SshClient` per session; `ShellStream` for the terminal channel (`xterm-256color`, correct cols/rows at open, `window-change` on resize).
-- SFTP and SCP channels multiplex over the same connection; the SFTP sidebar (§8) attaches automatically to any connected SSH session.
+- SFTP and SCP channels multiplex over the same connection; the SFTP sidebar (§8) attaches automatically to any connected SSH session. *(Historical: SFTP shipped as a collapsible bottom panel opened on demand; SCP is not yet implemented — pending implementation if needed.)*
 - Tunnels: local (`-L`), remote (`-R`), dynamic/SOCKS (`-D`) via `ITunnelManager`; profiles can declare tunnels that auto-start on connect.
 - Auth chain per §4.4; keyboard-interactive supported; host key policy enforced before auth.
 - Keepalive default 30 s; optional auto-reconnect with backoff (capability `Reconnect`).
@@ -300,7 +308,7 @@ MCP lands at **M1**, immediately after the SSH module is solid (§13) — it is 
 
 - Bind FreeRDP 3 (`libfreerdp`, `winpr`) with a deliberately *thin* C ABI shim (`native/PolyTerm-rdp-shim`) exposing: create/configure/connect, framebuffer callback (dirty rects into shared buffer), input injection, clipboard, resize, disconnect. Bind the shim, not FreeRDP's full API — insulates from upstream churn.
 - CI builds FreeRDP + shim per RID; binaries vendored as NuGet-style runtime packs under `native/`.
-- Feature ladder: connect/display/input → clipboard → dynamic resolution → NLA/CredSSP everywhere → audio → drive redirection. Ship each rung when stable.
+- Feature ladder: connect/display/input → clipboard → dynamic resolution → NLA/CredSSP everywhere → audio → drive redirection. Ship each rung when stable. *(Shipped on FreeRDP: connect/display/input, NLA/TLS certificate trust, clipboard, and named drive redirection. Client-requested dynamic resolution, audio redirection, and `Reconnect` are historical — not yet implemented on FreeRDP; pending implementation. Note also that VNC shipped with `Reconnect`, and HTTP/S shipped with embedded `SurfaceKind.WebView` by default.)*
 - **Containment rule:** RDP is capability-gated and pack-optional. If a platform's native pack is missing or broken, PolyTerm runs with RDP greyed-out and says why. RDP slipping a milestone must never block a release (explicit product decision from project owner).
 
 ### 5.3 Adding protocol N+1 (the checklist that must stay short)
@@ -317,24 +325,24 @@ If step counts grow beyond this, the abstraction has failed — fix the abstract
 
 The single largest piece of owned engineering. Decision: **native managed emulator + native Avalonia renderer.** No WebView/xterm.js — a Chromium dependency per platform contradicts the lightweight cross-platform goal, and Avalonia's webview story is weak. This is the opposite call to the earlier mRemoteNG-fork plan (where WebView2 was free on Windows); different constraints, different answer.
 
-- **Headless state machine** (`PolyTerm.Terminal.Emulation`): DEC-compatible parser (Paul Williams state machine), 2-D cell grid with scrollback, SGR incl. 256-color and truecolor, cursor addressing, alternate screen, tab stops, margins, origin/autowrap modes, bracketed paste, mouse reporting (X10/SGR), OSC title/clipboard (52, gated by setting), UTF-8 with wide-char (CJK) cells. Explicit conformance target: **vim, htop, tmux, mc, nano render correctly**; validated with vttest + esctest subsets and a recorded-session snapshot corpus in CI.
-- **Renderer** (`PolyTerm.App.Surfaces.Terminal`): Avalonia custom control drawing the grid (glyph-run caching), selection & clipboard, URL detection, search, font/theme config, ligature support deferred.
+- **Headless state machine** (`PolyTerm.Terminal.Emulation`): DEC-compatible parser (Paul Williams state machine), 2-D cell grid with scrollback, SGR incl. 256-color and truecolor, cursor addressing, alternate screen, tab stops, margins, origin/autowrap modes, bracketed paste, mouse reporting (X10/SGR), OSC title/clipboard (52, gated by setting — *historical: OSC 52 is currently ignored unconditionally; setting pending implementation*), UTF-8 with wide-char (CJK) cells. Explicit conformance target: **vim, htop, tmux, mc, nano render correctly**; validated with vttest + esctest subsets and a recorded-session snapshot corpus in CI.
+- **Renderer** (`PolyTerm.App.Surfaces.Terminal`): Avalonia custom control drawing the grid (glyph-run caching), selection & clipboard, URL detection (*historical — not yet implemented; pending implementation*), search (*historical — not yet implemented; pending implementation*), font/theme config, ligature support deferred.
 - The emulator consumes `ITerminalChannel` and is protocol-agnostic: SSH, serial, telnet, local shells all share it.
 - Survey existing managed emulators first (e.g. vtnetcore lineage) for a head start, but assume ownership: this component must be ours to maintain.
 
 ## 7. Engine services (cross-cutting)
 
-- **Logging/recording:** per-session raw I/O capture (opt-in, path templates, secrets never logged pre-auth), plus structured app logs (no secret material — scrubbing filter mandatory).
+- **Logging/recording:** per-session raw I/O capture (opt-in, path templates, secrets never logged pre-auth), plus structured app logs (no secret material — scrubbing filter mandatory; *historical: global scrubbing filter not yet implemented, secrets are kept out of logs at call sites*).
 - **Macros & snippets:** named text blocks with variables, send-to-session or broadcast. (M3)
-- **Multi-exec:** broadcast bar targets all sessions flagged `InputBroadcast`; visual armed-state so nobody broadcasts `reboot` by accident. Confirmation on destructive-looking first use.
-- **Import:** mRemoteNG `confCons.xml` (full tree, inheritance flags, encrypted passwords given the master password — its AES-GCM scheme is documented), MobaXterm sessions file (best-effort mapping), PuTTY sessions (registry/file, best-effort).
+- **Multi-exec:** broadcast bar targets all sessions flagged `InputBroadcast`; visual armed-state so nobody broadcasts `reboot` by accident. Confirmation on destructive-looking first use *(historical — not yet implemented; pending implementation, tracked in #354)*.
+- **Import:** mRemoteNG `confCons.xml` (full tree, inheritance flags, encrypted passwords given the master password — its AES-GCM scheme is documented), MobaXterm sessions file (best-effort mapping), PuTTY sessions (registry/file, best-effort — *historical — not yet implemented; pending implementation*).
 - **Quick connect:** parse `user@host:port`, protocol inferred or picked, ephemeral profile promotable to saved.
 
 ## 8. Application (front of house) — v1 shape
 
-- Avalonia 11.x, MVVM via CommunityToolkit.Mvvm; docking/tabbed layout (evaluate Dock.Avalonia) with: session tabs (split-view capable), connection tree sidebar, **SFTP sidebar auto-attached to SSH sessions**, notifications panel, broadcast bar, quick connect.
-- Property grid generated from `SettingsSchema` (§4.5); shared credential picker browses whichever `ICredentialProvider`s are available (§4.4); host-key and passphrase prompts are App-rendered dialogs driven by engine callbacks.
-- Theming light/dark; keyboard-first navigation; every session action available via command palette (Ctrl+Shift+P) — cheap in MVVM, huge for power users.
+- Avalonia 11.x *(upgraded to Avalonia 12)*, MVVM via CommunityToolkit.Mvvm; docking/tabbed layout *(custom tab strip + tab groups + multiview rather than Dock.Avalonia)* with: session tabs (split-view/multiview capable), connection tree sidebar, collapsible SFTP panel for SSH sessions, notifications/banners, broadcast bar, quick connect.
+- Property grid generated from `SettingsSchema` (§4.5 — *historical — not yet implemented; pending implementation*); shared credential picker browses whichever `ICredentialProvider`s are available (§4.4); host-key and passphrase prompts are App-rendered dialogs driven by engine callbacks.
+- Theming light/dark *(expanded into full JSON UI themes, terminal colour schemes, and SVG/PNG icon sets — see [`themes.md`](themes.md))*; keyboard-first navigation; every session action available via command palette (Ctrl+Shift+P) — cheap in MVVM, huge for power users.
 - The App contains no protocol logic. Litmus test: `PolyTerm.Cli` can open an SSH session and pipe I/O with the App uninstalled.
 
 ## 9. X11 forwarding and bundled X servers
@@ -347,20 +355,22 @@ Phased honestly:
 ## 10. Packaging & CI
 
 - GitHub Actions matrix: build/test on windows-latest, ubuntu-latest, macos-latest; native FreeRDP pack builds per RID; artifact per platform on every main merge.
-- Distribution: Windows MSI + winget + portable zip; macOS notarized .dmg (universal or per-arch); Linux AppImage + .deb/.rpm, Flatpak candidate post-v1.
+- Distribution: Windows MSI + winget *(manifests drafted, not yet submitted)* + portable zip; macOS notarized .dmg *(shipped ad-hoc signed `.dmg` and tarballs; Apple notarisation is historical — not yet implemented; pending implementation)*; Linux AppImage + .deb/.rpm, Flatpak candidate post-v1 *(historical — not yet implemented; pending implementation; Linux currently ships a portable tarball with `install.sh` plus an AUR `PKGBUILD`)*.
 - Single-file publish where practical; trimming deferred until reflection surface (schema UI, DI) is audited.
 
 ## 11. Security posture (summary of hard rules)
 
 1. **PolyTerm stores no secrets of its own.** No owned vault, no bespoke crypto for credential-at-rest storage (§4.4). Credentials live in KeePass, Bitwarden, or the OS keychain; PolyTerm holds only `{ProviderId, ItemRef}` pointers in its SQLite store, which are useless without the provider unlocked.
 2. **`CredentialMaterial` is transient and zeroed.** Resolved secrets exist only as `byte[]`/`Span<byte>` for the lifetime of an auth handshake, are never written to disk, never logged, and are disposed (zeroed) immediately after use.
-3. **No plaintext secrets in logs, exports, or crash reports.** Exports (`PolyTerm export`) carry `CredentialReference` pointers only — a shared export file is inert without the recipient's own KeePass/Bitwarden access.
+3. **No plaintext secrets in logs, exports, or crash reports.** Exports (`PolyTerm export` — *historical, not yet implemented; pending implementation*) carry `CredentialReference` pointers only — a shared export file is inert without the recipient's own KeePass/Bitwarden access.
 4. **MCP never exposes a credential-read tool** (§4.7 rule 1) — this is a hard architectural constraint, not a configurable policy.
 5. Host key changes are loud, blocking, and never auto-accepted.
 6. Native interop (FreeRDP) treated as untrusted input surface: shim validates all buffer geometry; fuzz the framebuffer path.
-7. Dependency policy: pin versions, Dependabot/Trivy in CI (owner's home turf), SBOM published per release.
+7. Dependency policy: pin versions, Dependabot/Trivy in CI (owner's home turf), SBOM published per release *(historical — SBOM publication is not yet implemented; pending implementation; releases currently publish Ed25519-signed `SHA256SUMS`, GitHub artifact attestations, and daily vcpkg/libjpeg-turbo advisory checks)*.
 
 ## 12. Testing strategy
+
+*(Historical design plan — superseded by 14 xUnit v3 test projects using in-process fake servers, real ad-hoc `sshd.exe`, Avalonia headless/Skia, FlaUI, and parser fuzzing rather than a docker-compose integration lab. See [`testing.md`](testing.md).)*
 
 - **Unit:** engine logic, inheritance resolution, credential-provider resolution (mocked KeePass/Bitwarden/keychain backends), schema validation.
 - **Terminal conformance:** vttest/esctest-derived corpus + snapshot tests of recorded byte streams → grid state (catches regressions cheaply).
@@ -368,6 +378,8 @@ Phased honestly:
 - **Cross-platform smoke:** headless CLI connect/exec/transfer on all three OS runners per merge.
 
 ## 13. Roadmap
+
+> **Historical milestone log:** The M0–M5 narrative notes below were written during pre-1.0 development (through `0.9.0`) and are preserved as project history. Several limitations noted there have since been resolved: MSTSC ActiveX was removed in favour of cross-platform FreeRDP (#84), `PolyTerm.App` targets plain `net10.0` across Windows/macOS/Linux, MCP rate limiting and audit logging shipped, the command palette grew to 40+ actions via `ActionRegistry`, the bundled Windows VcXsrv X server shipped, protocol SDK docs (`docs/protocols.md`) shipped, and releases `v1.0.0` through `v1.7.0` have been published via `.github/workflows/release.yml`. Items still unimplemented (winget submission, Flatpak/AppImage/`.deb`/`.rpm`, notarised macOS `.dmg`, Mosh) remain historical / pending implementation if prioritised.
 
 | Milestone | Contents | Exit criterion |
 |---|---|---|
@@ -530,16 +542,15 @@ only the user can obtain.
 Still open: winget manifest, making `PolyTerm.App` cross-platform buildable (unlocks real RPM/DMG
 packaging), the bundled Windows X server, Flatpak, protocol SDK docs, and a perf/memory pass.
 
-## 14. Open questions (decide before or during M0)
+## 14. Open questions (historical — from M0)
 
 1. ~~License: GPL-2.0+ assumed (FreeRDP is Apache-2.0 — compatible; SSH.NET MIT — compatible). Confirm appetite for GPL vs MIT/Apache for the whole.~~ **Decided: GPL-2.0-or-later.** Apache-2.0 (FreeRDP) is one-way compatible with GPLv3 but not GPLv2-only, so the "or-later" clause is load-bearing, not cosmetic — it's what makes the FreeRDP shim's linking lawful. Chosen over a hard GPL-3.0-only cutover to keep GPLv2 available as an option for downstream consumers. See `README.md`'s License section for the operative grant.
-2. Existing managed VT emulators: adopt-and-own vs clean-room — spike during M0, timebox 3 days.
-3. VNC: validate MarcusW.VncClient maintenance status before committing; RFB clean-room is the fallback.
-4. macOS RDP native pack: build complexity of FreeRDP on osx-arm64 — confirm early in M2, it is the least-trodden path.
-5. Engine daemon mode (session reattach): explicitly deferred; revisit after v1.0 demand signals.
-6. KeePass IPC mechanism: KeePassRPC plugin (mature, used by Kee browser extension) vs KPScript vs a lighter custom plugin — spike during M0 alongside the OS-keychain provider.
-7. MCP transport default (stdio vs local Unix socket/named pipe): confirm against how Claude Code/C
-odex prefer to attach before locking §4.7's transport choice.
+2. ~~Existing managed VT emulators: adopt-and-own vs clean-room — spike during M0, timebox 3 days.~~ **Decided:** clean-room Paul Williams parser + cell grid in `PolyTerm.Terminal.Emulation`.
+3. ~~VNC: validate MarcusW.VncClient maintenance status before committing; RFB clean-room is the fallback.~~ **Decided:** adopted `MarcusW.VncClient` with custom `VncProtocolImplementation` thread handling (#374).
+4. ~~macOS RDP native pack: build complexity of FreeRDP on osx-arm64 — confirm early in M2, it is the least-trodden path.~~ **Decided:** FreeRDP 3 + shim built via vcpkg as universal macOS binaries (`packaging/macos/build-native-shims.sh`).
+5. **Engine daemon mode (session reattach):** *Historical — still deferred / pending implementation* (tracked in #77, #93, #94, #132; in-app detached sessions landed as phase 1).
+6. ~~KeePass IPC mechanism: KeePassRPC plugin (mature, used by Kee browser extension) vs KPScript vs a lighter custom plugin — spike during M0 alongside the OS-keychain provider.~~ **Decided:** KeePassRPC on Windows (`docs/keepass.md`), plus KeePassXC browser integration on all three platforms (`docs/keepassxc.md`).
+7. ~~MCP transport default (stdio vs local Unix socket/named pipe): confirm against how Claude Code/Codex prefer to attach before locking §4.7's transport choice.~~ **Decided:** `polyterm-mcp` speaks stdio JSON-RPC to the AI client and bridges over a per-user named pipe / Unix socket to `PolyTerm.App`.
 
 ---
 
