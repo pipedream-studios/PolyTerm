@@ -348,12 +348,16 @@ public sealed class McpBridgeServiceClientTests
         h.Logger.Entries.Should().NotContain(e => e.Level >= LogLevel.Warning);
     }
 
-    [Fact]
-    public async Task AnAnswerNobodyIsThereFor_IsDropped_AndLoggedAtDebug()
+    /// <summary>A client leaving is normal: no warning, and its place is free again straight away (issue #926).</summary>
+    [Theory]
+    [InlineData("terminal_send_keys")] // runs while the bridge goes on reading
+    [InlineData("attach_send_input")]  // the bridge reads on only once it has ended
+    public async Task AnAnswerNobodyIsThereFor_IsDropped_AndLoggedAtDebug(string method)
     {
         await using var h = new Harness();
+        await h.Logger.SaidAsync(LogLevel.Debug, "MCP bridge: pipe instance waiting for a client", times: 4);
         var client = await h.ConnectAsync();
-        await client.SendAsync(1, "terminal_send_keys", h.Keys("slow"));
+        await client.SendAsync(1, method, method == "attach_send_input" ? h.Typed("slow") : h.Keys("slow"));
         await h.Terminal.Started;
         await client.DisposeAsync();
         await Task.Delay(Settle, Ct);
@@ -362,6 +366,54 @@ public sealed class McpBridgeServiceClientTests
 
         await h.Logger.SaidAsync(LogLevel.Debug, "MCP bridge: couldn't send a response: ");
         await h.Logger.SaidAsync(LogLevel.Information, "MCP bridge: client disconnected");
+        // A warning would come before this: the bridge logs it, waits, and only then makes the next pipe.
+        await h.Logger.SaidAsync(LogLevel.Debug, "MCP bridge: pipe instance waiting for a client", times: 5);
+        h.Logger.Entries.Should().NotContain(e => e.Level >= LogLevel.Warning);
+    }
+
+    /// <summary>On Linux the bridge's next read then fails, rather than finding the end (issue #926).</summary>
+    [Fact]
+    public async Task AClientThatLeavesWithItsAnswerUnread_HasJustDisconnected()
+    {
+        await using var h = new Harness();
+        await h.Logger.SaidAsync(LogLevel.Debug, "MCP bridge: pipe instance waiting for a client", times: 4);
+        var client = await h.ConnectAsync();
+        await client.SendAsync(1, "session_list");
+        await client.Pipe.ReadExactlyAsync(new byte[1], Ct).AsTask().WaitAsync(Soon, Ct); // the rest has arrived too
+
+        await client.DisposeAsync();
+
+        await h.Logger.SaidAsync(LogLevel.Information, "MCP bridge: client disconnected");
+        await h.Logger.SaidAsync(LogLevel.Debug, "MCP bridge: pipe instance waiting for a client", times: 5);
+        h.Logger.Entries.Should().NotContain(e => e.Level >= LogLevel.Warning);
+    }
+
+    [Fact]
+    public async Task AnUnexpectedError_IsAWarning_AndTheNextClientWaitsASecond()
+    {
+        var logger = new RecordingLogger();
+        var pipeName = TestPipe.NewName();
+        using var stop = new CancellationTokenSource();
+        var server = new McpPipeServer(pipeName,
+            _ => new PendingCall(1, "attach_list", default, null, null, ""),
+            (_, _, _, _, _, _) => throw new IOException("unexpected"),
+            new McpTaskStore(TimeProvider.System), new McpAuditLogger(Path.Combine(Path.GetTempPath(), "never-written.log")), logger)
+        {
+            InitialPipeRetryDelay = TimeSpan.FromSeconds(1),
+            MaxPipeRetryDelay     = TimeSpan.FromSeconds(1),
+        };
+        var loops = server.RunAsync(stop.Token);
+        await logger.SaidAsync(LogLevel.Debug, "MCP bridge: pipe instance waiting for a client", times: 4);
+        await using var client = await Client.ConnectAsync(pipeName);
+
+        var started = TimeProvider.System.GetTimestamp();
+        await client.SendAsync(1, "attach_list");
+
+        await logger.SaidAsync(LogLevel.Warning, "MCP bridge: connection error");
+        await logger.SaidAsync(LogLevel.Debug, "MCP bridge: pipe instance waiting for a client", times: 5);
+        TimeProvider.System.GetElapsedTime(started).Should().BeGreaterThan(TimeSpan.FromSeconds(0.9));
+        await stop.CancelAsync();
+        await loops.WaitAsync(Soon, Ct);
     }
 
     /// <summary>What closing PolyTerm does (issue #226).</summary>
