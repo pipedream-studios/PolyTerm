@@ -195,12 +195,12 @@ public sealed class WindowVaultTests : IDisposable
         var vault = Vault();
         using var host = Host(vault);
 
-        (await host.Window.RunVaultActionAsync(VaultAction.Refresh)).Should().BeTrue();
+        (await host.Window.Vault.RunVaultActionAsync(VaultAction.Refresh)).Should().BeTrue();
         vault.Asked.Should().Equal("verify", "check");
         _ran.Should().BeEmpty();
 
         vault.Asked.Clear();
-        (await host.Window.RunVaultActionAsync(s_unlock)).Should().BeTrue();
+        (await host.Window.Vault.RunVaultActionAsync(s_unlock)).Should().BeTrue();
         vault.Asked.Should().Equal("check");
     }
 
@@ -209,11 +209,11 @@ public sealed class WindowVaultTests : IDisposable
     {
         var vault = Vault(goesAhead: false);
         using var host = Host(vault);
-        (await host.Window.RunVaultActionAsync(s_unlock)).Should().BeFalse();
+        (await host.Window.Vault.RunVaultActionAsync(s_unlock)).Should().BeFalse();
         vault.Asked.Should().Equal("check");
 
         using var without = Host();
-        (await without.Window.RunVaultActionAsync(s_unlock)).Should().BeFalse("there's no vault to run it");
+        (await without.Window.Vault.RunVaultActionAsync(s_unlock)).Should().BeFalse("there's no vault to run it");
     }
 
     [AvaloniaFact]
@@ -222,7 +222,7 @@ public sealed class WindowVaultTests : IDisposable
         var vault = new FakeActiveVault { Run = (_, _, _) => throw new InvalidOperationException("no luck") };
         using var host = Host(vault);
 
-        (await host.Window.RunVaultActionAsync(s_unlock)).Should().BeFalse();
+        (await host.Window.Vault.RunVaultActionAsync(s_unlock)).Should().BeFalse();
 
         host.Vm.StatusNotice.Should().Be("Unlock failed: no luck");
         _log.Lines.Should().Equal("Warning PolyTerm.App.Views.MainWindow: Vault action test.unlock failed. (no luck)");
@@ -394,7 +394,7 @@ public sealed class WindowVaultTests : IDisposable
         var keyring = new FakeKeyring(KeyringProblem.SecretToolMissing);
         using var host = Host(keyring: keyring);
 
-        var action = host.Window.RunKeyringActionAsync(VaultAction.KeyringHelp);
+        var action = host.Window.Vault.RunKeyringActionAsync(VaultAction.KeyringHelp);
         var help = Dialog<ConfirmDialog>(host);
         help.Title.Should().Be("Linux Keyring");
         help.FindControl<TextBlock>("MessageLabel")!.Text.Should().Be(KeyringStatusDescriber.Help(_keyring!.State!));

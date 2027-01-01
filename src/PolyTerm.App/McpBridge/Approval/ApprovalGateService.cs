@@ -117,7 +117,7 @@ internal sealed class ApprovalGateService : IApprovalGate
         {
             ct.ThrowIfCancellationRequested();
             var owner = (Application.Current?.ApplicationLifetime as IClassicDesktopStyleApplicationLifetime)?.MainWindow as MainWindow;
-            if (owner?.NewConnectionDialog(protocolId: null, draft) is not { } dialog)
+            if (owner?.Connections.NewConnectionDialog(protocolId: null, draft) is not { } dialog)
                 return (ApprovalDecision.NoWindowToPrompt, (ConnectionProfile?)null); // fail closed, as above
 
             var saved = await ShowNewConnectionAsync(dialog, owner, ct);

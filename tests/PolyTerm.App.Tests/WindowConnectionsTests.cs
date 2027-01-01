@@ -114,11 +114,11 @@ public sealed class WindowConnectionsTests
     {
         using var host = Host();
         var draft = new NewConnectionDraft("vnc", "from an agent", "box");
-        var dialog = host.Window.NewConnectionDialog(protocolId: null, draft)!;
+        var dialog = host.Window.Connections.NewConnectionDialog(protocolId: null, draft)!;
 
         var vm = (NewConnectionViewModel)dialog.DataContext!;
         (vm.IsAgentDraft, vm.Name, vm.Host, Protocol(dialog)).Should().Be((true, "from an agent", "box", "vnc"));
-        new MainWindow().NewConnectionDialog(protocolId: null, draft).Should().BeNull("it has no view model yet");
+        new MainWindow().Connections.NewConnectionDialog(protocolId: null, draft).Should().BeNull("it has no view model yet");
     }
 
     [AvaloniaFact]
