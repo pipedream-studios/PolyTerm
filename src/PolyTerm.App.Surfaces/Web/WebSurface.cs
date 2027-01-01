@@ -73,6 +73,7 @@ public sealed class WebSurface : Decorator, IWebViewHost, ICustomHitTest
 
     protected override void OnAttachedToVisualTree(VisualTreeAttachmentEventArgs e)
     {
+        LinuxWebExit.BrowserOpened();
         base.OnAttachedToVisualTree(e);
         _topLevelHandle = TopLevel.GetTopLevel(this)?.TryGetPlatformHandle();
         if (OperatingSystem.IsLinux() && TopLevel.GetTopLevel(this) is WindowBase linuxWindow)

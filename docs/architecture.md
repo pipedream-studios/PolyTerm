@@ -75,7 +75,8 @@ PolyTerm.Cli   PolyTerm.Mcp   PolyTerm.App (Avalonia UI) + PolyTerm.App.Surfaces
   them going to the page, and on macOS a page that focuses itself takes them: see `X11WebKeyboard`,
   `Win32WebKeyboard` and `MacWebKeyboard`. While a page on macOS shows an autocorrect suggestion, macOS drops the press
   of a click elsewhere in the window, and Avalonia only gets the release. `DroppedClickWatcher` notices, and `MacMouse`
-  sends the click again.
+  sends the click again. On Linux, WebKitGTK crashes PolyTerm's exit once a web tab has been opened unless its pages
+  are closed before Avalonia's dispatcher stops and its exit handler is skipped: see `LinuxWebExit`.
   `SessionSurfaceTemplateSelector` picks the right one off `SessionTabViewModel.Surface`, so the App
   never special-cases a protocol id to decide how to render it. `PolyTerm.App` hosts the windows,
   view models, the app's own DI composition root (`AppCompositionRoot`), and the MCP named-pipe

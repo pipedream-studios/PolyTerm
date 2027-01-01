@@ -10,6 +10,7 @@ using PolyTerm.App.Actions;
 using PolyTerm.App.Icons;
 using PolyTerm.App.McpBridge;
 using PolyTerm.App.Serial;
+using PolyTerm.App.Surfaces.Web;
 using PolyTerm.App.Themes;
 using PolyTerm.App.Updates;
 using PolyTerm.App.ViewModels;
@@ -121,6 +122,8 @@ public sealed partial class App : Application
             // In the log, tells a normal quit apart from a crash or a kill (issue #366).
             desktop.Exit += (_, e) => Services.GetRequiredService<ILogger<App>>()
                 .LogInformation("PolyTerm is exiting with code {ExitCode}.", e.ApplicationExitCode);
+            // Last, as it also runs what the closing windows left for later (issue #925).
+            desktop.Exit += (_, _) => LinuxWebExit.CloseBrowsers();
         }
 
         base.OnFrameworkInitializationCompleted();
