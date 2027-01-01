@@ -108,11 +108,11 @@ public sealed class EveryoneCopyTests
     private readonly FakeCopy _copy = new();
     private int _saves;
 
-    private Task Offer(MainWindow main) => main.OfferToRemoveEveryoneCopyAsync(_settings, () => _saves++);
+    private Task Offer(MainWindow main) => main.Updates.OfferToRemoveEveryoneCopyAsync(_settings, () => _saves++);
 
     private static MainWindow ShowMain(IEveryoneCopy? copy)
     {
-        var main = new MainWindow { EveryoneCopy = copy };
+        var main = new MainWindow { Updates = { EveryoneCopy = copy } };
         main.Show();
         return main;
     }

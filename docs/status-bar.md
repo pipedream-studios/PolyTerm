@@ -293,6 +293,6 @@ So does the check at start-up if a session is already open.
 | Running an action | `MainWindow.RunVaultActionAsync`, `MainWindow.RunKeyringActionAsync` |
 | Which vault problem stopped a connection | `VaultUnavailableException` (`PolyTerm.Engine.Abstractions`), thrown by the Bitwarden, KeePass and KeePassXC providers |
 | When to check for updates | `Updates/UpdateChecker.cs` (`KeepCheckingAsync`) |
-| The update notice | `MainWindow.ShowUpdateNotice`, `MainWindow.OpenUpdateNoticeAsync` |
+| The update notice | `Views/WindowUpdates.cs` (`ShowUpdateNotice`, `OpenUpdateNoticeAsync`) |
 | Offering the fix at connect time, and trying again | `ConnectionTreeViewModel.ConnectNodeAsync` (`FixVault`), `MainWindow.FixVaultAsync` |
 | The vault's state in the credential picker | `Views/CredentialPickerDialog.axaml(.cs)` (`CredentialPickerVault`), `VaultStatusMonitor.ProviderStatus`, `VaultStatusDescriber.PickerAction` |

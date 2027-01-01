@@ -296,7 +296,7 @@ public sealed class TabDragTests
 
         public void Dispose()
         {
-            Window.OpenSessions = () => 0;
+            Window.Quitting.OpenSessions = () => 0;
             Window.Close();
         }
     }

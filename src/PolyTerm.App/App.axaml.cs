@@ -97,7 +97,7 @@ public sealed partial class App : Application
             // that the window has its final size and place before the question is centred on it.
             var quitting = new CancellationTokenSource();
             mainWindow.Opened += (_, _) => Avalonia.Threading.Dispatcher.UIThread.Post(
-                () => mainWindow.StartUpdateChecks(
+                () => mainWindow.Updates.StartUpdateChecks(
                     Services.GetRequiredService<UpdateChecker>(), FailedUpdate.Message(desktop.Args ?? []), quitting.Token),
                 Avalonia.Threading.DispatcherPriority.Background);
 

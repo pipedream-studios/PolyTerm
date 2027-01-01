@@ -458,7 +458,7 @@ public sealed class BroadcastTargetTests
     {
         ThemeTestHost.FluentApp();
         var rig = new Rig("a b c");
-        var window = new MainWindow { Width = 1200, Height = 500, OpenSessions = () => 0 };
+        var window = new MainWindow { Width = 1200, Height = 500, Quitting = { OpenSessions = () => 0 } };
         // Not the window's own DataContext, as its menu bar needs the app's themes.
         window.FindControl<Grid>("MainContentGrid")!.DataContext = rig.Vm;
         window.Show();
@@ -525,7 +525,7 @@ public sealed class BroadcastTargetTests
         var rig = new Rig("a1 a2 b1");
         rig.Group("prod", "a1 a2");
         rig.Group("dr", "b1");
-        var window = new MainWindow { Width = 1200, Height = 500, OpenSessions = () => 0 };
+        var window = new MainWindow { Width = 1200, Height = 500, Quitting = { OpenSessions = () => 0 } };
         // Not the window's own DataContext, as its menu bar needs the app's themes.
         window.FindControl<Grid>("MainContentGrid")!.DataContext = rig.Vm;
         var bar = window.FindControl<BroadcastBar>("Broadcast")!;

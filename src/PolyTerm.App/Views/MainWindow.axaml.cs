@@ -1,7 +1,6 @@
 using System.Text;
 using Avalonia;
 using Avalonia.Controls;
-using Avalonia.Controls.ApplicationLifetimes;
 using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.Platform.Storage;
@@ -19,7 +18,6 @@ using PolyTerm.App.Surfaces.Framebuffer;
 using PolyTerm.App.Surfaces.Terminal;
 using PolyTerm.App.Surfaces.Web;
 using PolyTerm.App.Themes;
-using PolyTerm.App.Updates;
 using PolyTerm.App.Vault;
 using PolyTerm.App.ViewModels;
 using PolyTerm.Engine;
@@ -42,10 +40,17 @@ public sealed partial class MainWindow : Window
     /// <summary>The tab header being pressed, if its tab was active before the press.</summary>
     private TabItem? _pressedActiveTab;
 
+    /// <summary>What the window does about quitting.</summary>
+    internal WindowQuitting Quitting { get; }
+
+    /// <summary>What the window does about updates.</summary>
+    internal WindowUpdates Updates { get; }
+
     public MainWindow()
     {
         InitializeComponent();
-        OpenSessions = () => (DataContext as MainViewModel)?.OpenSessionCount ?? 0;
+        Quitting = new WindowQuitting(this, RunAction);
+        Updates = new WindowUpdates(this, UpdateNotice, () => _actions, RunAction, Quitting);
         if (App.Themes is { } themes)
         {
             EventHandler onThemeChanged = (_, _) => ShowThemeState();
@@ -165,7 +170,7 @@ public sealed partial class MainWindow : Window
             vm.WindowIsActive = IsActive;
 
         if (change.Property == WindowStateProperty && WindowState == WindowState.Minimized)
-            _stateBeforeMinimised = change.GetOldValue<WindowState>();
+            Quitting.OnMinimised(before: change.GetOldValue<WindowState>());
 
         if (_awaitingFrameSize && change.Property == FrameSizeProperty && FrameSize is not null)
         {
@@ -304,7 +309,7 @@ public sealed partial class MainWindow : Window
             _actions.SetKeepEndedTabs(App.Settings.KeepEndedTabsOpen);
             _actions.SetAskBeforeQuitting(App.Settings.AskBeforeQuitting);
             _actions.SetStartForAgents(App.Settings.StartForAgents);
-            ShowAutomaticUpdateChecks();
+            Updates.ShowAutomaticUpdateChecks();
             ShowMenuBar();
             ShowThemeState();
             ShowToolbar();
@@ -503,11 +508,11 @@ public sealed partial class MainWindow : Window
         VaultSettings        = () => RunAction(() => RunVaultActionAsync(VaultAction.OpenVaultProvider), "Vault Provider"),
         VaultLogIn           = () => RunAction(VaultLogInAsync, "Vault Login"),
         OpenLogFolder        = () => RunAction(OpenLogFolderAsync, "Open Log Folder"),
-        CheckForUpdates      = () => RunAction(CheckForUpdatesAsync, "Check for Updates"),
-        ToggleAutomaticUpdateChecks = ToggleAutomaticUpdateChecks,
-        RemoveEveryoneCopy   = () => RunAction(RemoveEveryoneCopyAsync, "Remove the Copy for Everyone"),
+        CheckForUpdates      = () => RunAction(Updates.CheckForUpdatesAsync, "Check for Updates"),
+        ToggleAutomaticUpdateChecks = Updates.ToggleAutomaticUpdateChecks,
+        RemoveEveryoneCopy   = () => RunAction(Updates.RemoveEveryoneCopyAsync, "Remove the Copy for Everyone"),
         About                = () => RunAction(() => new AboutWindow().ShowDialog(this), "About PolyTerm"),
-        Exit                 = () => TryQuit(),
+        Exit                 = () => Quitting.TryQuit(),
         ConnectSaved         = node => RunAction(() => node.ConnectCommand.ExecuteAsync(null), "Connect"),
         GetMacros            = MacroStore.Load,
         RunMacro             = macro => RunAction(() => RunMacroAsync(vm, macro), "Run Macro"),
@@ -1118,7 +1123,7 @@ public sealed partial class MainWindow : Window
         _actions?.SetKeepEndedTabs(App.Settings.KeepEndedTabsOpen);
     }
 
-    // Flips the saved value, which OnClosing reads (issue #701).
+    // Flips the saved value, which WindowQuitting.OnClosing reads (issue #701).
     private void ToggleAskBeforeQuitting()
     {
         App.SetAskBeforeQuitting(!App.Settings.AskBeforeQuitting);
@@ -1132,171 +1137,7 @@ public sealed partial class MainWindow : Window
         _actions?.SetStartForAgents(App.Settings.StartForAgents);
     }
 
-    /// <summary>Null when the window is used without the app's services, as some tests do.</summary>
-    private static UpdateChecker? Updates => App.Services?.GetService<UpdateChecker>();
-
-    // An update the check at start-up found. That window doesn't block this one.
-    private UpdateWindow? _foundUpdate;
-    // What the status bar's notice is about (issue #843), with what found it.
-    private (UpdateChecker Updates, LatestRelease Release)? _updateNotice;
-    // The last version the user was told about in this run, by a check or by asking. They aren't told about it again.
-    private ReleaseVersion? _mentionedUpdate;
-
-    /// <summary>Help → Check for Updates (issue #687).</summary>
-    private async Task CheckForUpdatesAsync()
-    {
-        if (Updates is not { } updates) return;
-        if (_foundUpdate is { } open)
-        {
-            open.Activate();
-            return;
-        }
-        await ShowUpdateWindowAsync(MakeUpdateWindow(updates));
-    }
-
-    /// <summary>Shows a window the user asked for. What it offers then needs no notice.</summary>
-    internal async Task ShowUpdateWindowAsync(UpdateWindow window)
-    {
-        await window.ShowDialog(this);
-        if (window.Offered is not { } release) return;
-        _mentionedUpdate = release.Version;
-        if (_updateNotice is { } notice && !notice.Release.Version.IsNewerThan(release.Version)) HideUpdateNotice();
-    }
-
-    /// <summary>Says in the status bar that there's a newer version, without getting in the way of a session (issue #843).</summary>
-    private void ShowUpdateNotice(UpdateChecker updates, LatestRelease release)
-    {
-        if (release.Version == _mentionedUpdate) return;
-        _mentionedUpdate = release.Version;
-        _updateNotice = (updates, release);
-        UpdateNotice.Content = $"PolyTerm {release.Version} is available";
-        UpdateNotice.IsVisible = true;
-    }
-
-    private void HideUpdateNotice()
-    {
-        _updateNotice = null;
-        UpdateNotice.IsVisible = false;
-    }
-
-    private void UpdateNotice_Click(object? sender, RoutedEventArgs e) => RunAction(OpenUpdateNoticeAsync, "Show Update");
-
-    private async Task OpenUpdateNoticeAsync()
-    {
-        if (_updateNotice is not { } notice) return;
-        if (_foundUpdate is { } open)
-        {
-            // It's about an older version, and may be downloading it. The notice stays for afterwards.
-            open.Activate();
-            return;
-        }
-        HideUpdateNotice();
-        await ShowUpdateWindowAsync(MakeUpdateWindow(notice.Updates, notice.Release));
-        // The click took the focus from the session, and the notice that had it is gone.
-        Dispatcher.UIThread.Post(() => FocusActiveSurface(this), DispatcherPriority.Input);
-    }
-
-    private UpdateWindow MakeUpdateWindow(UpdateChecker updates, LatestRelease? found = null) =>
-        new(updates, found, App.Services?.GetService<Updater>())
-        {
-            OpenSessions = OpenSessions,
-            Quit = QuitForUpdate,
-        };
-
-    private void ToggleAutomaticUpdateChecks()
-    {
-        if (Updates is not { } updates) return;
-        updates.ChecksAutomatically = !updates.ChecksAutomatically;
-        ShowAutomaticUpdateChecks();
-    }
-
-    private void ShowAutomaticUpdateChecks() =>
-        _actions?.SetAutomaticUpdateChecks(Updates is { AutomaticChecksPossible: true } updates ? updates.ChecksAutomatically : null);
-
-    /// <summary>Asks the first-launch question if it hasn't been answered, then checks at start-up (issue #687) and while PolyTerm is open (issue #843).</summary>
-    /// <param name="failure">Why the update PolyTerm closed for wasn't installed, to say so first (issue #691). Null otherwise.</param>
-    internal void StartUpdateChecks(UpdateChecker updates, string? failure, CancellationToken cancel) =>
-        RunAction(async () =>
-        {
-            await CheckForUpdatesAtStartUpAsync(updates, cancel, failure: failure);
-            await KeepCheckingForUpdatesAsync(updates, cancel);
-        }, "Checking for updates");
-
-    /// <param name="wait">See <see cref="UpdateChecker.KeepCheckingAsync"/>.</param>
-    internal Task KeepCheckingForUpdatesAsync(
-        UpdateChecker updates, CancellationToken cancel, Func<TimeSpan, CancellationToken, Task>? wait = null) =>
-        updates.KeepCheckingAsync(release => ShowUpdateNotice(updates, release), cancel, wait);
-
-    /// <param name="delay">Null for <see cref="UpdateChecker.StartUpDelay"/>.</param>
-    internal async Task CheckForUpdatesAtStartUpAsync(
-        UpdateChecker updates, CancellationToken cancel, TimeSpan? delay = null, string? failure = null)
-    {
-        if (failure is not null) await UpdateWindow.ForFailure(failure).ShowDialog(this);
-
-        if (updates.ShouldAsk)
-        {
-            var question = new UpdateQuestionDialog();
-            await question.ShowDialog(this);
-            if (question.Answer is not { } answer) return;
-            updates.ChecksAutomatically = answer;
-            ShowAutomaticUpdateChecks();
-        }
-
-        await OfferToRemoveEveryoneCopyAsync(App.Settings, App.Settings.Save);
-
-        if (await updates.CheckAtStartUpAsync(cancel, delay) is not { } release) return;
-
-        // Not on top of a dialog the user is in the middle of.
-        while (!cancel.IsCancellationRequested && OwnedWindows.FirstOrDefault(w => w.IsVisible) is { } busy)
-        {
-            var closed = new TaskCompletionSource();
-            busy.Closed += (_, _) => closed.TrySetResult();
-            await closed.Task.WaitAsync(cancel);
-        }
-        // They may have checked by hand in the meantime, and seen it.
-        if (release.Version == _mentionedUpdate || cancel.IsCancellationRequested) return;
-
-        // Not over a session, if they were that quick to open one.
-        if (OpenSessions() > 0)
-        {
-            ShowUpdateNotice(updates, release);
-            return;
-        }
-
-        _mentionedUpdate = release.Version;
-        // It comes up by itself, so it mustn't take the keys from someone typing in a session.
-        _foundUpdate = MakeUpdateWindow(updates, release);
-        _foundUpdate.ShowActivated = false;
-        _foundUpdate.Closed += (_, _) => _foundUpdate = null;
-        _foundUpdate.Show(this);
-    }
-
-    /// <summary>The PolyTerm that's installed for everyone, beside this one. Null when there can't be one. Tests replace it.</summary>
-    internal IEveryoneCopy? EveryoneCopy { get; set; } = App.Services?.GetService<IEveryoneCopy>();
-
-    /// <summary>Offers, once, to remove the PolyTerm that's installed for everyone (issue #717). After that it's in the Help menu.</summary>
-    internal async Task OfferToRemoveEveryoneCopyAsync(AppSettings settings, Action save)
-    {
-        if (EveryoneCopy is not { } copy || !await Task.Run(copy.IsInstalled)) return;
-        _actions?.SetEveryoneCopy(true);
-        if (settings.OfferedToRemoveEveryoneCopy) return;
-
-        if (!await ShowRemoveEveryoneCopyAsync(copy)) return;
-        settings.OfferedToRemoveEveryoneCopy = true;
-        save();
-    }
-
-    /// <summary>Help → Remove the Copy for Everyone.</summary>
-    private Task RemoveEveryoneCopyAsync() => EveryoneCopy is { } copy ? ShowRemoveEveryoneCopyAsync(copy) : Task.CompletedTask;
-
-    /// <summary>False if PolyTerm quit with the dialog still open.</summary>
-    private async Task<bool> ShowRemoveEveryoneCopyAsync(IEveryoneCopy copy)
-    {
-        var dialog = new RemoveEveryoneCopyDialog(copy);
-        await dialog.ShowDialog(this);
-        if (dialog.Removed) _actions?.SetEveryoneCopy(false);
-        return dialog.Answered;
-    }
+    private void UpdateNotice_Click(object? sender, RoutedEventArgs e) => RunAction(Updates.OpenUpdateNoticeAsync, "Show Update");
 
     private async void VaultStatus_ActionRequested(object? sender, VaultAction action) => await RunVaultActionAsync(action);
 
@@ -1453,98 +1294,10 @@ public sealed partial class MainWindow : Window
         App.Settings.Save();
     }
 
-    private static IClassicDesktopStyleApplicationLifetime? DesktopLifetime =>
-        Application.Current?.ApplicationLifetime as IClassicDesktopStyleApplicationLifetime;
-
-    /// <summary>How many sessions quitting would end. Tests replace it.</summary>
-    internal Func<int> OpenSessions { get; set; }
-
-    /// <summary>Quits by closing the windows, so that <see cref="OnClosing"/> can ask first. Tests replace it.</summary>
-    internal Action TryQuit { get; set; } = () => DesktopLifetime?.TryShutdown();
-
-    /// <summary>Quits without asking: the update window has, and its installer is waiting for PolyTerm to go.</summary>
-    internal void QuitForUpdate()
-    {
-        // Shutdown can't be cancelled, but it still raises Closing, which would put the question up.
-        _mayClose = true;
-        DesktopLifetime?.Shutdown();
-    }
-
-    /// <summary>The question about open sessions has been answered with yes, or doesn't apply.</summary>
-    private bool _mayClose;
-    private ConfirmDialog? _quitQuestion;
-    private WindowState _stateBeforeMinimised;
-
-    /// <summary>
-    /// Asks before quitting ends open sessions (issue #701). Every way to quit comes through here: the window's close
-    /// button, the Exit action, and Quit in the macOS app menu and Dock.
-    /// </summary>
+    /// <summary>Every way to quit comes through here, so <see cref="WindowQuitting.OnClosing"/> can ask first.</summary>
     protected override void OnClosing(WindowClosingEventArgs e)
     {
         base.OnClosing(e);
-        if (e.Cancel || _mayClose || IsEndOfSession(e.CloseReason, e.IsProgrammatic, OperatingSystem.IsWindows())) return;
-
-        if (_quitQuestion is { } open)
-        {
-            e.Cancel = true;
-            open.Activate();
-            return;
-        }
-
-        var sessions = App.Settings.AskBeforeQuitting ? OpenSessions() : 0;
-        if (sessions == 0) return;
-
-        e.Cancel = true;
-        var closingWindow = e.CloseReason == WindowCloseReason.WindowClosing;
-        // Posted, because the platform is still waiting to hear whether the window closes.
-        Dispatcher.UIThread.Post(() => RunAction(() => AskBeforeQuittingAsync(sessions, closingWindow), "Quit"));
-    }
-
-    /// <summary>
-    /// Whether the window closes because the user is logging out or the computer is shutting down, which PolyTerm
-    /// mustn't hold up.
-    /// </summary>
-    /// <remarks>
-    /// Avalonia says so itself, except on Windows for a log-out or an installer that needs PolyTerm closed: those
-    /// arrive as an ordinary shutdown. There, only Windows asks for one that PolyTerm's own code didn't. On macOS that
-    /// combination is Quit in the Dock menu.
-    /// </remarks>
-    internal static bool IsEndOfSession(WindowCloseReason reason, bool isProgrammatic, bool onWindows) =>
-        reason == WindowCloseReason.OSShutdown
-        || (onWindows && reason == WindowCloseReason.ApplicationShutdown && !isProgrammatic);
-
-    private async Task AskBeforeQuittingAsync(int sessions, bool closingWindow)
-    {
-        if (_quitQuestion is not null || !IsVisible) return;
-
-        // A minimised window can still be closed, from the taskbar or the Dock, and would hide the question.
-        if (WindowState == WindowState.Minimized) WindowState = _stateBeforeMinimised;
-        Activate();
-
-        var message = sessions == 1
-            ? "1 open session will be disconnected."
-            : $"{sessions} open sessions will be disconnected.";
-        _quitQuestion = new ConfirmDialog("Quit PolyTerm?", message, "Quit", destructive: false);
-        bool quit;
-        try
-        {
-            quit = await _quitQuestion.ShowDialog<bool>(this);
-        }
-        finally
-        {
-            _quitQuestion = null;
-        }
-        if (!quit) return;
-
-        _mayClose = true;
-        try
-        {
-            if (closingWindow) Close();
-            else TryQuit();
-        }
-        finally
-        {
-            _mayClose = false; // Another window can still have refused.
-        }
+        Quitting.OnClosing(e);
     }
 }

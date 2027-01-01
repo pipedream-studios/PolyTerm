@@ -38,7 +38,7 @@ public sealed class WebTabPagesTests : IDisposable
         var ports = Mock.Of<IComPortWatcher>(w => w.CurrentPorts == Array.Empty<PolyTerm.Protocols.Serial.DetectedComPort>());
         _vm = new MainViewModel(_sessions.Object,
             new ConnectionTreeViewModel(store.Object, _sessions.Object, Mock.Of<IProtocolRegistry>(), ports));
-        _window = new MainWindow { Width = 1200, Height = 500, OpenSessions = () => 0 };
+        _window = new MainWindow { Width = 1200, Height = 500, Quitting = { OpenSessions = () => 0 } };
         _window.FindControl<Grid>("MainContentGrid")!.DataContext = _vm;
         _window.Show();
     }

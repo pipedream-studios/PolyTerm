@@ -130,7 +130,7 @@ public sealed class MenuKeyboardStartTests
             new Mock<IProtocolRegistry>().Object, ports.Object);
         // A folder can't be connected to, so its first entry, Connect, is hidden.
         var folder = new ConnectionNodeViewModel(new ConnectionProfile { Name = "Production", IsFolder = true }, treeVm);
-        using var rig = new Rig(new MainWindow { Width = 1200, Height = 600, OpenSessions = () => 0 });
+        using var rig = new Rig(new MainWindow { Width = 1200, Height = 600, Quitting = { OpenSessions = () => 0 } });
         var tree = rig.Window.GetVisualDescendants().OfType<TreeView>().Single();
         tree.ItemsSource = new[] { folder };
         rig.Settle();

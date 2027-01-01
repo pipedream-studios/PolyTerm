@@ -177,7 +177,7 @@ public sealed class ClosingTabsTests
     {
         ThemeTestHost.FluentApp();
         var rig = new Rig("a b c", answer is null ? "Close" : "Ask");
-        var window = new MainWindow { Width = 1200, Height = 500, OpenSessions = () => 0 };
+        var window = new MainWindow { Width = 1200, Height = 500, Quitting = { OpenSessions = () => 0 } };
         // Not the window's own DataContext, as its menu bar needs the app's themes.
         window.FindControl<Grid>("MainContentGrid")!.DataContext = rig.Vm;
         // The question is a window of its own, which takes the focus while it is open.
@@ -231,7 +231,7 @@ public sealed class ClosingTabsTests
     {
         ThemeTestHost.FluentApp();
         var rig = new Rig("a b");
-        var window = new MainWindow { Width = 1200, Height = 500, OpenSessions = () => 0 };
+        var window = new MainWindow { Width = 1200, Height = 500, Quitting = { OpenSessions = () => 0 } };
         window.FindControl<Grid>("MainContentGrid")!.DataContext = rig.Vm;
         window.Show();
         try
@@ -269,7 +269,7 @@ public sealed class ClosingTabsTests
     {
         ThemeTestHost.FluentApp();
         var rig = new Rig("a b", "Ask");
-        var window = new MainWindow { Width = 1200, Height = 500, OpenSessions = () => 0 };
+        var window = new MainWindow { Width = 1200, Height = 500, Quitting = { OpenSessions = () => 0 } };
         window.FindControl<Grid>("MainContentGrid")!.DataContext = rig.Vm;
         var box = new TextBox();
         var dialog = new Window { Content = box };

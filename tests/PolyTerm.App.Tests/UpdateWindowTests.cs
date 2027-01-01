@@ -384,7 +384,7 @@ public sealed class UpdateWindowTests
     public async Task AnUpdateThatWasntInstalled_IsSaidAtTheNextStart_BeforeAnythingElse()
     {
         var main = ShowMain();
-        var start = main.CheckForUpdatesAtStartUpAsync(Checker(Release("1.5.0")), Cancel, TimeSpan.Zero, "It was in use.");
+        var start = main.Updates.CheckForUpdatesAtStartUpAsync(Checker(Release("1.5.0")), Cancel, TimeSpan.Zero, "It was in use.");
         await Until(() => Open<UpdateWindow>(main) is not null);
 
         var window = Open<UpdateWindow>(main)!;
@@ -438,7 +438,7 @@ public sealed class UpdateWindowTests
     public async Task FirstLaunch_Asks_AndYesChecksRightAway()
     {
         var main = ShowMain();
-        var start = main.CheckForUpdatesAtStartUpAsync(Checker(Release("1.5.0")), Cancel, TimeSpan.Zero);
+        var start = main.Updates.CheckForUpdatesAtStartUpAsync(Checker(Release("1.5.0")), Cancel, TimeSpan.Zero);
         await Until(() => Open<UpdateQuestionDialog>(main) is not null);
         _requests.Should().Be(0, "nothing is sent until the user has said yes");
 
@@ -458,7 +458,7 @@ public sealed class UpdateWindowTests
     {
         var main = ShowMain();
         var checker = Checker(Release("1.5.0"));
-        var start = main.CheckForUpdatesAtStartUpAsync(checker, Cancel, TimeSpan.Zero);
+        var start = main.Updates.CheckForUpdatesAtStartUpAsync(checker, Cancel, TimeSpan.Zero);
         await Until(() => Open<UpdateQuestionDialog>(main) is not null);
 
         if (button) Click(Open<UpdateQuestionDialog>(main)!, "NoButton");
@@ -477,7 +477,7 @@ public sealed class UpdateWindowTests
     {
         var main = ShowMain();
 
-        await main.CheckForUpdatesAtStartUpAsync(
+        await main.Updates.CheckForUpdatesAtStartUpAsync(
             Checker(Release("1.5.0"), automatic, package is null ? null : new PackageInstall(package)), Cancel, TimeSpan.Zero);
 
         main.OwnedWindows.Should().BeEmpty();
@@ -492,7 +492,7 @@ public sealed class UpdateWindowTests
         var dialog = new ConfirmDialog();
         _ = dialog.ShowDialog(main);
 
-        var start = main.CheckForUpdatesAtStartUpAsync(Checker(Release("1.5.0")), Cancel, TimeSpan.Zero);
+        var start = main.Updates.CheckForUpdatesAtStartUpAsync(Checker(Release("1.5.0")), Cancel, TimeSpan.Zero);
         await Until(() => _settings.LastUpdateCheck is not null);
         Dispatcher.UIThread.RunJobs();
         Open<UpdateWindow>(main).Should().BeNull();
@@ -511,7 +511,7 @@ public sealed class UpdateWindowTests
         _settings.LastUpdateCheck = null;
         using var quit = new CancellationTokenSource();
         var looks = 0;
-        await main.KeepCheckingForUpdatesAsync(Checker(answer), quit.Token, (_, cancel) =>
+        await main.Updates.KeepCheckingForUpdatesAsync(Checker(answer), quit.Token, (_, cancel) =>
         {
             if (looks++ == 1) quit.Cancel();
             return Task.Delay(0, cancel);
@@ -566,7 +566,7 @@ public sealed class UpdateWindowTests
     {
         _settings.CheckForUpdates = true;
         var main = ShowMain();
-        await main.CheckForUpdatesAtStartUpAsync(Checker(Release("1.5.0")), Cancel, TimeSpan.Zero);
+        await main.Updates.CheckForUpdatesAtStartUpAsync(Checker(Release("1.5.0")), Cancel, TimeSpan.Zero);
         Open<UpdateWindow>(main)!.Close();
 
         await ADayLater(main, Release("1.5.0"));
@@ -589,7 +589,7 @@ public sealed class UpdateWindowTests
         async Task CheckByHand(string answer)
         {
             var window = new UpdateWindow(Checker(answer));
-            var shown = main.ShowUpdateWindowAsync(window);
+            var shown = main.Updates.ShowUpdateWindowAsync(window);
             await Until(() => !Find<ProgressBar>(window, "Progress").IsVisible);
             window.Close();
             await shown;
@@ -601,9 +601,9 @@ public sealed class UpdateWindowTests
     {
         _settings.CheckForUpdates = true;
         var main = ShowMain();
-        main.OpenSessions = () => 1;
+        main.Quitting.OpenSessions = () => 1;
 
-        await main.CheckForUpdatesAtStartUpAsync(Checker(Release("1.5.0")), Cancel, TimeSpan.Zero);
+        await main.Updates.CheckForUpdatesAtStartUpAsync(Checker(Release("1.5.0")), Cancel, TimeSpan.Zero);
 
         main.OwnedWindows.Should().BeEmpty();
         Notice(main).Should().Be("PolyTerm 1.5.0 is available");
@@ -614,7 +614,7 @@ public sealed class UpdateWindowTests
     {
         _settings.CheckForUpdates = true;
         var main = ShowMain();
-        await main.CheckForUpdatesAtStartUpAsync(Checker(Release("1.5.0")), Cancel, TimeSpan.Zero);
+        await main.Updates.CheckForUpdatesAtStartUpAsync(Checker(Release("1.5.0")), Cancel, TimeSpan.Zero);
         var window = Open<UpdateWindow>(main);
         await ADayLater(main, Release("1.5.1"));
 
@@ -658,7 +658,7 @@ public sealed class UpdateWindowTests
         using var host = Host();
         var main = host.Window;
         using var quit = new CancellationTokenSource();
-        main.StartUpdateChecks(Checker(Release("1.5.0")), "It was in use.", quit.Token);
+        main.Updates.StartUpdateChecks(Checker(Release("1.5.0")), "It was in use.", quit.Token);
         Headline(Open<UpdateWindow>(main)!).Should().Be("PolyTerm wasn't updated");
         Open<UpdateWindow>(main)!.Close();
         await Until(() => Open<UpdateQuestionDialog>(main) is not null);
@@ -681,7 +681,7 @@ public sealed class UpdateWindowTests
         var dialog = new ConfirmDialog();
         _ = dialog.ShowDialog(main);
         using var quit = new CancellationTokenSource();
-        var start = main.CheckForUpdatesAtStartUpAsync(Checker(Release("1.5.0")), quit.Token, TimeSpan.Zero);
+        var start = main.Updates.CheckForUpdatesAtStartUpAsync(Checker(Release("1.5.0")), quit.Token, TimeSpan.Zero);
         await Until(() => _settings.LastUpdateCheck is not null);
         Dispatcher.UIThread.RunJobs();
 
@@ -696,7 +696,7 @@ public sealed class UpdateWindowTests
         _settings.CheckForUpdates = true;
         using var host = Host();
         var main = host.Window;
-        await main.CheckForUpdatesAtStartUpAsync(Checker(Release("1.5.0")), Cancel, TimeSpan.Zero);
+        await main.Updates.CheckForUpdatesAtStartUpAsync(Checker(Release("1.5.0")), Cancel, TimeSpan.Zero);
         var found = Open<UpdateWindow>(main);
 
         host.Choose("action.help.checkForUpdates");

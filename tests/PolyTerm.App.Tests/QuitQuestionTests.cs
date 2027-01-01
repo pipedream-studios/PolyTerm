@@ -49,9 +49,9 @@ public sealed class QuitQuestionTests : IDisposable
     {
         // Not the window's DataContext, as its menu bar needs the app's themes.
         var vm = MakeViewModel(sessions);
-        var main = new MainWindow { OpenSessions = () => vm.OpenSessionCount };
+        var main = new MainWindow { Quitting = { OpenSessions = () => vm.OpenSessionCount } };
         // As the lifetime's TryShutdown does.
-        main.TryQuit = () =>
+        main.Quitting.TryQuit = () =>
         {
             _quits++;
             CloseFor(main, WindowCloseReason.ApplicationShutdown);
@@ -108,7 +108,7 @@ public sealed class QuitQuestionTests : IDisposable
     public void Quitting_Asks_AndQuitQuits()
     {
         var main = ShowMain(SessionState.Connected, SessionState.Reconnecting);
-        main.TryQuit();
+        main.Quitting.TryQuit();
 
         var question = Question(main);
         main.IsVisible.Should().BeTrue();
@@ -139,12 +139,12 @@ public sealed class QuitQuestionTests : IDisposable
     public void QuittingAgainWhileItAsks_DoesNotAskTwice()
     {
         var main = ShowMain(SessionState.Connected);
-        main.TryQuit();
-        main.TryQuit();
+        main.Quitting.TryQuit();
+        main.Quitting.TryQuit();
         var question = Question(main);
         question.Should().NotBeNull();
 
-        main.TryQuit();
+        main.Quitting.TryQuit();
         Question(main).Should().BeSameAs(question);
         main.IsVisible.Should().BeTrue();
     }
@@ -175,13 +175,13 @@ public sealed class QuitQuestionTests : IDisposable
     [InlineData(WindowCloseReason.WindowClosing, false, true, false)]        // The window's close button.
     public void TheEndOfTheUsersSession_IsToldApartFromQuitting(
         WindowCloseReason reason, bool isProgrammatic, bool onWindows, bool expected) =>
-        MainWindow.IsEndOfSession(reason, isProgrammatic, onWindows).Should().Be(expected);
+        WindowQuitting.IsEndOfSession(reason, isProgrammatic, onWindows).Should().Be(expected);
 
     [AvaloniaFact]
     public void AnUpdate_WhichHasAsked_IsNotAskedAgain()
     {
         var main = ShowMain(SessionState.Connected);
-        main.QuitForUpdate();
+        main.Quitting.QuitForUpdate();
         // Shutdown raises Closing even though it can't be stopped.
         CloseFor(main, WindowCloseReason.ApplicationShutdown, force: true);
         Question(main).Should().BeNull();
@@ -227,8 +227,8 @@ public sealed class QuitQuestionTests : IDisposable
     public void WhenAnotherWindowRefuses_QuittingAsksAgainNextTime()
     {
         var main = ShowMain(SessionState.Connected);
-        main.TryQuit();
-        main.TryQuit = () => _quits++; // As when another window stays open: the lifetime never gets to this one.
+        main.Quitting.TryQuit();
+        main.Quitting.TryQuit = () => _quits++; // As when another window stays open: the lifetime never gets to this one.
 
         Answer(Question(main)!, "Quit");
         (main.IsVisible, _quits).Should().Be((true, 2));
@@ -275,7 +275,7 @@ public sealed class QuitQuestionTests : IDisposable
             lifetime.Verify(l => l.TryShutdown(0), Times.Once);
             lifetime.Verify(l => l.Shutdown(It.IsAny<int>()), Times.Never);
 
-            host.Window.QuitForUpdate();
+            host.Window.Quitting.QuitForUpdate();
             lifetime.Verify(l => l.TryShutdown(It.IsAny<int>()), Times.Once);
             lifetime.Verify(l => l.Shutdown(0), Times.Once);
         }

@@ -60,7 +60,7 @@ public sealed class MultiviewTests : IDisposable
         var ports = Mock.Of<IComPortWatcher>(w => w.CurrentPorts == Array.Empty<PolyTerm.Protocols.Serial.DetectedComPort>());
         _vm = new MainViewModel(_sessions.Object,
             new ConnectionTreeViewModel(store.Object, _sessions.Object, Mock.Of<IProtocolRegistry>(), ports));
-        _window = new MainWindow { Width = 1400, Height = 900, OpenSessions = () => 0 };
+        _window = new MainWindow { Width = 1400, Height = 900, Quitting = { OpenSessions = () => 0 } };
         _window.FindControl<Grid>("MainContentGrid")!.DataContext = _vm;
         _window.FindControl<BroadcastBar>("Broadcast")!.DataContext = _vm;
         _window.Show();
