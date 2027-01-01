@@ -1,14 +1,9 @@
-using System.Globalization;
 using System.IO.Pipes;
-using System.Runtime.InteropServices;
 using System.Text;
 using System.Text.Json;
-using Avalonia;
-using Avalonia.Media.Imaging;
-using Avalonia.Platform;
-using Avalonia.Threading;
 using Microsoft.Extensions.Logging;
 using PolyTerm.App.McpBridge.Approval;
+using PolyTerm.App.McpBridge.Tools;
 using PolyTerm.Engine;
 
 namespace PolyTerm.App.McpBridge;
@@ -39,16 +34,16 @@ internal sealed class McpBridgeService : IDisposable, IAsyncDisposable
     private const int MaxConcurrentClients = 4;
 
     private readonly string _pipeName;
-    private readonly ISessionManager _sessions;
-    private readonly IProfileStore _profiles;
     private readonly McpSessionTracker _tracker;
     private readonly McpApprovalCheck _approvals;
-    private readonly IProtocolRegistry? _protocols;
     private readonly ILogger<McpBridgeService> _logger;
     private readonly McpAuditLogger _audit;
-    private readonly McpConnectionReporter? _reporter;
-    private readonly LinuxFreeRdpVersionCheck? _freeRdpVersionCheck;
-    private readonly ConnectPromptQueue? _connectPrompts;
+
+    private readonly McpTerminalTools _terminal;
+    private readonly McpAttachTools _attach;
+    private readonly McpSftpTools _sftp;
+    private readonly McpFramebufferTools _framebuffer;
+    private readonly McpWebTools _web;
 
     private readonly McpSessionQueue _sessionQueue = new();
 
@@ -75,9 +70,6 @@ internal sealed class McpBridgeService : IDisposable, IAsyncDisposable
     /// <summary>How long a call that may become a task has to finish first, so that quick commands answer directly (issue #825).</summary>
     internal TimeSpan TaskGrace { get; init; } = TimeSpan.FromSeconds(5);
 
-    /// <summary>How long a call that may become a task follows its command, if the client gives no <c>timeout_seconds</c>.</summary>
-    internal static readonly TimeSpan DefaultTaskRunLimit = TimeSpan.FromHours(1);
-
     /// <summary>
     /// The longest a <c>connection_open</c> is expected to take. Nothing enforces it, as for a direct call: a server has
     /// 30 seconds to answer (each jump host too) and KeePassXC 5 minutes, but a person can take as long as they like
@@ -85,13 +77,10 @@ internal sealed class McpBridgeService : IDisposable, IAsyncDisposable
     /// </summary>
     internal static readonly TimeSpan OpenTaskRunLimit = TimeSpan.FromMinutes(10);
 
-    /// <summary>
-    /// How long a cancelled command has to stop after Ctrl+C before the session's next call may start, and a session
-    /// nobody wants any more to close before its call ends regardless.
-    /// </summary>
-    private static readonly TimeSpan StopTimeout = TimeSpan.FromSeconds(5);
-
     internal McpTaskStore Tasks { get; init; } = new(TimeProvider.System);
+
+    /// <summary>Internal (not private) so that <c>PolyTerm.App.Tests</c> can call these tools directly without going through the named pipe.</summary>
+    internal McpConnectionTools Connections { get; }
 
     /// <summary>
     /// <paramref name="pipeName"/> defaults to <see cref="McpPipe.DefaultName"/> (the real app's pipe) — overridable
@@ -104,17 +93,20 @@ internal sealed class McpBridgeService : IDisposable, IAsyncDisposable
     /// </summary>
     public McpBridgeService(ISessionManager sessions, IProfileStore profiles, IApprovalGate gate, ILogger<McpBridgeService> logger, string? pipeName = null, string? auditLogPath = null, McpConnectionReporter? reporter = null, LinuxFreeRdpVersionCheck? freeRdpVersionCheck = null, ConnectPromptQueue? connectPrompts = null, IProtocolRegistry? protocols = null)
     {
-        _protocols = protocols;
-        _reporter = reporter;
-        _connectPrompts = connectPrompts;
-        _freeRdpVersionCheck = freeRdpVersionCheck;
-        _sessions = sessions;
-        _profiles = profiles;
         _logger   = logger;
         _pipeName = pipeName ?? McpPipe.DefaultName();
         _audit    = new McpAuditLogger(auditLogPath);
         _approvals = new McpApprovalCheck(gate, profiles);
-        _tracker   = new McpSessionTracker(sessions, logger); // with this logger, so that its messages stay in the bridge's category
+
+        // With this logger, so that their messages stay in the bridge's category.
+        _tracker     = new McpSessionTracker(sessions, logger);
+        Connections  = new McpConnectionTools(sessions, profiles, protocols, _tracker, _approvals, _audit, reporter, freeRdpVersionCheck, connectPrompts, logger);
+
+        _terminal    = new McpTerminalTools(_tracker, _approvals, _audit);
+        _attach      = new McpAttachTools(_tracker);
+        _sftp        = new McpSftpTools(_tracker, _approvals);
+        _framebuffer = new McpFramebufferTools(_tracker, _approvals);
+        _web         = new McpWebTools(_tracker, _approvals);
     }
 
     /// <summary>Starts accepting pipe connections on <see cref="MaxConcurrentClients"/> background tasks, so that many clients can be connected at once.</summary>
@@ -472,7 +464,7 @@ internal sealed class McpBridgeService : IDisposable, IAsyncDisposable
         var method = root.GetProperty("method").GetString()!;
         var @params = root.TryGetProperty("params", out var p) ? p.Clone() : default;
 
-        var sessionId = TryGetSessionId(@params);
+        var sessionId = SessionIdParam.TryGet(@params);
         return new PendingCall(id, method, @params, sessionId, _tracker.TryGetProfileName(sessionId), RedactParamsForAudit(@params, method))
         {
             AllowTask = method is "terminal_execute" or "connection_open" or "connection_create"
@@ -574,13 +566,13 @@ internal sealed class McpBridgeService : IDisposable, IAsyncDisposable
         }
     }
 
-    /// <summary>The longest a call that may become a task will take, for a command as in <see cref="TerminalExecuteAsync"/>.</summary>
+    /// <summary>The longest a call that may become a task will take, for a command as in <see cref="McpTerminalTools.TerminalExecuteAsync"/>.</summary>
     private static TimeSpan TaskRunLimit(PendingCall call) =>
         call.Method is "connection_open" or "connection_create" ? OpenTaskRunLimit
         : call.Params.ValueKind == JsonValueKind.Object && call.Params.TryGetProperty("timeout_seconds", out var t)
         && t.ValueKind == JsonValueKind.Number && t.TryGetInt32(out var seconds)
             ? TimeSpan.FromSeconds(Math.Max(0, seconds))
-            : DefaultTaskRunLimit;
+            : McpTerminalTools.DefaultTaskRunLimit;
 
     private async Task<CallOutcome> RunCallCoreAsync(PendingCall call, McpSessionQueue.Ticket? turn, McpTask? task, CancellationToken clientGone, CancellationToken ct, CancellationToken callCancelled)
     {
@@ -608,38 +600,38 @@ internal sealed class McpBridgeService : IDisposable, IAsyncDisposable
 
             var result = method switch
             {
-                "session_list"       => SessionList(),
-                "connection_list"    => await ConnectionListAsync(callCt).ConfigureAwait(false),
-                "connection_open"    => await ConnectionOpenAsync(@params, task, callCt).ConfigureAwait(false),
-                "connection_create"  => await ConnectionCreateAsync(@params, task, callCt).ConfigureAwait(false),
-                "connection_close"   => await ConnectionCloseAsync(@params, ct).ConfigureAwait(false),
-                "terminal_read"      => TerminalRead(@params),
-                "terminal_execute"   => await TerminalExecuteAsync(@params, task, callCt).ConfigureAwait(false),
-                "terminal_send_keys" => await TerminalSendKeysAsync(@params, callCt).ConfigureAwait(false),
+                "session_list"       => Connections.SessionList(),
+                "connection_list"    => await Connections.ConnectionListAsync(callCt).ConfigureAwait(false),
+                "connection_open"    => await Connections.ConnectionOpenAsync(@params, task, callCt).ConfigureAwait(false),
+                "connection_create"  => await Connections.ConnectionCreateAsync(@params, task, callCt).ConfigureAwait(false),
+                "connection_close"   => await Connections.ConnectionCloseAsync(@params, ct).ConfigureAwait(false),
+                "terminal_read"      => _terminal.TerminalRead(@params),
+                "terminal_execute"   => await _terminal.TerminalExecuteAsync(@params, task, callCt).ConfigureAwait(false),
+                "terminal_send_keys" => await _terminal.TerminalSendKeysAsync(@params, callCt).ConfigureAwait(false),
                 "task_get"           => TaskGet(@params),
                 "task_cancel"        => TaskCancel(@params),
-                "attach_start"       => await AttachStartAsync(@params).ConfigureAwait(false),
-                "attach_stop"        => AttachStop(@params),
-                "attach_read"        => AttachRead(@params),
-                "attach_send_input"  => await AttachSendInputAsync(@params, ct).ConfigureAwait(false),
-                "attach_framebuffer_read"         => await AttachFramebufferReadAsync(@params).ConfigureAwait(false),
-                "attach_framebuffer_send_pointer" => await AttachFramebufferSendPointerAsync(@params, ct).ConfigureAwait(false),
-                "attach_framebuffer_send_key"     => await AttachFramebufferSendKeyAsync(@params, ct).ConfigureAwait(false),
-                "attach_framebuffer_resize"       => await AttachFramebufferResizeAsync(@params, ct).ConfigureAwait(false),
-                "sftp_list"          => await SftpListAsync(@params, callCt).ConfigureAwait(false),
-                "sftp_read"          => await SftpReadAsync(@params, callCt).ConfigureAwait(false),
-                "sftp_write"         => await SftpWriteAsync(@params, callCt, ct).ConfigureAwait(false),
-                "sftp_delete"        => await SftpDeleteAsync(@params, callCt, ct).ConfigureAwait(false),
-                "sftp_rename"        => await SftpRenameAsync(@params, callCt, ct).ConfigureAwait(false),
-                "framebuffer_screenshot" => await FramebufferScreenshotAsync(@params).ConfigureAwait(false),
-                "framebuffer_click"      => await FramebufferClickAsync(@params, callCt, ct).ConfigureAwait(false),
-                "framebuffer_type"       => await FramebufferTypeAsync(@params, callCt, ct).ConfigureAwait(false),
-                "framebuffer_key"        => await FramebufferKeyAsync(@params, callCt, ct).ConfigureAwait(false),
-                "framebuffer_resize"     => await FramebufferResizeAsync(@params, callCt, ct).ConfigureAwait(false),
-                "webview_navigate"       => await WebNavigateAsync(@params, callCt).ConfigureAwait(false),
-                "webview_get_url"        => WebGetUrl(@params),
-                "webview_screenshot"     => await WebScreenshotAsync(@params, callCt).ConfigureAwait(false),
-                "webview_invoke_script"  => await WebInvokeScriptAsync(@params, callCt).ConfigureAwait(false),
+                "attach_start"       => await _attach.AttachStartAsync(@params).ConfigureAwait(false),
+                "attach_stop"        => _attach.AttachStop(@params),
+                "attach_read"        => _attach.AttachRead(@params),
+                "attach_send_input"  => await _attach.AttachSendInputAsync(@params, ct).ConfigureAwait(false),
+                "attach_framebuffer_read"         => await _attach.AttachFramebufferReadAsync(@params).ConfigureAwait(false),
+                "attach_framebuffer_send_pointer" => await _attach.AttachFramebufferSendPointerAsync(@params, ct).ConfigureAwait(false),
+                "attach_framebuffer_send_key"     => await _attach.AttachFramebufferSendKeyAsync(@params, ct).ConfigureAwait(false),
+                "attach_framebuffer_resize"       => await _attach.AttachFramebufferResizeAsync(@params, ct).ConfigureAwait(false),
+                "sftp_list"          => await _sftp.SftpListAsync(@params, callCt).ConfigureAwait(false),
+                "sftp_read"          => await _sftp.SftpReadAsync(@params, callCt).ConfigureAwait(false),
+                "sftp_write"         => await _sftp.SftpWriteAsync(@params, callCt, ct).ConfigureAwait(false),
+                "sftp_delete"        => await _sftp.SftpDeleteAsync(@params, callCt, ct).ConfigureAwait(false),
+                "sftp_rename"        => await _sftp.SftpRenameAsync(@params, callCt, ct).ConfigureAwait(false),
+                "framebuffer_screenshot" => await _framebuffer.FramebufferScreenshotAsync(@params).ConfigureAwait(false),
+                "framebuffer_click"      => await _framebuffer.FramebufferClickAsync(@params, callCt, ct).ConfigureAwait(false),
+                "framebuffer_type"       => await _framebuffer.FramebufferTypeAsync(@params, callCt, ct).ConfigureAwait(false),
+                "framebuffer_key"        => await _framebuffer.FramebufferKeyAsync(@params, callCt, ct).ConfigureAwait(false),
+                "framebuffer_resize"     => await _framebuffer.FramebufferResizeAsync(@params, callCt, ct).ConfigureAwait(false),
+                "webview_navigate"       => await _web.WebNavigateAsync(@params, callCt).ConfigureAwait(false),
+                "webview_get_url"        => _web.WebGetUrl(@params),
+                "webview_screenshot"     => await _web.WebScreenshotAsync(@params, callCt).ConfigureAwait(false),
+                "webview_invoke_script"  => await _web.WebInvokeScriptAsync(@params, callCt).ConfigureAwait(false),
                 _ => throw new InvalidOperationException($"Unknown method '{method}'."),
             };
             _audit.Log(method, sessionId, profile, detail, success: true);
@@ -657,7 +649,7 @@ internal sealed class McpBridgeService : IDisposable, IAsyncDisposable
             {
                 "connection_open"   => "Cancelled before it connected.",
                 "connection_create" => "Cancelled. No connection was saved.",
-                _                   => CancelledBeforeCommand,
+                _                   => McpTerminalTools.CancelledBeforeCommand,
             }, Cancelled: true);
         }
         catch (Exception ex)
@@ -670,29 +662,6 @@ internal sealed class McpBridgeService : IDisposable, IAsyncDisposable
             turn?.Dispose();
         }
     }
-
-    /// <summary>
-    /// Extracts the session ID param if present, for audit-log correlation and profile lookup. Accepts
-    /// "id" as an alias for "session_id": some MCP proxy layers strip a literal "session_id" argument
-    /// before it reaches the server, and "id" matches what session_list returns.
-    /// </summary>
-    private static string? TryGetSessionId(JsonElement @params)
-    {
-        if (@params.ValueKind != JsonValueKind.Object) return null;
-        foreach (var name in SessionIdParamNames)
-        {
-            if (@params.TryGetProperty(name, out var s) && s.ValueKind == JsonValueKind.String)
-                return s.GetString();
-        }
-        return null;
-    }
-
-    private static readonly string[] SessionIdParamNames = ["session_id", "id"];
-
-    /// <summary>Reads the required session ID param ("session_id", or its alias "id"), with a clear error if neither is present.</summary>
-    private static string GetSessionId(JsonElement @params) =>
-        TryGetSessionId(@params)
-        ?? throw new InvalidOperationException("Missing required parameter 'session_id' (alias: 'id').");
 
     /// <summary>
     /// Renders <paramref name="params"/> as a flat <c>key=value</c> summary for the audit log, with
@@ -722,536 +691,6 @@ internal sealed class McpBridgeService : IDisposable, IAsyncDisposable
         return "{" + string.Join(", ", parts) + "}";
     }
 
-    // ── Tool implementations ─────────────────────────────────────────────────
-
-    private object SessionList()
-    {
-        return new
-        {
-            sessions = _tracker.GetSessions().Select(s => new
-            {
-                id       = s.SessionId.ToString(),
-                name     = s.Profile.Name,
-                protocol = s.Profile.ProtocolId,
-                state    = s.State.ToString(),
-                has_sftp = s.FileTransfer is not null,
-            }).ToArray(),
-        };
-    }
-
-    /// <summary>
-    /// Lists all saved non-folder connections with folder inheritance resolved so inherited
-    /// <c>host</c> values appear instead of <c>null</c> (issue #591), and with the folder they're in, because
-    /// names needn't be unique (issue #836). Internal (not private) so
-    /// <c>PolyTerm.App.Tests</c> can call it directly without going through the named pipe.
-    /// </summary>
-    internal async Task<object> ConnectionListAsync(CancellationToken ct)
-    {
-        var all  = await _profiles.GetAllAsync(ct).ConfigureAwait(false);
-        var byId = all.ToDictionary(p => p.Id);
-        return new
-        {
-            connections = all.Where(p => !p.IsFolder).Select(p =>
-            {
-                var resolved = ProfileInheritance.Resolve(p, byId);
-                return new
-                {
-                    id       = resolved.Id.ToString(),
-                    name     = resolved.Name,
-                    protocol = resolved.ProtocolId,
-                    host     = resolved.Host,
-                    folder   = FolderPath(p, byId),
-                };
-            }).ToArray(),
-        };
-    }
-
-    /// <summary>The folders a connection is in, outermost first ("Production / Web"), or null if it isn't in one.</summary>
-    private static string? FolderPath(ConnectionProfile profile, IReadOnlyDictionary<Guid, ConnectionProfile> byId)
-    {
-        var folders = ProfileInheritance.GetAncestors(profile.ParentId, byId, profile.Id);
-        return folders.Count == 0 ? null : string.Join(" / ", folders.Reverse().Select(f => f.Name));
-    }
-
-    /// <summary>Host and port as shown to people, or null for a connection without a host, such as a local shell.</summary>
-    private static string? Address(ConnectionProfile resolved) =>
-        string.IsNullOrWhiteSpace(resolved.Host) ? null
-        : resolved.Port is { } port ? $"{resolved.Host}, port {port}"
-        : resolved.Host;
-
-    /// <summary>
-    /// Resolves the target profile by exact <c>profile_id</c> if given, else by <c>name</c>
-    /// (case-insensitive: exact matches win over substring ones, and either is only accepted if
-    /// it's the only one), gate-checks opening it, and opens it via
-    /// <see cref="ISessionManager.OpenAsync"/>. Newly opened sessions are picked up automatically by
-    /// <see cref="McpSessionTracker"/> — the same way as GUI-opened ones — so no separate
-    /// tracking step is needed here, and the session shows up as a real tab in the running app too.
-    /// A failed connect gets no tab, so it's reported to the window through <see cref="McpConnectionReporter"/>
-    /// as well as being returned to the client. If the call is cancelled as it connects, the session is closed again,
-    /// because the client doesn't know of it. For a call that may be a task (<paramref name="task"/>, issue #826) that
-    /// holds until the client has asked for the result. Internal (not private) so <c>PolyTerm.App.Tests</c> can call it directly.
-    /// </summary>
-    internal async Task<object> ConnectionOpenAsync(JsonElement @params, McpTask? task, CancellationToken ct)
-    {
-        var profile = await ResolveProfileForOpenAsync(@params, ct).ConfigureAwait(false);
-
-        task?.Report("Waiting for approval in PolyTerm.");
-        var detail   = await DescribeOpenAsync(profile, ct).ConfigureAwait(false);
-        var approval = await _approvals.CheckAsync(McpAction.ConnectionOpen, profile, detail, ct).ConfigureAwait(false);
-
-        var session = await OpenAndReportAsync(profile, task, ct).ConfigureAwait(false);
-
-        const string closedAgain = "Cancelled just as it connected, so the session was closed again.";
-        if (ct.IsCancellationRequested
-            || task?.TryCommitUntilCollected(closedAgain, () => _ = CloseUnwantedAsync(session)) == false)
-        {
-            await CloseUnwantedAsync(session).ConfigureAwait(false);
-            throw new CallCancelledException(closedAgain);
-        }
-
-        return new
-        {
-            session_id = session.SessionId.ToString(),
-            name       = session.Profile.Name,
-            protocol   = session.Profile.ProtocolId,
-            state      = session.State.ToString(),
-            approval   = approval.ToResponse(),
-        };
-    }
-
-    /// <summary>
-    /// Shows the user the New Connection dialog filled in with the agent's suggestion (issue #196), and returns what they
-    /// saved, which may differ from it. Opening it is a separate call, with its own approval.
-    /// </summary>
-    private async Task<object> ConnectionCreateAsync(JsonElement @params, McpTask? task, CancellationToken ct)
-    {
-        if (_protocols is null) throw new InvalidOperationException("connection_create isn't available.");
-        var draft = NewConnectionDraft.Read(@params, await _profiles.GetAllAsync(ct).ConfigureAwait(false), _protocols);
-
-        task?.Report("Waiting for the user to check and save the connection in PolyTerm.");
-        var (decision, saved) = await _approvals.AskForConnectionAsync(draft, ct).ConfigureAwait(false);
-        if (saved is null)
-            throw new UnauthorizedAccessException(decision.Prompted
-                ? "The user closed the New Connection dialog without saving. No connection was created."
-                : $"Denied by MCP approval policy: {decision.DenialReason}. No connection was created.");
-
-        var byId = (await _profiles.GetAllAsync(CancellationToken.None).ConfigureAwait(false)).ToDictionary(p => p.Id);
-        var resolved = ProfileInheritance.Resolve(saved, byId);
-        return new
-        {
-            profile_id = saved.Id.ToString(),
-            name       = saved.Name,
-            protocol   = saved.ProtocolId,
-            host       = resolved.Host,
-            port       = resolved.Port,
-            username   = ProfileInheritance.TryGetNonEmptyUsername(saved.Settings, out var username) ? username : null,
-            folder     = FolderPath(saved, byId),
-            approval   = decision.ToResponse(),
-        };
-    }
-
-    /// <summary>Opens a session for <paramref name="profile"/>, showing it in the window as in progress, and as an error if it fails.</summary>
-    private async Task<IProtocolSession> OpenAndReportAsync(ConnectionProfile profile, McpTask? task, CancellationToken ct)
-    {
-        const string connectingMessage = "Connecting.";
-        _freeRdpVersionCheck?.LogIfOldForMcp(profile.ProtocolId, profile.Name);
-        using var connecting = _reporter?.Connecting(profile.Name);
-        if (task is not null)
-        {
-            task.Report(connectingMessage);
-            // The only question a connect from MCP asks. A login or an unlocked vault it does without, and fails.
-            _connectPrompts?.Watch(asking => task.Report(asking
-                ? "Waiting for the user: PolyTerm is asking them whether to trust the server's changed host key or certificate."
-                : connectingMessage));
-        }
-
-        try
-        {
-            return await _sessions.OpenAsync(profile.Id, ct).ConfigureAwait(false);
-        }
-        // Not a failure to show when the bridge is stopping or the call was cancelled. A timeout inside the
-        // connect also surfaces as a cancellation, with our token not cancelled, and that one is reported.
-        catch (Exception ex) when (!(ex is OperationCanceledException && ct.IsCancellationRequested))
-        {
-            _reporter?.Failed(profile.Name, ex.Message);
-            throw;
-        }
-    }
-
-    /// <summary>Closes a session that opened for a call its client has cancelled. Never throws.</summary>
-    private async Task CloseUnwantedAsync(IProtocolSession session)
-    {
-        string? error = null;
-        try
-        {
-            await _sessions.CloseAsync(session.SessionId, CancellationToken.None).WaitAsync(StopTimeout).ConfigureAwait(false);
-        }
-        catch (Exception ex)
-        {
-            error = ex.Message;
-            _logger.LogWarning(ex, "MCP bridge: couldn't close the session of a cancelled connection_open");
-        }
-        _audit.Log("connection_close", session.SessionId.ToString(), session.Profile.Name, "{to cancel connection_open}", success: error is null, error);
-    }
-
-    /// <summary>
-    /// What the approval prompt says is about to happen. The prompt gives the connection's name, and this says
-    /// where it goes, because another connection can have the same name (issue #836).
-    /// </summary>
-    private async Task<string> DescribeOpenAsync(ConnectionProfile profile, CancellationToken ct)
-    {
-        var detail = $"open a new {profile.ProtocolId} session";
-        if (Address(profile) is { } address)
-            detail += $" to {address}";
-        if (profile.ParentId is not null)
-        {
-            var byId = (await _profiles.GetAllAsync(ct).ConfigureAwait(false)).ToDictionary(p => p.Id);
-            if (FolderPath(profile, byId) is { } folder)
-                detail += $"\nFolder: {folder}";
-        }
-        return detail;
-    }
-
-    /// <summary>Internal (not private) so <c>PolyTerm.App.Tests</c> can exercise the name-resolution logic directly without going through the named pipe.</summary>
-    internal async Task<ConnectionProfile> ResolveProfileForOpenAsync(JsonElement @params, CancellationToken ct)
-    {
-        if (@params.TryGetProperty("profile_id", out var idEl) && idEl.ValueKind == JsonValueKind.String
-            && Guid.TryParse(idEl.GetString(), out var id))
-        {
-            return await _profiles.ResolveAsync(id, ct).ConfigureAwait(false);
-        }
-
-        var name = @params.TryGetProperty("name", out var nameEl) ? nameEl.GetString() : null;
-        if (string.IsNullOrWhiteSpace(name))
-            throw new InvalidOperationException("connection_open requires either 'name' or 'profile_id'.");
-
-        var all = await _profiles.GetAllAsync(ct).ConfigureAwait(false);
-        var candidates = all.Where(p => !p.IsFolder).ToList();
-
-        // Names needn't be unique, so there can be several exact matches too (issue #836).
-        var matches = candidates.Where(p => string.Equals(p.Name, name, StringComparison.OrdinalIgnoreCase)).ToList();
-        if (matches.Count == 0)
-            matches = candidates.Where(p => p.Name.Contains(name, StringComparison.OrdinalIgnoreCase)).ToList();
-        if (matches.Count == 1)
-            return await _profiles.ResolveAsync(matches[0].Id, ct).ConfigureAwait(false);
-        if (matches.Count > 1)
-        {
-            var byId = all.ToDictionary(p => p.Id);
-            throw new InvalidOperationException(
-                $"'{name}' matches multiple connections: " +
-                string.Join("; ", matches.Select(p => Describe(p, byId))) +
-                " — use profile_id to disambiguate.");
-        }
-
-        throw new InvalidOperationException($"No connection found matching '{name}'. Use connection_list to see what's available.");
-    }
-
-    /// <summary>One of several matches, with what tells it from the others: <c>"web" (ssh, 10.0.0.1, folder Production, profile_id ...)</c>.</summary>
-    private static string Describe(ConnectionProfile profile, IReadOnlyDictionary<Guid, ConnectionProfile> byId)
-    {
-        var resolved = ProfileInheritance.Resolve(profile, byId);
-        string?[] details =
-        [
-            resolved.ProtocolId,
-            Address(resolved),
-            FolderPath(profile, byId) is { } folder ? $"folder {folder}" : null,
-            $"profile_id {profile.Id}",
-        ];
-        return $"\"{profile.Name}\" ({string.Join(", ", details.Where(d => !string.IsNullOrEmpty(d)))})";
-    }
-
-    private async Task<object> ConnectionCloseAsync(JsonElement @params, CancellationToken ct)
-    {
-        var sessionId = GetSessionId(@params);
-        await _sessions.CloseAsync(Guid.Parse(sessionId), ct).ConfigureAwait(false);
-        return new { ok = true };
-    }
-
-    /// <summary>
-    /// Returns the last <c>lines</c> lines of the session's output, counting the current unfinished line
-    /// (<see cref="TerminalOutputBuffer.PendingLine"/>) as the last one when it isn't blank - that's usually a
-    /// prompt with no newline after it (a network device's <c>switch&gt;</c>, <c>Password: </c>, a pager's
-    /// <c>--More--</c>), and leaving it out hid exactly what an agent needed to see (#229). Only <c>text</c> reaches
-    /// MCP clients (PolyTerm.Mcp forwards nothing else), so the prompt is part of it rather than a separate field.
-    /// </summary>
-    private object TerminalRead(JsonElement @params)
-    {
-        var sessionId = GetSessionId(@params);
-        var lines     = @params.TryGetProperty("lines", out var l) ? l.GetInt32() : 50;
-
-        var buffer  = _tracker.GetEntry(sessionId).Buffer;
-        var pending = buffer.VisiblePendingLine;
-        if (pending is null)
-            return new { text = string.Join('\n', buffer.GetRecentLines(lines)) };
-
-        var committed = lines > 1 ? buffer.GetRecentLines(lines - 1) : [];
-        return new { text = string.Join('\n', lines > 0 ? committed.Append(pending) : committed) };
-    }
-
-    /// <summary>
-    /// Sends a command and waits for it to finish, then returns everything written since it was sent, its exit
-    /// code and the shell kind used. Completion comes from a marker appended to the command
-    /// (<see cref="ShellSentinel"/>), with the session's shell identified by a one-off probe the first time. For
-    /// an unrecognised shell, <c>shell: "none"</c>, or a command that starts or leaves a shell
-    /// (<see cref="ShellSentinel.SwitchesShell"/>) it falls back to waiting for output to settle - polling
-    /// every 150 ms until 500 ms pass with no new lines - with no exit code. Either way it gives up after
-    /// <c>timeout_seconds</c>, returning what has arrived so far plus the current unfinished line (a prompt for
-    /// input, say) with <c>timed_out: true</c>. A call that may become a task (<paramref name="task"/>) and gives no
-    /// <c>timeout_seconds</c> is followed for <see cref="DefaultTaskRunLimit"/> instead of 30 seconds, and also ends
-    /// when its shell does.
-    /// </summary>
-    private async Task<TerminalExecuteResult> TerminalExecuteAsync(JsonElement @params, McpTask? task, CancellationToken ct)
-    {
-        var sessionId = GetSessionId(@params);
-        var command   = @params.GetProperty("command").GetString()!;
-        var timeout   = @params.TryGetProperty("timeout_seconds", out var t) ? t.GetInt32()
-                      : task is null ? 30 : (int)DefaultTaskRunLimit.TotalSeconds;
-        var shellArg  = @params.TryGetProperty("shell", out var sh) ? sh.GetString() : null;
-
-        var entry = _tracker.GetEntry(sessionId);
-        if (entry.Session.Terminal is null)
-            throw new InvalidOperationException("Session has no terminal.");
-
-        task?.Report("Waiting for approval in PolyTerm.");
-        var approval = await _approvals.CheckAsync(McpAction.TerminalExecute, entry, command, ct).ConfigureAwait(false);
-        task?.Report("Preparing the session's shell.");
-
-        var deadline = DateTime.UtcNow.AddSeconds(timeout);
-        var switches = ShellSentinel.SwitchesShell(command);
-        var shell    = switches ? ShellKind.Unknown
-                     : ParseShellArg(shellArg) ?? entry.Shell ?? await ProbeShellAsync(entry, ct).ConfigureAwait(false);
-        var token    = ShellSentinel.NewToken();
-        var wrapped  = ShellSentinel.Wrap(command, shell, token);
-
-        var startLine = entry.Buffer.TotalLinesWritten;
-        var shellLost = entry.ShellLost;
-
-        if (task is not null && shellLost.IsCompleted)
-            throw new InvalidOperationException("The session closed before the command was sent.");
-
-        // From here a cancelled task has to stop a command, not just drop a call.
-        if (task is not null && !task.TryCommit())
-            throw new CallCancelledException(CancelledBeforeCommand);
-        await SendLineAsync(entry, wrapped.Text, ct).ConfigureAwait(false);
-        task?.Report("Running.");
-        task?.MarkUnderWay();
-
-        if (switches)
-            entry.Shell = null;
-
-        // With no marker, output going quiet is the only sign that the command has finished.
-        var isDone = shell == ShellKind.Unknown ? QuietFor(entry, TimeSpan.FromMilliseconds(500)) : MarkerArrived(entry, startLine, token);
-        FollowEnd end;
-        try
-        {
-            end = await FollowCommandAsync(entry, command, isDone, deadline, shellLost, task, ct).ConfigureAwait(false);
-        }
-        catch (OperationCanceledException)
-        {
-            // The command may have entered a different shell or REPL (e.g. python3 -q); probe again next time
-            // just as when it times out below (issue #423).
-            entry.Shell = null;
-            throw;
-        }
-
-        if (end == FollowEnd.Done && shell != ShellKind.Unknown)
-        {
-            var lines = entry.Buffer.GetLinesSince(startLine);
-            if (ShellSentinel.TryFindMarker(lines, token, out var exitCode, out var markerLine, out var before))
-            {
-                return Result(ShellSentinel.CleanOutput(lines, markerLine, before, wrapped.Suffix, token)) with { ExitCode = exitCode };
-            }
-        }
-
-        // Still running, waiting for input, or the marker was rejected by a shell other than the one probed -
-        // probe again next time rather than trusting the cached kind.
-        if (shell != ShellKind.Unknown)
-            entry.Shell = null;
-
-        // The prompt left after the command shows that it finished, or that it's waiting for input instead (#233).
-        var sofar = entry.Buffer.GetLinesSince(startLine).Select(l => ShellSentinel.StripSuffix(l, wrapped.Suffix, token)).ToList();
-        if (entry.Buffer.VisiblePendingLine is { } pending)
-            sofar.Add(pending);
-        return Result(sofar) with
-        {
-            TimedOut    = end == FollowEnd.TimedOut,
-            Interrupted = end switch
-            {
-                FollowEnd.ShellLost => await shellLost.ConfigureAwait(false),
-                FollowEnd.CtrlC     => "ctrl_c",
-                _                   => null,
-            },
-        };
-
-        TerminalExecuteResult Result(IEnumerable<string> output) =>
-            new() { Text = string.Join('\n', output), Shell = ShellName(shell), Approval = approval.ToResponse() };
-    }
-
-    private enum FollowEnd { Done, TimedOut, ShellLost, CtrlC }
-
-    private const string CancelledBeforeCommand = "Cancelled before the command was sent to the terminal.";
-
-    /// <summary>
-    /// The client cancelled the call, and whatever that takes has been done, such as sending Ctrl+C. The message says
-    /// what, for the client.
-    /// </summary>
-    private sealed class CallCancelledException(string message) : OperationCanceledException(message);
-
-    /// <summary>
-    /// Waits until <paramref name="isDone"/> or the deadline. For a task it also ends when the session's shell goes
-    /// away, and carries out <c>task_cancel</c>: Ctrl+C, if that is approved, and then
-    /// <see cref="CallCancelledException"/>. The call still has its turn on the session then, so the Ctrl+C can't
-    /// reach a later call's command. A Ctrl+C sent beside the task ends it too, once the output has stopped: a shell
-    /// drops the rest of the line then, and the marker with it, so there would be nothing left to wait for.
-    /// </summary>
-    private async Task<FollowEnd> FollowCommandAsync(SessionEntry entry, string command, Func<bool> isDone, DateTime deadline, Task<string> shellLost, McpTask? task, CancellationToken ct)
-    {
-        using var ended = CancellationTokenSource.CreateLinkedTokenSource(ct);
-        Task<ApprovalDecision>? asking = null;
-        var ctrlCs = entry.CtrlCs;
-        Func<bool>? quietAfterCtrlC = null;
-        try
-        {
-            while (DateTime.UtcNow < deadline)
-            {
-                await Task.Delay(100, ct).ConfigureAwait(false);
-
-                // Read before the checks, so that none of them is older than the approval when Ctrl+C is sent.
-                var answered = asking is { IsCompleted: true };
-                if (isDone()) return FollowEnd.Done;
-                if (task is null) continue;
-                if (shellLost.IsCompleted) return FollowEnd.ShellLost;
-
-                if (entry.CtrlCs != ctrlCs)
-                {
-                    ctrlCs = entry.CtrlCs;
-                    quietAfterCtrlC = QuietFor(entry, TimeSpan.FromSeconds(1));
-                }
-                if (quietAfterCtrlC?.Invoke() == true) return FollowEnd.CtrlC;
-
-                if (!task.CancelRequested) continue;
-
-                if (asking is null)
-                {
-                    task.Report("Waiting for approval in PolyTerm to send Ctrl+C.");
-                    asking = _approvals.CheckAsync(McpAction.TerminalSendKeys, entry, $"Ctrl+C, to stop: {command}", ended.Token);
-                }
-                else if (answered)
-                {
-                    try
-                    {
-                        await asking.ConfigureAwait(false);
-                        await entry.Session.Terminal!.SendInputAsync(new byte[] { 0x03 }, ct).ConfigureAwait(false);
-                        AuditCtrlC(null);
-                    }
-                    catch (Exception ex) when (!ct.IsCancellationRequested)
-                    {
-                        AuditCtrlC(ex.Message);
-                        task.CancelRefused($"Still running. It couldn't be cancelled: {ex.Message}");
-                        asking = null;
-                        continue;
-                    }
-
-                    // Whether a command heeds Ctrl+C can't be seen, only that its output has stopped.
-                    task.Report("Ctrl+C was sent.");
-                    var quiet = QuietFor(entry, TimeSpan.FromMilliseconds(500));
-                    var until = DateTime.UtcNow + StopTimeout;
-                    while (DateTime.UtcNow < until && !isDone() && !quiet() && !shellLost.IsCompleted)
-                        await Task.Delay(100, ct).ConfigureAwait(false);
-                    throw new CallCancelledException("Cancelled: Ctrl+C was sent to the terminal. Use terminal_read to see what the command had written.");
-                }
-            }
-            return FollowEnd.TimedOut;
-        }
-        finally
-        {
-            // Closes a prompt that's still open. Its answer doesn't matter any more.
-            await ended.CancelAsync().ConfigureAwait(false);
-            _ = asking?.ContinueWith(t => _ = t.Exception, TaskScheduler.Default);
-        }
-
-        void AuditCtrlC(string? error) =>
-            _audit.Log("terminal_send_keys", entry.Session.SessionId.ToString(), entry.Session.Profile.Name,
-                "{keys=\\x03, to cancel a task}", success: error is null, error);
-    }
-
-    /// <summary>
-    /// A check for the command's marker that only searches lines it hasn't searched before, as a task's command can
-    /// write a lot for a long time.
-    /// </summary>
-    private static Func<bool> MarkerArrived(SessionEntry entry, long startLine, string token)
-    {
-        var searched = startLine;
-        return () =>
-        {
-            var written = entry.Buffer.TotalLinesWritten; // before the lines, so none are missed between the two
-            if (written == searched) return false;
-            if (ShellSentinel.TryFindMarker(entry.Buffer.GetLinesSince(searched), token, out _, out _, out _)) return true;
-            searched = written;
-            return false;
-        };
-    }
-
-    /// <summary>
-    /// Identifies the session's shell with <see cref="ShellSentinel.ProbeCommand"/> and caches it on the entry.
-    /// <see cref="ShellKind.Unknown"/> if nothing recognisable comes back within 3 seconds.
-    /// </summary>
-    private static async Task<ShellKind> ProbeShellAsync(SessionEntry entry, CancellationToken ct)
-    {
-        var token     = ShellSentinel.NewToken();
-        var startLine = entry.Buffer.TotalLinesWritten;
-        await SendLineAsync(entry, ShellSentinel.ProbeCommand(token), ct).ConfigureAwait(false);
-
-        var deadline = DateTime.UtcNow.AddSeconds(3);
-        ShellKind? kind = null;
-        while (kind is null && DateTime.UtcNow < deadline)
-        {
-            await Task.Delay(50, ct).ConfigureAwait(false);
-            kind = ShellSentinel.ParseProbe(entry.Buffer.GetLinesSince(startLine), token);
-        }
-
-        // Let the next prompt arrive before the command is sent, so it doesn't land mid-redraw.
-        if (kind is not null)
-        {
-            var isQuiet = QuietFor(entry, TimeSpan.FromMilliseconds(150));
-            var until   = DateTime.UtcNow.AddSeconds(1);
-            while (!isQuiet() && DateTime.UtcNow < until)
-                await Task.Delay(50, ct).ConfigureAwait(false);
-        }
-
-        entry.Shell = kind ?? ShellKind.Unknown;
-        return entry.Shell.Value;
-    }
-
-    // "\r", not "\n" - it's what the Enter key sends (TerminalSurface's own key encoding). Unix ptys
-    // translate it to a newline (ICRNL) so nothing changes there, but a Windows ConPTY treats "\n"
-    // as Ctrl+J: the command text was typed at the prompt and never run.
-    private static ValueTask SendLineAsync(SessionEntry entry, string line, CancellationToken ct) =>
-        entry.Session.Terminal!.SendInputAsync(Encoding.UTF8.GetBytes(line + "\r"), ct);
-
-    /// <summary>
-    /// A check for whether no output has arrived for <paramref name="quiet"/>, counted from no earlier than now (so
-    /// output from before a command was sent can't make it look finished already).
-    /// </summary>
-    private static Func<bool> QuietFor(SessionEntry entry, TimeSpan quiet)
-    {
-        var since = DateTimeOffset.UtcNow;
-        return () => DateTimeOffset.UtcNow - (entry.Buffer.LastOutputAt > since ? entry.Buffer.LastOutputAt : since) >= quiet;
-    }
-
-    private static ShellKind? ParseShellArg(string? value) => value?.ToLowerInvariant() switch
-    {
-        null or "" or "auto"         => null,
-        "none"                       => ShellKind.Unknown,
-        "posix" or "bash" or "zsh" or "sh" => ShellKind.Posix,
-        "fish"                       => ShellKind.Fish,
-        "powershell" or "pwsh"       => ShellKind.PowerShell,
-        "cmd"                        => ShellKind.Cmd,
-        _ => throw new ArgumentException($"Unknown shell '{value}'. Use auto, posix, fish, powershell, cmd or none."),
-    };
-
-    private static string ShellName(ShellKind kind) => kind.ToString().ToLowerInvariant();
-
     // ── Tasks (issue #825) ───────────────────────────────────────────────────
 
     /// <summary>
@@ -1267,7 +706,7 @@ internal sealed class McpBridgeService : IDisposable, IAsyncDisposable
 
     /// <summary>
     /// Asks a task to stop and answers without waiting for it. Before its command has been sent the call is dropped,
-    /// after that <see cref="FollowCommandAsync"/> sends Ctrl+C. A finished task stays as it is, except for a
+    /// after that <see cref="McpTerminalTools"/> sends Ctrl+C. A finished task stays as it is, except for a
     /// <c>connection_open</c> whose result nobody has asked for yet: that closes its session.
     /// </summary>
     private object TaskCancel(JsonElement @params)
@@ -1281,607 +720,6 @@ internal sealed class McpBridgeService : IDisposable, IAsyncDisposable
         @params.ValueKind == JsonValueKind.Object && @params.TryGetProperty("task_id", out var id) && id.ValueKind == JsonValueKind.String
             ? Tasks.Find(id.GetString()!)
             : throw new InvalidOperationException("Missing required parameter 'task_id'.");
-
-    private async Task<object> TerminalSendKeysAsync(JsonElement @params, CancellationToken ct)
-    {
-        var sessionId = GetSessionId(@params);
-        var keys      = @params.GetProperty("keys").GetString()!;
-
-        var entry = _tracker.GetEntry(sessionId);
-        if (entry.Session.Terminal is null)
-            throw new InvalidOperationException("Session has no terminal.");
-
-        var approval = await _approvals.CheckAsync(McpAction.TerminalSendKeys, entry, EscapeForDisplay(keys), ct).ConfigureAwait(false);
-
-        await entry.Session.Terminal
-            .SendInputAsync(Encoding.UTF8.GetBytes(keys), ct)
-            .ConfigureAwait(false);
-        entry.NoteKeys(keys);
-
-        return new { ok = true, approval = approval.ToResponse() };
-    }
-
-    // ── Attach (issues #77, #114–#116: PolyTerm.Cli's `polyterm attach`) ────────────────────────────
-    // A person driving their own open session over the pipe, not an agent, so these methods never call
-    // McpApprovalCheck, just as typing in the session's tab isn't gated. session_list gives the sessions to
-    // choose from, including those whose tab has been closed. A session has a terminal or a framebuffer,
-    // never both: attach_start and attach_stop serve either, and the other methods are for one of them.
-
-    /// <summary>
-    /// Claims exclusive attach on a session, as two writers would race on its input. A second
-    /// <c>attach_start</c> for it fails until the first caller releases it via <see cref="AttachStop"/> or the
-    /// session closes. A terminal session gives the last <c>backlog</c> lines and the buffer's line count, for
-    /// the caller to show at once and then poll <see cref="AttachRead"/> for what arrives afterward. A
-    /// framebuffer session gives a first frame, before polling <see cref="AttachFramebufferReadAsync"/>.
-    /// </summary>
-    private async Task<object> AttachStartAsync(JsonElement @params)
-    {
-        var sessionId = GetSessionId(@params);
-        var id    = Guid.Parse(sessionId);
-        var entry = _tracker.GetEntry(sessionId);
-
-        if (!_tracker.TryAttach(id))
-            throw new InvalidOperationException($"Session '{sessionId}' is already attached from another client.");
-
-        try
-        {
-            if (entry.Session.Terminal is not null)
-            {
-                var backlog = @params.TryGetProperty("backlog", out var b) ? b.GetInt32() : 100;
-                return new
-                {
-                    kind        = "terminal",
-                    text        = string.Join('\n', entry.Buffer.GetRecentLines(backlog)),
-                    total_lines = entry.Buffer.TotalLinesWritten,
-                };
-            }
-
-            if (entry.Session.Framebuffer is not null || entry.Session.NativeHost is not null)
-                return await EncodeFramebufferOrThrowAsync(entry).ConfigureAwait(false);
-
-            throw new InvalidOperationException("Session has neither a terminal nor a graphical desktop to attach to.");
-        }
-        catch
-        {
-            // Roll back the claim above — otherwise a session with no attachable capability would be
-            // permanently unattachable after one failed attach_start call.
-            _tracker.Detach(id);
-            throw;
-        }
-    }
-
-    /// <summary>Releases the exclusive attach claimed by <see cref="AttachStartAsync"/>. A no-op (not an error) if the session was never attached, so a best-effort cleanup call can't itself fail.</summary>
-    private object AttachStop(JsonElement @params)
-    {
-        var id = Guid.Parse(GetSessionId(@params));
-        _tracker.Detach(id);
-        return new { ok = true };
-    }
-
-    /// <summary>
-    /// Returns only the lines committed since <c>since</c> (a <c>total_lines</c> cursor from a prior
-    /// <see cref="AttachStartAsync"/>/<see cref="AttachRead"/> response) — the incremental-tail counterpart
-    /// to <see cref="TerminalRead"/>'s fixed "last N lines" window, needed so an attach loop can poll
-    /// without re-printing lines it already showed.
-    /// </summary>
-    private object AttachRead(JsonElement @params)
-    {
-        var sessionId = GetSessionId(@params);
-        var since     = @params.GetProperty("since").GetInt64();
-
-        var buffer = _tracker.GetEntry(sessionId).Buffer;
-        return new
-        {
-            text        = string.Join('\n', buffer.GetLinesSince(since)),
-            total_lines = buffer.TotalLinesWritten,
-        };
-    }
-
-    /// <summary>Sends raw input to an attached session's terminal — see this section's header comment for why this bypasses <see cref="McpApprovalCheck"/>, unlike <see cref="TerminalSendKeysAsync"/>.</summary>
-    private async Task<object> AttachSendInputAsync(JsonElement @params, CancellationToken ct)
-    {
-        var sessionId = GetSessionId(@params);
-        var data      = @params.GetProperty("data").GetString()!;
-
-        var entry = _tracker.GetEntry(sessionId);
-        if (entry.Session.Terminal is null)
-            throw new InvalidOperationException("Session has no terminal.");
-
-        await entry.Session.Terminal.SendInputAsync(Encoding.UTF8.GetBytes(data), ct).ConfigureAwait(false);
-        entry.NoteKeys(data);
-        return new { ok = true };
-    }
-
-    private async Task<object> SftpListAsync(JsonElement @params, CancellationToken ct)
-    {
-        var sessionId = GetSessionId(@params);
-        var path      = @params.TryGetProperty("path", out var p) ? p.GetString()! : "/";
-
-        var entry = _tracker.GetEntry(sessionId);
-        if (entry.Session.FileTransfer is null)
-            throw new InvalidOperationException("Session has no SFTP channel.");
-
-        var entries = await entry.Session.FileTransfer.ListAsync(path, ct).ConfigureAwait(false);
-        return new
-        {
-            path,
-            entries = entries.Select(e => new
-            {
-                name     = e.Name,
-                path     = e.FullPath,
-                is_dir   = e.IsDirectory,
-                size     = e.Size,
-                modified = e.LastModified.ToString("o", System.Globalization.CultureInfo.InvariantCulture),
-            }).ToArray(),
-        };
-    }
-
-    private async Task<object> SftpReadAsync(JsonElement @params, CancellationToken ct)
-    {
-        var sessionId = GetSessionId(@params);
-        var path      = @params.GetProperty("path").GetString()!;
-
-        var entry = _tracker.GetEntry(sessionId);
-        if (entry.Session.FileTransfer is null)
-            throw new InvalidOperationException("Session has no SFTP channel.");
-
-        using var ms = new MemoryStream();
-        await entry.Session.FileTransfer.DownloadAsync(path, ms, null, ct).ConfigureAwait(false);
-
-        if (ms.Length > 200_000)
-            throw new InvalidOperationException(
-                $"File is {ms.Length:N0} bytes — too large for sftp_read (max 200 KB). Download it instead.");
-
-        string text;
-        try   { text = new UTF8Encoding(false, throwOnInvalidBytes: true).GetString(ms.ToArray()); }
-        catch { throw new InvalidOperationException($"'{path}' contains non-UTF-8 bytes — it is likely a binary file."); }
-
-        return new { path, text, size = ms.Length };
-    }
-
-    private async Task<object> SftpWriteAsync(JsonElement @params, CancellationToken callCt, CancellationToken shutdownCt)
-    {
-        var sessionId = GetSessionId(@params);
-        var path      = @params.GetProperty("path").GetString()!;
-        var content   = @params.GetProperty("content").GetString()!;
-
-        var entry = _tracker.GetEntry(sessionId);
-        if (entry.Session.FileTransfer is null)
-            throw new InvalidOperationException("Session has no SFTP channel.");
-
-        var approval = await _approvals.CheckAsync(McpAction.SftpWrite, entry, $"write {path}", callCt).ConfigureAwait(false);
-        callCt.ThrowIfCancellationRequested();
-
-        // Once the upload starts, let it finish rather than risking a partial remote file (issue #423).
-        var bytes = new UTF8Encoding(false).GetBytes(content);
-        using var ms = new MemoryStream(bytes);
-        await entry.Session.FileTransfer.UploadAsync(ms, path, null, shutdownCt).ConfigureAwait(false);
-
-        return new { path, bytes_written = bytes.Length, approval = approval.ToResponse() };
-    }
-
-    private async Task<object> SftpDeleteAsync(JsonElement @params, CancellationToken callCt, CancellationToken shutdownCt)
-    {
-        var sessionId = GetSessionId(@params);
-        var path      = @params.GetProperty("path").GetString()!;
-
-        var entry = _tracker.GetEntry(sessionId);
-        if (entry.Session.FileTransfer is null)
-            throw new InvalidOperationException("Session has no SFTP channel.");
-
-        var approval = await _approvals.CheckAsync(McpAction.SftpDelete, entry, $"delete {path}", callCt).ConfigureAwait(false);
-        callCt.ThrowIfCancellationRequested();
-
-        await entry.Session.FileTransfer.DeleteAsync(path, shutdownCt).ConfigureAwait(false);
-
-        return new { ok = true, path, approval = approval.ToResponse() };
-    }
-
-    private async Task<object> SftpRenameAsync(JsonElement @params, CancellationToken callCt, CancellationToken shutdownCt)
-    {
-        var sessionId   = GetSessionId(@params);
-        var source      = @params.GetProperty("source").GetString()!;
-        var destination = @params.GetProperty("destination").GetString()!;
-
-        var entry = _tracker.GetEntry(sessionId);
-        if (entry.Session.FileTransfer is null)
-            throw new InvalidOperationException("Session has no SFTP channel.");
-
-        var approval = await _approvals.CheckAsync(McpAction.SftpRename, entry, $"rename {source} -> {destination}", callCt).ConfigureAwait(false);
-        callCt.ThrowIfCancellationRequested();
-
-        await entry.Session.FileTransfer.RenameAsync(source, destination, shutdownCt).ConfigureAwait(false);
-
-        return new { ok = true, source, destination, approval = approval.ToResponse() };
-    }
-
-    // ── FramebufferTools (RDP/VNC via MCP — spec §4.7's Tools/FramebufferTools.cs) ──────────────────
-    // Capability-scoped, not protocol-scoped (design rule 2): every method below checks
-    // Session.Framebuffer (VNC) then Session.NativeHost (RDP) and works the same way regardless of
-    // which one a session actually has — a new graphical-desktop protocol gets these for free the
-    // same way TerminalTools already works for any Terminal-capable session.
-
-    /// <summary>
-    /// One-shot MCP tool: captures and returns a framebuffer session's current frame right now.
-    /// </summary>
-    private async Task<object> FramebufferScreenshotAsync(JsonElement @params)
-    {
-        var sessionId = GetSessionId(@params);
-        var entry = _tracker.GetEntry(sessionId);
-        ThrowIfReconnecting(entry);
-        return await EncodeFramebufferOrThrowAsync(entry).ConfigureAwait(false);
-    }
-
-    /// <summary>
-    /// Captures and PNG-encodes a framebuffer session's current frame, for <c>framebuffer_screenshot</c>,
-    /// <c>attach_start</c> and <c>attach_framebuffer_read</c>. Only the attach callers use <c>kind</c> and
-    /// <c>version</c> (<see cref="FramebufferVersionTracker"/>).
-    /// </summary>
-    private static async Task<object> EncodeFramebufferOrThrowAsync(SessionEntry entry)
-    {
-        if (entry.Session.Framebuffer is { } vnc)
-        {
-            var pixels = vnc.CaptureSnapshot()
-                ?? throw new InvalidOperationException("No framebuffer data received from the server yet.");
-            var bgra = vnc.Format switch
-            {
-                FramebufferFormat.Rgba32 => false,
-                FramebufferFormat.Bgra32 => true,
-                _ => throw new InvalidOperationException($"Screenshot not supported for framebuffer format {vnc.Format}."),
-            };
-            var base64 = await EncodePngBase64Async(pixels, vnc.Width, vnc.Height, bgra).ConfigureAwait(false);
-            return new { kind = "framebuffer", image_base64 = base64, width = vnc.Width, height = vnc.Height, format = vnc.Format.ToString(), version = entry.FramebufferVersion.Value };
-        }
-
-        if (entry.Session.NativeHost is { } native)
-        {
-            var snapshot = native.CaptureSnapshot()
-                ?? throw new InvalidOperationException("Native window isn't ready yet, or capture failed.");
-            var base64 = await EncodePngBase64Async(snapshot.Data, snapshot.Width, snapshot.Height, bgra: true).ConfigureAwait(false);
-            // Always 0: nothing bumps FramebufferVersion for a NativeHost-only session (no
-            // RegionUpdated-equivalent event exists on that interface) — unimplemented by any real
-            // protocol today, so attach_framebuffer_read would report changed:true on every poll
-            // against a hypothetical future native-host session. Not a bug, just not yet meaningful.
-            return new { kind = "framebuffer", image_base64 = base64, width = snapshot.Width, height = snapshot.Height, format = "Bgra32", version = entry.FramebufferVersion.Value };
-        }
-
-        throw new InvalidOperationException("Session has no graphical desktop (framebuffer or native host).");
-    }
-
-    /// <summary>
-    /// Returns only-on-change framebuffer polling for <c>polyterm attach</c>-style clients (issue #115):
-    /// <c>{ changed: false, version }</c> with no encode cost at all when nothing changed since the
-    /// caller's <c>since_version</c> cursor, otherwise a fresh frame via <see cref="EncodeFramebufferOrThrowAsync"/>.
-    /// <c>since_version &lt;= 0</c> always encodes (treated as "I have nothing yet", mirroring
-    /// <c>attach_start</c> having just handed out a real version to a genuine first-time caller).
-    /// </summary>
-    private async Task<object> AttachFramebufferReadAsync(JsonElement @params)
-    {
-        var sessionId    = GetSessionId(@params);
-        var sinceVersion = @params.TryGetProperty("since_version", out var s) ? s.GetInt64() : 0;
-
-        var entry          = _tracker.GetEntry(sessionId);
-        var currentVersion = entry.FramebufferVersion.Value;
-
-        if (sinceVersion > 0 && sinceVersion >= currentVersion)
-            return new { changed = false, version = currentVersion };
-
-        return await EncodeFramebufferOrThrowAsync(entry).ConfigureAwait(false);
-    }
-
-    /// <summary>
-    /// Sends one raw pointer event to an attached framebuffer session — see the "Attach" section header
-    /// comment above for why this bypasses <see cref="McpApprovalCheck"/>, unlike the gated
-    /// <see cref="FramebufferClickAsync"/>. Deliberately does NOT send an implicit press+release pair
-    /// like the gated click tool does: a human dragging or holding a button needs the two edges
-    /// independently timed by their own input loop, not collapsed into one call.
-    /// </summary>
-    private async Task<object> AttachFramebufferSendPointerAsync(JsonElement @params, CancellationToken ct)
-    {
-        var sessionId = GetSessionId(@params);
-        var x      = @params.GetProperty("x").GetInt32();
-        var y      = @params.GetProperty("y").GetInt32();
-        var button = @params.TryGetProperty("button", out var b) ? b.GetString() ?? "left" : "left";
-        var kind   = @params.GetProperty("kind").GetString()!; // "press" | "release" | "move"
-
-        var entry = _tracker.GetEntry(sessionId);
-        var pointerButton = ParseButton(button, allowNone: true);
-        var eventKind = kind.ToLowerInvariant() switch
-        {
-            "press"   => PointerEventKind.Press,
-            "release" => PointerEventKind.Release,
-            "move"    => PointerEventKind.Move,
-            _ => throw new InvalidOperationException($"Unknown pointer event kind '{kind}' — expected press, release, or move."),
-        };
-        // A release still goes through, or the channel would think the button is held once it has reconnected.
-        if (eventKind != PointerEventKind.Release) ThrowIfReconnecting(entry);
-
-        await SendPointerToSessionAsync(entry, x, y, pointerButton, eventKind, ct).ConfigureAwait(false);
-        return new { ok = true };
-    }
-
-    /// <summary>Sends one raw key event to an attached framebuffer session — same bypass-the-gate rationale as <see cref="AttachFramebufferSendPointerAsync"/>, one event per call rather than the gated <see cref="FramebufferKeyAsync"/>'s implicit press+release pair.</summary>
-    private async Task<object> AttachFramebufferSendKeyAsync(JsonElement @params, CancellationToken ct)
-    {
-        var sessionId = GetSessionId(@params);
-        var keySymbol = @params.GetProperty("keysym").GetString()!;
-        var kind      = @params.GetProperty("kind").GetString()!; // "press" | "release"
-
-        var entry = _tracker.GetEntry(sessionId);
-        var eventKind = kind.ToLowerInvariant() switch
-        {
-            "press"   => KeyEventKind.Press,
-            "release" => KeyEventKind.Release,
-            _ => throw new InvalidOperationException($"Unknown key event kind '{kind}' — expected press or release."),
-        };
-        if (eventKind != KeyEventKind.Release) ThrowIfReconnecting(entry);
-
-        await SendKeyToSessionAsync(entry, keySymbol, eventKind, ct).ConfigureAwait(false);
-        return new { ok = true };
-    }
-
-    /// <summary>Resizes an attached framebuffer session's remote desktop — same bypass-the-gate rationale as the other attach_framebuffer_* methods; identical dispatch to the gated <see cref="FramebufferResizeAsync"/> via the shared <see cref="ResizeSessionAsync"/> helper.</summary>
-    private async Task<object> AttachFramebufferResizeAsync(JsonElement @params, CancellationToken ct)
-    {
-        var sessionId = GetSessionId(@params);
-        var width     = @params.GetProperty("width").GetInt32();
-        var height    = @params.GetProperty("height").GetInt32();
-
-        await ResizeSessionAsync(_tracker.GetEntry(sessionId), width, height, ct).ConfigureAwait(false);
-        return new { ok = true, sent = true, width, height };
-    }
-
-    private static PointerButton ParseButton(string button, bool allowNone) => button.ToLowerInvariant() switch
-    {
-        "left"                => PointerButton.Left,
-        "right"               => PointerButton.Right,
-        "middle"              => PointerButton.Middle,
-        "none" when allowNone => PointerButton.None,
-        _ => throw new InvalidOperationException(
-            $"Unknown button '{button}' — expected {(allowNone ? "left, right, middle, or none" : "left, right, or middle")}."),
-    };
-
-    private async Task<object> FramebufferClickAsync(JsonElement @params, CancellationToken callCt, CancellationToken shutdownCt)
-    {
-        var sessionId = GetSessionId(@params);
-        var x      = @params.GetProperty("x").GetInt32();
-        var y      = @params.GetProperty("y").GetInt32();
-        var button = @params.TryGetProperty("button", out var b) ? b.GetString() ?? "left" : "left";
-
-        var entry = _tracker.GetEntry(sessionId);
-        var approval = await GateFramebufferInputAsync(McpAction.FramebufferClick, entry, $"click ({button}) at ({x}, {y})", callCt).ConfigureAwait(false);
-        callCt.ThrowIfCancellationRequested();
-
-        var pointerButton = ParseButton(button, allowNone: false);
-
-        // Keep Press+Release paired under shutdownCt so cancellation never leaves a button held down.
-        await SendPointerToSessionAsync(entry, x, y, pointerButton, PointerEventKind.Press, shutdownCt).ConfigureAwait(false);
-        await SendPointerToSessionAsync(entry, x, y, pointerButton, PointerEventKind.Release, shutdownCt).ConfigureAwait(false);
-
-        return new { ok = true, approval = approval.ToResponse() };
-    }
-
-    private async Task<object> FramebufferTypeAsync(JsonElement @params, CancellationToken callCt, CancellationToken shutdownCt)
-    {
-        var sessionId = GetSessionId(@params);
-        var text      = @params.GetProperty("text").GetString()!;
-
-        var entry = _tracker.GetEntry(sessionId);
-        var approval = await GateFramebufferInputAsync(McpAction.FramebufferType, entry, $"type {text.Length} character(s)", callCt).ConfigureAwait(false);
-
-        foreach (var c in text)
-        {
-            callCt.ThrowIfCancellationRequested();
-            ThrowIfReconnecting(entry);
-
-            if (entry.Session.Framebuffer is { } vnc)
-            {
-                // Latin-1 range maps directly to the character's code point; beyond that the X11
-                // Unicode keysym convention is 0x01000000 + code point (X11 keysymdef.h spec) — same
-                // conversion PolyTerm.App.Surfaces/Framebuffer/FramebufferSurface.cs uses for real
-                // keyboard input, so an agent's typed text behaves identically to a human typing it.
-                var symbol = ((int)(c <= 0xFF ? c : 0x01000000 + c)).ToString(CultureInfo.InvariantCulture);
-                await vnc.SendKeyAsync(new KeyEvent { KeySymbol = symbol, Kind = KeyEventKind.Press }, shutdownCt).ConfigureAwait(false);
-                await vnc.SendKeyAsync(new KeyEvent { KeySymbol = symbol, Kind = KeyEventKind.Release }, shutdownCt).ConfigureAwait(false);
-            }
-            else if (entry.Session.NativeHost is { } native)
-            {
-                // A native host takes a one-character KeySymbol as text, which has no release event.
-                await native.SendKeyAsync(new KeyEvent { KeySymbol = c.ToString(), Kind = KeyEventKind.Press }, shutdownCt).ConfigureAwait(false);
-            }
-            else
-            {
-                throw new InvalidOperationException("Session has no graphical desktop (framebuffer or native host).");
-            }
-        }
-
-        return new { ok = true, chars_sent = text.Length, approval = approval.ToResponse() };
-    }
-
-    private async Task<object> FramebufferKeyAsync(JsonElement @params, CancellationToken callCt, CancellationToken shutdownCt)
-    {
-        var sessionId = GetSessionId(@params);
-        var key       = @params.GetProperty("key").GetString()!;
-
-        var entry = _tracker.GetEntry(sessionId);
-        var approval = await GateFramebufferInputAsync(McpAction.FramebufferKey, entry, $"press {key}", callCt).ConfigureAwait(false);
-        callCt.ThrowIfCancellationRequested();
-
-        // Keep Press+Release paired under shutdownCt so cancellation never leaves a key stuck down.
-        await SendKeyToSessionAsync(entry, key, KeyEventKind.Press, shutdownCt).ConfigureAwait(false);
-        await SendKeyToSessionAsync(entry, key, KeyEventKind.Release, shutdownCt).ConfigureAwait(false);
-
-        return new { ok = true, approval = approval.ToResponse() };
-    }
-
-    /// <summary>
-    /// Gate-checks input for a remote desktop. Refuses while the session is reconnecting, both before asking anyone
-    /// to approve it and after, as the connection can drop while the question is open.
-    /// </summary>
-    private async Task<ApprovalDecision> GateFramebufferInputAsync(McpAction action, SessionEntry entry, string detail, CancellationToken ct)
-    {
-        ThrowIfReconnecting(entry);
-        var approval = await _approvals.CheckAsync(action, entry, detail, ct).ConfigureAwait(false);
-        ThrowIfReconnecting(entry);
-        return approval;
-    }
-
-    /// <summary>Until a remote desktop has reconnected, its picture is an old one and input sent to it is dropped (issue #900).</summary>
-    private static void ThrowIfReconnecting(SessionEntry entry)
-    {
-        if (entry.Session.State == SessionState.Reconnecting)
-            throw new InvalidOperationException("The connection was lost and PolyTerm is reconnecting. Try again when session_list shows the session as Connected.");
-    }
-
-    private async Task<object> FramebufferResizeAsync(JsonElement @params, CancellationToken callCt, CancellationToken shutdownCt)
-    {
-        var sessionId = GetSessionId(@params);
-        var width     = @params.GetProperty("width").GetInt32();
-        var height    = @params.GetProperty("height").GetInt32();
-
-        var entry = _tracker.GetEntry(sessionId);
-        var approval = await _approvals.CheckAsync(McpAction.FramebufferResize, entry, $"resize to {width}x{height}", callCt).ConfigureAwait(false);
-        callCt.ThrowIfCancellationRequested();
-
-        await ResizeSessionAsync(entry, width, height, shutdownCt).ConfigureAwait(false);
-        return new { ok = true, sent = true, width, height, approval = approval.ToResponse() };
-    }
-
-    /// <summary>Shared resize dispatch for the gated <see cref="FramebufferResizeAsync"/> MCP tool and the ungated <see cref="AttachFramebufferResizeAsync"/> attach method (issue #115) — one place for the Framebuffer/NativeHost capability branch.</summary>
-    private static async Task ResizeSessionAsync(SessionEntry entry, int width, int height, CancellationToken ct)
-    {
-        if (width < 1 || height < 1)
-            throw new InvalidOperationException($"Invalid desktop size {width}x{height} — width and height must be positive integers.");
-
-        if (entry.Session.Framebuffer is { } framebuffer)
-        {
-            var result = await framebuffer.ResizeAsync(width, height, ct).ConfigureAwait(false);
-            if (!result.Sent)
-                throw new InvalidOperationException(result.Reason ?? "The session could not be resized.");
-        }
-        else if (entry.Session.NativeHost is { } native)
-        {
-            await native.ResizeAsync(width, height, ct).ConfigureAwait(false);
-            if (native.SupportsLiveResize == false)
-                throw new InvalidOperationException("The remote session does not support dynamic desktop resizing.");
-        }
-        else
-        {
-            throw new InvalidOperationException("Session has no graphical desktop (framebuffer or native host).");
-        }
-    }
-
-    // ── WebTools (embedded HTTP/S sessions via MCP) ─────────────────────────
-    // A dedicated tool set rather than reusing FramebufferTools: framebuffer_click/type are
-    // pixel-coordinate and X11-keysym based, calibrated against IFramebufferChannel.Width/Height —
-    // neither concept applies to a DOM, and force-fitting them would either misinterpret coordinates
-    // against page reflow/zoom or grow a hidden DOM-vs-pixel branch into that capability-scoped code.
-
-    private async Task<object> WebNavigateAsync(JsonElement @params, CancellationToken ct)
-    {
-        var sessionId = GetSessionId(@params);
-        var url       = @params.GetProperty("url").GetString()!;
-
-        var entry = _tracker.GetEntry(sessionId);
-        if (entry.Session.Web is not { } web)
-            throw new InvalidOperationException("Session has no embedded web view.");
-
-        // A file: or javascript: address would reach past the web page the connection is for.
-        if (!Uri.TryCreate(url, UriKind.Absolute, out var uri) || (uri.Scheme != Uri.UriSchemeHttp && uri.Scheme != Uri.UriSchemeHttps))
-            throw new InvalidOperationException("The url has to be a full http:// or https:// address.");
-
-        var approval = await _approvals.CheckAsync(McpAction.WebNavigate, entry, $"navigate to {url}", ct).ConfigureAwait(false);
-        await web.NavigateAsync(uri, ct).ConfigureAwait(false);
-        return new { ok = true, approval = approval.ToResponse() };
-    }
-
-    private object WebGetUrl(JsonElement @params)
-    {
-        var sessionId = GetSessionId(@params);
-        var entry = _tracker.GetEntry(sessionId);
-        if (entry.Session.Web is not { } web)
-            throw new InvalidOperationException("Session has no embedded web view.");
-
-        return new { url = web.CurrentUri.ToString() };
-    }
-
-    private async Task<object> WebScreenshotAsync(JsonElement @params, CancellationToken ct)
-    {
-        var sessionId = GetSessionId(@params);
-        var entry = _tracker.GetEntry(sessionId);
-        if (entry.Session.Web is not { } web)
-            throw new InvalidOperationException("Session has no embedded web view.");
-
-        // CaptureScreenshotAsync already returns PNG-encoded bytes (WebView2's CapturePreviewAsync,
-        // where implemented) — unlike FramebufferScreenshotAsync's raw pixels, this must NOT be
-        // routed through EncodePngBase64Async, which would try to reinterpret already-compressed
-        // PNG bytes as a raw row-major pixel buffer.
-        var png = await web.CaptureScreenshotAsync(ct).ConfigureAwait(false)
-            ?? throw new InvalidOperationException("Screenshot capture isn't available for this session.");
-        return new { image_base64 = Convert.ToBase64String(png) };
-    }
-
-    private async Task<object> WebInvokeScriptAsync(JsonElement @params, CancellationToken ct)
-    {
-        var sessionId = GetSessionId(@params);
-        var script    = @params.GetProperty("script").GetString()!;
-
-        var entry = _tracker.GetEntry(sessionId);
-        if (entry.Session.Web is not { } web)
-            throw new InvalidOperationException("Session has no embedded web view.");
-
-        var approval = await _approvals.CheckAsync(McpAction.WebInvokeScript, entry, $"run script: {script}", ct).ConfigureAwait(false);
-        var result = await WebScript.RunAsync(web, script, ct).ConfigureAwait(false);
-        return new { result, approval = approval.ToResponse() };
-    }
-
-    private static ValueTask SendPointerToSessionAsync(SessionEntry entry, int x, int y, PointerButton button, PointerEventKind kind, CancellationToken ct)
-    {
-        var e = new PointerEvent { X = x, Y = y, Button = button, Kind = kind };
-        if (entry.Session.Framebuffer is { } vnc) return vnc.SendPointerAsync(e, ct);
-        if (entry.Session.NativeHost is { } native) return native.SendPointerAsync(e, ct);
-        throw new InvalidOperationException("Session has no graphical desktop (framebuffer or native host).");
-    }
-
-    private static ValueTask SendKeyToSessionAsync(SessionEntry entry, string keySymbol, KeyEventKind kind, CancellationToken ct)
-    {
-        var e = new KeyEvent { KeySymbol = keySymbol, Kind = kind };
-        if (entry.Session.Framebuffer is { } vnc) return vnc.SendKeyAsync(e, ct);
-        if (entry.Session.NativeHost is { } native) return native.SendKeyAsync(e, ct);
-        throw new InvalidOperationException("Session has no graphical desktop (framebuffer or native host).");
-    }
-
-    /// <summary>
-    /// Encodes raw row-major pixel bytes as a base64 PNG via Avalonia's own <see cref="WriteableBitmap"/>
-    /// (backed by Skia, already a dependency — no separate imaging package needed). Runs on the
-    /// Avalonia UI thread defensively: <see cref="McpBridgeService"/>'s request handling runs on a
-    /// background task, and while WriteableBitmap construction/Save aren't documented as UI-thread-only,
-    /// every other Avalonia bitmap/rendering call in this codebase is marshalled there, so this matches
-    /// that same discipline rather than assuming otherwise.
-    /// </summary>
-    private static async Task<string> EncodePngBase64Async(byte[] pixels, int width, int height, bool bgra) =>
-        await Dispatcher.UIThread.InvokeAsync(() =>
-        {
-            using var bitmap = new WriteableBitmap(new PixelSize(width, height), new Vector(96, 96),
-                bgra ? PixelFormat.Bgra8888 : PixelFormat.Rgba8888, AlphaFormat.Unpremul);
-
-            using (var fb = bitmap.Lock())
-            {
-                var stride = width * 4;
-                for (var row = 0; row < height; row++)
-                    Marshal.Copy(pixels, row * stride, fb.Address + row * fb.RowBytes, stride);
-            }
-
-            using var ms = new MemoryStream();
-            bitmap.Save(ms, PngBitmapEncoderOptions.Default);
-            return Convert.ToBase64String(ms.ToArray());
-        });
-
-    // ── Helpers ──────────────────────────────────────────────────────────────
-
-    /// <summary>Renders control characters (e.g. the \x03 in a Ctrl+C send_keys call) as visible escapes for the approval prompt, instead of raw bytes.</summary>
-    private static string EscapeForDisplay(string s) =>
-        string.Concat(s.Select(c => c < 0x20 || c == 0x7F ? $"\\x{(int)c:x2}" : c.ToString()));
 
     private static string BuildError(int id, string message) =>
         JsonSerializer.Serialize(new { id, error = message });
