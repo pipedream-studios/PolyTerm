@@ -16,6 +16,7 @@ internal sealed class RawSession : TcpSessionBase
 
         var socket = new Socket(SocketType.Stream, ProtocolType.Tcp);
         await socket.ConnectAsync(host, port, ct).ConfigureAwait(false);
-        return new TcpSocketTerminalChannel(socket, "dumb");
+        // An HTTP request, say, needs its \r\n.
+        return new TcpSocketTerminalChannel(socket, "dumb") { PastesTextUnchanged = true };
     }
 }

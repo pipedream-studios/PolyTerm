@@ -490,7 +490,7 @@ public sealed class MultiviewTests : IDisposable
         Press(Key.V, OperatingSystem.IsMacOS() ? RawInputModifiers.Meta : RawInputModifiers.Control | RawInputModifiers.Shift);
 
         _terminals[a].Sent.Should().Be("x\u001b[200~one\rtwo\u001b[201~");
-        _terminals[b].Sent.Should().Be("xone\ntwo");
+        _terminals[b].Sent.Should().Be("xone\rtwo");
     }
 
     [AvaloniaFact]
