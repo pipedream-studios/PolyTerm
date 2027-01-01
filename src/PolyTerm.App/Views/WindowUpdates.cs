@@ -78,7 +78,7 @@ internal sealed class WindowUpdates(
         HideUpdateNotice();
         await ShowUpdateWindowAsync(MakeUpdateWindow(notice.Updates, notice.Release));
         // The click took the focus from the session, and the notice that had it is gone.
-        Dispatcher.UIThread.Post(() => MainWindow.FocusActiveSurface(window), DispatcherPriority.Input);
+        Dispatcher.UIThread.Post(() => WindowFocus.FocusActiveSurface(window), DispatcherPriority.Input);
     }
 
     private UpdateWindow MakeUpdateWindow(UpdateChecker updates, LatestRelease? found = null) =>

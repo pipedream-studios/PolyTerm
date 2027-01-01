@@ -284,7 +284,7 @@ user's real saved macros — with no injection point at all. Rather than either 
 (backup/restore around each test, with real risk of not restoring correctly if a test crashes
 mid-run) or leaving the gap undone, the constructor now takes the initial macro list and a save
 callback explicitly, mirroring `TunnelsViewModel`'s pattern exactly. The one real call site
-(`MainWindow.axaml.cs`'s `Macros_Click`) now passes `MacroStore.Load()`/`MacroStore.Save` explicitly —
+(`WindowMacros.OpenMacrosWindow`) now passes `MacroStore.Load()`/`MacroStore.Save` explicitly —
 behaviorally identical to before, just no longer hardwired inside the view model.
 `MacrosViewModelTests` covers add/edit/delete (including that the right thing gets persisted, via a
 recording save callback — no real file touched, confirmed by checking `macros.json` doesn't exist on

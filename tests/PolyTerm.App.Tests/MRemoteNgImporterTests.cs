@@ -527,7 +527,7 @@ public sealed class MRemoteNgImporterTests
             var writer = new RecordingCredentialWriter();
 
             var ct = TestContext.Current.CancellationToken;
-            var importedPasswords = await MainWindow.PersistMRemoteNgImportAsync(result, store, writer, ct);
+            var importedPasswords = await WindowImports.PersistMRemoteNgImportAsync(result, store, writer, ct);
 
             importedPasswords.Should().Be(2);
             writer.Writes.Should().Equal(
