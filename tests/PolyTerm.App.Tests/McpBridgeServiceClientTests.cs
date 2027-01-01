@@ -149,7 +149,7 @@ public sealed class McpBridgeServiceClientTests
             Service.Start();
         }
 
-        public string SocketPath => McpBridgeService.DescribePipeEndpoint(PipeName);
+        public string SocketPath => McpPipeServer.DescribePipeEndpoint(PipeName);
 
         public Task<Client> ConnectAsync() => Client.ConnectAsync(PipeName);
 

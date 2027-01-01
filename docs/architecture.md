@@ -79,12 +79,12 @@ PolyTerm.Cli   PolyTerm.Mcp   PolyTerm.App (Avalonia UI) + PolyTerm.App.Surfaces
   `SessionSurfaceTemplateSelector` picks the right one off `SessionTabViewModel.Surface`, so the App
   never special-cases a protocol id to decide how to render it. `PolyTerm.App` hosts the windows,
   view models, the app's own DI composition root (`AppCompositionRoot`), and the MCP named-pipe
-  bridge (`McpBridge/McpBridgeService.cs` — see below).
+  bridge (`McpBridge/` — see below).
 - **`PolyTerm.Cli` / `PolyTerm.Mcp`** — alternative front-ends over the same engine. The CLI exists
   partly as an architectural enforcement mechanism: if a feature can't be exercised without the
   GUI, the engine isn't actually headless. The MCP server (`polyterm-mcp.exe`) is a thin stdio
   JSON-RPC transport — it holds no engine state itself and talks to the running desktop app over a
-  named pipe (`PolyTerm.App/McpBridge/McpBridgeService.cs`, where the real tool logic actually
+  named pipe (`PolyTerm.App/McpBridge/`, where the real tool logic actually
   lives) rather than embedding the engine, so an AI agent can drive whatever session the user
   already has open, or open a new one by name via `connection_open` (see
   [MCP bridge & approval gate](#mcp-bridge--approval-gate) below).
@@ -279,7 +279,7 @@ MCP client (e.g. Claude Code)
         | stdio, JSON-RPC: MCP 2026-07-28, or an earlier revision for older clients
   polyterm-mcp.exe (PolyTerm.Mcp — thin transport, no engine state of its own)
         | named pipe, one per user (name from McpPipe in Engine.Abstractions)
-  McpBridgeService and its Tools/ (PolyTerm.App/McpBridge — real tool logic lives here, not in PolyTerm.Mcp)
+  McpPipeServer > McpBridgeService > Tools/ (PolyTerm.App/McpBridge — real tool logic lives here, not in PolyTerm.Mcp)
         |-- read-only tools (session_list, connection_list, terminal_read, sftp_list/read,
         |   framebuffer_screenshot, webview_get_url) ----> ISessionManager / IProtocolSession, ungated
         |-- state-changing tools (connection_open, terminal_execute, terminal_send_keys,
@@ -290,6 +290,20 @@ MCP client (e.g. Claude Code)
   ApprovalGateService: per-connection Settings["mcpPolicy"], else AppSettings.McpApprovalPolicy,
   else Prompt (blocks on a real ConfirmDialog on the UI thread, one dialog at a time)
 ```
+
+The app's side, in `PolyTerm.App/McpBridge`:
+
+| Class | What it does |
+|---|---|
+| `McpBridgeService` | Starts and stops the bridge, runs each call, keeps the tasks and the audit log. The list of which method runs what is in `RunCallCoreAsync` |
+| `McpPipeServer` | Accepts up to four clients, reads their requests and writes the answers: order, cancelling, the rate limit, and retrying a pipe that can't be created |
+| `Tools/` | What the calls do, a class for each group: `McpConnectionTools`, `McpTerminalTools`, `McpSftpTools`, `McpFramebufferTools`, `McpWebTools`, and `McpAttachTools` for `polyterm attach` |
+| `McpSessionTracker` | The sessions open in the app, each a `SessionEntry` with its recent output |
+| `Approval/McpApprovalCheck` | Asks the approval gate for the tools, under the policy that applies now. Its prompt closes if the client leaves |
+
+**Stopping** ends the pipe server first, because its clients can start calls until then. Next come calls that became tasks,
+and the session tracker last. PolyTerm waits up to 2 seconds for this as it exits: on macOS and Linux the pipe is a
+socket file, left behind if the process ends before the pipe is closed (#226).
 
 An action on an open session is checked against the policy as it stands now (#369), not the copy of the
 profile the session was opened with. For a saved connection the bridge reads `mcpPolicy` from the store
@@ -414,7 +428,7 @@ unrelated ones, so nothing on the path handles one request at a time:
 - `McpServer` reads the next stdio line while tool calls run. `PolyTermClient` writes requests one at a
   time, in the order the calls were made, and a read loop matches each response to its call by ID. Both
   ends write whole lines under a lock.
-- `McpBridgeService` runs each request on its own task. `McpSessionQueue` makes calls on the same
+- `McpPipeServer` runs each request on its own task. `McpSessionQueue` makes calls on the same
   session run one at a time, in the order they were read, across all pipe clients. Calls on other
   sessions, or naming none, don't wait. A command that has become a task lets some calls run beside it
   (see "Long commands as tasks" below).
@@ -426,7 +440,7 @@ unrelated ones, so nothing on the path handles one request at a time:
 - Cancelling a single call via MCP `notifications/cancelled` (#423): `McpServer` cancels the in-flight
   request's token and suppresses its JSON-RPC response, `PolyTermClient` sends a bridge `cancel`
   notification (`{"method":"cancel","params":{"id":<n>}}`, exempt from rate limiting), and
-  `McpBridgeService` cancels that request's per-call token — dropping it if queued, closing its approval
+  `McpPipeServer` cancels that request's per-call token — dropping it if queued, closing its approval
   dialog if open, aborting an in-progress `connection_open` (or closing its session, if it connects all the
   same), and stopping the wait on `terminal_execute` (without sending Ctrl+C) so the session queue is freed. Once started, an SFTP upload/delete/rename or
   an atomic press+release pair finishes rather than leaving partial remote state or a stuck key.

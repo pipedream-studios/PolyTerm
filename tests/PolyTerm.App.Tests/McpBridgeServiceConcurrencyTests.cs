@@ -301,7 +301,7 @@ public sealed class McpBridgeServiceConcurrencyTests
     [InlineData("framebuffer_key", true)]
     [InlineData("framebuffer_resize", true)]
     public void NeedsSessionTurn_IsOnlySkippedByTheTwoReadsAndCallsThatActOnNoSession(string method, bool expected) =>
-        McpBridgeService.NeedsSessionTurn(method).Should().Be(expected);
+        McpPipeServer.NeedsSessionTurn(method).Should().Be(expected);
 
     [Fact]
     public async Task WhenAClientLeaves_ItsWaitingCallsAreDropped_AndTheSessionStaysUsable()

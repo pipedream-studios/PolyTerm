@@ -41,7 +41,7 @@ internal sealed class AttachPipeClient : IDisposable
         await _pipe.ConnectAsync(timeoutMs, ct).ConfigureAwait(false);
         McpPipe.EnsureServerIsCurrentUser(_pipe);
 
-        // UTF8Encoding(false) — no BOM. See McpBridgeService/PolyTermClient's matching comment: the
+        // UTF8Encoding(false) — no BOM. See McpPipeServer/PolyTermClient's matching comment: the
         // shared Encoding.UTF8 singleton's BOM preamble hangs the first Flush over a pipe with
         // nothing yet reading.
         var noBomUtf8 = new UTF8Encoding(encoderShouldEmitUTF8Identifier: false);
