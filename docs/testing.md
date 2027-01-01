@@ -109,8 +109,8 @@ they describe what each suite covers rather than the current totals.
   one across saved connections (with some that can't be saved), and the connection dialog.
   `BroadcastTargetTests` (issue #725) checks, on a real `SessionManager`, that broadcast input reaches the target's
   sessions and no others.
-  `TerminalPasteTests` (issue #894) covers bracketed paste: pasted text is marked for a program that asked for that, and
-  nothing in the text can end the paste early.
+  `TerminalPasteTests` (issues #894 and #913) covers pasting: each line ending is one Enter, text is marked for a program
+  that asked for bracketed paste, and nothing in the text can end the paste early.
   `MultiviewTests` (issue #607) covers the tiles in the real main window: which show, their size, which has the keyboard,
   and where typing in all tiles goes, including when the tiles go away while someone types.
 - **`tests/PolyTerm.Protocols.Vnc.Tests`** (1 test at that snapshot; closing and failure handling were

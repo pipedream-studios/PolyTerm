@@ -14,15 +14,24 @@ public sealed class TerminalInput(byte[] bytes, byte[]? applicationCursorBytes =
     // What a terminal in bracketed paste mode is sent instead.
     private byte[]? _bracketedBytes;
 
+    // What a channel that takes pasted text as it is gets instead.
+    private byte[]? _unchangedBytes;
+
     /// <summary>Text pasted: marked as such for a program that asked for that, and otherwise sent as if typed.</summary>
     public static TerminalInput Pasted(string text) =>
-        new(Encoding.UTF8.GetBytes(text)) { _bracketedBytes = Encoding.UTF8.GetBytes($"\u001b[200~{Cleaned(text)}\u001b[201~") };
+        new(Encoding.UTF8.GetBytes(WithEnters(text)))
+        {
+            _bracketedBytes = Encoding.UTF8.GetBytes($"\u001b[200~{Cleaned(text)}\u001b[201~"),
+            _unchangedBytes = Encoding.UTF8.GetBytes(text),
+        };
+
+    // A line ending is one Enter, as programs take \r\n as two (issue #913).
+    private static string WithEnters(string text) => text.Replace("\r\n", "\r").Replace('\n', '\r');
 
     // Nothing in the text may end the paste early, or the shell would run the rest. The end marker does, and in bash so
-    // do Ctrl+C, Ctrl+Z and Ctrl+\, so control characters are left out. A line ending is one Enter, as programs take
-    // \r\n as two.
+    // do Ctrl+C, Ctrl+Z and Ctrl+\, so control characters are left out.
     private static string Cleaned(string text) =>
-        string.Concat(text.Replace("\r\n", "\r").Replace('\n', '\r').Where(c => c is '\r' or '\t' || !char.IsControl(c)));
+        string.Concat(WithEnters(text).Where(c => c is '\r' or '\t' || !char.IsControl(c)));
 
     /// <summary>
     /// Raised when Ctrl+C was sent to a terminal from the window. The MCP bridge can't see what a person types, and
@@ -42,6 +51,7 @@ public sealed class TerminalInput(byte[] bytes, byte[]? applicationCursorBytes =
         var emulator = TerminalChannelState.Find(channel)?.Emulator;
         var data = (emulator?.BracketedPasteMode == true ? _bracketedBytes : null)
             ?? (emulator?.CursorKeyApplicationMode == true ? applicationCursorBytes : null)
+            ?? (channel.PastesTextUnchanged ? _unchangedBytes : null)
             ?? bytes;
         _ = SendAsync(channel, data);
         NoteSent(channel, data);

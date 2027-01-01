@@ -68,6 +68,7 @@ public sealed class RawSessionTests
 
             session.State.Should().Be(SessionState.Connected);
             session.Terminal.Should().NotBeNull();
+            session.Terminal!.PastesTextUnchanged.Should().BeTrue("a server may need the line endings as they are (issue #913)");
             session.Terminal!.TerminalType.Should().Be("dumb");
 
             var received = new List<byte>();

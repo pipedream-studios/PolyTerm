@@ -38,4 +38,10 @@ public interface ITerminalChannel
     /// Whether the other side draws the whole screen again after <see cref="ResizeAsync"/>, as Windows' console layer does.
     /// </summary>
     bool RedrawsAfterResize => false;
+
+    /// <summary>
+    /// Whether pasted text keeps its line endings, for a server that reads lines rather than keys. Otherwise each is sent
+    /// as Enter.
+    /// </summary>
+    bool PastesTextUnchanged => false;
 }

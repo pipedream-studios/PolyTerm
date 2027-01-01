@@ -12,7 +12,7 @@ using Xunit;
 
 namespace PolyTerm.App.Tests;
 
-/// <summary>Pasting in a terminal whose program turned on bracketed paste, so that it can tell it from typing (issue #894).</summary>
+/// <summary>Pasting in a terminal, with and without bracketed paste, which lets a program tell it from typing (issues #894 and #913).</summary>
 public sealed class TerminalPasteTests
 {
     private const string On = "\u001b[?2004h", Off = "\u001b[?2004l";
@@ -22,6 +22,7 @@ public sealed class TerminalPasteTests
         public event EventHandler<ReadOnlyMemory<byte>>? OutputReceived;
         public StringBuilder Sent { get; } = new();
         public string TerminalType => "xterm-256color";
+        public bool PastesTextUnchanged { get; init; }
 
         public ValueTask SendInputAsync(ReadOnlyMemory<byte> data, CancellationToken ct = default)
         {
@@ -35,9 +36,9 @@ public sealed class TerminalPasteTests
     }
 
     /// <summary>What the program is sent when <paramref name="text"/> is pasted after it printed <paramref name="output"/>.</summary>
-    private static async Task<string> Paste(string output, string text)
+    private static async Task<string> Paste(string output, string text, bool unchanged = false)
     {
-        var channel = new RecordingChannel();
+        var channel = new RecordingChannel { PastesTextUnchanged = unchanged };
         var surface = new TerminalSurface { Channel = channel };
         var window = new Window { Width = 800, Height = 600, Content = surface };
         window.Show();
@@ -56,10 +57,19 @@ public sealed class TerminalPasteTests
     }
 
     [AvaloniaTheory]
-    [InlineData("")]
-    [InlineData(On + Off)]
-    public async Task WithTheModeOff_TextIsSentAsItIs(string output) =>
-        (await Paste(output, "one\r\ntwo\n")).Should().Be("one\r\ntwo\n");
+    [InlineData("", "one\ttwo – é 🙂\u0003", "one\ttwo – é 🙂\u0003")]
+    [InlineData("", "one\ntwo\n", "one\rtwo\r")]
+    [InlineData("", "one\r\ntwo\r\n", "one\rtwo\r")]
+    [InlineData("", "one\rtwo\r", "one\rtwo\r")]
+    [InlineData("", "one\r\n\r\ntwo\n\nthree", "one\r\rtwo\r\rthree")] // Empty lines stay.
+    [InlineData(On + Off, "one\r\ntwo\n", "one\rtwo\r")]
+    public async Task WithTheModeOff_TextIsSentAsIfTyped_AndEachLineEndingIsOneEnter(string output, string text, string sent) =>
+        (await Paste(output, text)).Should().Be(sent);
+
+    /// <summary>A raw TCP connection, where a server may need the line endings as they are.</summary>
+    [AvaloniaFact]
+    public async Task AChannelThatTakesTextUnchanged_GetsItsLineEndings() =>
+        (await Paste("", "one\r\ntwo\n", unchanged: true)).Should().Be("one\r\ntwo\n");
 
     [AvaloniaTheory]
     [InlineData("one")]

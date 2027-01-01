@@ -24,6 +24,8 @@ internal class TcpSocketTerminalChannel : ITerminalChannel, IDisposable
 
     public string TerminalType { get; }
 
+    public bool PastesTextUnchanged { get; init; }
+
     public event EventHandler<ReadOnlyMemory<byte>>? OutputReceived
     {
         add    { _outputReceived += value; _readTask ??= Task.Run(ReadLoop); }
