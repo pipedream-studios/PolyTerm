@@ -1,4 +1,5 @@
 using System.IO.Pipes;
+using System.Net.Sockets;
 using System.Text;
 using System.Text.Json;
 using Microsoft.Extensions.Logging;
@@ -183,7 +184,9 @@ internal sealed class McpPipeServer(
         // named pipe with nothing reading yet that blocks for good.
         var noBomUtf8 = new UTF8Encoding(encoderShouldEmitUTF8Identifier: false);
         using var reader = new StreamReader(pipe, noBomUtf8, leaveOpen: true);
-        await using var writer = new StreamWriter(pipe, noBomUtf8, leaveOpen: true) { AutoFlush = true };
+        // Not disposed: that flushes the pipe, which throws once sending an answer has found the client gone, and it
+        // has nothing else to do. AutoFlush has sent every answer already, and the pipe is the caller's (issue #926).
+        var writer = new StreamWriter(pipe, noBomUtf8, leaveOpen: true) { AutoFlush = true };
 
         // One rate limiter per connection — a busy client only ever throttles itself, never another
         // one connected to a different pipe instance at the same time.
@@ -204,6 +207,11 @@ internal sealed class McpPipeServer(
                 string? line;
                 try { line = await reader.ReadLineAsync(ct).ConfigureAwait(false); }
                 catch (OperationCanceledException) { break; }
+                catch (IOException ex) when (ex.InnerException is SocketException { SocketErrorCode: SocketError.ConnectionReset })
+                {
+                    // What Linux says, instead of the end of the stream, when a client leaves without reading all it was sent.
+                    break;
+                }
 
                 if (line is null || ct.IsCancellationRequested) break; // client disconnected or bridge stopping
 

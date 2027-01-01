@@ -436,7 +436,8 @@ unrelated ones, so nothing on the path handles one request at a time:
   `framebuffer_screenshot`. `attach_*` calls skip it too (a person is typing), and each finishes before
   the next request on its connection is read.
 - When a client disconnects, its calls still waiting for a session or an approval dialog are dropped (and
-  an open approval dialog for one of its calls is closed). Ones already running finish.
+  an open approval dialog for one of its calls is closed). Ones already running finish, and the client's
+  place is free again as soon as they have. Their answers are dropped, with a line in the log at Debug.
 - Cancelling a single call via MCP `notifications/cancelled` (#423): `McpServer` cancels the in-flight
   request's token and suppresses its JSON-RPC response, `PolyTermClient` sends a bridge `cancel`
   notification (`{"method":"cancel","params":{"id":<n>}}`, exempt from rate limiting), and
