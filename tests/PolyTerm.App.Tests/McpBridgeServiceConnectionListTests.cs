@@ -10,7 +10,7 @@ using Xunit;
 namespace PolyTerm.App.Tests;
 
 /// <summary>
-/// Covers <see cref="McpBridgeService.ConnectionListAsync"/> folder-inheritance resolution (issue #591):
+/// Covers <see cref="McpBridge.Tools.McpConnectionTools.ConnectionListAsync"/> folder-inheritance resolution (issue #591):
 /// connections that inherit <see cref="ConnectionProfile.Host"/> from ancestor folders report their
 /// resolved host rather than <c>null</c>, while folders are excluded and store objects are not mutated.
 /// </summary>
@@ -57,7 +57,7 @@ public sealed class McpBridgeServiceConnectionListTests
 
         var service = MakeService(root, sub, blankSub, underSub, underBlankSub);
 
-        var connections = ParseConnections(await service.ConnectionListAsync(TestContext.Current.CancellationToken));
+        var connections = ParseConnections(await service.Connections.ConnectionListAsync(TestContext.Current.CancellationToken));
 
         connections.Should().HaveCount(2);
         connections.Single(c => c.GetProperty("name").GetString() == "web-sub")
@@ -105,7 +105,7 @@ public sealed class McpBridgeServiceConnectionListTests
 
         var service = MakeService(folder, emptyFolder, withOwnHost, withoutFlag, missingAncestorHost, atTheRoot);
 
-        var connections = ParseConnections(await service.ConnectionListAsync(TestContext.Current.CancellationToken));
+        var connections = ParseConnections(await service.Connections.ConnectionListAsync(TestContext.Current.CancellationToken));
 
         connections.Should().HaveCount(4);
         connections.Single(c => c.GetProperty("name").GetString() == "at-the-root")

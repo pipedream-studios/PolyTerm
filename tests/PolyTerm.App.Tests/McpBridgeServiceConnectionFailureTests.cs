@@ -25,7 +25,7 @@ public sealed class McpBridgeServiceConnectionFailureTests
                                   Mock<IApprovalGate> Gate, ConnectionProfile Profile)
     {
         public Task<object> OpenAsync(CancellationToken? ct = null, string name = "web") =>
-            Service.ConnectionOpenAsync(JsonSerializer.SerializeToElement(new { name }), task: null, ct ?? TestContext.Current.CancellationToken);
+            Service.Connections.ConnectionOpenAsync(JsonSerializer.SerializeToElement(new { name }), task: null, ct ?? TestContext.Current.CancellationToken);
 
         public void OpenThrows(Exception ex) =>
             Sessions.Setup(s => s.OpenAsync(Profile.Id, It.IsAny<CancellationToken>())).ThrowsAsync(ex);

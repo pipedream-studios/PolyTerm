@@ -255,7 +255,7 @@ public sealed partial class SessionTabViewModel : ViewModelBase, IDisposable
 
     /// <summary>
     /// Dispatches to whichever channel this session actually has — capability-scoped the same way
-    /// <c>McpBridgeService</c>'s <c>FramebufferTools</c> already are (VNC first, then RDP), rather than
+    /// the MCP bridge's <c>McpFramebufferTools</c> already are (VNC first, then RDP), rather than
     /// needing the caller to know or care which kind of graphical session this tab holds.
     /// </summary>
     public async Task SendCtrlAltDeleteAsync()

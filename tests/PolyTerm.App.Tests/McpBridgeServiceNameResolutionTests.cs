@@ -10,7 +10,7 @@ using Xunit;
 namespace PolyTerm.App.Tests;
 
 /// <summary>
-/// Covers how <c>McpBridgeService.ResolveProfileForOpenAsync</c> finds a connection by name or id, without a
+/// Covers how <c>McpConnectionTools.ResolveProfileForOpenAsync</c> finds a connection by name or id, without a
 /// pipe, a session or an App instance.
 /// </summary>
 public sealed class McpBridgeServiceNameResolutionTests
@@ -46,7 +46,7 @@ public sealed class McpBridgeServiceNameResolutionTests
         var other = MakeProfile("other");
         var service = MakeService(StoreWith(rump, other));
 
-        var result = await service.ResolveProfileForOpenAsync(
+        var result = await service.Connections.ResolveProfileForOpenAsync(
             Params(name: "completely different text", profileId: rump.Id.ToString()), TestContext.Current.CancellationToken);
 
         result.Should().BeSameAs(rump);
@@ -58,7 +58,7 @@ public sealed class McpBridgeServiceNameResolutionTests
         var rump = MakeProfile("Rump");
         var service = MakeService(StoreWith(rump));
 
-        var result = await service.ResolveProfileForOpenAsync(Params(name: "rump"), TestContext.Current.CancellationToken);
+        var result = await service.Connections.ResolveProfileForOpenAsync(Params(name: "rump"), TestContext.Current.CancellationToken);
 
         result.Should().BeSameAs(rump);
     }
@@ -69,7 +69,7 @@ public sealed class McpBridgeServiceNameResolutionTests
         var server = MakeProfile("production-web-server");
         var service = MakeService(StoreWith(server));
 
-        var result = await service.ResolveProfileForOpenAsync(Params(name: "web"), TestContext.Current.CancellationToken);
+        var result = await service.Connections.ResolveProfileForOpenAsync(Params(name: "web"), TestContext.Current.CancellationToken);
 
         result.Should().BeSameAs(server);
     }
@@ -82,7 +82,7 @@ public sealed class McpBridgeServiceNameResolutionTests
         var rump2 = MakeProfile("rump2");
         var service = MakeService(StoreWith(rump, rump2));
 
-        var result = await service.ResolveProfileForOpenAsync(Params(name: "rump"), TestContext.Current.CancellationToken);
+        var result = await service.Connections.ResolveProfileForOpenAsync(Params(name: "rump"), TestContext.Current.CancellationToken);
 
         result.Should().BeSameAs(rump);
     }
@@ -94,7 +94,7 @@ public sealed class McpBridgeServiceNameResolutionTests
         var web2 = MakeProfile("web-server-2");
         var service = MakeService(StoreWith(web1, web2));
 
-        var act = () => service.ResolveProfileForOpenAsync(Params(name: "web"), default);
+        var act = () => service.Connections.ResolveProfileForOpenAsync(Params(name: "web"), default);
 
         var ex = await act.Should().ThrowAsync<InvalidOperationException>();
         ex.Which.Message.Should().Contain("web-server-1").And.Contain("web-server-2").And.Contain("profile_id");
@@ -111,7 +111,7 @@ public sealed class McpBridgeServiceNameResolutionTests
         var partial    = MakeProfile("web-other");
         var service = MakeService(StoreWith(production, web, inherits, atTheRoot, partial));
 
-        var act = () => service.ResolveProfileForOpenAsync(Params(name: "web"), default);
+        var act = () => service.Connections.ResolveProfileForOpenAsync(Params(name: "web"), default);
 
         var ex = await act.Should().ThrowAsync<InvalidOperationException>();
         ex.Which.Message.Should()
@@ -127,7 +127,7 @@ public sealed class McpBridgeServiceNameResolutionTests
         var second = MakeProfile("web");
         var service = MakeService(StoreWith(first, second));
 
-        var result = await service.ResolveProfileForOpenAsync(
+        var result = await service.Connections.ResolveProfileForOpenAsync(
             Params(name: "web", profileId: second.Id.ToString()), TestContext.Current.CancellationToken);
 
         result.Should().BeSameAs(second);
@@ -151,7 +151,7 @@ public sealed class McpBridgeServiceNameResolutionTests
         var service = new McpBridgeService(Mock.Of<ISessionManager>(), StoreWith(production, web, profile).Object, gate.Object,
             NullLogger<McpBridgeService>.Instance);
 
-        var act = () => service.ConnectionOpenAsync(Params(profileId: profile.Id.ToString()), task: null, TestContext.Current.CancellationToken);
+        var act = () => service.Connections.ConnectionOpenAsync(Params(profileId: profile.Id.ToString()), task: null, TestContext.Current.CancellationToken);
 
         await act.Should().ThrowAsync<UnauthorizedAccessException>();
         shown.Should().Be(expected);
@@ -162,7 +162,7 @@ public sealed class McpBridgeServiceNameResolutionTests
     {
         var service = MakeService(StoreWith(MakeProfile("rump")));
 
-        var act = () => service.ResolveProfileForOpenAsync(Params(name: "definitely-does-not-exist"), default);
+        var act = () => service.Connections.ResolveProfileForOpenAsync(Params(name: "definitely-does-not-exist"), default);
 
         await act.Should().ThrowAsync<InvalidOperationException>().WithMessage("*No connection found*");
     }
@@ -172,7 +172,7 @@ public sealed class McpBridgeServiceNameResolutionTests
     {
         var service = MakeService(StoreWith(MakeProfile("rump")));
 
-        var act = () => service.ResolveProfileForOpenAsync(Params(), default);
+        var act = () => service.Connections.ResolveProfileForOpenAsync(Params(), default);
 
         await act.Should().ThrowAsync<InvalidOperationException>().WithMessage("*name*profile_id*");
     }
@@ -183,7 +183,7 @@ public sealed class McpBridgeServiceNameResolutionTests
         var folder = MakeProfile("web", isFolder: true);
         var service = MakeService(StoreWith(folder));
 
-        var act = () => service.ResolveProfileForOpenAsync(Params(name: "web"), default);
+        var act = () => service.Connections.ResolveProfileForOpenAsync(Params(name: "web"), default);
 
         await act.Should().ThrowAsync<InvalidOperationException>().WithMessage("*No connection found*");
     }

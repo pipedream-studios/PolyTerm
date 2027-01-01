@@ -279,7 +279,7 @@ MCP client (e.g. Claude Code)
         | stdio, JSON-RPC: MCP 2026-07-28, or an earlier revision for older clients
   polyterm-mcp.exe (PolyTerm.Mcp — thin transport, no engine state of its own)
         | named pipe, one per user (name from McpPipe in Engine.Abstractions)
-  McpBridgeService (PolyTerm.App/McpBridge — real tool logic lives here, not in PolyTerm.Mcp)
+  McpBridgeService and its Tools/ (PolyTerm.App/McpBridge — real tool logic lives here, not in PolyTerm.Mcp)
         |-- read-only tools (session_list, connection_list, terminal_read, sftp_list/read,
         |   framebuffer_screenshot, webview_get_url) ----> ISessionManager / IProtocolSession, ungated
         |-- state-changing tools (connection_open, terminal_execute, terminal_send_keys,
