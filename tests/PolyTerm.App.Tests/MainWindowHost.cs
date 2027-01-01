@@ -1,9 +1,12 @@
 using System.Reflection;
+using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Threading;
+using Avalonia.VisualTree;
 using Microsoft.Extensions.DependencyInjection;
 using Moq;
 using PolyTerm.App.Themes;
+using PolyTerm.App.Vault;
 using PolyTerm.App.ViewModels;
 using PolyTerm.App.Views;
 using PolyTerm.Engine;
@@ -25,7 +28,9 @@ internal sealed class MainWindowHost : IDisposable
     public MainWindow Window { get; }
 
     /// <param name="services">What <see cref="App.Services"/> has in it. Null for nothing.</param>
-    public MainWindowHost(Action<IServiceCollection>? services = null)
+    /// <param name="vault">The vault this run uses, for the status bar's item and the menu. Null for none.</param>
+    /// <param name="keyring">The status bar's keyring item. Null for none.</param>
+    public MainWindowHost(Action<IServiceCollection>? services = null, VaultStatusMonitor? vault = null, KeyringStatusMonitor? keyring = null)
     {
         var app = ThemeTestHost.FluentApp();
         Set(nameof(App.Themes), new ThemeManager(app, BuiltInThemes.Load(ThemeTestHost.Base(), new ListLogger()), () => true));
@@ -38,7 +43,8 @@ internal sealed class MainWindowHost : IDisposable
         store.Setup(s => s.GetAllAsync(It.IsAny<CancellationToken>())).ReturnsAsync(Array.Empty<ConnectionProfile>());
         _sessions.Setup(s => s.ActiveSessions).Returns(() => [.. _open]);
         Vm = new MainViewModel(_sessions.Object,
-            new ConnectionTreeViewModel(store.Object, _sessions.Object, Mock.Of<IProtocolRegistry>(), new FakeComPortWatcher()));
+            new ConnectionTreeViewModel(store.Object, _sessions.Object, Mock.Of<IProtocolRegistry>(), new FakeComPortWatcher()),
+            vault: vault, keyring: keyring);
         Window = new MainWindow { Width = 1200, Height = 500, DataContext = Vm };
         Window.Show();
         Settle();
@@ -63,6 +69,14 @@ internal sealed class MainWindowHost : IDisposable
     public void Choose(string actionId)
     {
         Item(actionId).Command!.Execute(null);
+        Settle();
+    }
+
+    /// <summary>Presses the main toolbar's New button, which has no entry in the menu bar.</summary>
+    public void PressNewConnection()
+    {
+        Window.GetVisualDescendants().OfType<Button>().Single(b => AutomationProperties.GetAutomationId(b) == "NewConnectionButton")
+            .Command!.Execute(null);
         Settle();
     }
 

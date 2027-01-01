@@ -188,7 +188,7 @@ public sealed class CredentialPickerVaultTests
         {
             asked.Add((action, owner));
             keePass.State = KeePassConnectionState.Connected; // paired
-            await monitor.RefreshAsync(); // as MainWindow.RunVaultActionAsync does
+            await monitor.RefreshAsync(); // as WindowVault.RunVaultActionAsync does
             return true;
         }, keePass.Provider.Object);
         Listed(picker).Should().BeEmpty();

@@ -12,7 +12,6 @@ using PolyTerm.App.Actions;
 using PolyTerm.App.CommandPalette;
 using PolyTerm.App.Import;
 using PolyTerm.App.Macros;
-using PolyTerm.App.McpBridge;
 using PolyTerm.App.Surfaces;
 using PolyTerm.App.Surfaces.Framebuffer;
 using PolyTerm.App.Surfaces.Terminal;
@@ -21,7 +20,6 @@ using PolyTerm.App.Themes;
 using PolyTerm.App.Vault;
 using PolyTerm.App.ViewModels;
 using PolyTerm.Engine;
-using PolyTerm.Protocols.Ssh.X11;
 
 namespace PolyTerm.App.Views;
 
@@ -46,11 +44,19 @@ public sealed partial class MainWindow : Window
     /// <summary>What the window does about updates.</summary>
     internal WindowUpdates Updates { get; }
 
+    /// <summary>What the window does about the vault and the keyring.</summary>
+    internal WindowVault Vault { get; }
+
+    /// <summary>The window's dialogs for connections, and the new local shell.</summary>
+    internal WindowConnections Connections { get; }
+
     public MainWindow()
     {
         InitializeComponent();
         Quitting = new WindowQuitting(this, RunAction);
         Updates = new WindowUpdates(this, UpdateNotice, () => _actions, RunAction, Quitting);
+        Vault = new WindowVault(this);
+        Connections = new WindowConnections(this, Vault);
         if (App.Themes is { } themes)
         {
             EventHandler onThemeChanged = (_, _) => ShowThemeState();
@@ -98,7 +104,7 @@ public sealed partial class MainWindow : Window
             onCustom: (key, parameter) =>
             {
                 if (key == MenuBarLayout.NewConnectionProtocol)
-                    RunAction(() => OpenNewConnectionAsync(parameter), "New Connection");
+                    RunAction(() => Connections.OpenNewConnectionAsync(parameter), "New Connection");
             },
             fillSlot: (slotId, item) =>
             {
@@ -319,12 +325,12 @@ public sealed partial class MainWindow : Window
             vm.ConnectionTree.RenameRequested += OnRenameRequested;
             // A connect can fail off the UI thread; InvokeAsync brings the dialog back onto it.
             if (App.Services?.GetService<LinuxFreeRdpVersionCheck>() is { } freeRdpCheck)
-                vm.ConnectionTree.ConfirmBeforeConnect = protocolId => ConfirmOldFreeRdpAsync(freeRdpCheck, protocolId);
+                vm.ConnectionTree.ConfirmBeforeConnect = protocolId => Connections.ConfirmOldFreeRdpAsync(freeRdpCheck, protocolId);
             vm.ConnectionTree.AskForLogin = request => Avalonia.Threading.Dispatcher.UIThread.InvokeAsync(
                 () => new LoginDialog(request).ShowDialog<LoginPromptResult?>(this));
             vm.ConnectionTree.AskForKeyPassphrase = request => Avalonia.Threading.Dispatcher.UIThread.InvokeAsync(
                 () => new KeyPassphraseDialog(request).ShowDialog<KeyPassphraseAnswer?>(this));
-            vm.ConnectionTree.FixVault = problem => Avalonia.Threading.Dispatcher.UIThread.InvokeAsync(() => FixVaultAsync(problem));
+            vm.ConnectionTree.FixVault = problem => Avalonia.Threading.Dispatcher.UIThread.InvokeAsync(() => Vault.FixVaultAsync(problem));
             vm.ConnectionTree.ConfirmOpenFolder = (folderName, count) => Avalonia.Threading.Dispatcher.UIThread.InvokeAsync(
                 () => new ConfirmDialog(
                     "Open All in Tab Group",
@@ -453,9 +459,9 @@ public sealed partial class MainWindow : Window
     /// </summary>
     private ActionHandlers ActionHandlersFor(MainViewModel vm) => new()
     {
-        NewConnection        = () => RunAction(() => OpenNewConnectionAsync(null), "New Connection"),
-        QuickConnect         = () => RunAction(ShowQuickConnectAsync, "Quick Connect"),
-        NewLocalShell        = () => RunAction(OpenNewLocalShellAsync, "New Local Shell"),
+        NewConnection        = () => RunAction(() => Connections.OpenNewConnectionAsync(null), "New Connection"),
+        QuickConnect         = () => RunAction(Connections.ShowQuickConnectAsync, "Quick Connect"),
+        NewLocalShell        = () => RunAction(Connections.OpenNewLocalShellAsync, "New Local Shell"),
         ToggleSftp           = () => vm.ActiveTab?.ToggleSftpPanel(),
         StartRecording       = () => RunAction(StartRecordingAsync, "Start Recording"),
         StopRecording        = () => vm.ActiveTab?.StopRecording(),
@@ -467,7 +473,7 @@ public sealed partial class MainWindow : Window
             vm.Multiview.Toggle();
         },
         ManageMacros         = OpenMacrosWindow,
-        NewFolder            = () => RunAction(NewFolderAsync, "New Folder"),
+        NewFolder            = () => RunAction(Connections.NewFolderAsync, "New Folder"),
         ImportMRemoteNg      = () => RunAction(ImportMRemoteNgAsync, "Import mRemoteNG"),
         ImportMobaXterm      = () => RunAction(ImportMobaXtermAsync, "Import MobaXterm"),
         ThemeDark            = () => App.ChooseAppearance(ThemeManager.Dark),
@@ -505,8 +511,8 @@ public sealed partial class MainWindow : Window
         ToggleKeepEndedTabs  = ToggleKeepEndedTabs,
         ToggleAskBeforeQuitting = ToggleAskBeforeQuitting,
         ToggleStartForAgents = ToggleStartForAgents,
-        VaultSettings        = () => RunAction(() => RunVaultActionAsync(VaultAction.OpenVaultProvider), "Vault Provider"),
-        VaultLogIn           = () => RunAction(VaultLogInAsync, "Vault Login"),
+        VaultSettings        = () => RunAction(() => Vault.RunVaultActionAsync(VaultAction.OpenVaultProvider), "Vault Provider"),
+        VaultLogIn           = () => RunAction(Vault.VaultLogInAsync, "Vault Login"),
         OpenLogFolder        = () => RunAction(OpenLogFolderAsync, "Open Log Folder"),
         CheckForUpdates      = () => RunAction(Updates.CheckForUpdatesAsync, "Check for Updates"),
         ToggleAutomaticUpdateChecks = Updates.ToggleAutomaticUpdateChecks,
@@ -816,186 +822,17 @@ public sealed partial class MainWindow : Window
         else tab.PauseRecording();
     }
 
-    /// <summary>Shows the quick-connect dialog and, if confirmed, opens the parsed profile directly (no vault save).</summary>
-    private async Task ShowQuickConnectAsync()
-    {
-        if (DataContext is not MainViewModel vm) return;
-        var dlgVm  = new QuickConnectViewModel();
-        var dialog = new QuickConnectWindow { DataContext = dlgVm };
-        await dialog.ShowDialog(this);
+    private async void QuickConnectInput_KeyDown(object? sender, KeyEventArgs e) => await Connections.QuickConnectFromBoxAsync(sender, e);
 
-        if (!dlgVm.Confirmed || dlgVm.ParsedProfile is null) return;
-
-        try
-        {
-            await vm.ConnectionTree.ConnectDirectAsync(dlgVm.ParsedProfile);
-        }
-        catch (Exception ex)
-        {
-            vm.ConnectionError = ex.Message;
-        }
-    }
-
-    /// <summary>
-    /// Inline quick-connect box above the connection tree: on Enter, parses the same
-    /// <c>[user@]host[:port]</c>/<c>scheme://…</c> syntax as the Quick Connect dialog and opens
-    /// the session directly (no vault save), clearing the box on success.
-    /// </summary>
-    private async void QuickConnectInput_KeyDown(object? sender, KeyEventArgs e)
-    {
-        if (e.Key != Key.Enter) return;
-        if (DataContext is not MainViewModel vm || sender is not TextBox box) return;
-
-        var raw = box.Text?.Trim() ?? "";
-        if (string.IsNullOrEmpty(raw)) return;
-
-        var parsed = QuickConnectViewModel.Parse(raw);
-        if (!parsed.IsSuccess)
-        {
-            e.Handled = true;
-            vm.ConnectionError = parsed.Error ?? "Could not parse a host from that input.";
-            return;
-        }
-
-        e.Handled = true;
-        try
-        {
-            await vm.ConnectionTree.ConnectDirectAsync(parsed.Profile!);
-            box.Text = "";
-        }
-        catch (Exception ex)
-        {
-            vm.ConnectionError = ex.Message;
-        }
-    }
-
-    /// <summary>Prompts for a name and creates a new folder profile at the vault root.</summary>
-    private void TreeNewFolder_Click(object? sender, RoutedEventArgs e) => RunAction(NewFolderAsync, "New Folder");
-
-    private async Task NewFolderAsync()
-    {
-        var name = await new InputDialog("New Folder", "").ShowDialog<string?>(this);
-        if (string.IsNullOrWhiteSpace(name)) return;
-
-        var store = App.Services.GetRequiredService<IProfileStore>();
-        await store.SaveAsync(new ConnectionProfile
-        {
-            Name       = name.Trim(),
-            IsFolder   = true,
-            ProtocolId = "",
-        });
-
-        if (DataContext is MainViewModel vm)
-            await vm.ConnectionTree.LoadCommand.ExecuteAsync(null);
-    }
+    private void TreeNewFolder_Click(object? sender, RoutedEventArgs e) => RunAction(Connections.NewFolderAsync, "New Folder");
 
     /// <summary>Opens the New Connection dialog from the connection tree context menu (defaulting to SSH).</summary>
     private void NewConnection_Click(object? sender, RoutedEventArgs e) =>
-        RunAction(() => OpenNewConnectionAsync((sender as Control)?.Tag as string), "New Connection");
+        RunAction(() => Connections.OpenNewConnectionAsync((sender as Control)?.Tag as string), "New Connection");
 
-    /// <summary>
-    /// Opens the New Connection dialog for creating a fresh profile, optionally pre-selecting
-    /// <paramref name="protocolId"/> (used by File &gt; New Connection &gt; &lt;protocol&gt;).
-    /// </summary>
-    private async Task OpenNewConnectionAsync(string? protocolId)
-    {
-        if (NewConnectionDialog(protocolId, draft: null) is { } dialog)
-            await dialog.ShowDialog(this);
-    }
+    private async void OnEditRequested(object? sender, ConnectionProfile profile) => await Connections.EditAsync(profile);
 
-    /// <summary>
-    /// The New Connection dialog, filled in from <paramref name="draft"/> if an agent asked for it (issue #196).
-    /// Null if the window has no view model yet.
-    /// </summary>
-    internal NewConnectionWindow? NewConnectionDialog(string? protocolId, NewConnectionDraft? draft)
-    {
-        if (DataContext is not MainViewModel vm) return null;
-        var store      = App.Services.GetRequiredService<IProfileStore>();
-        var registry   = App.Services.GetRequiredService<IProtocolRegistry>();
-        var credWriter = App.Services.GetService<ICredentialWriter>();
-        var credProviders = App.Services.GetServices<ICredentialProvider>().ToList();
-        var bundledX11Server = App.Services.GetRequiredService<IBundledX11ServerProvider>();
-        return new NewConnectionWindow
-        {
-            DataContext = new NewConnectionViewModel(store, vm.ConnectionTree, registry, credWriter: credWriter,
-                initialProtocolId: protocolId, credentialProviders: credProviders, bundledX11Server: bundledX11Server, tabGroups: vm.Groups,
-                draft: draft),
-            PickerVault = PickerVault(),
-        };
-    }
-
-    /// <summary>Opens the Edit Folder or Edit Connection dialog pre-populated with an existing profile.</summary>
-    private async void OnEditRequested(object? sender, ConnectionProfile profile)
-    {
-        if (DataContext is not MainViewModel vm) return;
-        var store         = App.Services.GetRequiredService<IProfileStore>();
-        var credWriter    = App.Services.GetService<ICredentialWriter>();
-        var credProviders = App.Services.GetServices<ICredentialProvider>().ToList();
-
-        // Folders have no protocol, so they use the folder dialog rather than the connection dialog.
-        if (profile.IsFolder)
-        {
-            var folderDialog = new EditFolderWindow
-            {
-                DataContext = new EditFolderViewModel(store, profile, vm.ConnectionTree, credWriter, credProviders),
-                PickerVault = PickerVault(),
-            };
-            await folderDialog.ShowDialog(this);
-            return;
-        }
-
-        var registry   = App.Services.GetRequiredService<IProtocolRegistry>();
-        var bundledX11Server = App.Services.GetRequiredService<IBundledX11ServerProvider>();
-        var dialog = new NewConnectionWindow
-        {
-            DataContext = new NewConnectionViewModel(store, vm.ConnectionTree, registry, profile, credWriter,
-                credentialProviders: credProviders, bundledX11Server: bundledX11Server, tabGroups: vm.Groups),
-            PickerVault = PickerVault(),
-        };
-        await dialog.ShowDialog(this);
-    }
-
-    /// <summary>
-    /// The vault state and actions the connection dialog's credential picker shows (issue #491), or null when this run
-    /// uses no external vault.
-    /// </summary>
-    private CredentialPickerVault? PickerVault() =>
-        (DataContext as MainViewModel)?.Vault is { ProviderId: not null } monitor
-            ? new CredentialPickerVault(monitor, (action, owner) => RunVaultActionAsync(action, owner))
-            : null;
-
-    /// <summary>Opens the rename dialog for a profile requested from the connection tree.</summary>
-    private async void OnRenameRequested(object? sender, ConnectionProfile profile)
-    {
-        if (DataContext is not MainViewModel vm) return;
-        var store = App.Services.GetRequiredService<IProfileStore>();
-        var dialog = new RenameWindow
-        {
-            DataContext = new RenameViewModel(store, profile, vm.ConnectionTree),
-        };
-        await dialog.ShowDialog(this);
-    }
-
-    /// <summary>Opens a new local shell session directly, without going through the vault.</summary>
-    private async Task OpenNewLocalShellAsync()
-    {
-        if (DataContext is not MainViewModel vm) return;
-        var sessions = App.Services.GetRequiredService<ISessionManager>();
-        var profile  = new PolyTerm.Engine.ConnectionProfile
-        {
-            Name       = "Local Shell",
-            ProtocolId = "local-shell",
-        };
-        using var connecting = vm.BeginConnecting("Starting local shell");
-        try
-        {
-            await sessions.OpenDirectAsync(profile);
-        }
-        catch (Exception ex)
-        {
-            vm.ConnectionError = ex.Message;
-        }
-    }
+    private async void OnRenameRequested(object? sender, ConnectionProfile profile) => await Connections.RenameAsync(profile);
 
     /// <summary>
     /// Opens the non-modal Macros window, wiring its run/broadcast delegates to the active tab
@@ -1139,128 +976,9 @@ public sealed partial class MainWindow : Window
 
     private void UpdateNotice_Click(object? sender, RoutedEventArgs e) => RunAction(Updates.OpenUpdateNoticeAsync, "Show Update");
 
-    private async void VaultStatus_ActionRequested(object? sender, VaultAction action) => await RunVaultActionAsync(action);
+    private async void VaultStatus_ActionRequested(object? sender, VaultAction action) => await Vault.RunVaultActionAsync(action);
 
-    private async void KeyringStatus_ActionRequested(object? sender, VaultAction action) => await RunKeyringActionAsync(action);
-
-    /// <summary>
-    /// Runs one of the keyring item's actions (issue #489), then checks the keyring again. Never throws, since its
-    /// caller is async void.
-    /// </summary>
-    internal async Task RunKeyringActionAsync(VaultAction action)
-    {
-        var vm = DataContext as MainViewModel;
-        var monitor = vm?.Keyring;
-        try
-        {
-            if (action == VaultAction.KeyringUnlock && monitor?.Keyring is { } keyring)
-            {
-                // The keyring shows its own prompt; nothing to say if it was cancelled, the item still shows Locked.
-                if (await keyring.UnlockAsync().ConfigureAwait(true)) vm?.ShowStatusNotice("Keyring unlocked");
-            }
-            else if (action == VaultAction.KeyringHelp && monitor?.State is { } state)
-            {
-                var checkAgain = await new ConfirmDialog("Linux Keyring", KeyringStatusDescriber.Help(state),
-                    "Check Again", destructive: false).ShowDialog<bool>(this).ConfigureAwait(true);
-                if (!checkAgain) return;
-            }
-
-            if (monitor is not null) await monitor.RefreshAsync().ConfigureAwait(true);
-        }
-        catch (Exception ex)
-        {
-            App.Services.GetService<ILogger<MainWindow>>()?.LogWarning(ex, "Keyring action {Action} failed.", action.Id);
-            vm?.ShowStatusNotice($"{action.Label.TrimEnd('…')} failed: {ex.Message}");
-        }
-    }
-
-    /// <summary>
-    /// Runs one of the vault item's actions (issue #487), then has the item read the vault again: some vaults are
-    /// only known by checking. Never throws, since its callers are async void.
-    /// </summary>
-    /// <param name="action">The action.</param>
-    /// <param name="owner">The window its dialog opens over: this one unless given, such as the credential picker (issue #491).</param>
-    /// <returns>Whether the action went ahead: false if its dialog was cancelled, it failed, or it didn't apply.</returns>
-    internal async Task<bool> RunVaultActionAsync(VaultAction action, Window? owner = null)
-    {
-        var vm = DataContext as MainViewModel;
-        var monitor = vm?.Vault;
-        owner ??= this;
-        try
-        {
-            var done = true;
-            if (action == VaultAction.OpenVaultProvider)
-                await new VaultSettingsWindow().ShowDialog(owner).ConfigureAwait(true);
-            else if (action != VaultAction.Refresh) // for Refresh, the refresh below is the action
-                done = monitor?.Active is { } vault
-                    && await vault.RunAsync(action, owner, notice => vm?.ShowStatusNotice(notice)).ConfigureAwait(true);
-
-            if (monitor is not null) await monitor.RefreshAsync(verify: action == VaultAction.Refresh).ConfigureAwait(true);
-            return done;
-        }
-        catch (Exception ex)
-        {
-            App.Services.GetService<ILogger<MainWindow>>()?.LogWarning(ex, "Vault action {Action} failed.", action.Id);
-            vm?.ShowStatusNotice($"{action.Label.TrimEnd('…')} failed: {ex.Message}");
-            return false;
-        }
-    }
-
-    /// <summary>
-    /// Offers to fix a vault that a connect from the tree couldn't get its credential from (issue #490): the vault
-    /// does that itself (<see cref="ActiveVault.FixAsync"/>), with its own dialog where PolyTerm can fix the problem
-    /// and Retry where it can't. Never throws: a failure counts as cancelled, and the connect shows its own error.
-    /// </summary>
-    /// <returns>True to try the connect again.</returns>
-    internal Task<bool> ConfirmOldFreeRdpAsync(LinuxFreeRdpVersionCheck check, string protocolId)
-    {
-        if (check.GetVersionRequiringWarning(protocolId) is not { } version)
-            return Task.FromResult(true);
-
-        return Dispatcher.UIThread.InvokeAsync(async () =>
-        {
-            // Re-check on the UI thread in case another connect dismissed it while waiting.
-            if (check.GetVersionRequiringWarning(protocolId) is not { } current)
-                return true;
-
-            var result = await new OldFreeRdpWarningDialog(current, LinuxFreeRdpVersionCheck.MinimumRecommended)
-                .ShowDialog<OldFreeRdpWarningResult?>(this);
-            if (result is not { Connect: true })
-                return false;
-
-            if (result.DismissForGood)
-                check.DismissForGood();
-            return true;
-        });
-    }
-
-    internal async Task<bool> FixVaultAsync(VaultUnavailableException problem)
-    {
-        var monitor = (DataContext as MainViewModel)?.Vault;
-        if (monitor?.Active is not { } vault) return false;
-        try
-        {
-            return await vault.FixAsync(problem, action => RunVaultActionAsync(action), async message =>
-            {
-                var retry = await new ConfirmDialog(vault.Definition.DisplayName, message, "Retry", destructive: false)
-                    .ShowDialog<bool>(this).ConfigureAwait(true);
-                if (retry) await monitor.RefreshAsync().ConfigureAwait(true);
-                return retry;
-            }).ConfigureAwait(true);
-        }
-        catch (Exception ex)
-        {
-            App.Services.GetService<ILogger<MainWindow>>()?.LogWarning(ex, "Offering to fix the vault ({Problem}) failed.", problem.Problem);
-            return false;
-        }
-    }
-
-    /// <summary>The menu bar's vault login: the vault's own, without going through the status bar item.</summary>
-    private async Task VaultLogInAsync()
-    {
-        if ((DataContext as MainViewModel)?.Vault?.Active?.LogInAction is { } logIn)
-            await RunVaultActionAsync(logIn).ConfigureAwait(true);
-    }
+    private async void KeyringStatus_ActionRequested(object? sender, VaultAction action) => await Vault.RunKeyringActionAsync(action);
 
     /// <summary>Brings View → Theme and the Dark, Light and System actions up to date with the theme in use.</summary>
     private void ShowThemeState()

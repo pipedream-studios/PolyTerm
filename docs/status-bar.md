@@ -290,9 +290,9 @@ So does the check at start-up if a session is already open.
 | The keyring check and unlock, over D-Bus (Tmds.DBus.Protocol) | `Vault/LinuxKeyring.cs` |
 | When the keyring is checked | `Vault/KeyringStatusMonitor.cs` |
 | Both items | `Views/VaultStatusItem.axaml`, bound to an `IVaultStatusSource` |
-| Running an action | `MainWindow.RunVaultActionAsync`, `MainWindow.RunKeyringActionAsync` |
+| Running an action | `Views/WindowVault.cs` (`RunVaultActionAsync`, `RunKeyringActionAsync`) |
 | Which vault problem stopped a connection | `VaultUnavailableException` (`PolyTerm.Engine.Abstractions`), thrown by the Bitwarden, KeePass and KeePassXC providers |
 | When to check for updates | `Updates/UpdateChecker.cs` (`KeepCheckingAsync`) |
 | The update notice | `Views/WindowUpdates.cs` (`ShowUpdateNotice`, `OpenUpdateNoticeAsync`) |
-| Offering the fix at connect time, and trying again | `ConnectionTreeViewModel.ConnectNodeAsync` (`FixVault`), `MainWindow.FixVaultAsync` |
+| Offering the fix at connect time, and trying again | `ConnectionTreeViewModel.ConnectNodeAsync` (`FixVault`), `WindowVault.FixVaultAsync` |
 | The vault's state in the credential picker | `Views/CredentialPickerDialog.axaml(.cs)` (`CredentialPickerVault`), `VaultStatusMonitor.ProviderStatus`, `VaultStatusDescriber.PickerAction` |
