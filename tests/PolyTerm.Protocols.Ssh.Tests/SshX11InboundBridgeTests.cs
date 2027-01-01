@@ -81,7 +81,7 @@ public sealed class SshX11InboundBridgeTests
         // just visible in test output) that sshd actually allocated a forwarded display and its own
         // xauth entry for this session, before xclock tries to use it.
         var outputBuf = new StringBuilder();
-        session.Terminal!.OutputReceived += (_, data) => outputBuf.Append(Encoding.UTF8.GetString(data.Span));
+        session.Terminal!.OutputReceived += (_, data) => { lock (outputBuf) outputBuf.Append(Encoding.UTF8.GetString(data.Span)); };
         await session.Terminal!.SendInputAsync(Encoding.UTF8.GetBytes("echo DISPLAY=$DISPLAY; xauth list; xclock &\n"), cts.Token);
 
         var found = false;
@@ -91,7 +91,7 @@ public sealed class SshX11InboundBridgeTests
         }
         finally
         {
-            Console.WriteLine($"Remote terminal output:\n{outputBuf}");
+            lock (outputBuf) Console.WriteLine($"Remote terminal output:\n{outputBuf}");
             // Best-effort cleanup regardless of outcome - the remote xclock process would otherwise
             // outlive this test (it isn't tied to the shell's own lifetime once backgrounded).
             try { await session.Terminal!.SendInputAsync(Encoding.UTF8.GetBytes("pkill xclock\n"), cts.Token); }

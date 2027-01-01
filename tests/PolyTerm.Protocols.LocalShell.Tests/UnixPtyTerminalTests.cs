@@ -75,8 +75,10 @@ public sealed class UnixPtyTerminalTests
         try
         {
             var completed = await Task.WhenAny(found.Task, Task.Delay(timeout));
-            completed.Should().Be(found.Task, $"terminal output should have contained '{contains}' within {timeout} - actual output so far:\n{buffer}");
-            lock (buffer) return buffer.ToString();
+            string output;
+            lock (buffer) output = buffer.ToString(); // more may still be arriving
+            completed.Should().Be(found.Task, $"terminal output should have contained '{contains}' within {timeout} - actual output so far:\n{output}");
+            return output;
         }
         finally
         {
