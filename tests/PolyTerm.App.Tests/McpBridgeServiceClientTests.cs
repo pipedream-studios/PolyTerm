@@ -302,7 +302,8 @@ public sealed class McpBridgeServiceClientTests
 
         await attached.SendAsync(1, "attach_send_input", h.Typed("slow"));
         await h.Terminal.Started;
-        await attached.SendAsync(2, "session_list");
+        // Not awaited yet: on Windows a write only finishes once the other end reads it, and the bridge mustn't now.
+        var sent = attached.SendAsync(2, "session_list");
         var answer = attached.ReceiveAsync();
         await other.PingAsync(1);
         await Task.Delay(Settle, Ct);
@@ -310,6 +311,7 @@ public sealed class McpBridgeServiceClientTests
 
         h.Terminal.Release();
         (await answer).Should().Be((1, null));
+        await sent;
         (await attached.ReceiveAsync()).Should().Be((2, null));
     }
 
