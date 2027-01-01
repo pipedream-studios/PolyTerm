@@ -5,7 +5,6 @@ using Avalonia.Headless.XUnit;
 using Avalonia.Styling;
 using Avalonia.Threading;
 using AwesomeAssertions;
-using Microsoft.Extensions.Logging;
 using PolyTerm.App.Icons;
 using PolyTerm.App.Themes;
 using Xunit;

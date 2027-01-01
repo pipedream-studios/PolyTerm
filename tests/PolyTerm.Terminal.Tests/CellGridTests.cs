@@ -1,5 +1,4 @@
 using AwesomeAssertions;
-using PolyTerm.Terminal;
 using Xunit;
 
 namespace PolyTerm.Terminal.Tests;

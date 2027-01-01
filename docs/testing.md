@@ -1,9 +1,8 @@
 # Testing — what's covered, what could be, and what can't
 
-Snapshot as of 2026-07-09 (fourth pass). Companion to `docs/todos.md`'s "Manual / click-testing
-needed" list — that one is a punch list of specific unverified features; this one is about testing
-*infrastructure*: what exists, what a real test suite can cover, and what's fundamentally out of
-reach without tooling this repo doesn't have.
+Snapshot as of 2026-07-09 (fourth pass). This is about testing *infrastructure*: what
+exists, what a real test suite can cover, and what's fundamentally out of reach without tooling this
+repo doesn't have.
 
 ## 1. What's actually tested today
 
@@ -127,7 +126,7 @@ they describe what each suite covers rather than the current totals.
   `SshX11Tests` covering X11 forwarding's "loud failure when unsupported" path against a real server
   that doesn't support it (Windows' own sshd). See §2 for the M4 X11 section's full verification
   breakdown, including a real crash found in the happy-path data-flow test specifically under
-  `dotnet test`'s test host (not reproducible outside it — see docs/todos.md).
+  `dotnet test`'s test host (not reproducible outside it).
 - **`tests/PolyTerm.Mcp.Tests`** (12 tests, new this pass) — `PolyTerm.Mcp`'s first test coverage of
   any kind, ever: the actual client-facing MCP protocol layer (JSON-RPC framing, `tools/list` schema
   shape including the new `framebuffer_*` tools, `tools/call` dispatch, the image-vs-text
@@ -159,10 +158,9 @@ control itself, which still needs a live RDP session to verify.
 
 ### VNC: found and fixed a real pixel-format bug
 
-`docs/todos.md`'s VNC section flagged pixel byte order (RGBA vs BGRA) as "the one thing genuinely
-unverified" after VNC first shipped. `VncPixelFormatTests` resolves this for real: a hand-rolled
-minimal RFB 3.8 server (`FakeRfbServer.cs`, same fake-server technique as Telnet's — RFB's handshake
-is plain length-prefixed messages, no cryptography, so hand-rolling it is practical) sends one
+Pixel byte order (RGBA vs BGRA) was the one thing genuinely unverified after VNC first shipped.
+`VncPixelFormatTests` resolves this for real: a hand-rolled minimal RFB 3.8 server
+(`FakeRfbServer.cs`, same fake-server technique as Telnet's — RFB's handshake is plain length-prefixed messages, no cryptography, so hand-rolling it is practical) sends one
 framebuffer update with known, distinct R/G/B values through the *real* `MarcusW.VncClient` library to
 a real `VncSession`, and the test asserts on the actual decoded bytes.
 
@@ -328,13 +326,13 @@ mechanisms, and keyboard input over the identical `SendInput` path works fine �
 backend never dispatches the resulting `Click` event. Root-causing this fully would need message-level
 tracing inside Avalonia's own Win32 window procedure (Spy++/WinDbg), which is out of scope for this
 pass. The click-based test (`NewConnectionButton_PhysicalClick_OpensARealNewWindow_ThenCancelClosesIt`)
-is committed but `[Fact(Skip = ...)]`'d with this full investigation in its doc comment, rather than
+is committed but `[Fact(Skip = ...)]`'d with a summary of this in its doc comment, rather than
 deleted or left silently red — a known, confirmed limitation, not an open question.
 
 ### MCP named-pipe hang: found, fixed, verified live, regression-tested
 
-A later pass than the rest of this section (same day). `docs/todos.md`'s MCP section had flagged a
-named-pipe round-trip hang as pre-existing and blocking — every MCP tool call, old and new, hung
+A later pass than the rest of this section (same day). A named-pipe round-trip hang was already
+known, and blocking — every MCP tool call, old and new, hung
 indefinitely with no exception on either side. Root cause and fix:
 
 - **The blind spot that stalled the earlier investigation**: `AppCompositionRoot.cs` only logged to
@@ -370,8 +368,7 @@ indefinitely with no exception on either side. Root cause and fix:
 
 ### MCP hardening pass: multi-client, rate limiting, audit logging, FramebufferTools
 
-Closed all four remaining MCP spec §4.7 gaps in one pass (see `docs/todos.md`'s MCP section for the
-full design writeup). Testing highlights, not repeated there:
+Closed all four remaining MCP spec §4.7 gaps in one pass. Testing highlights:
 
 - **Multi-client regression test caught its own first draft being wrong.** The first version of
   `McpBridgeServicePipeTests.MultipleClients_CanBeConnectedSimultaneously` only overlapped fast

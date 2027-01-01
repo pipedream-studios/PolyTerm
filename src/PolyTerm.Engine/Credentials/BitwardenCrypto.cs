@@ -81,12 +81,9 @@ internal readonly struct BitwardenEncString
 }
 
 /// <summary>
-/// Client-side Bitwarden/Vaultwarden vault cryptography — the piece that replaces what <c>bw</c>
-/// CLI/<c>bw serve</c> used to do for us (issue #78's CLI-dependency removal). Implements the same
-/// KDF → stretch → decrypt chain as Bitwarden's own official clients; algorithm details verified
-/// against Bitwarden's security whitepaper, the current <c>bitwarden/clients</c> SDK source, and
-/// Vaultwarden's server source (which confirms the wire format without ever performing decryption
-/// itself — that only ever happens client-side, per Bitwarden's zero-knowledge design).
+/// Client-side Bitwarden/Vaultwarden vault cryptography: the same KDF → stretch → decrypt chain as
+/// Bitwarden's own clients. The algorithms are from Bitwarden's security whitepaper and the
+/// <c>bitwarden/clients</c> SDK source, and the wire format from Vaultwarden's server source.
 /// </summary>
 internal static class BitwardenCrypto
 {

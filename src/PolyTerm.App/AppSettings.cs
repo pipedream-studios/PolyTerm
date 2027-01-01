@@ -44,12 +44,6 @@ internal sealed class AppSettings : IJsonOnDeserialized, IJsonOnSerializing
     public Dictionary<string, JsonElement>? Toolbars { get; set; }
 
     /// <summary>
-    /// Default MCP approval policy for state-changing tools (connection_open, terminal_execute,
-    /// terminal_send_keys, sftp_write/delete/rename): "Prompt", "Allow", or "Deny". Individual
-    /// connections can override this via their own "mcpPolicy" setting. Defaults to "Prompt" —
-    /// nothing is silently auto-approved until explicitly configured otherwise.
-    /// </summary>
-    /// <summary>
     /// Terminal font family name - a bundled family (<c>TerminalFonts.Bundled</c>) or an installed one. Null
     /// means the per-OS default (<c>TerminalFonts.PlatformDefault</c>), resolved at runtime rather than
     /// stored, so a settings file moved between machines doesn't pin one OS's font on another.
@@ -101,6 +95,10 @@ internal sealed class AppSettings : IJsonOnDeserialized, IJsonOnSerializing
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public JsonElement? TabGroups { get; set; }
 
+    /// <summary>
+    /// Default MCP approval policy for tools that change something (such as terminal_execute or sftp_write):
+    /// "Prompt", "Allow" or "Deny". A connection's own "mcpPolicy" setting overrides it.
+    /// </summary>
     [JsonPropertyName("mcpApprovalPolicy")]
     public string McpApprovalPolicy { get; set; } = "Prompt";
 

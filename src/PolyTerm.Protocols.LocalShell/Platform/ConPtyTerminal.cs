@@ -79,11 +79,8 @@ internal sealed class ConPtyTerminal : IPseudoTerminal
         _layer = layer;
         _logger = logger;
 
-        // NOTE: do not call DisposeLocalCopyOfClientHandle() here — AnonymousPipeClientStream's
-        // constructor adopts the exact SafeHandle object returned by ClientSafePipeHandle (no
-        // duplication) for this same-process usage, so disposing the server's "local copy" also
-        // disposes the client stream's handle, guaranteeing an ObjectDisposedException on the
-        // very first read/write. Confirmed by direct reproduction — see PR discussion.
+        // Don't call DisposeLocalCopyOfClientHandle() on these: the client stream uses the very SafeHandle
+        // that ClientSafePipeHandle returns, not a copy, so its first read or write would throw.
         _inputRead   = new AnonymousPipeServerStream(PipeDirection.In,  HandleInheritability.Inheritable);
         _inputWrite  = new AnonymousPipeClientStream(PipeDirection.Out, _inputRead.ClientSafePipeHandle);
 
@@ -108,15 +105,9 @@ internal sealed class ConPtyTerminal : IPseudoTerminal
             throw;
         }
 
-        // Per Microsoft's documented ConPTY sample ("Creating a Pseudoconsole session"): once the
-        // child is created, the PTY-side handles we passed to CreatePseudoConsole should be closed
-        // on our side, decreasing the reference count so I/O can properly detect a broken channel
-        // once the pseudoconsole closes its own copy. Only the raw SafePipeHandle is closed here,
-        // not the full AnonymousPipeServerStream (not _inputRead.Dispose()/_outputWrite.Dispose())
-        // - per this class's own note above on ClientSafePipeHandle sharing, disposing the full
-        // stream also tears down its internally-tracked "local copy of the client handle", which
-        // is the exact same SafeHandle object _inputWrite/_outputRead adopted, killing our own
-        // read/write handles.
+        // As in Microsoft's ConPTY sample: once the child is created, close our copies of the pseudoconsole's
+        // ends, so that our reads end when it closes its own. Only the handles, not the whole streams:
+        // disposing those would also dispose the handles _inputWrite and _outputRead use (see above).
         _inputRead.SafePipeHandle.Dispose();
         _outputWrite.SafePipeHandle.Dispose();
 
@@ -175,31 +166,12 @@ internal sealed class ConPtyTerminal : IPseudoTerminal
         if (_disposed) return;
         _disposed = true;
         _layer.Close(_pty);
-        // A real, confirmed leak until this line: pi.hProcess (the hosted shell process's own kernel
-        // HANDLE, captured into _procInfo by StartProcessInPseudoConsole) was never closed anywhere —
-        // a bare nint field gets no automatic cleanup the way a SafeHandle would. Found auditing this
-        // class's disposal path for issue #2 (the intermittent STATUS_DLL_INIT_FAILED crash) - this
-        // leaks a *process* handle specifically, a different (much larger) kernel resource than the
-        // desktop heap that issue's own leading theory points at, so fixing this alone likely doesn't
-        // fix that crash, but it's a real bug regardless: every local-shell tab opened and closed
-        // during one PolyTerm.exe run leaked one handle, for the process's entire remaining lifetime.
-        // Verified directly, not assumed: Process.GetCurrentProcess().HandleCount grew by exactly 15
-        // for 15 create+dispose cycles with this line removed (a precise 1:1 leak), and stayed flat
-        // with it restored. Deliberately not a permanent xunit test - a global process-handle-count
-        // delta is inherently contaminated by whatever else is running concurrently in the same
-        // process, and this project's test suite parallelizes across ~175 other tests in this same
-        // assembly (confirmed: this exact check passed 4/4 in isolation, then failed under a full
-        // suite run with unrelated growth from other tests). Matches this file's own established
-        // precedent for this category of check - the original STATUS_DLL_INIT_FAILED investigation
-        // (see issue #2) used a throwaway isolated standalone harness for the same reason, not a
-        // permanent CI-integrated test.
+        // A plain nint, so nothing else closes it. No test covers this: other tests running at the same time
+        // change the process's handle count too.
         NativeMethods.CloseHandle(_procInfo);
         _inputWrite.Dispose();
         _outputRead.Dispose();
-        // _inputRead/_outputWrite's own SafePipeHandle is already closed in the constructor right
-        // after StartProcessInPseudoConsole succeeds (see the comment there) - disposing the streams
-        // themselves here is still safe (SafeHandle.Dispose is idempotent) and keeps their managed
-        // state consistent.
+        // The constructor closed these two's handles already. Disposing them again is safe.
         _inputRead.Dispose();
         _outputWrite.Dispose();
     }
@@ -224,32 +196,18 @@ internal sealed class ConPtyTerminal : IPseudoTerminal
                 if (!InitializeProcThreadAttributeList(attrList, 1, 0, ref attrListSize))
                     throw new Win32Exception(Marshal.GetLastPInvokeError(), "InitializeProcThreadAttributeList failed.");
 
-                // hPC is passed BY VALUE here, not by ref - this is the pseudoconsole HANDLE itself,
-                // not a pointer to a variable holding it, matching Microsoft's own C sample exactly
-                // ("UpdateProcThreadAttribute(..., hpc, sizeof(hpc), ...)", not "&hpc"). This was
-                // previously `ref hpcVal` (a pointer to a local copy), which is wrong: this specific
-                // attribute's lpValue slot is documented to be read again later, when CreateProcess
-                // itself processes the attribute list - so the attribute list ends up holding the
-                // ADDRESS of a stack-local variable rather than the handle value. Whether that stale
-                // address still happens to contain the right bits by the time CreateProcess reads it
-                // depends entirely on what the JIT does with that stack slot/register in between,
-                // which is exactly why this bug was intermittent (see issue #2's own "intermittent
-                // STATUS_DLL_INIT_FAILED" report) and why extracting this logic into this very method
-                // made it fail consistently instead of by chance succeeding - confirmed by direct A/B
-                // repro (see issue #23): the `ref` version crashed the hosted process at 0ms with
-                // STATUS_DLL_INIT_FAILED (0xC0000142) every time once isolated in its own method;
-                // switching to passing hPC by value fixed it immediately, with the shell producing
-                // real output right away.
+                // hPC goes in by value, as in Microsoft's C sample: the handle itself, not a pointer to it.
+                // The attribute list keeps what it's given until CreateProcess reads it, so the address of
+                // a local would be stale by then, and the shell would fail to start with
+                // STATUS_DLL_INIT_FAILED, but only sometimes (issues #2 and #23).
                 if (!UpdateProcThreadAttribute(attrList, 0, (nint)PROC_THREAD_ATTRIBUTE_PSEUDOCONSOLE, hPC, (nint)nint.Size, nint.Zero, nint.Zero))
                     throw new Win32Exception(Marshal.GetLastPInvokeError(), "UpdateProcThreadAttribute failed.");
 
                 // STARTF_USESTDHANDLES with all three hStd* left null (issue #299). Without it, a
                 // console child started into a pseudoconsole can still pick up the PARENT's standard
                 // handles when those are redirected (a pipe or file, not a console): the shell's
-                // output then lands on the parent's stdout instead of the pseudoconsole. In an xUnit v3
-                // test process that stdout carries the test results, so the leak dropped a result (the
-                // same failure as #223); #276 saw the PowerShell banner leak the same way. Null handles
-                // here make the child use the pseudoconsole for all three.
+                // output then lands on the parent's stdout instead of the pseudoconsole. Null handles here
+                // make the child use the pseudoconsole for all three.
                 const int STARTF_USESTDHANDLES = 0x00000100;
                 var si = new STARTUPINFOEX
                 {

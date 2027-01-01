@@ -11,15 +11,11 @@ namespace PolyTerm.App.Import;
 /// <c>Inherit*</c> flags (<c>InheritHostname</c>, <c>InheritPort</c>, <c>InheritUsername</c>,
 /// <c>InheritPassword</c>), host, port, username, and protocol.
 /// Attempts to decrypt each connection's and folder's "Password" attribute (mRemoteNG ≥ 1.75's AES-256-GCM scheme,
-/// via <see cref="MRemoteNgPasswordCrypto"/>) using <paramref name="masterPassword"/> — mRemoteNG's
-/// built-in default (<see cref="MRemoteNgPasswordCrypto.DefaultMasterPassword"/>) if none is given —
-/// skipping passwords on nodes that set <c>InheritPassword="True"</c>.
+/// via <see cref="MRemoteNgPasswordCrypto"/>) using the master password, or mRemoteNG's built-in default
+/// (<see cref="MRemoteNgPasswordCrypto.DefaultMasterPassword"/>) if none is given, skipping passwords on
+/// nodes that set <c>InheritPassword="True"</c>.
 /// Decrypted plaintexts are returned via <see cref="ImportResult.DecryptedPasswords"/>, keyed by the
-/// profile's new <see cref="ConnectionProfile.Id"/> — never attached to the profile itself, since
-/// writing a real <see cref="ConnectionProfile.Credential"/> means storing a secret in the OS
-/// keychain, an async I/O side effect this pure XML-parsing importer deliberately doesn't own (the
-/// caller, which already has an <c>ICredentialWriter</c>, does that — mirrors
-/// <c>NewConnectionViewModel</c>'s own credential-write path).
+/// profile's new <see cref="ConnectionProfile.Id"/>, for the caller to store in the OS keychain.
 /// Legacy pre-1.75 (Rijndael/CBC) encrypted files aren't supported: their passwords simply fail to
 /// decrypt (counted in <see cref="ImportResult.PasswordDecryptFailedCount"/>) rather than crashing.
 /// Supported protocols: SSH2 → ssh, SSH1 → ssh, RDP → rdp, VNC → vnc.

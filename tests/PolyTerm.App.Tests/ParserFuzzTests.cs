@@ -3,7 +3,6 @@ using System.IO.Compression;
 using System.Text;
 using Avalonia.Headless.XUnit;
 using AwesomeAssertions;
-using Microsoft.Extensions.Logging;
 using PolyTerm.App.Icons;
 using PolyTerm.App.Icons.Svg;
 using PolyTerm.App.Import;
@@ -25,10 +24,6 @@ namespace PolyTerm.App.Tests;
 /// </summary>
 public sealed class ParserFuzzTests(ITestOutputHelper output)
 {
-    private const string Svg = """
-        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><style>.a{fill:#369;stroke:currentColor}</style><rect class="a" width="24" height="24"/></svg>
-        """;
-
     private const string Icons = """
         { "formatVersion": 1, "id": "own", "name": "Own", "viewBox": 24, "tabIcons": true, "style": { "mode": "stroke", "strokeWidth": 2 }, "icons": {
           "tree.folder": { "image": "icons/folder.png" },

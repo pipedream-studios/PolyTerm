@@ -1,4 +1,3 @@
-using System.IO;
 using PolyTerm.App.McpBridge;
 using Xunit;
 

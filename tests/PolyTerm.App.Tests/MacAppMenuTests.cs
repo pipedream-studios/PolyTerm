@@ -2,7 +2,6 @@ using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Headless.XUnit;
 using AwesomeAssertions;
-using Xunit;
 
 namespace PolyTerm.App.Tests;
 

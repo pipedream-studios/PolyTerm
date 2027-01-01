@@ -1,5 +1,3 @@
-using System.IO;
-
 namespace PolyTerm.App.Updates;
 
 /// <summary>A downloaded update that has passed every check in <see cref="Updater.DownloadAsync"/>. Disposing it deletes it.</summary>

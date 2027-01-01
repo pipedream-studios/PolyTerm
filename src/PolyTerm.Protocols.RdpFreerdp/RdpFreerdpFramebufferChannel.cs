@@ -6,15 +6,10 @@ using PolyTerm.Engine;
 namespace PolyTerm.Protocols.RdpFreerdp;
 
 /// <summary>
-/// Bridges the native shim's callback-based framebuffer/state model to <see cref="IFramebufferChannel"/>
-/// — the same role <c>VncFramebufferChannel</c> plays for VNC (issue #67). Unlike VNC's underlying
-/// library (<c>MarcusW.VncClient</c>, which really has no dirty-rect tracking at all - see
-/// <c>VncFramebufferChannel</c>'s own comment), FreeRDP's own GDI layer tracks a real per-frame
-/// invalid region (<c>update-&gt;BeginPaint</c>/<c>EndPaint</c>, exposed by the shim as just the
-/// changed sub-rectangle) - <see cref="RegionUpdated"/> reflects that real sub-rectangle instead of
-/// re-sending the whole frame on every change, which is what made RDP sessions feel laggy even for a
-/// single moved/redrawn button (confirmed the difference directly: a full 1024x768 frame is ~3MB
-/// copied+allocated+blitted per update; a button repaint is usually a few KB).
+/// Bridges the native shim's callback-based framebuffer/state model to <see cref="IFramebufferChannel"/>, as
+/// <c>VncFramebufferChannel</c> does for VNC (issue #67). FreeRDP says which part of the frame changed
+/// (<c>update-&gt;BeginPaint</c>/<c>EndPaint</c>), and <see cref="RegionUpdated"/> is raised for just that:
+/// a few KB for a redrawn button, against 3 MB for a whole 1024x768 frame.
 /// </summary>
 internal sealed class RdpFreerdpFramebufferChannel : IFramebufferChannel, IDisposable
 {
@@ -435,17 +430,13 @@ internal sealed class RdpFreerdpFramebufferChannel : IFramebufferChannel, IDispo
     }
 
     /// <summary>
-    /// Unlike RDP's own MSTSC ActiveX path (which has native SAS support via <c>AdvancedSettings2.SasSequence</c>),
-    /// the FreeRDP client API this shim binds has no equivalent "send the real SAS" primitive exposed at
-    /// this layer - matching VNC's own approach (see <c>VncFramebufferChannel</c>), this synthesizes
-    /// Ctrl+Alt+Del as plain key events instead. Revisit if FreeRDP's client.h grows a real SAS API.
+    /// Sends Ctrl+Alt+Del as plain key events, as <c>VncFramebufferChannel</c> does: FreeRDP's client API has
+    /// no call for it.
     /// </summary>
     public ValueTask SendCtrlAltDeleteAsync(CancellationToken ct = default)
     {
         if (_handle == 0) return ValueTask.CompletedTask;
-        // Via RdpScancodes rather than duplicated magic numbers - Delete is an "extended" scancode
-        // (0x53 | 0x100), and hardcoding just 0x53 here previously sent the numpad-period scancode
-        // instead of the real Delete key.
+        // From RdpScancodes, because Delete is an extended scancode: 0x53 alone is the numpad's full stop.
         RdpScancodes.TryMap("Control_L", out var ctrl);
         RdpScancodes.TryMap("Alt_L", out var alt);
         RdpScancodes.TryMap("Delete", out var del);

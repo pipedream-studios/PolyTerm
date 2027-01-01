@@ -7,21 +7,13 @@ using Microsoft.Win32.SafeHandles;
 namespace PolyTerm.Protocols.LocalShell.Platform;
 
 /// <summary>
-/// Unix PTY implementation backed by a real <c>forkpty(3)</c> — the Linux/macOS counterpart to
-/// <see cref="ConPtyTerminal"/>, replacing the earlier M0 <c>script(1)</c>-wrapping placeholder
-/// (issue #69): that approach used GNU/Linux <c>util-linux</c> <c>script</c>'s <c>-c</c> syntax, which
-/// classic BSD <c>script</c> (what macOS ships) doesn't have, and its <see cref="Resize"/> was a
-/// documented no-op.
-///
-/// <c>forkpty()</c> does the risky post-<c>fork()</c> PTY setup (openpty, setsid, TIOCSCTTY, dup2 onto
-/// fd 0/1/2) entirely inside libc's own native code, not here - the only thing this class's own code
-/// does in the forked child (see the constructor) is <c>signal</c>/<c>chdir</c>/<c>execve</c>/<c>_exit</c> on
-/// pointers already marshaled before the fork, deliberately with zero managed allocation in between:
-/// a forked child of a multithreaded process (which the .NET runtime always is) only has the one
-/// thread that called fork() left running, while the runtime's internal state - GC locks, other
-/// threads' held locks, thread-pool/finalizer threads - reflects the moment of the fork and is
-/// otherwise undefined to rely on there. This is the same fork+immediately-exec pattern established
-/// .NET PTY implementations (e.g. Microsoft's own Pty.Net) use for exactly this reason.
+/// Unix PTY implementation backed by <c>forkpty(3)</c>: the Linux/macOS counterpart to
+/// <see cref="ConPtyTerminal"/>.
+/// <para/>
+/// The forked child (see the constructor) only calls <c>signal</c>/<c>chdir</c>/<c>execve</c>/<c>_exit</c>, on
+/// pointers marshaled before the fork, and allocates nothing managed. Only the thread that called fork() is
+/// left running in it, so the .NET runtime can't be relied on there: another thread may have held a GC or
+/// other lock at that moment. Microsoft's own Pty.Net does the same.
 /// </summary>
 [SupportedOSPlatform("linux")]
 [SupportedOSPlatform("macos")]
@@ -129,22 +121,11 @@ internal sealed class UnixPtyTerminal : IPseudoTerminal
 
     /// <summary>
     /// Sends the new size to the kernel's PTY record, which delivers a real <c>SIGWINCH</c> to the
-    /// shell's foreground process group - unlike the old placeholder, full-screen programs (vim, htop,
-    /// less) now actually see resizes.
-    ///
-    /// macOS goes through <c>native/PolyTerm-pty-shim</c> instead of calling <c>ioctl(TIOCSWINSZ)</c>
-    /// directly via P/Invoke, unlike Linux below - <c>ioctl(2)</c> is declared variadic in libc
-    /// (<c>int ioctl(int fd, unsigned long request, ...)</c>), and calling a true variadic C function
-    /// through a fixed-signature <c>[DllImport]</c> is unreliable on Apple Silicon's ABI, which passes
-    /// variadic arguments differently (stack-only) than named/fixed ones - unlike x86-64/ARM64 Linux,
-    /// where the two calling conventions happen to coincide for the first few arguments, masking the
-    /// same mismatch. Confirmed the hard way: direct P/Invoke here reported ioctl() success while the
-    /// kernel's own immediate TIOCGWINSZ read-back showed the size was never actually written - not a
-    /// timing issue (an explicit settle delay and a 20s timeout made no difference), not a wrong
-    /// TIOCSWINSZ constant (independently re-derived and confirmed correct), reproduced on two
-    /// different real CI macOS runners, never reproduced on real Linux hardware running the exact same
-    /// P/Invoke code. The shim is a real C compiler correctly handling the variadic call internally;
-    /// .NET only ever calls its fixed, non-variadic exported function.
+    /// shell's foreground process group, so full-screen programs (vim, htop, less) see the resize.
+    /// <para/>
+    /// macOS goes through <c>native/PolyTerm-pty-shim</c> rather than P/Invoke. <c>ioctl(2)</c> is variadic,
+    /// and Apple silicon passes variadic arguments differently from fixed ones, so a <c>[DllImport]</c> of it
+    /// reports success without setting the size. On Linux the two happen to match for this call.
     /// </summary>
     public void Resize(int cols, int rows)
     {

@@ -5,13 +5,9 @@ namespace PolyTerm.Protocols.RdpFreerdp;
 /// non-printable keys - Enter, arrows, F-keys, modifiers, etc.) to RDP scancode (FreeRDP's own
 /// composite <c>RDP_SCANCODE_*</c> encoding: low byte the raw PC/AT set-1 byte, bit 0x100 set for
 /// "extended" keys - see <c>freerdp/scancode.h</c>'s own <c>MAKE_RDP_SCANCODE</c>/<c>KBDEXT</c>)
-/// mapping. Typed characters do NOT go through here - <see cref="RdpFreerdpFramebufferChannel.SendKeyAsync"/>
-/// routes the numeric X11-keysym codepoint strings <c>FramebufferSurface.OnTextInput</c> sends
-/// straight to the shim's Unicode keyboard-input entry point instead, sidestepping scancodes (and
-/// therefore keyboard-layout/shift-state) entirely for typed text - the earlier version of this map
-/// held literal single-character entries ("a", "1", ...) for that case, but nothing ever actually
-/// produced a <c>KeySymbol</c> in that shape (only the numeric codepoint form), so every printable
-/// keystroke was silently dropped - confirmed against a real connection, not just reasoned about.
+/// mapping. Typed characters don't go through here: <c>FramebufferSurface.OnTextInput</c> sends them as
+/// numeric X11 keysyms, which <see cref="RdpFreerdpFramebufferChannel.SendKeyAsync"/> passes on as Unicode,
+/// whatever the keyboard layout.
 /// </summary>
 internal static class RdpScancodes
 {

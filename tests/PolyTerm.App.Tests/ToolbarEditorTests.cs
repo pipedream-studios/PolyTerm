@@ -1,6 +1,5 @@
 using AwesomeAssertions;
 using PolyTerm.App.Actions;
-using PolyTerm.App.ViewModels;
 using Xunit;
 
 namespace PolyTerm.App.Tests;

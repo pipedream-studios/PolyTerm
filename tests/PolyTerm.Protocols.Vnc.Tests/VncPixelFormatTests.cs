@@ -11,12 +11,8 @@ using Xunit;
 namespace PolyTerm.Protocols.Vnc.Tests;
 
 /// <summary>
-/// End-to-end against a hand-rolled fake RFB server (<see cref="FakeRfbServer"/>) — connects a real
-/// <see cref="VncSession"/> through the real <c>MarcusW.VncClient</c> library, and inspects the actual
-/// decoded bytes <see cref="IFramebufferChannel.RegionUpdated"/> delivers. This is the one test in the
-/// whole VNC module that exercises real wire-level pixel-format conversion rather than just PolyTerm's
-/// own buffer bookkeeping — see docs/todos.md's VNC section for why this was flagged as unverified
-/// (RGBA vs BGRA byte order) rather than just asserted from reading source/docs.
+/// Connects a real <see cref="VncSession"/> to a fake RFB server (<see cref="FakeRfbServer"/>), and checks the
+/// byte order (RGBA or BGRA) of the pixels <see cref="IFramebufferChannel.RegionUpdated"/> delivers.
 /// </summary>
 public sealed class VncPixelFormatTests
 {
@@ -57,35 +53,14 @@ public sealed class VncPixelFormatTests
         session.Framebuffer.Should().NotBeNull("VncSession should expose a Framebuffer channel once connected");
         session.Framebuffer!.RegionUpdated += (_, e) => updateReceived.TrySetResult(e);
 
-        // Explicitly request an update instead of waiting on MarcusW.VncClient's own automatic
-        // scheduling of the first request. Confirmed by direct observation this varies wildly and
-        // isn't just "CI is slow": the exact same code/server passed in 239ms on one CI run, then timed
-        // out at first 8s and later even 25s on later runs with zero VNC code changes in between —
-        // three wildly different orders of magnitude points at the library's own internal timing
-        // (likely some capability-negotiation retry/backoff our minimal FakeRfbServer never
-        // participates in), not runner speed. FakeRfbServer already sends its crafted update as soon
-        // as it receives *any* bytes from the client (see its own comment) — sending this ourselves
-        // makes that happen immediately and deterministically, rather than at the mercy of whatever
-        // the library decides to do first.
+        // Ask for an update rather than waiting for the library to: when it does so by itself varies from
+        // milliseconds to over 25 seconds.
         var connection = ((VncFramebufferChannel)session.Framebuffer!).Connection
             ?? throw new InvalidOperationException("Connection should be set once VncSession.ConnectAsync has returned.");
         connection.EnqueueMessage(
             new FramebufferUpdateRequestMessage(incremental: false, new Rectangle(Position.Origin, new Size(width, height))),
             CancellationToken.None);
 
-        // The explicit-request fix above made this fast and deterministic locally, and for a while on
-        // ubuntu-latest's portable-subset CI leg too, but it went on to genuinely hang on all three CI
-        // legs (always failing at exactly whatever timeout was configured, never varying - a real
-        // hang, not slower hardware) - see issue #22's full history. Root cause: FakeRfbServer's own
-        // post-handshake drain step (see its updated comment) used a single one-shot ReadAsync,
-        // assuming the client's whole SetEncodings/FramebufferUpdateRequest burst would already be
-        // sitting in the socket buffer by the time it ran. MarcusW.VncClient's RfbMessageSender writes
-        // each queued message as a separate call, so under enough scheduling delay for those later
-        // writes - exactly what a shared, contended CI runner has and an idle local dev box doesn't -
-        // the drain could read only the first fragment and reply prematurely, before the client had
-        // even finished sending its own handshake tail. Fixed by settling before proceeding instead of
-        // racing whichever fragment arrives first. This timeout is left at 20s regardless, as a
-        // reasonable upper bound rather than because anything here still expects to need it.
         var completed = await Task.WhenAny(updateReceived.Task, Task.Delay(TimeSpan.FromSeconds(20), TestContext.Current.CancellationToken));
         completed.Should().Be(updateReceived.Task, "the fake server should have sent a FramebufferUpdate by now");
 

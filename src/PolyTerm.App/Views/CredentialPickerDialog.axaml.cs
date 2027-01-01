@@ -26,7 +26,7 @@ public sealed record CredentialPickerVault(VaultStatusMonitor Monitor, Func<Vaul
 /// </summary>
 public sealed partial class CredentialPickerDialog : Window
 {
-    private IReadOnlyList<ICredentialProvider> _providers = [];
+    private readonly IReadOnlyList<ICredentialProvider> _providers = [];
 
     /// <summary>The provider's full, unfiltered result from its last <see cref="ICredentialProvider.BrowseAsync"/> call — <see cref="ItemsList"/>'s source is always a filtered view over this, never re-queried per keystroke.</summary>
     private IReadOnlyList<CredentialSummary> _allItems = [];

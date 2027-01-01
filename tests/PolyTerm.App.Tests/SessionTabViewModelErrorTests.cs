@@ -6,11 +6,9 @@ using PolyTerm.Engine;
 namespace PolyTerm.App.Tests;
 
 /// <summary>
-/// Covers the previously-missing <see cref="IProtocolSession.ErrorOccurred"/> subscription on
-/// <see cref="SessionTabViewModel"/> — before this, a Faulted session only changed the tab title to
-/// "✗" with no way to see why. <see cref="SessionTabViewModel.LastErrorMessage"/> now captures the
-/// most recent error and is cleared again once the session reaches <see cref="SessionState.Connected"/>
-/// (a fresh connect or a successful reconnect both mean whatever it described no longer applies).
+/// Covers <see cref="SessionTabViewModel.LastErrorMessage"/>: it holds the message of the latest
+/// <see cref="IProtocolSession.ErrorOccurred"/>, and is cleared once the session reaches
+/// <see cref="SessionState.Connected"/>.
 /// </summary>
 public sealed class SessionTabViewModelErrorTests
 {

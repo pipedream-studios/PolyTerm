@@ -412,9 +412,9 @@ public sealed partial class SftpBrowserViewModel : ViewModelBase, IDisposable
 
     /// <summary>
     /// Watches one downloaded temp file for saves (debounced — editors often write a file multiple
-    /// times per save, e.g. a temp-then-rename pattern) and re-uploads it to <paramref name="remotePath"/>
-    /// each time. Re-upload failures are reported via <paramref name="onError"/> rather than thrown —
-    /// there's no caller left awaiting this by the time a save happens.
+    /// times per save, e.g. a temp-then-rename pattern) and re-uploads it each
+    /// time. Failures go to the error callback rather than being thrown, as nothing is awaiting this by the
+    /// time a save happens.
     /// </summary>
     private sealed class EditSession : IDisposable
     {

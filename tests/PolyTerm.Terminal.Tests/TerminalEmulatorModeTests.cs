@@ -1,12 +1,11 @@
 using AwesomeAssertions;
 using Microsoft.Extensions.Logging.Abstractions;
-using PolyTerm.Terminal;
 using Xunit;
 
 namespace PolyTerm.Terminal.Tests;
 
 /// <summary>
-/// Covers DECCKM, IRM, and LNM (issue #75) — previously silent no-ops in <see cref="TerminalEmulator.ApplyMode"/>.
+/// Covers DECCKM, IRM, and LNM (issue #75).
 /// </summary>
 public sealed class TerminalEmulatorModeTests
 {

@@ -8,7 +8,6 @@ using Avalonia.Threading;
 using AwesomeAssertions;
 using PolyTerm.App.ViewModels;
 using PolyTerm.App.Views;
-using Xunit;
 
 namespace PolyTerm.App.Tests;
 

@@ -126,7 +126,7 @@ internal sealed class PolyTermClient : IPolyTermClient, IDisposable
 
     /// <summary>
     /// Waits for earlier calls to finish writing, then sends this one. The place in that order is taken before
-    /// the first await, so it's the order <see cref="CallAsync"/> was called in. The bridge runs a session's
+    /// the first await, so it's the order <c>CallAsync</c> was called in. The bridge runs a session's
     /// calls in the order it receives them.
     /// </summary>
     private async Task<Sent> SendInTurnAsync(int id, string method, string request, CancellationToken ct)

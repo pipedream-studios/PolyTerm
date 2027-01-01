@@ -1,6 +1,5 @@
 using System.Text;
 using Renci.SshNet;
-using PolyTerm.Engine;
 
 namespace PolyTerm.Protocols.Ssh.X11;
 
@@ -64,7 +63,7 @@ internal sealed class SshX11ShellChannel : ISshShellChannel, IDisposable
     /// <summary>
     /// Creates the channel, subscribes to its data immediately (see <see cref="OutputReceived"/>'s
     /// doc comment), then sends pty-req (+ optional x11-req) + shell-req. Throws
-    /// <see cref="Common.SshException"/> if the server rejects any of them (same failure shape
+    /// <see cref="Renci.SshNet.Common.SshException"/> if the server rejects any of them (same failure shape
     /// <see cref="SshSession.ConnectCoreAsync"/> already expects from the <c>ShellStream</c> path).
     /// </summary>
     public SshX11ShellChannel(Session session, string terminalType, uint columns, uint rows,

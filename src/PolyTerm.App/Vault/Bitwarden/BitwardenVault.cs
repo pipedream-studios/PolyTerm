@@ -1,4 +1,3 @@
-using System.Net.Http;
 using System.Net.Http.Json;
 using System.Runtime.InteropServices;
 using Microsoft.Extensions.DependencyInjection;
@@ -92,10 +91,9 @@ internal sealed class BitwardenVault : VaultDefinition
         if (context.Services?.GetService<BitwardenApiClient>() is not { } client)
             return new(false, "Bitwarden isn't active in this running instance — save and restart first.");
 
-        var status = await client.CheckStatusAsync().ConfigureAwait(true);
         // Opens even when already unlocked: logging in again is the way out of a session that's missing something,
         // e.g. organization keys (issue #384). Cancelling keeps the current session.
-        var loggedIn = await new BitwardenLoginDialog(client, status).ShowDialog<bool>(context.Owner).ConfigureAwait(true);
+        var loggedIn = await new BitwardenLoginDialog(client, client.CheckStatus()).ShowDialog<bool>(context.Owner).ConfigureAwait(true);
         return loggedIn ? new(true, "Logged in — the vault is unlocked.") : null;
     }
 

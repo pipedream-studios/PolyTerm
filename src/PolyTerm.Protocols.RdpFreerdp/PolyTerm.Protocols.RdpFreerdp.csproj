@@ -18,13 +18,9 @@
        directory's own CMakeLists.txt) into this assembly's output directory. SDK-style projects
        propagate None/Content items with CopyToOutputDirectory through ProjectReference, so this one
        definition also reaches PolyTerm.App and PolyTerm.Protocols.RdpFreerdp.Tests without repeating
-       it in either - without this, NativeMethods.TryLoadLibrary() (which probes next to this
-       assembly) never finds the shim, RdpFreerdpProtocolDescriptor.IsAvailable reports false, and RDP
-       silently disappears from the app's Connect UI (confirmed: this exact gap hid the Connect menu
-       item entirely instead of showing a "why" reason, on a real run against issue #84's own changes).
-       Exists() guards make this a no-op if the shim hasn't been built yet - matches
-       RdpFreerdpProtocolDescriptor's own "capability-gated and pack-optional" philosophy: a missing
-       native pack should make RDP report unavailable, not fail the C# build. -->
+       it in either. NativeMethods.TryLoadLibrary() looks for the shim next to this assembly. The
+       Exists() guards are there because a shim that hasn't been built should make RDP unavailable, not
+       fail the C# build. -->
   <PropertyGroup>
     <_RdpShimNativeDir>$(MSBuildThisFileDirectory)..\..\native\PolyTerm-rdp-shim\</_RdpShimNativeDir>
     <!-- Windows' CMake generator (Visual Studio) is multi-config, so the shim lands under

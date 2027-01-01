@@ -66,8 +66,7 @@ private static SettingsSchema BuildSchema() => new()
 **Known gap:** this schema is currently **not rendered anywhere in the App** — `NewConnectionViewModel`
 hardcodes its own SSH-specific fields instead of driving off `SettingsSchema`. If you add a protocol
 today, you'll need to hand-build a settings UI for it (following `NewConnectionViewModel`/
-`NewConnectionWindow.axaml` as the template) rather than getting one for free from the schema. See
-[`todos.md`](todos.md) for the broader context.
+`NewConnectionWindow.axaml` as the template) rather than getting one for free from the schema.
 
 Regardless of UI rendering, every setting your protocol reads/writes lives in
 `ConnectionProfile.Settings` (a `Dictionary<string, JsonElement>`) — see
@@ -181,8 +180,7 @@ for the same `ProtocolCapabilities.GraphicalDesktop` flag:
   and so `IFramebufferChannel` is a real, reusable abstraction rather than a dead pass-through for one
   library's own control. The payoff is genuine cross-platform portability. **Get the pixel format's
   byte order right by testing it, not by reading two APIs' documentation and assuming similarly-named
-  formats agree** — see [`todos.md`](todos.md)'s VNC section for a real, shipped bug this exact
-  mistake caused.
+  formats agree** — see [`testing.md`](testing.md) for a real, shipped bug this exact mistake caused.
 - **`NativeHost`** — hands the App a raw native window handle (`INativeHostChannel.Handle`) to
   reparent, for when a first-party native control already exists for your protocol and you'd rather
   not reimplement its rendering/input. Currently unused: RDP used this via the Windows MSTSC ActiveX

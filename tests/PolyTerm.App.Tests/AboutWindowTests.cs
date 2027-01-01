@@ -6,7 +6,7 @@ using PolyTerm.App.Views;
 
 namespace PolyTerm.App.Tests;
 
-/// <summary>Covers the fix for issue #64 (Help &gt; About PolyTerm previously had no handler wired at all).</summary>
+/// <summary>Covers Help &gt; About PolyTerm (issue #64).</summary>
 public sealed class AboutWindowTests
 {
     [AvaloniaFact]

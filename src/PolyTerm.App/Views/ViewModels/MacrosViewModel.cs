@@ -26,13 +26,8 @@ public sealed partial class MacrosViewModel : ViewModelBase
     public Func<MacroDefinition, Task<bool>>? BroadcastAsync { get; set; }
 
     /// <summary>
-    /// Takes the initial macro list and a save callback explicitly (rather than calling
-    /// <see cref="MacroStore.Load"/>/<see cref="MacroStore.Save"/> directly, the way this
-    /// constructor originally did) so the CRUD logic below is testable without touching the real
-    /// <c>%AppData%\PolyTerm\macros.json</c> — mirrors <c>TunnelsViewModel</c>'s constructor-injected
-    /// editor-delegate pattern. Real usage (<c>MainWindow.axaml.cs</c>) passes
-    /// <c>MacroStore.Load()</c>/<c>MacroStore.Save</c> unchanged; tests pass an in-memory list and a
-    /// no-op or recording callback instead.
+    /// Takes the macros and a save callback, which are <see cref="MacroStore.Load"/>'s and
+    /// <see cref="MacroStore.Save"/> in the app, so that tests don't touch the real macros file.
     /// </summary>
     public MacrosViewModel(IReadOnlyList<MacroDefinition> initial, Action<IReadOnlyList<MacroDefinition>> save)
     {

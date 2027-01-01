@@ -70,7 +70,7 @@ public sealed class OsKeychainProvider : ICredentialProvider, ICredentialDescrib
     public Task<CredentialMaterial> ResolveAsync(CredentialReference reference, CancellationToken ct = default)
     {
         if (RuntimeInformation.IsOSPlatform(OSPlatform.Windows))
-            return ResolveWindowsAsync(reference, ct);
+            return Task.FromResult(ResolveWindows(reference));
         if (RuntimeInformation.IsOSPlatform(OSPlatform.OSX))
             return ResolveMacOsAsync(reference, ct);
         return ResolveLinuxAsync(reference, ct);
@@ -132,16 +132,16 @@ public sealed class OsKeychainProvider : ICredentialProvider, ICredentialDescrib
     // Explicit, because the static DeleteAsync above (which needs no provider instance) has the same signature.
     Task ICredentialWriter.DeleteAsync(string key, CancellationToken ct) => DeleteAsync(key, ct);
 
-    private static Task<CredentialMaterial> ResolveWindowsAsync(CredentialReference reference, CancellationToken ct)
+    private static CredentialMaterial ResolveWindows(CredentialReference reference)
     {
         var (target, username) = ParseItemRef(reference.ItemRef);
 
         var secret = WindowsCredentialManager.Read(target);
-        return Task.FromResult(new CredentialMaterial
+        return new CredentialMaterial
         {
             Username = username,
             Secret = secret is not null ? Encoding.UTF8.GetBytes(secret) : null,
-        });
+        };
     }
 
     private static async Task<CredentialMaterial> ResolveMacOsAsync(CredentialReference reference, CancellationToken ct)
@@ -173,14 +173,10 @@ public sealed class OsKeychainProvider : ICredentialProvider, ICredentialDescrib
 
 /// <summary>
 /// Thin CLI wrapper around libsecret's Secret Service D-Bus API via <c>secret-tool</c> (part of the
-/// <c>libsecret-tools</c> package on Debian/Ubuntu) — simpler and more robust than P/Invoking
-/// libsecret directly, which needs a GLib main loop running to pump D-Bus callbacks; shelling out to
-/// the existing CLI avoids that entirely, same "thin wrapper" spirit as
-/// <see cref="WindowsCredentialManager"/>. Targets the user's default collection. Whether that keyring
-/// already exists and is unlocked depends on how the user signed in: PAM has to be set up for it, and
-/// where it isn't (seen with xrdp on Ubuntu 24.04) GNOME may ask to create a keyring on the first save.
-/// Confirmed end-to-end against a real Secret Service instance (gnome-keyring) during development,
-/// not just written from the spec; KWallet is untested.
+/// <c>libsecret-tools</c> package on Debian/Ubuntu). Calling libsecret directly would need a GLib main loop
+/// running. Targets the user's default collection. Whether that keyring already exists and is unlocked
+/// depends on how the user signed in: PAM has to be set up for it, and where it isn't (seen with xrdp on
+/// Ubuntu 24.04) GNOME may ask to create a keyring on the first save. Tested with gnome-keyring, not KWallet.
 /// </summary>
 internal static class LinuxSecretService
 {

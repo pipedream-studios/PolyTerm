@@ -7,7 +7,6 @@ using Avalonia.Threading;
 using AwesomeAssertions;
 using PolyTerm.App.Surfaces.Framebuffer;
 using PolyTerm.Engine;
-using Xunit;
 
 namespace PolyTerm.App.Surfaces.Tests;
 

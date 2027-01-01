@@ -73,7 +73,7 @@ public sealed class ToolbarEditStripTests : IDisposable
     private static string[] TileIds(Visual root) =>
         Tiles(root).Select(t => AutomationProperties.GetAutomationId(t)!["ToolbarTile.".Length..]).ToArray();
 
-    /// <summary>Where the strip puts the gap before the tile at <paramref name="index"/>: the x of that tile's left edge, which is where a drop on its left half goes.</summary>
+    /// <summary>The x of <paramref name="tile"/>'s left edge, where the strip puts the gap for a drop on its left half.</summary>
     private static double LeftOf(ToolbarEditStrip strip, Control tile) =>
         tile.TranslatePoint(new Avalonia.Point(0, 0), strip.GetVisualDescendants().OfType<Grid>().First())!.Value.X;
 

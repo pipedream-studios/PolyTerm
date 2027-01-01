@@ -1,10 +1,5 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
-    <!-- Plain net10.0 (inherited from Directory.Build.props), not net10.0-windows: the only thing
-         that used to force the Windows-only TFM was PolyTerm.Protocols.Rdp's MSTSC ActiveX control
-         (net10.0-windows + UseWindowsForms). RDP is now FreeRDP-backed everywhere
-         (PolyTerm.Protocols.RdpFreerdp, cross-platform, SurfaceKind.Framebuffer), so nothing left in
-         this project's dependency graph needs Windows-only APIs. -->
     <OutputType>WinExe</OutputType>
     <AssemblyName>PolyTerm</AssemblyName>
     <!-- LibraryImport's source-generated marshalling (EveryoneCopy) needs this. -->

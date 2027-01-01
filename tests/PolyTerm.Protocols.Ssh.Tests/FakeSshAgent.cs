@@ -1,6 +1,5 @@
 using System.Buffers.Binary;
 using System.IO.Pipes;
-using System.Text;
 using Renci.SshNet;
 
 namespace PolyTerm.Protocols.Ssh.Tests;

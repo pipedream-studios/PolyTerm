@@ -1,15 +1,12 @@
-using System.Text;
 using AwesomeAssertions;
 using Microsoft.Extensions.Logging.Abstractions;
-using PolyTerm.Terminal;
 using Xunit;
 
 namespace PolyTerm.Terminal.Tests;
 
 /// <summary>
-/// Long lines must wrap onto the next row (deferred/"pending" wrap, as xterm does). Previously the cursor
-/// stuck in the last column, so every character past the width overwrote it - which scrambled long
-/// commands and the cursor math shells use to redraw them.
+/// Long lines must wrap onto the next row (deferred/"pending" wrap, as xterm does): shells count on it when
+/// they redraw a long command.
 /// </summary>
 public sealed class AutowrapTests
 {

@@ -1,5 +1,4 @@
 using FlaUI.Core.AutomationElements;
-using FlaUI.Core.Definitions;
 using FlaUI.Core.Input;
 using FlaUI.Core.WindowsAPI;
 using AwesomeAssertions;
@@ -8,20 +7,9 @@ using Xunit;
 namespace PolyTerm.FlaUI.Tests;
 
 /// <summary>
-/// Real, end-to-end automated coverage of the HTTP/S launcher — closing the "HTTP/S launcher — New
-/// Connection → HTTP/S → Save → Connect, confirm the OS default browser actually opens" line of the
-/// manual click-test punch list (https://github.com/pipedream-studios/PolyTerm/issues/1). Entirely
+/// Creates HTTP/S connections in the real app and opens them, in a tab and in the default browser. Entirely
 /// keyboard-driven (see <see cref="KeyboardUiActions"/>).
 /// </summary>
-/// <remarks>
-/// HTTP/S profiles now embed by default (Phase 2 of #27 — <c>WebSession</c> exposes
-/// <c>IProtocolSession.Web</c> and gets a real <c>SurfaceKind.WebView</c> tab, via
-/// <c>PolyTerm.App.Surfaces.Web.WebSurface</c>) rather than always launching the OS default
-/// browser. <see cref="ConnectingToAnHttpProfile_OpensAnEmbeddedWebViewTab"/> covers that default
-/// path; <see cref="ConnectingToAnHttpProfile_WithOpenExternally_LaunchesTheDefaultBrowserInstead"/>
-/// covers the per-profile "Open in external browser instead" opt-out, which still routes through
-/// the original <c>SurfaceKind.External</c>/no-tab behavior these tests originally covered.
-/// </remarks>
 public sealed class HttpLauncherTests : PolyTermUiTest, IClassFixture<PolyTermAppFixture>
 {
     private readonly PolyTermAppFixture _fixture;

@@ -1,8 +1,4 @@
 using System.Net.WebSockets;
-using System.Numerics;
-using System.Security.Cryptography;
-using System.Text;
-using System.Text.Json;
 using AwesomeAssertions;
 using Microsoft.Extensions.Logging.Abstractions;
 using PolyTerm.Engine.Credentials;

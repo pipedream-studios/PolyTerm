@@ -1,5 +1,4 @@
 using AwesomeAssertions;
-using PolyTerm.Terminal;
 using PolyTerm.Terminal.Parser;
 using Xunit;
 
@@ -75,11 +74,8 @@ public sealed class VtParserTests
     }
 
     /// <summary>
-    /// The '?' private-parameter-prefix byte used by every DEC private mode (DECCKM, DECOM, alt-screen
-    /// 1047/1049, DECTCEM cursor visibility, bracketed paste 2004, ...) was previously discarded by
-    /// AccumulateParam instead of being recorded as an intermediate, so TerminalEmulator.ApplyMode's
-    /// "isPrivate" check (which reads intermediates[0] == '?') could never be true for any private mode
-    /// - found while implementing issue #75's DECCKM. CsiEntry now special-cases the <=>? byte range.
+    /// The '?' before a DEC private mode's number (DECCKM, DECTCEM, bracketed paste and so on) is recorded as an
+    /// intermediate, which is how <c>TerminalEmulator.ApplyMode</c> knows the mode is private.
     /// </summary>
     [Fact]
     public void CsiPrivateModePrefix_IsCapturedAsAnIntermediate()

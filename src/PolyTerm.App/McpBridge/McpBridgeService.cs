@@ -468,9 +468,8 @@ internal sealed class McpBridgeService : IDisposable, IAsyncDisposable
     /// </summary>
     private async Task HandleConnectionAsync(PipeStream pipe, CancellationToken ct)
     {
-        // UTF8Encoding(false) — no BOM. Encoding.UTF8 (the shared singleton) has a 3-byte preamble
-        // that StreamWriter writes on its first Flush; over a named pipe with nothing reading yet,
-        // that write blocks indefinitely (confirmed: the exact hang this bridge had — see docs/todos.md).
+        // No byte order mark, which Encoding.UTF8 has: StreamWriter would write it on its first flush, and over a
+        // named pipe with nothing reading yet that blocks for good.
         var noBomUtf8 = new UTF8Encoding(encoderShouldEmitUTF8Identifier: false);
         using var reader = new StreamReader(pipe, noBomUtf8, leaveOpen: true);
         await using var writer = new StreamWriter(pipe, noBomUtf8, leaveOpen: true) { AutoFlush = true };
@@ -782,11 +781,11 @@ internal sealed class McpBridgeService : IDisposable, IAsyncDisposable
                 "terminal_send_keys" => await TerminalSendKeysAsync(@params, callCt).ConfigureAwait(false),
                 "task_get"           => TaskGet(@params),
                 "task_cancel"        => TaskCancel(@params),
-                "attach_start"       => await AttachStartAsync(@params, ct).ConfigureAwait(false),
+                "attach_start"       => await AttachStartAsync(@params).ConfigureAwait(false),
                 "attach_stop"        => AttachStop(@params),
                 "attach_read"        => AttachRead(@params),
                 "attach_send_input"  => await AttachSendInputAsync(@params, ct).ConfigureAwait(false),
-                "attach_framebuffer_read"         => await AttachFramebufferReadAsync(@params, ct).ConfigureAwait(false),
+                "attach_framebuffer_read"         => await AttachFramebufferReadAsync(@params).ConfigureAwait(false),
                 "attach_framebuffer_send_pointer" => await AttachFramebufferSendPointerAsync(@params, ct).ConfigureAwait(false),
                 "attach_framebuffer_send_key"     => await AttachFramebufferSendKeyAsync(@params, ct).ConfigureAwait(false),
                 "attach_framebuffer_resize"       => await AttachFramebufferResizeAsync(@params, ct).ConfigureAwait(false),
@@ -795,7 +794,7 @@ internal sealed class McpBridgeService : IDisposable, IAsyncDisposable
                 "sftp_write"         => await SftpWriteAsync(@params, callCt, ct).ConfigureAwait(false),
                 "sftp_delete"        => await SftpDeleteAsync(@params, callCt, ct).ConfigureAwait(false),
                 "sftp_rename"        => await SftpRenameAsync(@params, callCt, ct).ConfigureAwait(false),
-                "framebuffer_screenshot" => await FramebufferScreenshotAsync(@params, callCt).ConfigureAwait(false),
+                "framebuffer_screenshot" => await FramebufferScreenshotAsync(@params).ConfigureAwait(false),
                 "framebuffer_click"      => await FramebufferClickAsync(@params, callCt, ct).ConfigureAwait(false),
                 "framebuffer_type"       => await FramebufferTypeAsync(@params, callCt, ct).ConfigureAwait(false),
                 "framebuffer_key"        => await FramebufferKeyAsync(@params, callCt, ct).ConfigureAwait(false),
@@ -868,11 +867,9 @@ internal sealed class McpBridgeService : IDisposable, IAsyncDisposable
     /// <summary>
     /// Renders <paramref name="params"/> as a flat <c>key=value</c> summary for the audit log, with
     /// bulk content-bearing fields ("content", "text" — i.e. sftp_write's payload) replaced by their
-    /// length rather than logged verbatim. This is a narrow, deterministic redaction of specific
-    /// known-bulk fields, not an attempt to pattern-match secrets inside arbitrary values (that
-    /// approach was already judged unreliable for the session-recording feature — see docs/todos.md's
-    /// Security section — and the same reasoning applies here). What <c>connection_create</c> refuses to take is
-    /// left out too, because it could be a password.
+    /// length rather than logged verbatim. Only those fields: looking for secrets inside other values
+    /// wouldn't be reliable. What <c>connection_create</c> refuses to take is left out too, because it could
+    /// be a password.
     /// </summary>
     internal static string RedactParamsForAudit(JsonElement @params, string? method = null)
     {
@@ -1478,32 +1475,20 @@ internal sealed class McpBridgeService : IDisposable, IAsyncDisposable
         return new { ok = true, approval = approval.ToResponse() };
     }
 
-    // ── Attach (issue #77/#93/#114/#115/#116 — PolyTerm.Cli's `polyterm attach`) ────────────────────
-    // A human directly driving their own already-open session over the pipe, not an AI agent acting
-    // through it — the same trust level as typing/clicking into the session's tab in the desktop app
-    // itself (never gated), so unlike TerminalSendKeysAsync/FramebufferClickAsync above,
-    // AttachSendInputAsync/the attach_framebuffer_* methods do not call GateCheckAsync. session_list
-    // (already existing) doubles as the attach-candidate list for both terminal and framebuffer
-    // sessions: sessions stay tracked here from SessionOpened to SessionClosed regardless of whether
-    // MainViewModel still has a tab open for them, so a detached-but-live session already shows up
-    // there with no changes. attach_start/attach_stop are shared across both capabilities (one
-    // exclusivity concept per session — a session is Terminal- or Framebuffer-capable, never both);
-    // attach_read/attach_send_input are terminal-specific, attach_framebuffer_read/send_pointer/
-    // send_key/resize are the framebuffer-specific counterparts added for #115.
+    // ── Attach (issues #77, #114–#116: PolyTerm.Cli's `polyterm attach`) ────────────────────────────
+    // A person driving their own open session over the pipe, not an agent, so these methods never call
+    // GateCheckAsync, just as typing in the session's tab isn't gated. session_list gives the sessions to
+    // choose from, including those whose tab has been closed. A session has a terminal or a framebuffer,
+    // never both: attach_start and attach_stop serve either, and the other methods are for one of them.
 
     /// <summary>
-    /// Claims exclusive attach on a session — a second <c>attach_start</c> for the same session fails
-    /// until the first caller releases it via <see cref="AttachStop"/> or its session closes. Recommended-
-    /// exclusive per #114/#116: attach is a live single-reader/writer takeover, not a read-only
-    /// observation like <c>terminal_read</c> — simultaneous writers would race on stdin/input. One
-    /// exclusivity concept regardless of capability (issue #115): a session is Terminal-capable or
-    /// Framebuffer-capable, never both, so the response shape below simply branches on which. Terminal
-    /// sessions get the last <c>backlog</c> lines plus the buffer's current line count (unchanged from
-    /// #114/#116), so the caller can render context immediately and then poll <see cref="AttachRead"/>
-    /// for only what arrives afterward; framebuffer sessions get an initial frame via the same encode
-    /// path <see cref="AttachFramebufferReadAsync"/> polls afterward.
+    /// Claims exclusive attach on a session, as two writers would race on its input. A second
+    /// <c>attach_start</c> for it fails until the first caller releases it via <see cref="AttachStop"/> or the
+    /// session closes. A terminal session gives the last <c>backlog</c> lines and the buffer's line count, for
+    /// the caller to show at once and then poll <see cref="AttachRead"/> for what arrives afterward. A
+    /// framebuffer session gives a first frame, before polling <see cref="AttachFramebufferReadAsync"/>.
     /// </summary>
-    private async Task<object> AttachStartAsync(JsonElement @params, CancellationToken ct)
+    private async Task<object> AttachStartAsync(JsonElement @params)
     {
         var sessionId = GetSessionId(@params);
         var id    = Guid.Parse(sessionId);
@@ -1529,7 +1514,7 @@ internal sealed class McpBridgeService : IDisposable, IAsyncDisposable
             }
 
             if (entry.Session.Framebuffer is not null || entry.Session.NativeHost is not null)
-                return await EncodeFramebufferOrThrowAsync(entry, ct).ConfigureAwait(false);
+                return await EncodeFramebufferOrThrowAsync(entry).ConfigureAwait(false);
 
             throw new InvalidOperationException("Session has neither a terminal nor a graphical desktop to attach to.");
         }
@@ -1542,7 +1527,7 @@ internal sealed class McpBridgeService : IDisposable, IAsyncDisposable
         }
     }
 
-    /// <summary>Releases the exclusive attach claimed by <see cref="AttachStart"/>. A no-op (not an error) if the session was never attached, so a best-effort cleanup call can't itself fail.</summary>
+    /// <summary>Releases the exclusive attach claimed by <see cref="AttachStartAsync"/>. A no-op (not an error) if the session was never attached, so a best-effort cleanup call can't itself fail.</summary>
     private object AttachStop(JsonElement @params)
     {
         var id = Guid.Parse(GetSessionId(@params));
@@ -1552,7 +1537,7 @@ internal sealed class McpBridgeService : IDisposable, IAsyncDisposable
 
     /// <summary>
     /// Returns only the lines committed since <c>since</c> (a <c>total_lines</c> cursor from a prior
-    /// <see cref="AttachStart"/>/<see cref="AttachRead"/> response) — the incremental-tail counterpart
+    /// <see cref="AttachStartAsync"/>/<see cref="AttachRead"/> response) — the incremental-tail counterpart
     /// to <see cref="TerminalRead"/>'s fixed "last N lines" window, needed so an attach loop can poll
     /// without re-printing lines it already showed.
     /// </summary>
@@ -1569,7 +1554,7 @@ internal sealed class McpBridgeService : IDisposable, IAsyncDisposable
         };
     }
 
-    /// <summary>Sends raw input to an attached session's terminal — see this section's header comment for why this bypasses <see cref="GateCheckAsync"/>, unlike <see cref="TerminalSendKeysAsync"/>.</summary>
+    /// <summary>Sends raw input to an attached session's terminal — see this section's header comment for why this bypasses <c>GateCheckAsync</c>, unlike <see cref="TerminalSendKeysAsync"/>.</summary>
     private async Task<object> AttachSendInputAsync(JsonElement @params, CancellationToken ct)
     {
         var sessionId = GetSessionId(@params);
@@ -1694,27 +1679,20 @@ internal sealed class McpBridgeService : IDisposable, IAsyncDisposable
     // same way TerminalTools already works for any Terminal-capable session.
 
     /// <summary>
-    /// One-shot MCP tool: captures and returns a framebuffer session's current frame right now. Delegates
-    /// to <see cref="EncodeFramebufferOrThrowAsync"/> (shared with the attach polling path below, issue
-    /// #115) — the response now also carries <c>kind</c>/<c>format</c>/<c>version</c> fields that only
-    /// the attach callers use, harmless additions alongside the original <c>image_base64</c>/<c>width</c>/
-    /// <c>height</c> this tool has always returned.
+    /// One-shot MCP tool: captures and returns a framebuffer session's current frame right now.
     /// </summary>
-    private async Task<object> FramebufferScreenshotAsync(JsonElement @params, CancellationToken ct)
+    private async Task<object> FramebufferScreenshotAsync(JsonElement @params)
     {
         var sessionId = GetSessionId(@params);
-        return await EncodeFramebufferOrThrowAsync(GetEntry(sessionId), ct).ConfigureAwait(false);
+        return await EncodeFramebufferOrThrowAsync(GetEntry(sessionId)).ConfigureAwait(false);
     }
 
     /// <summary>
-    /// Captures and PNG-encodes a framebuffer session's current frame — shared by the one-shot MCP
-    /// <c>framebuffer_screenshot</c> tool and the polling <c>attach_start</c>/<c>attach_framebuffer_read</c>
-    /// pair (issue #115), so this encode path (reusing <see cref="IFramebufferChannel.CaptureSnapshot"/> +
-    /// <see cref="EncodePngBase64Async"/>) exists in exactly one place. Tags the result <c>kind:
-    /// "framebuffer"</c> and includes the session's current <see cref="FramebufferVersionTracker"/> value,
-    /// both only meaningful to the attach callers.
+    /// Captures and PNG-encodes a framebuffer session's current frame, for <c>framebuffer_screenshot</c>,
+    /// <c>attach_start</c> and <c>attach_framebuffer_read</c>. Only the attach callers use <c>kind</c> and
+    /// <c>version</c> (<see cref="FramebufferVersionTracker"/>).
     /// </summary>
-    private static async Task<object> EncodeFramebufferOrThrowAsync(SessionEntry entry, CancellationToken ct)
+    private static async Task<object> EncodeFramebufferOrThrowAsync(SessionEntry entry)
     {
         if (entry.Session.Framebuffer is { } vnc)
         {
@@ -1752,7 +1730,7 @@ internal sealed class McpBridgeService : IDisposable, IAsyncDisposable
     /// <c>since_version &lt;= 0</c> always encodes (treated as "I have nothing yet", mirroring
     /// <c>attach_start</c> having just handed out a real version to a genuine first-time caller).
     /// </summary>
-    private async Task<object> AttachFramebufferReadAsync(JsonElement @params, CancellationToken ct)
+    private async Task<object> AttachFramebufferReadAsync(JsonElement @params)
     {
         var sessionId    = GetSessionId(@params);
         var sinceVersion = @params.TryGetProperty("since_version", out var s) ? s.GetInt64() : 0;
@@ -1763,12 +1741,12 @@ internal sealed class McpBridgeService : IDisposable, IAsyncDisposable
         if (sinceVersion > 0 && sinceVersion >= currentVersion)
             return new { changed = false, version = currentVersion };
 
-        return await EncodeFramebufferOrThrowAsync(entry, ct).ConfigureAwait(false);
+        return await EncodeFramebufferOrThrowAsync(entry).ConfigureAwait(false);
     }
 
     /// <summary>
     /// Sends one raw pointer event to an attached framebuffer session — see the "Attach" section header
-    /// comment above for why this bypasses <see cref="GateCheckAsync"/>, unlike the gated
+    /// comment above for why this bypasses <c>GateCheckAsync</c>, unlike the gated
     /// <see cref="FramebufferClickAsync"/>. Deliberately does NOT send an implicit press+release pair
     /// like the gated click tool does: a human dragging or holding a button needs the two edges
     /// independently timed by their own input loop, not collapsed into one call.
@@ -1879,8 +1857,7 @@ internal sealed class McpBridgeService : IDisposable, IAsyncDisposable
             }
             else if (entry.Session.NativeHost is { } native)
             {
-                // RdpNativeHostChannel treats a length-1 KeySymbol as a literal Unicode character
-                // (WM_CHAR) — no separate release event needed for that path.
+                // A native host takes a one-character KeySymbol as text, which has no release event.
                 await native.SendKeyAsync(new KeyEvent { KeySymbol = c.ToString(), Kind = KeyEventKind.Press }, shutdownCt).ConfigureAwait(false);
             }
             else

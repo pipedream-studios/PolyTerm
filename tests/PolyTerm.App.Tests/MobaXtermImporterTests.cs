@@ -2,7 +2,6 @@ using System.Globalization;
 using System.Text;
 using AwesomeAssertions;
 using PolyTerm.App.Import;
-using PolyTerm.Engine;
 using Xunit;
 
 namespace PolyTerm.App.Tests;

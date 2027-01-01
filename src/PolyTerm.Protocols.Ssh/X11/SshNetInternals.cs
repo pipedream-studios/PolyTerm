@@ -9,18 +9,13 @@ namespace PolyTerm.Protocols.Ssh.X11;
 /// Reflection access to SSH.NET internals with no public extension point: X11 forwarding needs the
 /// "x11-req" channel request sent <b>before</b> "shell" (so the remote shell gets <c>DISPLAY</c>
 /// auto-exported, matching real <c>ssh -X</c>), but <see cref="ShellStream"/>'s constructor sends
-/// "pty-req" then "shell" atomically with no hook in between. <see cref="Channels.IChannelSession"/>'s
-/// <c>SendX11ForwardingRequest</c> exists and works (confirmed live against a real ad-hoc
-/// <c>sshd.exe</c> — see docs/todos.md's SSH X11 section), but the interface and every channel type
-/// in <c>Renci.SshNet.Channels</c> are internal, so driving them requires reflection end to end.
+/// "pty-req" then "shell" atomically with no hook in between. <c>IChannelSession</c>'s
+/// <c>SendX11ForwardingRequest</c> does it, but the interface and every channel type in
+/// <c>Renci.SshNet.Channels</c> are internal, so driving them requires reflection end to end.
 /// </summary>
 /// <remarks>
-/// <b>Fragility, acknowledged upfront:</b> every member here is an SSH.NET implementation detail with
-/// no versioning contract — a future SSH.NET release could rename or restructure any of it without
-/// it counting as a breaking change from their side. Confirmed against SSH.NET 2025.1.0 specifically
-/// (live, against a real ad-hoc Windows <c>sshd.exe</c> — see the same section of docs/todos.md for
-/// exactly what was and wasn't verified). If this throws after an SSH.NET upgrade, re-verify each
-/// member here via reflection over the new version before assuming the shape is unchanged.
+/// SSH.NET can rename or restructure any of these members in any release. They were checked against
+/// 2025.1.0. If this throws after an upgrade, check each one again in the new version.
 /// </remarks>
 internal static class SshNetInternals
 {
@@ -51,8 +46,7 @@ internal static class SshNetInternals
     private static readonly MethodInfo SendWindowChangeRequestMethod = ChannelSessionInterfaceType.GetMethod("SendWindowChangeRequest")!;
 
     // Channel.DataReceived/Closed/SendData/Close are declared on the internal Channel base class,
-    // shared by every channel type (confirmed live: this is the same reflection path a "session"
-    // channel's shell traffic already uses successfully).
+    // shared by every channel type.
     private static readonly EventInfo ChannelDataReceivedEvent = FindEventOnBaseTypes(typeof(SshClient).Assembly
         .GetType("Renci.SshNet.Channels.ChannelSession")!, "DataReceived")!;
     private static readonly EventInfo ChannelClosedEvent = FindEventOnBaseTypes(typeof(SshClient).Assembly
@@ -65,7 +59,7 @@ internal static class SshNetInternals
     /// <summary>The live SSH session backing <paramref name="client"/> — null before <c>Connect()</c>.</summary>
     public static Session? GetSession(BaseClient client) => (Session?)BaseClientSessionProperty.GetValue(client);
 
-    /// <summary>Allocates the next free channel number. Confirmed live: each read auto-increments (not idempotent).</summary>
+    /// <summary>Allocates the next free channel number: every read of SSH.NET's property gives a new one.</summary>
     public static uint NextChannelNumber(Session session) => (uint)SessionNextChannelNumberProperty.GetValue(session)!;
 
     public static void SendMessage(Session session, Message message) =>
@@ -125,8 +119,8 @@ internal static class SshNetInternals
     /// <summary>
     /// Subscribes to the channel's <c>DataReceived</c> event. The event-arg type
     /// (<c>ChannelDataEventArgs</c>) is internal, so the handler receives it as <see langword="object"/>
-    /// and reads its (public) <c>Data</c> property (an <c>ArraySegment&lt;byte&gt;</c>) via reflection —
-    /// confirmed live this delivers real terminal output. Returns an unsubscribe action.
+    /// and reads its (public) <c>Data</c> property (an <c>ArraySegment&lt;byte&gt;</c>) via reflection.
+    /// Returns an unsubscribe action.
     /// </summary>
     public static Action SubscribeDataReceived(object channel, Action<ArraySegment<byte>> onData)
     {
@@ -177,11 +171,8 @@ internal static class SshNetInternals
 /// <param name="SingleConnection">If true, the server only opens one X11 channel back for this request rather than one per remote X client connection.</param>
 /// <param name="AuthenticationProtocol">Almost always "MIT-MAGIC-COOKIE-1".</param>
 /// <param name="AuthenticationCookieHex">
-/// The ASCII hex text of the cookie (e.g. 32 hex chars for a 16-byte cookie) — confirmed live this is
-/// what the wire format expects (a real sshd rejected a raw-byte cookie with "Invalid X11 forwarding
-/// data"; the hex-encoded form was accepted). <b>Known simplification, not real xauth substitution:</b>
-/// PolyTerm does not read the local machine's real xauth cookie or rewrite it into inbound X11
-/// connections the way <c>ssh -X</c> does — see <see cref="X11Forwarder"/>'s doc comment.
+/// The ASCII hex text of the cookie (32 characters for a 16-byte cookie): sshd refuses the raw bytes. It's a
+/// made-up cookie, which <see cref="X11Forwarder"/> swaps for the real local one.
 /// </param>
 /// <param name="ScreenNumber">Almost always 0.</param>
 internal sealed record X11ForwardingParameters(bool SingleConnection, string AuthenticationProtocol, byte[] AuthenticationCookieHex, uint ScreenNumber);

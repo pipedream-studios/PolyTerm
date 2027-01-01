@@ -5,29 +5,21 @@ using AwesomeAssertions;
 using Microsoft.Extensions.Logging.Abstractions;
 using PolyTerm.Engine;
 using PolyTerm.Protocols.Ssh.X11;
-using Renci.SshNet.Common;
 using Xunit;
 
 namespace PolyTerm.Protocols.Ssh.Tests;
 
 /// <summary>
-/// Closes out the one thing <see cref="SshX11Tests"/> explicitly couldn't cover: the inbound
-/// channel-to-local-X-server bridge (<see cref="X11.X11Forwarder"/>), against a real Linux sshd with
-/// real X11 forwarding enabled (Ubuntu 24.04, <c>X11Forwarding yes</c> in
-/// <c>/etc/ssh/sshd_config.d/polyterm-testing.conf</c>) and a real local X server.
+/// Covers the bridge from an inbound channel to the local X server (<see cref="X11.X11Forwarder"/>), against a
+/// real Linux sshd with <c>X11Forwarding yes</c> and a real local X server.
 /// </summary>
 /// <remarks>
-/// The local X server is external, manually-provisioned infrastructure, same convention as the SSH test
-/// key (see <c>SshTestServer</c>'s doc comment in the FlaUI test suite) - this
-/// test skips gracefully if it isn't set up. What was actually used to verify this: MobaXterm's bundled
-/// Cygwin/X server (<c>XWin_MobaX_1.20.4.exe</c>), started with a real generated xauth cookie
-/// (<c>-auth &lt;DefaultXauthorityPath&gt; -listen tcp -multiwindow</c>) so this also exercises real
-/// cookie substitution (<see cref="X11.XauthCookieStore"/>/<see cref="X11.X11ConnectionSetupRewriter"/>,
-/// closed out separately in #12) rather than a disable-access-control setup that would hide a broken
-/// substitution path. Verification itself uses <c>xlsclients</c> (also bundled with MobaXterm) rather
-/// than looking for a native window, so it's authoritative regardless of window-manager specifics: a
-/// real client actually completing the X11 connection handshake is what <c>xlsclients</c> reports, not
-/// just a window appearing on screen.
+/// Both are set up by hand (see <c>SshTestServer</c> in the FlaUI tests), and the test is skipped without
+/// them. MobaXterm's X server works, started with a generated xauth cookie
+/// (<c>-auth &lt;DefaultXauthorityPath&gt; -listen tcp -multiwindow</c>): with access control turned off
+/// instead, the test wouldn't notice if swapping the cookie (<see cref="X11.X11ConnectionSetupRewriter"/>) was
+/// broken. It looks for the client with MobaXterm's <c>xlsclients</c>, which lists those that finished the X11
+/// handshake.
 /// </remarks>
 public sealed class SshX11InboundBridgeTests
 {

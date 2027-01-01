@@ -37,8 +37,7 @@ public sealed partial class SessionTabViewModel : ViewModelBase, IDisposable
 
     /// <summary>
     /// Message from the most recent <see cref="IProtocolSession.ErrorOccurred"/>, or null if none has
-    /// fired yet. Previously a Faulted session only changed the tab title to "✗" with no way to see
-    /// why — this is shown as the tab's tooltip so the actual error is at least reachable by hovering.
+    /// fired yet. Shown in the tab's tooltip.
     /// </summary>
     [ObservableProperty] private string? _lastErrorMessage;
 
@@ -117,11 +116,9 @@ public sealed partial class SessionTabViewModel : ViewModelBase, IDisposable
     }
 
     /// <summary>
-    /// True once a native-host session (RDP today) has confirmed the connected server doesn't
-    /// support live resolution renegotiation — the desktop is letterboxed (scaled to fit, not
-    /// actually resized) instead. Null/false-by-default until <see cref="INativeHostChannel.ResizeAsync"/>
-    /// has actually been attempted at least once (i.e. the user has resized the tab), since there's no
-    /// way to know ahead of time without trying — see docs/todos.md's RDP section.
+    /// True once a native-host session has confirmed the connected server doesn't support live
+    /// resolution renegotiation, so the desktop is scaled to fit instead of resized. That's only known
+    /// after a first <see cref="INativeHostChannel.ResizeAsync"/>, when the user resizes the tab.
     /// </summary>
     [ObservableProperty] private bool _liveResizeUnsupported;
 

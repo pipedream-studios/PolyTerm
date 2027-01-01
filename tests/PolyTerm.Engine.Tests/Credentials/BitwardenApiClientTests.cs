@@ -327,14 +327,8 @@ public sealed class BitwardenApiClientTests
     }
 
     /// <summary>
-    /// The existing "for personal items" test's non-Login cipher (type 2) simply omits the "login" key
-    /// entirely, which TryGetProperty already handles fine (property not found, no crash) - it never
-    /// exercised the real bug. Bitwarden's actual /api/sync response instead includes "login" with an
-    /// explicit JSON null value for every non-Login cipher type (secure notes, cards, identities), which
-    /// previously threw InvalidOperationException ("requires an element of type 'Object', but the
-    /// target element has type 'Null'") from inside SyncAsync, before BitwardenProvider.BrowseAsync's
-    /// own type filter ever got a chance to skip it - crashing the credential picker for any real vault
-    /// containing anything other than a plain Login item.
+    /// Bitwarden's /api/sync gives "login" as an explicit JSON null for every other kind of item (secure notes,
+    /// cards, identities), rather than leaving it out.
     /// </summary>
     [Fact]
     public async Task SyncAsync_WithANonLoginCipherWhoseLoginFieldIsExplicitJsonNull_DoesNotThrow()

@@ -4,7 +4,6 @@ using System.Text.Json;
 using AwesomeAssertions;
 using Microsoft.Extensions.Logging.Abstractions;
 using PolyTerm.Engine;
-using PolyTerm.Protocols.LocalShell;
 using Xunit;
 
 namespace PolyTerm.Protocols.LocalShell.Tests;

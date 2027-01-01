@@ -9,7 +9,7 @@ namespace PolyTerm.App.Surfaces.Tests;
 
 /// <summary>
 /// The view the terminal draws: at the live bottom it must show the current screen even when scrollback
-/// already holds more than a screenful (previously the window went blank after a long `cat`).
+/// already holds more than a screenful.
 /// </summary>
 public sealed class TerminalViewTests
 {

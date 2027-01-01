@@ -6,16 +6,10 @@ using Xunit;
 namespace PolyTerm.Cli.Tests;
 
 /// <summary>
-/// Covers <c>polyterm attach</c>'s terminal-kind branch (<c>AttachToTerminalSessionAsync</c>, issue
-/// #114/#116) — closes the gap flagged in issue #128: this path had zero test coverage before now,
-/// unlike the framebuffer branch (<see cref="AttachCommandFramebufferTests"/>) or the raw pipe framing
-/// (<see cref="AttachPipeClientTests"/>). The poll loop only exits via cancellation, so these tests
-/// drive it with an explicit <see cref="CancellationTokenSource"/> passed through
-/// <see cref="ConsoleCapture.RunAsync(System.CommandLine.Command, CancellationToken, string[])"/> to
-/// simulate Ctrl+C — there's no real console in a test process to send a physical one to, and the
-/// stdin-forwarding side-loop (reading <c>Console.OpenStandardInput()</c>) is deliberately not covered
-/// here for the same reason <c>ConnectCommandTests</c> doesn't cover its own connect-success path: it's
-/// fire-and-forget against a real OS stream a test can't safely script.
+/// Covers <c>polyterm attach</c> for terminal sessions (<c>AttachToTerminalSessionAsync</c>, issues #114 and
+/// #128). Its poll loop only ends when cancelled, so these tests pass
+/// <see cref="ConsoleCapture.RunAsync(System.CommandLine.Command, CancellationToken, string[])"/> a token in
+/// place of Ctrl+C. Forwarding stdin isn't covered, for the same reason as in <c>ConnectCommandTests</c>.
 /// </summary>
 [Collection("ConsoleRedirect")]
 public sealed class AttachCommandTerminalTests : IAsyncDisposable
@@ -77,23 +71,10 @@ public sealed class AttachCommandTerminalTests : IAsyncDisposable
         }
     }
 
-    // These three tests used to arm a fixed wall-clock CancelAfter() and race it against the attach
-    // command's own connect + 200ms poll loop. Under CI load (thread-pool cold starts, GC pauses,
-    // noisy-neighbor runners) that connect-and-first-poll sequence can occasionally take longer than
-    // the margin allowed, so the CancellationTokenSource fires early — mid-connect or mid-attach_start
-    // — and the command exits 1 instead of 0 (confirmed in CI logs: "Expected exitCode to be 0, but
-    // found 1"). Waiting on a TaskCompletionSource that the fake server's respond callback completes
-    // once the calls under test have actually happened removes that race: cancellation now fires only
-    // after the poll loop has demonstrably reached the state being asserted on, never before.
-    //
-    // Cancelling right on the TCS can land the token while the server is still sending the response
-    // (the respond callback runs before the response bytes are written). That used to deadlock on
-    // Windows: the client dropped its read and wrote attach_stop while the server was still blocked
-    // writing the orphaned response, and neither side read (issue #321; an earlier hang dump showed
-    // both ends in StreamWriter.FlushAsyncInternal). AttachPipeClient now finishes reading a response
-    // that's already in flight before it honours cancellation, so these tests cancel immediately and
-    // deliberately exercise that race. Each `await runTask` is also bounded, so a regression fails the
-    // one test instead of hanging the run until VSTest's 5-minute blame timeout.
+    // These three tests cancel once the fake server has seen the calls they're about, not after a fixed time,
+    // which a busy CI runner can overrun. The server answers after that, so the token often lands while a
+    // response is on its way. That's deliberate: it once deadlocked on Windows (issue #321). Each
+    // `await runTask` has a time limit, so a regression fails one test instead of hanging the run.
 
     [Fact]
     public async Task Attach_PrintsAttachStartsBacklog_BeforeAnyPolling()

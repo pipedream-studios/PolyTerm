@@ -6,12 +6,8 @@ using Xunit;
 namespace PolyTerm.App.Tests;
 
 /// <summary>
-/// Covers the actual add/edit/delete list-manipulation logic behind the Tunnels editor — the part of
-/// the M3 punch list (docs/todos.md) that matters, as distinct from "does clicking a button invoke a
-/// RelayCommand" (which CommunityToolkit.Mvvm's source generator already handles reliably and doesn't
-/// need re-testing). No Avalonia/window/dialog involved at all: <see cref="TunnelsViewModel"/> already
-/// keeps the real dialog behind an injectable <c>EditTunnelAsync</c> delegate specifically to avoid
-/// pulling a Window into the view model, which happens to make it directly unit-testable too.
+/// Covers adding, editing and deleting in the Tunnels editor, with the dialog replaced through
+/// <see cref="TunnelsViewModel"/>'s <c>EditTunnelAsync</c> delegate.
 /// </summary>
 public sealed class TunnelsViewModelTests
 {

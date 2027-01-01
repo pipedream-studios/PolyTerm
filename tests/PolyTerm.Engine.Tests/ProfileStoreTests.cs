@@ -1,7 +1,6 @@
 using System.Text.Json;
 using AwesomeAssertions;
 using Microsoft.Extensions.Logging.Abstractions;
-using PolyTerm.Engine;
 using PolyTerm.Engine.Storage;
 using Xunit;
 

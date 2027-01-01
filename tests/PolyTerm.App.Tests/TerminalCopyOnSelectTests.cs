@@ -9,7 +9,6 @@ using Avalonia.Media;
 using Avalonia.Threading;
 using AwesomeAssertions;
 using PolyTerm.App.Surfaces.Terminal;
-using PolyTerm.App.ViewModels;
 using PolyTerm.App.Views;
 using PolyTerm.Engine;
 using Xunit;

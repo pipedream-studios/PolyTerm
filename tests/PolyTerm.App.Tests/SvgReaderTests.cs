@@ -510,7 +510,7 @@ public sealed class SvgReaderTests
     private static string Nested(int levels) =>
         string.Concat(Enumerable.Repeat("<g>", levels)) + "<rect width=\"1\" height=\"1\"/>" + string.Concat(Enumerable.Repeat("</g>", levels));
 
-    /// <summary>Runs <paramref name="act"/>, which must refuse the file, and fast.</summary>
+    /// <summary>Reads <paramref name="svg"/>, which must be refused, and fast.</summary>
     private static void RefusedQuickly(string svg, string reason)
     {
         var watch = Stopwatch.StartNew();

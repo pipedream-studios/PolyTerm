@@ -7,22 +7,14 @@ namespace PolyTerm.Cli;
 
 /// <summary>
 /// Named-pipe JSON-RPC client for <c>polyterm attach</c>, talking to the same
-/// <c>McpBridgeService</c> pipe PolyTerm.Mcp's <c>PolyTermClient</c> already uses (issue #114/#116) —
-/// a separate small copy rather than a shared library reference, since PolyTerm.Mcp is a standalone
-/// exe with its own entry point. Confirmed cross-platform directly on a real Linux box (issue #116):
-/// <see cref="NamedPipeServerStream"/>/<see cref="NamedPipeClientStream"/> work unmodified there,
-/// backed transparently by a Unix domain socket — no platform branching needed here.
+/// <c>McpBridgeService</c> pipe as PolyTerm.Mcp's <c>PolyTermClient</c> (issue #114). This one makes one call at
+/// a time.
 /// </summary>
 internal sealed class AttachPipeClient : IDisposable
 {
     private readonly NamedPipeClientStream _pipe;
-    // Serializes CallAsync so only one request/response round-trip is ever in flight on the wire.
-    // AttachToTerminalSessionAsync drives this client from two concurrent loops sharing one instance —
-    // its own poll loop (attach_read) and a background stdin-forwarding loop (attach_send_input, fired
-    // whenever real stdin has bytes). Without this lock, two concurrent CallAsync calls interleave
-    // writes and race on the same StreamReader for ReadLineAsync, which can deadlock both sides
-    // permanently waiting on the pipe (confirmed via a hang dump: both ends blocked in
-    // StreamWriter.FlushAsyncInternal simultaneously) rather than just corrupting a response.
+    // One call at a time: AttachToTerminalSessionAsync polls for output and forwards stdin at once, and two
+    // calls on the pipe together can leave both ends blocked writing.
     private readonly SemaphoreSlim _callLock = new(1, 1);
     private readonly TimeSpan _responseTimeout;
     private readonly TimeSpan _cancelGrace;

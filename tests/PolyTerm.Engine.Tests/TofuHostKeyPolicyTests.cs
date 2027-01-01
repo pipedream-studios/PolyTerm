@@ -2,7 +2,6 @@ using System.Security.Cryptography;
 using AwesomeAssertions;
 using Microsoft.Extensions.Logging.Abstractions;
 using Moq;
-using PolyTerm.Engine;
 using PolyTerm.Engine.HostKeyPolicy;
 using PolyTerm.Engine.Storage;
 using Xunit;

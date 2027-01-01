@@ -5,10 +5,8 @@ namespace PolyTerm.Protocols.RdpFreerdp;
 
 /// <summary>
 /// An RDP session, connecting via the native FreeRDP shim (<c>native/PolyTerm-rdp-shim</c>) on every
-/// platform — the Windows-only MSTSC ActiveX implementation this replaced (<c>RdpSession</c> in the
-/// now-deleted <c>PolyTerm.Protocols.Rdp</c>) is gone as of issue #84. Exposes the desktop through
-/// <see cref="IFramebufferChannel"/> (<see cref="SurfaceKind.Framebuffer"/>), the same rendering model
-/// VNC already uses.
+/// platform. Exposes the desktop through <see cref="IFramebufferChannel"/>
+/// (<see cref="SurfaceKind.Framebuffer"/>), as VNC does.
 /// </summary>
 internal sealed class RdpFreerdpSession : IProtocolSession
 {

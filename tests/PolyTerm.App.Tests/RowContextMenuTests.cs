@@ -18,7 +18,7 @@ namespace PolyTerm.App.Tests;
 /// Regression tests for row context menus inside <see cref="ListBox"/> item templates (issue #642).
 /// Opening a menu via a row template's <c>ContextMenu</c> leaves <see cref="ContextMenu.PlacementTarget"/> null
 /// in Avalonia (it sets the internal popup's target instead), while the menu and its
-/// <see cref="MenuItem"/>s inherit the row's <see cref="Control.DataContext"/>. Each list also moves
+/// <see cref="MenuItem"/>s inherit the row's <see cref="Avalonia.StyledElement.DataContext"/>. Each list also moves
 /// <see cref="ListBoxItem"/> padding onto a transparent <see cref="Border"/> carrying the menu so
 /// right-clicking anywhere on a row (including its padding area) opens the menu.
 /// </summary>

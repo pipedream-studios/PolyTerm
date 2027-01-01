@@ -7,7 +7,6 @@ using AwesomeAssertions;
 using PolyTerm.App.Vault;
 using PolyTerm.App.Views;
 using PolyTerm.Engine.Credentials;
-using Xunit;
 
 namespace PolyTerm.App.Tests;
 
