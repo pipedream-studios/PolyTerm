@@ -124,7 +124,7 @@ public sealed class RdpFreerdpRealServerTests
         var hostText = $"host-{Guid.NewGuid():N}";
         var settings = new Dictionary<string, JsonElement>
         {
-            [RdpClipboard.ShareSettingKey] = JsonSerializer.SerializeToElement(false),
+            [ProfileSettings.ShareClipboardKey] = JsonSerializer.SerializeToElement(false),
             [RdpDriveShares.DriveSharesKey] =
                 JsonSerializer.SerializeToElement(new[] { new { name = "probe", path = folder.FullName } }),
         };

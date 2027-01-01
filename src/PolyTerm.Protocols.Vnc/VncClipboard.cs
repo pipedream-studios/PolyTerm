@@ -1,5 +1,4 @@
 using System.Text;
-using System.Text.Json;
 using PolyTerm.Engine;
 
 namespace PolyTerm.Protocols.Vnc;
@@ -20,15 +19,6 @@ internal sealed class VncClipboard
 {
     /// <summary>The most remote clipboard data that is accepted (16 MiB, matching RDP). It comes from the server, so it is untrusted.</summary>
     internal const int MaxRemoteBytes = 16 * 1024 * 1024;
-
-    public const string ShareSettingKey = "shareClipboard";
-
-    /// <summary>
-    /// Whether a profile shares the clipboard (issues #390, #393). On unless it is explicitly
-    /// <c>false</c>, so profiles saved before the option existed share it too.
-    /// </summary>
-    public static bool IsShared(IReadOnlyDictionary<string, JsonElement> settings) =>
-        !(settings.TryGetValue(ShareSettingKey, out var value) && value.ValueKind == JsonValueKind.False);
 
     private readonly string _localNewLine;
     private readonly object _lock = new();

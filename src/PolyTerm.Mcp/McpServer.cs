@@ -1,4 +1,5 @@
 using System.Text.Json;
+using PolyTerm.Engine;
 
 namespace PolyTerm.Mcp;
 
@@ -664,37 +665,4 @@ internal sealed class McpServer
     private static object ErrorBody(McpException ex) => ex.ErrorData is null
         ? new { code = ex.Code, message = ex.Message }
         : new { code = ex.Code, message = ex.Message, data = ex.ErrorData };
-
-    /// <summary>
-    /// Coordinates cancelling one in-flight request with disposing its <see cref="CancellationTokenSource"/> when
-    /// the request finishes, so concurrent cancellation and completion never throw <see cref="ObjectDisposedException"/>.
-    /// </summary>
-    private sealed class CancelSlot : IDisposable
-    {
-        private readonly CancellationTokenSource _cts = new();
-        private int _state; // 0 = open, 1 = cancelling, 2 = cancelled, 3 = disposed
-        private volatile bool _cancelled;
-
-        public CancellationToken Token => _cts.Token;
-        public bool IsCancelled => _cancelled;
-
-        public void Cancel()
-        {
-            if (Interlocked.CompareExchange(ref _state, 1, 0) != 0) return;
-            _cancelled = true;
-            try { _cts.Cancel(); }
-            finally
-            {
-                if (Interlocked.CompareExchange(ref _state, 2, 1) != 1)
-                    _cts.Dispose();
-            }
-        }
-
-        public void Dispose()
-        {
-            var prev = Interlocked.Exchange(ref _state, 3);
-            if (prev is 0 or 2)
-                _cts.Dispose();
-        }
-    }
 }

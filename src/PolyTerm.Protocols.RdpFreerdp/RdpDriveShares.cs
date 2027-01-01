@@ -8,11 +8,11 @@ internal sealed record RdpDriveShare(string Name, string Path);
 /// <summary>
 /// Reads the drive shares an RDP profile asks for (issue #269). Two shapes are understood:
 /// <list type="bullet">
-///   <item><c>driveShares: [{ "name": ..., "path": ... }]</c> — named folder shares, the model the
-///   connection dialog moves to in issue #270. Takes precedence when present.</item>
+///   <item><c>driveShares: [{ "name": ..., "path": ... }]</c> — named folder shares, which the
+///   connection dialog saves (issue #270). Takes precedence when present.</item>
 ///   <item><c>redirectedDrives: ["C:\\", "/Volumes/Data", ...]</c> (with <c>redirectDrives: true</c>)
-///   — what the current mstsc-style checklist saves: each entry is a local drive root, shared under a
-///   name derived from it (<c>C:\</c> → <c>C</c>, <c>/Volumes/Data</c> → <c>Data</c>).</item>
+///   — from profiles saved before then: each entry is a local drive root, shared under a name derived
+///   from it (<c>C:\</c> → <c>C</c>, <c>/Volumes/Data</c> → <c>Data</c>).</item>
 /// </list>
 /// </summary>
 internal static class RdpDriveShares
@@ -21,18 +21,23 @@ internal static class RdpDriveShares
     public const string RedirectDrivesKey = "redirectDrives";
     public const string RedirectedDrivesKey = "redirectedDrives";
 
-    public static IReadOnlyList<RdpDriveShare> FromSettings(IReadOnlyDictionary<string, JsonElement> settings)
+    /// <summary>The shares to connect with. Two with the same name would collide on the remote side, so the first one wins.</summary>
+    public static IReadOnlyList<RdpDriveShare> FromSettings(IReadOnlyDictionary<string, JsonElement> settings) =>
+        Read(settings).DistinctBy(s => s.Name, StringComparer.OrdinalIgnoreCase).ToList();
+
+    /// <summary>Every share the profile lists, including any with the same name, for the connection editor.</summary>
+    public static IEnumerable<RdpDriveShare> Read(IReadOnlyDictionary<string, JsonElement> settings)
     {
         if (settings.TryGetValue(DriveSharesKey, out var shares) && shares.ValueKind == JsonValueKind.Array)
-            return Distinct(ReadDriveShares(shares));
+            return ReadDriveShares(shares);
 
-        // The checklist writes redirectDrives=false with no list when nothing is ticked; an explicit
+        // The old checklist wrote redirectDrives=false with no list when nothing was ticked; an explicit
         // false wins over any stale list left behind.
         if (settings.TryGetValue(RedirectDrivesKey, out var enabled) && enabled.ValueKind == JsonValueKind.False)
             return [];
 
         if (settings.TryGetValue(RedirectedDrivesKey, out var drives) && drives.ValueKind == JsonValueKind.Array)
-            return Distinct(ReadLegacyDrives(drives));
+            return ReadLegacyDrives(drives);
 
         return [];
     }
@@ -78,10 +83,6 @@ internal static class RdpDriveShares
         var lastSeparator = withoutTrailing.LastIndexOfAny(['\\', '/']);
         return lastSeparator < 0 ? withoutTrailing : withoutTrailing[(lastSeparator + 1)..];
     }
-
-    // Two shares with the same name would collide on the remote side; first one wins.
-    private static List<RdpDriveShare> Distinct(IEnumerable<RdpDriveShare> shares) =>
-        shares.DistinctBy(s => s.Name, StringComparer.OrdinalIgnoreCase).ToList();
 
     private static string? GetString(JsonElement obj, string property) =>
         obj.TryGetProperty(property, out var v) && v.ValueKind == JsonValueKind.String ? v.GetString() : null;

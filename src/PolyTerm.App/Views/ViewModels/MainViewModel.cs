@@ -1,5 +1,4 @@
 using System.Collections.ObjectModel;
-using System.Text.Json;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using PolyTerm.App.Surfaces.Terminal;
@@ -464,7 +463,7 @@ public sealed partial class MainViewModel : ViewModelBase
             return true;
         }
 
-        var onClose = GetSetting(tab.Profile.Settings, "onClose") ?? "Ask";
+        var onClose = tab.Profile.Settings.GetString("onClose") ?? "Ask";
         if (onClose == "Ask")
         {
             // No dialog wired up (e.g. a headless test) - fall back to the pre-#77 always-close
@@ -748,7 +747,4 @@ public sealed partial class MainViewModel : ViewModelBase
             _sessionIsSaved.TryRemove(e.Session.SessionId, out _);
         });
     }
-
-    private static string? GetSetting(Dictionary<string, JsonElement> settings, string key) =>
-        settings.TryGetValue(key, out var v) && v.ValueKind == JsonValueKind.String ? v.GetString() : null;
 }

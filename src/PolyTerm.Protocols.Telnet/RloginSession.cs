@@ -1,6 +1,5 @@
 using System.Net.Sockets;
 using System.Text;
-using System.Text.Json;
 using Microsoft.Extensions.Logging;
 using PolyTerm.Engine;
 
@@ -26,7 +25,7 @@ internal sealed class RloginSession : TcpSessionBase
         var port = Ctx.Profile.Port is > 0 ? Ctx.Profile.Port.Value : 513;
         var remoteUser = UsernameResolver.Resolve(Ctx.Profile.Settings, Ctx.Credential) ?? Environment.UserName;
         LoginUsername = remoteUser;
-        var localUser  = GetSetting(Ctx.Profile.Settings, "localUsername") ?? Environment.UserName;
+        var localUser  = Ctx.Profile.Settings.GetString("localUsername") ?? Environment.UserName;
 
         var socket = new Socket(SocketType.Stream, ProtocolType.Tcp);
         await socket.ConnectAsync(host, port, ct).ConfigureAwait(false);
@@ -43,7 +42,4 @@ internal sealed class RloginSession : TcpSessionBase
 
         return new TcpSocketTerminalChannel(socket, "xterm-256color");
     }
-
-    private static string? GetSetting(Dictionary<string, JsonElement> settings, string key) =>
-        settings.TryGetValue(key, out var v) && v.ValueKind == JsonValueKind.String ? v.GetString() : null;
 }

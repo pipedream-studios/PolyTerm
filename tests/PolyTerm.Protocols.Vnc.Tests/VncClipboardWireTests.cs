@@ -144,7 +144,7 @@ public sealed class VncClipboardWireTests
 
         var settings = new Dictionary<string, JsonElement>
         {
-            [VncClipboard.ShareSettingKey] = JsonSerializer.SerializeToElement(false),
+            [ProfileSettings.ShareClipboardKey] = JsonSerializer.SerializeToElement(false),
         };
         await using var session = await ConnectAsync(server, settings);
         try

@@ -235,8 +235,8 @@ public sealed class SshSession : IProtocolSession
         var explicitUsername = UsernameResolver.Resolve(profile.Settings, credential);
         var username = explicitUsername ?? Environment.UserName;
         LoginUsername = username;
-        var termType = GetSetting(profile.Settings, "terminalType") ?? "xterm-256color";
-        var keepAlive = GetIntSetting(profile.Settings, "keepAliveSeconds") ?? 30;
+        var termType = profile.Settings.GetString("terminalType") ?? "xterm-256color";
+        var keepAlive = profile.Settings.GetInt("keepAliveSeconds") ?? 30;
 
         CredentialFailureException LoginNeeded(string message, Exception? inner = null) =>
             new(CredentialFailure.Missing, inner, message: message)
@@ -270,7 +270,7 @@ public sealed class SshSession : IProtocolSession
             var hopHost = hop.Profile.Host ?? throw new InvalidOperationException("Jump host has no host configured.");
             var hopPort = hop.Profile.Port ?? 22;
             var hopUsername = UsernameResolver.Resolve(hop.Profile.Settings, hop.Credential) ?? Environment.UserName;
-            var hopKeepAlive = GetIntSetting(hop.Profile.Settings, "keepAliveSeconds") ?? 30;
+            var hopKeepAlive = hop.Profile.Settings.GetInt("keepAliveSeconds") ?? 30;
 
             var (connectHost, connectPort) = tunnelEndpoint ?? (hopHost, hopPort);
             SignIn hopSignIn;
@@ -388,7 +388,7 @@ public sealed class SshSession : IProtocolSession
         ct.ThrowIfCancellationRequested();
 
         var termCols = 80u; var termRows = 24u;
-        if (GetBoolSetting(profile.Settings, "x11Forwarding"))
+        if (profile.Settings.IsOn("x11Forwarding"))
         {
             // X11 forwarding needs "x11-req" sent before "shell" so the remote shell inherits
             // DISPLAY, which ShellStream's constructor has no hook for — see SshX11ShellChannel's
@@ -1160,7 +1160,7 @@ public sealed class SshSession : IProtocolSession
         var secretIsPassphrase = false;
 
         // 1. Key file path (from profile settings or credential material)
-        var keyPath = GetSetting(settings, "privateKeyPath") ?? cred?.PrivateKeyPath;
+        var keyPath = settings.GetString("privateKeyPath") ?? cred?.PrivateKeyPath;
         keyPath = string.IsNullOrWhiteSpace(keyPath) ? null : SshUserKeys.ExpandHome(keyPath.Trim());
         if (keyPath is not null && !File.Exists(keyPath))
         {
@@ -1307,21 +1307,6 @@ public sealed class SshSession : IProtocolSession
             return endpoint;
         }
     }
-
-    private static string? GetSetting(Dictionary<string, JsonElement> settings, string key) =>
-        settings.TryGetValue(key, out var v) && v.ValueKind == JsonValueKind.String
-            ? v.GetString()
-            : null;
-
-    private static int? GetIntSetting(Dictionary<string, JsonElement> settings, string key) =>
-        settings.TryGetValue(key, out var v) && v.ValueKind == JsonValueKind.Number
-            ? v.GetInt32()
-            : null;
-
-    private static bool GetBoolSetting(Dictionary<string, JsonElement> settings, string key) =>
-        settings.TryGetValue(key, out var v) &&
-        v.ValueKind is JsonValueKind.True or JsonValueKind.False &&
-        v.GetBoolean();
 }
 
 /// <summary>A user-facing connect failure with a short, friendly message; the original low-level exception is preserved as <see cref="Exception.InnerException"/>.</summary>

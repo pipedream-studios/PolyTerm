@@ -1,5 +1,4 @@
 using System.Diagnostics;
-using System.Text.Json;
 using Microsoft.Extensions.Logging;
 using PolyTerm.Engine;
 
@@ -50,7 +49,7 @@ public sealed class WebSession : IProtocolSession
         try
         {
             url = BuildUrl();
-            if (GetBoolSetting(_ctx.Profile.Settings, "openExternally"))
+            if (_ctx.Profile.Settings.IsOn("openExternally"))
             {
                 _logger.LogInformation("Opening {Url} in the default browser.", RedactForLog(url));
                 Process.Start(new ProcessStartInfo(url) { UseShellExecute = true });
@@ -87,11 +86,6 @@ public sealed class WebSession : IProtocolSession
         var redacted = uri.GetComponents(UriComponents.SchemeAndServer | UriComponents.Path, UriFormat.UriEscaped);
         return uri.Query.Length > 0 || uri.Fragment.Length > 0 ? redacted + " (query or fragment left out)" : redacted;
     }
-
-    private static bool GetBoolSetting(Dictionary<string, JsonElement> settings, string key) =>
-        settings.TryGetValue(key, out var v) &&
-        v.ValueKind is JsonValueKind.True or JsonValueKind.False &&
-        v.GetBoolean();
 
     /// <summary>
     /// Uses <see cref="ConnectionProfile.Host"/> as-is if it's already a full URL (so pasting a

@@ -97,7 +97,7 @@ internal sealed class RdpFreerdpSession : IProtocolSession
             // Subscribed before connecting so a server disconnect arriving right after state=1 isn't missed.
             channel.Disconnected += OnChannelDisconnected;
             await _connectChannel(channel, host, port, username, password, domain, DefaultWidth, DefaultHeight,
-                    driveShares, RdpClipboard.IsShared(_ctx.Profile.Settings), _ctx.HostKeyPolicy, ct)
+                    driveShares, _ctx.Profile.Settings.SharesClipboard(), _ctx.HostKeyPolicy, ct)
                 .ConfigureAwait(false);
 
             RdpDisconnectedEventArgs? droppedDuringConnect;

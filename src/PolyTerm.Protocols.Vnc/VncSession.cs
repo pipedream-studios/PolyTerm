@@ -50,7 +50,7 @@ public sealed class VncSession : IProtocolSession
             var password = _ctx.Credential?.Secret is { Length: > 0 } secret ? Encoding.UTF8.GetString(secret) : null;
             authHandler  = new PasswordAuthenticationHandler(password);
 
-            var shareClipboard = VncClipboard.IsShared(_ctx.Profile.Settings);
+            var shareClipboard = _ctx.Profile.Settings.SharesClipboard();
             channel = new VncFramebufferChannel(shareClipboard, _loggerFactory.CreateLogger<VncFramebufferChannel>());
             var client  = new VncClient(_loggerFactory, new VncProtocolImplementation());
 
