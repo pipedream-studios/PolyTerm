@@ -260,6 +260,39 @@ public sealed class ClosingTabsTests
         }
     }
 
+    /// <summary>The active tab gives the keyboard back to its session as it is pressed, before the dialog opens, not after.</summary>
+    [AvaloniaFact]
+    public void DoubleClickingTheActiveTab_LeavesTheKeyboardWithTheRenameDialog()
+    {
+        ThemeTestHost.FluentApp();
+        var rig = new Rig("a b");
+        var window = new MainWindow { Width = 1200, Height = 500, Quitting = { OpenSessions = () => 0 } };
+        window.FindControl<Grid>("MainContentGrid")!.DataContext = rig.Vm;
+        window.Show();
+        try
+        {
+            rig.Activate("a");
+            Settle(window);
+            Click(window, Title(window, rig.Tab("a")));
+            Click(window, Title(window, rig.Tab("a")));
+            Settle(window);
+
+            var dialog = window.OwnedWindows.Should().ContainSingle().Subject.Should().BeOfType<InputDialog>().Subject;
+            var box = dialog.GetVisualDescendants().OfType<TextBox>().Single();
+            box.IsFocused.Should().BeTrue();
+            dialog.KeyTextInput("1");
+            box.Text.Should().Be("1");
+            rig.Got("a").Should().BeEmpty();
+
+            dialog.Close();
+            Settle(window);
+        }
+        finally
+        {
+            window.Close();
+        }
+    }
+
     /// <summary>
     /// The tab's session ends by itself while its "close?" question is open. What is typed is for the question until
     /// that goes, and then for the active session.

@@ -42,6 +42,12 @@ internal sealed class MainWindowHost : IDisposable
         var store = new Mock<IProfileStore>();
         store.Setup(s => s.GetAllAsync(It.IsAny<CancellationToken>())).ReturnsAsync(Array.Empty<ConnectionProfile>());
         _sessions.Setup(s => s.ActiveSessions).Returns(() => [.. _open]);
+        _sessions.Setup(s => s.AcceptsBroadcast(It.IsAny<Guid>())).Returns<Guid>(id => _open.Any(s => s.SessionId == id));
+        _sessions.Setup(s => s.BroadcastInputAsync(It.IsAny<ReadOnlyMemory<byte>>(), It.IsAny<IEnumerable<Guid>>(), It.IsAny<CancellationToken>()))
+            .Returns<ReadOnlyMemory<byte>, IEnumerable<Guid>, CancellationToken>(async (data, ids, ct) =>
+            {
+                foreach (var session in _open.Where(s => ids.Contains(s.SessionId))) await session.Terminal!.SendInputAsync(data, ct);
+            });
         Vm = new MainViewModel(_sessions.Object,
             new ConnectionTreeViewModel(store.Object, _sessions.Object, Mock.Of<IProtocolRegistry>(), new FakeComPortWatcher()),
             vault: vault, keyring: keyring);
@@ -51,11 +57,12 @@ internal sealed class MainWindowHost : IDisposable
     }
 
     /// <summary>Opens a session, in a tab of its own.</summary>
+    /// <param name="files">What its SFTP panel shows. Null if it has none.</param>
     /// <returns>Its terminal, which keeps what is typed.</returns>
-    public FakeTerminalChannel OpenTerminal()
+    public FakeTerminalChannel OpenTerminal(IFileTransferChannel? files = null)
     {
         var terminal = new FakeTerminalChannel();
-        var session = new FakeSession { Terminal = terminal };
+        var session = new FakeSession { Terminal = terminal, FileTransfer = files };
         _open.Add(session);
         _sessions.Raise(s => s.SessionOpened += null, _sessions.Object, new SessionEventArgs { Session = session });
         Settle();
