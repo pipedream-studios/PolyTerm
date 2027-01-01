@@ -208,12 +208,12 @@ public sealed class VncSessionCloseTests
         public void Dispose() => Stop();
     }
 
-    private static async Task<VncSession> ConnectAndReceiveAFrameAsync(FakeRfbServer server)
+    internal static async Task<VncSession> ConnectAndReceiveAFrameAsync(FakeRfbServer server, TimeSpan? reconnectDelay = null)
     {
         var profile = new ConnectionProfile { Name = "fake-vnc", ProtocolId = "vnc", Host = "127.0.0.1", Port = server.Port };
         var session = new VncSession(
             new SessionContext { SessionId = Guid.NewGuid(), Profile = profile, HostKeyPolicy = new AlwaysTrustHostKeyPolicy() },
-            NullLoggerFactory.Instance);
+            NullLoggerFactory.Instance) { ReconnectDelay = reconnectDelay ?? TimeSpan.FromSeconds(5) };
 
         await session.ConnectAsync(TestContext.Current.CancellationToken);
 
@@ -230,7 +230,7 @@ public sealed class VncSessionCloseTests
     }
 
     /// <summary>Reads and discards what the client sends, until it closes the connection.</summary>
-    private static async Task DrainUntilClosedAsync(NetworkStream stream, CancellationToken ct)
+    internal static async Task DrainUntilClosedAsync(NetworkStream stream, CancellationToken ct)
     {
         var buffer = new byte[4096];
         try

@@ -36,7 +36,7 @@ The name: *poly* (many) + *term* (terminal/protocol endpoint) — one client, ev
   agent support, keyboard-interactive auth, auto-reconnect with backoff
 - RDP — FreeRDP 3 via a small native shim, on every platform (certificate trust UI, drive
   redirection, audio redirection, clipboard, dynamic resolution where the server supports it)
-- VNC — managed RFB client with real pixel-format-verified rendering
+- VNC — managed RFB client with real pixel-format-verified rendering, auto-reconnect
 - Telnet, raw TCP, and rlogin
 - Serial/COM — plus automatic detection of USB-attached COM ports, surfaced as one-click
   quick-connect entries at the bottom of the connection tree

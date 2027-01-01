@@ -54,6 +54,9 @@ internal sealed class FakeRfbServer : IAsyncDisposable
     /// </summary>
     public Func<NetworkStream, byte[], CancellationToken, Task>? AfterUpdate { get; init; }
 
+    /// <summary>How many connections to serve, one after the other.</summary>
+    public int Connections { get; init; } = 1;
+
     public FakeRfbServer(int width, int height, (byte R, byte G, byte B) pixel)
     {
         _width = width;
@@ -68,6 +71,12 @@ internal sealed class FakeRfbServer : IAsyncDisposable
     public void Start(CancellationToken ct) => _acceptTask = RunAsync(ct);
 
     private async Task RunAsync(CancellationToken ct)
+    {
+        for (var i = 0; i < Connections; i++)
+            await ServeAsync(ct).ConfigureAwait(false);
+    }
+
+    private async Task ServeAsync(CancellationToken ct)
     {
         using var client = await _listener.AcceptTcpClientAsync(ct).ConfigureAwait(false);
         using var stream = client.GetStream();

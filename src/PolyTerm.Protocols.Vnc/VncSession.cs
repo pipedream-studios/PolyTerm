@@ -1,3 +1,4 @@
+using System.ComponentModel;
 using System.Text;
 using MarcusW.VncClient;
 using MarcusW.VncClient.Protocol;
@@ -16,6 +17,7 @@ public sealed class VncSession : IProtocolSession
     private VncFramebufferChannel? _channel;
     private RfbConnection? _connection;
     private SessionState _state = SessionState.Created;
+    private readonly Lock _stateLock = new();
 
     public Guid SessionId => _ctx.SessionId;
     public ConnectionProfile Profile => _ctx.Profile;
@@ -67,6 +69,9 @@ public sealed class VncSession : IProtocolSession
                 // responsiveness on text and cuts photo/video bandwidth up to ~15x (issue #371).
                 JpegQualityLevel      = 75,
                 JpegSubsamplingLevel  = JpegSubsamplingLevel.ChrominanceSubsampling4X,
+                // The library reconnects by itself. OnConnectionStateChanged shows it (issue #900).
+                ReconnectDelay        = ReconnectDelay,
+                MaxReconnectAttempts  = ConnectParameters.InfiniteReconnects,
             };
 
             var connection = await client.ConnectAsync(parameters, ct).ConfigureAwait(false);
@@ -75,6 +80,10 @@ public sealed class VncSession : IProtocolSession
             _channel    = channel;
             _connection = connection;
             SetState(SessionState.Connected);
+
+            connection.PropertyChanged += OnConnectionPropertyChanged;
+            // It may have dropped before anything was listening.
+            OnConnectionStateChanged(connection);
         }
         catch (OperationCanceledException) when (ct.IsCancellationRequested)
         {
@@ -91,6 +100,40 @@ public sealed class VncSession : IProtocolSession
             var reported = DescribeConnectFailure(ex, authHandler?.PasswordRequested == true);
             ErrorOccurred?.Invoke(this, new SessionErrorEventArgs { Exception = reported, IsFatal = true });
             throw reported;
+        }
+    }
+
+    /// <summary>How long the library waits before each attempt to reconnect.</summary>
+    internal TimeSpan ReconnectDelay { get; init; } = TimeSpan.FromSeconds(5);
+
+    private void OnConnectionPropertyChanged(object? sender, PropertyChangedEventArgs e)
+    {
+        if (e.PropertyName == nameof(RfbConnection.ConnectionState) && sender is RfbConnection connection)
+            OnConnectionStateChanged(connection);
+    }
+
+    /// <summary>
+    /// Follows the library as it loses the connection and gets it back. It keeps trying until the session is
+    /// closed, and without this the session stayed Connected over a picture that had stopped (issue #900).
+    /// Called on the library's threads. It reads the state as it is now, so events that overlap still end on
+    /// the latest one.
+    /// </summary>
+    private void OnConnectionStateChanged(RfbConnection connection)
+    {
+        lock (_stateLock)
+        {
+            var dropped = connection.ConnectionState is ConnectionState.Interrupted or ConnectionState.Reconnecting
+                or ConnectionState.ReconnectFailed;
+            if (dropped && _state == SessionState.Connected)
+            {
+                _logger.LogWarning("VNC connection to {Host} was lost; reconnecting.", _ctx.Profile.Host);
+                SetState(SessionState.Reconnecting);
+            }
+            else if (connection.ConnectionState == ConnectionState.Connected && _state == SessionState.Reconnecting)
+            {
+                _logger.LogInformation("VNC reconnected to {Host}.", _ctx.Profile.Host);
+                SetState(SessionState.Connected);
+            }
         }
     }
 
@@ -142,9 +185,12 @@ public sealed class VncSession : IProtocolSession
 
     private void SetState(SessionState next)
     {
-        var prev = _state;
-        _state = next;
-        if (prev != next)
-            StateChanged?.Invoke(this, new SessionStateChangedEventArgs { Previous = prev, Current = next });
+        lock (_stateLock)
+        {
+            var prev = _state;
+            _state = next;
+            if (prev != next)
+                StateChanged?.Invoke(this, new SessionStateChangedEventArgs { Previous = prev, Current = next });
+        }
     }
 }

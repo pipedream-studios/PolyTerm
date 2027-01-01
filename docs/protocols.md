@@ -199,7 +199,9 @@ for the same `ProtocolCapabilities.GraphicalDesktop` flag:
 
 ## Optional: auto-reconnect (`ProtocolCapabilities.Reconnect`)
 
-Only SSH implements this today, and it's the most involved part of `SshSession` — read
+SSH implements this itself. VNC leaves it to its library and only follows along: see
+`VncSession.OnConnectionStateChanged`, which is enough if your library reconnects on its own and keeps
+the same channel. For SSH it's the most involved part of `SshSession` — read
 `SshSession.cs`'s `OnClientError`/`ReconnectLoopAsync`/`ConnectCoreAsync` together before attempting
 this for a new protocol. The shape:
 

@@ -142,9 +142,14 @@ ConnectionProfile (SQLite)
 `SessionManager` resolves credentials exactly once per connect attempt, hands them to the protocol
 module synchronously, and disposes them (zeroing the underlying buffers) in a `finally` regardless
 of outcome — a protocol module must not cache `SessionContext.Credential` beyond the initial
-`ConnectAsync` call. A protocol that supports `ProtocolCapabilities.Reconnect` (currently only SSH)
-instead calls `SessionContext.RefreshCredentialsAsync` again for every reconnect attempt, since the
-original material is already zeroed by the time a reconnect is needed.
+`ConnectAsync` call. SSH, which supports `ProtocolCapabilities.Reconnect`, instead calls
+`SessionContext.RefreshCredentialsAsync` again for every reconnect attempt, since the original
+material is already zeroed by the time a reconnect is needed.
+
+VNC also reconnects, but `MarcusW.VncClient` does it: every 5 seconds without limit, with the password
+it was given at the start. `VncSession` only shows it as `Reconnecting` (issue #900). The MCP
+`framebuffer_*` tools refuse to work on a session in that state, as its picture is an old one and input
+is dropped.
 
 `SessionManager.OnSessionStateChanged` only reacts to `SessionState.Closed`/`Faulted` — a session in
 `Reconnecting` stays registered and its tab survives in the App with no special-casing required
@@ -175,7 +180,7 @@ accessor, never the protocol id. Today's eight protocol descriptors:
 | SSH | `ssh` | Terminal | Terminal, FileTransfer (SFTP), PortForwarding, X11Forwarding\*, Exec\*, InputBroadcast, Recording, Reconnect |
 | Local shell | `local-shell` | Terminal | Terminal, InputBroadcast, Recording |
 | RDP | `rdp` | Framebuffer | GraphicalDesktop |
-| VNC | `vnc` | Framebuffer | GraphicalDesktop |
+| VNC | `vnc` | Framebuffer | GraphicalDesktop, Reconnect |
 | Telnet | `telnet` | Terminal | Terminal, InputBroadcast, Recording |
 | Raw TCP | `raw` | Terminal | Terminal, InputBroadcast, Recording |
 | Rlogin | `rlogin` | Terminal | Terminal, InputBroadcast, Recording |

@@ -15,7 +15,7 @@ public sealed class VncProtocolDescriptor : IProtocolDescriptor
     public string Icon => "🖼️";
     public int DefaultPort => 5900;
     public SurfaceKind Surface => SurfaceKind.Framebuffer;
-    public ProtocolCapabilities Capabilities => ProtocolCapabilities.GraphicalDesktop;
+    public ProtocolCapabilities Capabilities => ProtocolCapabilities.GraphicalDesktop | ProtocolCapabilities.Reconnect;
     public SettingsSchema Settings => SettingsSchema.Empty;
 
     public IProtocolSession CreateSession(SessionContext ctx) => new VncSession(ctx, _loggerFactory);
