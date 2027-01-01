@@ -183,7 +183,8 @@ public sealed class ConsoleLayerTests : IDisposable
             return ValueTask.CompletedTask;
         });
 
-        (await UntilAsync(() => Process.GetProcessesByName(name).Length == 0)).Should().BeTrue();
+        await UntilAsync(() => Process.GetProcessesByName(name).Length == 0);
+        Process.GetProcessesByName(name).Should().BeEmpty();
     }
 
     [Theory]
@@ -197,5 +198,52 @@ public sealed class ConsoleLayerTests : IDisposable
         ConsoleLayer.Load(_folder).Should().BeNull();
         using var channel = new LocalShellTerminalChannel(Start(null));
         await ShouldWorkAsync(channel);
+    }
+}
+
+/// <summary>Runs after the other tests, because it takes every thread of the thread pool they share.</summary>
+[CollectionDefinition(nameof(BusyThreadPoolTests), DisableParallelization = true)]
+public sealed class BusyThreadPoolCollection;
+
+[Collection(nameof(BusyThreadPoolTests))]
+[SupportedOSPlatform("windows")]
+public sealed class BusyThreadPoolTests
+{
+    /// <summary>
+    /// A shell that has to be stopped is, even when the thread pool has no thread free (issue #921). The "shell" is a
+    /// program without a console, so that closing the console never ends it. Not async, so that it keeps its own thread.
+    /// </summary>
+    [Fact]
+    public void AClosedShell_IsStopped_WhenTheThreadPoolIsBusy()
+    {
+        Assert.SkipUnless(OperatingSystem.IsWindows(), "Only Windows has a console layer.");
+        var folder = Directory.CreateTempSubdirectory("polyterm shell ").FullName;
+        ThreadPool.GetMinThreads(out var minWorkers, out _);
+        ThreadPool.GetMaxThreads(out var maxWorkers, out var maxOthers);
+        var release = new ManualResetEventSlim(); // not disposed: the last of the queued work may still look at it
+        try
+        {
+            var name = "shell" + Guid.NewGuid().ToString("N");
+            var shell = Path.Combine(folder, name + ".exe");
+            File.Copy(Path.Combine(Environment.SystemDirectory, "wscript.exe"), shell);
+            var script = Path.Combine(folder, "wait.js");
+            File.WriteAllText(script, "WScript.Sleep(60000);");
+            ThreadPool.SetMaxThreads(minWorkers, maxOthers).Should().BeTrue();
+            for (var i = 0; i < minWorkers; i++) ThreadPool.UnsafeQueueUserWorkItem(_ => release.Wait(), null);
+
+            var terminal = ConPtyTerminal.Start(shell, $"//B \"{script}\"", null, 80, 24, NullLogger.Instance, null);
+            using var process = Process.GetProcessesByName(name).Should().ContainSingle().Subject;
+            terminal.Dispose();
+
+            process.WaitForExit(TimeSpan.FromSeconds(2)).Should().BeFalse("closing the console doesn't end this one");
+            process.WaitForExit(TimeSpan.FromSeconds(18)).Should().BeTrue();
+        }
+        finally
+        {
+            release.Set();
+            ThreadPool.SetMaxThreads(maxWorkers, maxOthers);
+            try { Directory.Delete(folder, recursive: true); }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
+        }
     }
 }
