@@ -158,6 +158,8 @@ public sealed class McpBridgeServiceTaskTests
         private readonly Mock<IProtocolSession> _session = new();
         private readonly string _pipeName = TestPipe.NewName();
         private readonly Guid _id = Guid.NewGuid();
+        public JsonElement[] Audit() => [.. File.ReadAllLines(AuditPath).Select(line => JsonSerializer.Deserialize<JsonElement>(line))];
+
         public string AuditPath { get; } = Path.Combine(Path.GetTempPath(), $"polyterm-test-audit-{Guid.NewGuid():N}.log");
         public Terminal Terminal { get; } = new();
         public Gate Gate { get; } = new();
@@ -260,9 +262,10 @@ public sealed class McpBridgeServiceTaskTests
         result.GetProperty("exit_code").GetInt32().Should().Be(2);
         result.GetProperty("approval").GetProperty("policy").GetString().Should().Be("Allow");
 
-        await UntilAsync(() => File.ReadAllText(h.AuditPath).Contains("terminal_execute"), "it's logged like a direct call");
-        var log = File.ReadAllText(h.AuditPath);
-        log.Should().Contain($"task_id={id[..8]}...").And.NotContain(id);
+        var log = h.Audit();
+        log.Select(e => (e.GetProperty("tool").GetString(), e.GetProperty("event").GetString()))
+            .Should().Equal([("terminal_execute", "start"), ("terminal_execute", "end")], "it's logged like a direct call, and asking after it isn't");
+        log[1].GetProperty("exit_code").GetInt32().Should().Be(2);
     }
 
     [Fact]
@@ -403,14 +406,38 @@ public sealed class McpBridgeServiceTaskTests
         await client.CallAsync("task_cancel", new { task_id = id });
         await client.EndedTaskAsync(id);
 
-        (await File.ReadAllLinesAsync(h.AuditPath, TestContext.Current.CancellationToken))
-            .Select(line => JsonSerializer.Deserialize<JsonElement>(line))
-            .Single(e => e.GetProperty("tool").GetString() == "terminal_send_keys")
-            .Should().Match<JsonElement>(e =>
-                e.GetProperty("session_id").GetString() == h.SessionId
-                && e.GetProperty("profile").GetString() == "box"
-                && e.GetProperty("detail").GetString() == @"{keys=\x03, to cancel a task}"
-                && e.GetProperty("success").GetBoolean());
+        await UntilAsync(() => h.Audit().Length == 6, "the command, the cancelling and the Ctrl+C each have two entries");
+        var log = h.Audit();
+        var command = log[0].GetProperty("call").GetString();
+        var keys = log.Where(e => e.GetProperty("tool").GetString() == "terminal_send_keys").ToList();
+        keys.Should().OnlyContain(e => e.GetProperty("session_id").GetString() == h.SessionId && e.GetProperty("profile").GetString() == "box");
+        keys[0].GetProperty("detail").GetString().Should().Be($@"{{keys=\x03, to cancel a task, call {command}}}");
+        keys[1].GetProperty("success").GetBoolean().Should().BeTrue();
+        keys[1].GetProperty("approval").GetProperty("policy").GetString().Should().Be("Allow");
+        log.First(e => e.GetProperty("tool").GetString() == "task_cancel").GetProperty("detail").GetString()
+            .Should().Be($"{{task_id={id[..8]}...}}", "a whole ID would be enough to fetch the result");
+    }
+
+    [Fact]
+    public async Task ACtrlCThatTheUserRefuses_IsInTheAuditLog_AndLeavesTheCommandsOwnApproval()
+    {
+        await using var h = new Harness();
+        await using var client = await h.ConnectAsync();
+        var id = await h.StartTaskAsync(client, "make");
+        var prompt = h.Gate.Prompt(McpAction.TerminalSendKeys);
+
+        await client.CallAsync("task_cancel", new { task_id = id });
+        await UntilAsync(() => h.Gate.Asked.Count == 2, "the user is asked about the Ctrl+C");
+        prompt.SetResult(ApprovalDecision.ByUser(false));
+        await UntilAsync(() => h.Audit().Length == 5, "the refusal is logged while the command runs on");
+        h.Terminal.Finish("make", "built", 0);
+        await client.EndedTaskAsync(id);
+
+        var ends = h.Audit().Where(e => e.GetProperty("event").GetString() == "end").ToDictionary(e => e.GetProperty("tool").GetString()!);
+        ends["terminal_send_keys"].GetProperty("success").GetBoolean().Should().BeFalse();
+        ends["terminal_send_keys"].GetProperty("approval").GetRawText().Should().Be("""{"allowed":false,"policy":"Prompt","decided_by":"user"}""");
+        ends["terminal_execute"].GetProperty("success").GetBoolean().Should().BeTrue();
+        ends["terminal_execute"].GetProperty("approval").GetRawText().Should().Be("""{"allowed":true,"policy":"Allow","decided_by":"policy"}""");
     }
 
     [Fact]

@@ -306,7 +306,24 @@ public sealed class McpBridgeServiceToolTests
         response.GetProperty("result").GetRawText().Should().Be(result.Replace("{id}", session.SessionId.ToString()));
         h.Asked.Should().Equal(asked is null ? [] : [asked]);
         h.Recorder.Actions.Should().Equal(actions);
-        h.Audit.Should().ContainSingle().Which.GetProperty("success").GetBoolean().Should().BeTrue();
+        var end = h.Audit.Should().HaveCount(2).And.Subject.Last();
+        end.GetProperty("success").GetBoolean().Should().BeTrue();
+        end.GetProperty("approval").GetRawText().Should().Be(asked is null ? "null" : """{"allowed":true,"policy":"Allow","decided_by":"policy"}""");
+    }
+
+    [Fact]
+    public async Task ADeniedCall_IsInTheAuditLog_WithTheDecision()
+    {
+        await using var h = new Harness();
+        h.Gate.Setup(g => g.CheckAsync(It.IsAny<McpAction>(), It.IsAny<ConnectionProfile>(), It.IsAny<string>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(ApprovalDecision.ByPolicy("Deny"));
+
+        await h.CallAsync("terminal_send_keys", """{"keys":"ls"}""", h.Open());
+
+        var end = h.Audit.Last();
+        end.GetProperty("success").GetBoolean().Should().BeFalse();
+        end.GetProperty("error").GetString().Should().Contain("the MCP approval policy is Deny");
+        end.GetProperty("approval").GetRawText().Should().Be("""{"allowed":false,"policy":"Deny","decided_by":"policy"}""");
     }
 
     // AvaloniaTheory: the picture is encoded on the UI thread. It's empty, because the headless renderer writes none.
@@ -486,10 +503,14 @@ public sealed class McpBridgeServiceToolTests
         Error(response).Should().Be("Request cancelled.");
         h.Recorder.Actions.Should().Equal("close");
         h.Log.Warnings.Should().Equal("MCP bridge: couldn't close the session of a cancelled connection_open");
-        h.Audit.Select(e => (e.GetProperty("tool").GetString(), e.GetProperty("detail").GetString(), e.GetProperty("error").GetString()))
-            .Should().Equal(
-                ("connection_close", "{to cancel connection_open}", "It won't close."),
-                ("connection_open", $"{{profile_id={profile.Id}}}", "Cancelled by client."));
+        h.Audit.Where(e => e.GetProperty("event").GetString() == "start")
+            .Select(e => (e.GetProperty("tool").GetString(), e.GetProperty("detail").GetString()))
+            .Should().Equal(("connection_open", $"{{profile_id={profile.Id}}}"), ("connection_close", "{to cancel connection_open}"));
+        var ends = h.Audit.Where(e => e.GetProperty("event").GetString() == "end").ToList();
+        ends.Select(e => (e.GetProperty("tool").GetString(), e.GetProperty("error").GetString()))
+            .Should().Equal(("connection_close", "It won't close."), ("connection_open", "Cancelled by client."));
+        ends[1].GetProperty("profile").GetString().Should().Be("web");
+        ends[1].GetProperty("session_id").GetString().Should().Be(ends[0].GetProperty("session_id").GetString(), "it says which session it opened");
     }
 
     /// <summary>A missing argument is noticed before the session is looked for, and a missing session before anything else.</summary>

@@ -232,7 +232,7 @@ public sealed class McpBridgeServiceClientTests
             (await busy.ReceiveAsync()).Should().Be((2, limited));
             await other.PingAsync(1);
 
-            var refused = h.Audit().Should().ContainSingle(e => !e.GetProperty("success").GetBoolean()).Which;
+            var refused = h.Audit().Should().ContainSingle(e => e.GetProperty("event").GetString() == "end" && !e.GetProperty("success").GetBoolean()).Which;
             refused.GetProperty("tool").GetString().Should().Be("terminal_send_keys");
             refused.GetProperty("profile").GetString().Should().Be("box");
             refused.GetProperty("error").GetString().Should().Be(limited);

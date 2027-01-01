@@ -97,6 +97,8 @@ internal sealed class McpConnectionTools(
 
         var session = await OpenAndReportAsync(profile, task, ct).ConfigureAwait(false);
 
+        McpAuditCall.Current?.Opened(session.SessionId.ToString(), session.Profile.Name);
+
         const string closedAgain = "Cancelled just as it connected, so the session was closed again.";
         if (ct.IsCancellationRequested
             || task?.TryCommitUntilCollected(closedAgain, () => _ = CloseUnwantedAsync(session)) == false)
@@ -187,7 +189,7 @@ internal sealed class McpConnectionTools(
             error = ex.Message;
             logger.LogWarning(ex, "MCP bridge: couldn't close the session of a cancelled connection_open");
         }
-        audit.Log("connection_close", session.SessionId.ToString(), session.Profile.Name, "{to cancel connection_open}", success: error is null, error);
+        audit.Record("connection_close", session.SessionId.ToString(), session.Profile.Name, "{to cancel connection_open}", success: error is null, error);
     }
 
     /// <summary>

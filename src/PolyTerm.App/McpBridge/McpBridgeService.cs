@@ -192,7 +192,7 @@ internal sealed class McpBridgeService : IDisposable, IAsyncDisposable
 
     /// <summary>
     /// Waits for the call's turn on its session if it has one, dispatches it by method name, serializes the
-    /// result (or an error response on failure), and records a redacted audit entry either way (spec §4.7 rule 5).
+    /// result (or an error response on failure), and records its start and end in the audit log (spec §4.7 rule 5).
     /// Never throws. Rate limiting (rule 4) is done as each request is read, before this.
     /// </summary>
     internal async Task<string> RunCallAsync(PendingCall call, McpSessionQueue.Ticket? turn, CancellationToken clientGone, CancellationToken ct, CancellationToken callCancelled = default) =>
@@ -273,6 +273,10 @@ internal sealed class McpBridgeService : IDisposable, IAsyncDisposable
         var (_, method, @params, sessionId, profile, detail) = call;
         _approvals.SetCallTokens(clientGone, stopping: ct);
 
+        // A client asks for a task every few seconds, which would bury the entries that say what the agent did.
+        var audit = method == "task_get" ? null : _audit.Begin(method, sessionId, profile, detail);
+        McpAuditCall.Current = audit;
+
         try
         {
             if (turn is { HadToWait: true })
@@ -328,17 +332,21 @@ internal sealed class McpBridgeService : IDisposable, IAsyncDisposable
                 "webview_invoke_script"  => await _web.WebInvokeScriptAsync(@params, callCt).ConfigureAwait(false),
                 _ => throw new InvalidOperationException($"Unknown method '{method}'."),
             };
-            _audit.Log(method, sessionId, profile, detail, success: true);
+            if (audit is not null)
+            {
+                audit.Command = result as TerminalExecuteResult;
+                audit.End(success: true);
+            }
             return new CallOutcome(result, null);
         }
         catch (CallCancelledException ex)
         {
-            _audit.Log(method, sessionId, profile, detail, success: false, error: "Cancelled by client.");
+            audit?.End(success: false, "Cancelled by client.");
             return new CallOutcome(null, ex.Message, Cancelled: true);
         }
         catch (OperationCanceledException) when (callCancelled.IsCancellationRequested)
         {
-            _audit.Log(method, sessionId, profile, detail, success: false, error: "Cancelled by client.");
+            audit?.End(success: false, "Cancelled by client.");
             return new CallOutcome(null, method switch
             {
                 "connection_open"   => "Cancelled before it connected.",
@@ -348,7 +356,9 @@ internal sealed class McpBridgeService : IDisposable, IAsyncDisposable
         }
         catch (Exception ex)
         {
-            _audit.Log(method, sessionId, profile, detail, success: false, error: ex.Message);
+            if (audit is null)
+                _audit.Record(method, sessionId, profile, detail, success: false, ex.Message);
+            audit?.End(success: false, ex.Message);
             return new CallOutcome(null, ex.Message);
         }
         finally

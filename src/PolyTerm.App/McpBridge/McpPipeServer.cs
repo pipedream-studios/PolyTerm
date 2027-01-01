@@ -246,7 +246,7 @@ internal sealed class McpPipeServer(
                 if (!rateLimiter.TryAcquire(App.Settings.McpMaxCallsPerMinute))
                 {
                     var limitError = $"Rate limit exceeded ({App.Settings.McpMaxCallsPerMinute} calls/minute). Slow down and retry.";
-                    audit.Log(call.Method, call.SessionId, call.Profile, call.Detail, success: false, error: limitError);
+                    audit.Record(call.Method, call.SessionId, call.Profile, call.Detail, success: false, error: limitError);
                     await SendResponseAsync(writer, writeLock, BuildError(call.Id, limitError), ct).ConfigureAwait(false);
                     continue;
                 }
