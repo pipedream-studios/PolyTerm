@@ -37,6 +37,15 @@ internal sealed class VncProtocolImplementation : DefaultImplementation
         yield return new ClientCutTextMessageType();
     }
 
+    /// <summary>Told why a handshake failed, for the first connection and every reconnect (issue #916).</summary>
+    public Action<Exception>? HandshakeFailed { get; init; }
+
+    public override IRfbHandshaker CreateRfbHandshaker(RfbConnectionContext context)
+    {
+        var handshaker = base.CreateRfbHandshaker(context);
+        return HandshakeFailed is { } failed ? new VncHandshaker(handshaker, failed) : handshaker;
+    }
+
     public override IRfbMessageReceiver CreateMessageReceiver(RfbConnectionContext context) => new VncMessageReceiver(context);
 
     public override IRfbMessageSender CreateMessageSender(RfbConnectionContext context) => new VncMessageSender(context);

@@ -18,6 +18,9 @@ public sealed class VncSession : IProtocolSession
     private RfbConnection? _connection;
     private SessionState _state = SessionState.Created;
     private readonly Lock _stateLock = new();
+    private readonly CancellationTokenSource _closing = new();
+    private volatile CredentialFailureException? _passwordRefused;
+    private Task _stopReconnecting = Task.CompletedTask;
 
     public Guid SessionId => _ctx.SessionId;
     public ConnectionProfile Profile => _ctx.Profile;
@@ -49,12 +52,15 @@ public sealed class VncSession : IProtocolSession
         {
             var host     = _ctx.Profile.Host ?? throw new InvalidOperationException("No host configured.");
             var port     = _ctx.Profile.Port is > 0 ? _ctx.Profile.Port.Value : 5900;
-            var password = _ctx.Credential?.Secret is { Length: > 0 } secret ? Encoding.UTF8.GetString(secret) : null;
-            authHandler  = new PasswordAuthenticationHandler(password);
+            authHandler  = new PasswordAuthenticationHandler(PasswordOf(_ctx.Credential));
 
             var shareClipboard = _ctx.Profile.Settings.SharesClipboard();
             channel = new VncFramebufferChannel(shareClipboard, _loggerFactory.CreateLogger<VncFramebufferChannel>());
-            var client  = new VncClient(_loggerFactory, new VncProtocolImplementation());
+            var handler = authHandler;
+            var client  = new VncClient(_loggerFactory, new VncProtocolImplementation
+            {
+                HandshakeFailed = ex => _passwordRefused = DescribeConnectFailure(ex, handler.PasswordRequested) as CredentialFailureException,
+            });
 
             var parameters = new ConnectParameters
             {
@@ -76,6 +82,8 @@ public sealed class VncSession : IProtocolSession
 
             var connection = await client.ConnectAsync(parameters, ct).ConfigureAwait(false);
             channel.Connection = connection;
+            if (_ctx.RefreshCredentialsAsync is { } refresh)
+                authHandler.CurrentPasswordAsync = () => CurrentPasswordAsync(refresh);
 
             _channel    = channel;
             _connection = connection;
@@ -114,9 +122,9 @@ public sealed class VncSession : IProtocolSession
 
     /// <summary>
     /// Follows the library as it loses the connection and gets it back. It keeps trying until the session is
-    /// closed, and without this the session stayed Connected over a picture that had stopped (issue #900).
-    /// Called on the library's threads. It reads the state as it is now, so events that overlap still end on
-    /// the latest one.
+    /// closed or the server refuses the password (issue #916). Without this the session stayed Connected over a
+    /// picture that had stopped (issue #900). Called on the library's threads. It reads the
+    /// state as it is now, so events that overlap still end on the latest one.
     /// </summary>
     private void OnConnectionStateChanged(RfbConnection connection)
     {
@@ -134,8 +142,72 @@ public sealed class VncSession : IProtocolSession
                 _logger.LogInformation("VNC reconnected to {Host}.", _ctx.Profile.Host);
                 SetState(SessionState.Connected);
             }
+
+            if (connection.ConnectionState == ConnectionState.ReconnectFailed && _state == SessionState.Reconnecting
+                && _passwordRefused is { } refused)
+            {
+                FaultAfterRefusal(connection, refused);
+            }
         }
     }
+
+    /// <summary>
+    /// Ends the session when the server refuses the password during a reconnect. Trying again would only send the
+    /// same wrong password every few seconds, which some servers answer by blocking the client (issue #916).
+    /// </summary>
+    private void FaultAfterRefusal(RfbConnection connection, CredentialFailureException refused)
+    {
+        _logger.LogWarning("VNC reconnect to {Host} stopped: {Reason}", _ctx.Profile.Host, refused.Message);
+        var message = refused.Failure == CredentialFailure.Missing
+            ? "The connection was lost, and the server now needs a password."
+            : "The connection was lost, and the server rejected the password when reconnecting.";
+        var error = new CredentialFailureException(refused.Failure, refused, passwordOnly: true, message);
+
+        // Not awaited here: closing waits for the library's reconnect loop, which is what called this.
+        _stopReconnecting = Task.Run(async () =>
+        {
+            try { await connection.CloseAsync().ConfigureAwait(false); }
+            catch (Exception ex) { _logger.LogDebug(ex, "Error closing the VNC connection after the password was refused."); }
+        });
+
+        ErrorOccurred?.Invoke(this, new SessionErrorEventArgs { Exception = error, IsFatal = true });
+        SetState(SessionState.Faulted);
+    }
+
+    /// <summary>
+    /// The password saved for this connection now, or null if there is none or it can't be read, for example
+    /// because the vault is locked. Closing the session stops the wait, as the library's own close waits for this.
+    /// </summary>
+    private async Task<string?> CurrentPasswordAsync(Func<CancellationToken, Task<ReconnectCredentials>> refresh)
+    {
+        try
+        {
+            return await ReadAsync().WaitAsync(_closing.Token).ConfigureAwait(false);
+        }
+        catch (Exception ex) when (!_closing.IsCancellationRequested)
+        {
+            _logger.LogWarning(ex, "Couldn't look up the VNC password for {Host}; reconnecting with the last one.", _ctx.Profile.Host);
+            return null;
+        }
+
+        async Task<string?> ReadAsync()
+        {
+            var fresh = await refresh(_closing.Token).ConfigureAwait(false);
+            try
+            {
+                return PasswordOf(fresh.Credential);
+            }
+            finally
+            {
+                fresh.Credential?.Dispose();
+                foreach (var hop in fresh.JumpChain)
+                    hop.Credential?.Dispose();
+            }
+        }
+    }
+
+    private static string? PasswordOf(CredentialMaterial? credential) =>
+        credential?.Secret is { Length: > 0 } secret ? Encoding.UTF8.GetString(secret) : null;
 
     /// <summary>
     /// Maps VNC authentication failures to <see cref="CredentialFailureException"/> (password-only, issue #556)
@@ -170,6 +242,7 @@ public sealed class VncSession : IProtocolSession
     public async Task DisconnectAsync(CancellationToken ct = default)
     {
         SetState(SessionState.Closing);
+        await _closing.CancelAsync().ConfigureAwait(false);
         if (_connection is not null)
             await _connection.CloseAsync().ConfigureAwait(false);
         SetState(SessionState.Closed);
@@ -179,8 +252,10 @@ public sealed class VncSession : IProtocolSession
     {
         if (_state is not (SessionState.Closed or SessionState.Faulted))
             await DisconnectAsync().ConfigureAwait(false);
+        await _stopReconnecting.ConfigureAwait(false);
         _connection?.Dispose();
         _channel?.Dispose();
+        _closing.Dispose();
     }
 
     private void SetState(SessionState next)

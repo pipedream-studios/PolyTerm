@@ -146,8 +146,10 @@ of outcome — a protocol module must not cache `SessionContext.Credential` beyo
 `SessionContext.RefreshCredentialsAsync` again for every reconnect attempt, since the original
 material is already zeroed by the time a reconnect is needed.
 
-VNC also reconnects, but `MarcusW.VncClient` does it: every 5 seconds without limit, with the password
-it was given at the start. `VncSession` only shows it as `Reconnecting` (issue #900). The MCP
+VNC also reconnects, but `MarcusW.VncClient` does it, every 5 seconds without limit, and `VncSession` shows
+it as `Reconnecting` (issue #900). When the server asks for a password, `VncSession` gets the current one from
+`RefreshCredentialsAsync`, or uses the last one if that fails or the login was typed. If the server refuses it,
+reconnecting stops and the session ends as `Faulted` with that as the reason (issue #916). The MCP
 `framebuffer_*` tools refuse to work on a session in that state, as its picture is an old one and input
 is dropped. `VncKeepAlive` makes the system notice a server that vanished without closing the connection,
 after about a minute.

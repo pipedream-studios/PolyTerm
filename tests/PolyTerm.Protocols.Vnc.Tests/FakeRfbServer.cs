@@ -23,14 +23,19 @@ internal sealed class FakeRfbServer : IAsyncDisposable
     private Task? _acceptTask;
     private IReadOnlyList<int>? _clientEncodings;
     private int _challengeResponseReceived;
+    private int _accepted;
 
     public int Port { get; }
 
     /// <summary>
     /// When set, the server offers only VNC Authentication (security type 2) and verifies the client's
-    /// 16-byte DES challenge response against this password (RFC 6143 §7.2.2).
+    /// 16-byte DES challenge response against this password (RFC 6143 §7.2.2). Each connection uses the value
+    /// it has when that connection is made.
     /// </summary>
-    public string? RequiredPassword { get; init; }
+    public string? RequiredPassword { get; set; }
+
+    /// <summary>How many connections clients have made so far.</summary>
+    public int Accepted => Volatile.Read(ref _accepted);
 
     /// <summary>True if the client sent a 16-byte VNC Authentication challenge response.</summary>
     public bool ChallengeResponseReceived => Volatile.Read(ref _challengeResponseReceived) != 0;
@@ -79,6 +84,7 @@ internal sealed class FakeRfbServer : IAsyncDisposable
     private async Task ServeAsync(CancellationToken ct)
     {
         using var client = await _listener.AcceptTcpClientAsync(ct).ConfigureAwait(false);
+        Interlocked.Increment(ref _accepted);
         using var stream = client.GetStream();
 
         // 1. ProtocolVersion handshake
