@@ -9,12 +9,26 @@ a first-class feature of this tree, not an importer shim.
 
 Storage backend is a single **SQLite** database (`PolyTerm.db` under the platform config dir —
 `%APPDATA%\PolyTerm`, `~/Library/Application Support/PolyTerm`, or `~/.config/PolyTerm`; `DataFolder` in
-`PolyTerm.Engine` works it out for the app and the command line, always as a full path), owned by
+`PolyTerm.Engine.Abstractions` works it out for the app, the CLI, and `polyterm-mcp`, returning a full
+path by default and honouring the `POLYTERM_DATA_DIR` environment variable when set), owned by
 `ProfileStore` (`PolyTerm.Engine/Storage/ProfileStore.cs`). Every call opens and closes its own
 connection (`Pooling=False` in the connection string) specifically so a single `ProfileStore`
 instance is safe to share across concurrent callers without a connection-pool/locking story to
 reason about — the tradeoff is a fresh connection per call, which is fine at this scale (a local
 desktop app's profile tree, not a high-throughput service).
+
+### Files in the data folder
+
+| Path | Owned by | Holds |
+| --- | --- | --- |
+| `PolyTerm.db` | `ProfileStore`, `HostKeyStore`, `KeePassPairingStore`, `KeePassXcPairingStore` | SQLite database with four tables: `profiles`, `host_keys`, `keepass_pairing`, `keepassxc_pairing` |
+| `settings.json` | `AppSettings` (`ToolbarLayoutStore`, `TabGroupStore`, `McpStartApp`) | UI theme/variant/fonts, terminal appearance, `toolbars`, `tabGroups`, `keepEndedTabsOpen`, `askBeforeQuitting`, MCP policy/rate limit/`mcpStartApp`, update check state, `vaultProvider` and `vaults.<id>` (unknown keys are preserved via `[JsonExtensionData]`) |
+| `macros.json` | `MacroStore` | App-global saved macros (`List<MacroDefinition>`) |
+| `mcp-audit.log` | `McpAuditLogger` | Append-only JSON-lines audit log of MCP tool calls (sensitive payloads redacted) |
+| `mcp-start.lock` | `AppStarter` (`PolyTerm.Mcp`) | Lock file serialising auto-launch when `mcpStartApp` is enabled |
+| `themes/<id>/` | `InstalledThemes` | User-installed UI themes (`theme.json`, optional `icons.json`, `icons/*`, `LICENSE.txt`) |
+| `terminal-schemes/<id>/` | `InstalledSchemes` | User-installed terminal colour schemes (`scheme.json`, optional `LICENSE.txt`) |
+| `logs/` | `FileLog`, `CrashLog` | Rolling app logs (`polyterm-p<PID>-<date>.log`), crash logs, and unobserved task exceptions. On macOS, logs go to `~/Library/Logs/PolyTerm` unless `POLYTERM_DATA_DIR` is set |
 
 ### Folder inheritance
 
@@ -75,11 +89,10 @@ public static class JumpHostSettingsExtensions
 keys. Follow this same two-method-extension-class shape for any new structured setting rather than
 inlining `Dictionary<string, JsonElement>` access at call sites.
 
-For simple scalars that don't warrant their own file (SSH's `"username"`/`"privateKeyPath"`/
-`"terminalType"`/`"keepAliveSeconds"`), both `SshSession` and `NewConnectionViewModel` currently
-duplicate small private `GetSetting`/`GetIntSetting` helpers rather than sharing an extension class
-— acceptable for scalars this simple, but if a third consumer needs the same key, promoting it to a
-shared extension method (matching the tunnels/jump-host pattern) is the better long-term shape.
+For simple scalars (`"username"`, `"privateKeyPath"`, `"terminalType"`, `"keepAliveSeconds"`, and
+similar per-protocol flags), both the protocol modules and `NewConnectionViewModel` use the shared
+`ProfileSettings` extension class (`PolyTerm.Engine.Abstractions/Models/ProfileSettings.cs`:
+`GetString`, `GetInt`, `IsOn`, `SharesClipboard`).
 
 A newer example of the same scalar-in-`Settings` pattern, this time genuinely protocol-agnostic
 rather than SSH-specific: the MCP approval gate's per-connection policy override lives at
@@ -92,7 +105,7 @@ non-protocol-specific setting fits the same dictionary with zero schema changes 
 
 **Known gap:** `SettingsSchema`/`SettingsField` (declared per-protocol, meant to drive an
 auto-generated settings UI) is not rendered anywhere in the App today — `NewConnectionViewModel`
-hardcodes its own SSH-specific fields instead. See [`protocols.md`](protocols.md#settingsschema--your-protocols-configurable-fields)
+hardcodes per-protocol fields for all shipped protocols instead. See [`protocols.md`](protocols.md#settingsschema--your-protocols-configurable-fields)
 for what this means if you're adding a new protocol.
 
 ## Credentials
@@ -140,7 +153,7 @@ reconnect. A passphrase is never offered for saving (decided on issue #858):
 
 | Provider | Mechanism |
 |---|---|
-| `OsKeychainProvider` (always registered) | The signed-in user's own OS store: Credential Manager on Windows via P/Invoke (`WindowsCredentialManager`), the login keychain on macOS via P/Invoke (`MacKeychain`), and the default Secret Service keyring on Linux via the `secret-tool` CLI (`LinuxSecretService`; needs `libsecret-tools` on Debian/Ubuntu; KWallet is untested). PolyTerm doesn't create a keyring of its own. Implements both `ICredentialProvider` and `ICredentialWriter` (the only provider that can *write* a new credential, used when saving a password typed into the New Connection dialog, or into the sign-in dialog once it has connected, if the user ticks Save; the sign-in dialog doesn't offer that for a connection using a KeePass or Bitwarden entry). It can't be browsed, so it's also an `ICredentialDescriber`: Edit Connection takes a saved password's label and username from the reference (`target\|username`), without reading the keychain |
+| `OsKeychainProvider` (always registered) | The signed-in user's own OS store: Credential Manager on Windows via P/Invoke (`WindowsCredentialManager`), the login keychain on macOS via P/Invoke (`MacKeychain`), and the default Secret Service keyring on Linux via the `secret-tool` CLI (`LinuxSecretService`; needs `libsecret-tools` on Debian/Ubuntu; KWallet is untested). PolyTerm doesn't create a keyring of its own. Implements both `ICredentialProvider` and `ICredentialWriter` (the only provider that can *write* a new credential, stored under `PolyTerm/{profileId}` when saving a password in New/Edit Connection, Edit Folder, mRemoteNG import, or the sign-in dialog once connected if the user ticks Save; the sign-in dialog doesn't offer that for connections using KeePass, KeePassXC, or Bitwarden). `OsKeychainCleanup` deletes orphaned `PolyTerm/{guid}` entries when profiles/folders are edited or deleted in the UI. Bitwarden's optional "Remember this device" also stores its device key and refresh token in the OS keychain under `PolyTerm/Bitwarden/{baseUrl}/{email}`. `OsKeychainProvider` can't be browsed, so it's also an `ICredentialDescriber`: Edit Connection takes a saved password's label and username from the reference (`target\|username`), without reading the keychain |
 | `KeePassProvider` (opt-in via `AddPolyTermKeePass`) | Talks to a running KeePass2+KeePassRPC instance over its real WebSocket protocol (`KeePassRpcClient`) — SRP-6 pairing (in-app via `KeePassPairingDialog`, persisted in `KeePassPairingStore`) then encrypted JSON-RPC; read-only (`ICredentialProvider`, not `ICredentialWriter`). KeePass must first be set up to accept PolyTerm's origin: [`keepass.md`](keepass.md) |
 | `KeePassXcProvider` (opt-in via `AddPolyTermKeePassXc`) | Talks to a running KeePassXC through its browser integration (`KeePassXcClient`, a named pipe on Windows and a Unix socket elsewhere), paired in-app with each database (`KeePassXcPairingDialog`, `KeePassXcPairingStore`); read-only. A connection saves the entry's UUID and a URL, since entries are asked for by URL. Every entry is listed only when KeePassXC allows that; otherwise the picker looks up the connection's address |
 | `BitwardenProvider` (opt-in via `AddPolyTermBitwarden`) | Talks directly to a Bitwarden/Vaultwarden server's identity + vault API via `BitwardenApiClient` (no `bw` CLI dependency); `IsAvailableAsync` checks the vault is unlocked; read-only (`ICredentialProvider`, not `ICredentialWriter`) |
@@ -166,8 +179,8 @@ properties that held them before (`keePassRpcPort`, `bitwarden…`), so that an 
 resolves to a username and password; an SSH Key item resolves to its OpenSSH private key as
 `CredentialMaterial.PrivateKey` and no password, so SSH authenticates with public-key auth only, using the
 username from the connection profile. Bitwarden stores these keys without a passphrase. Key items are tagged
-`CredentialKind.SshKey` on their `CredentialSummary`, and the credential picker only offers them for SSH
-connections. SSH Key items need a server that supports them: Bitwarden cloud does, and Vaultwarden does from
+`CredentialKind.SshKey` on their `CredentialSummary`, and the credential picker offers them for SSH
+connections and folders (so SSH connections inside a folder can inherit them). SSH Key items need a server that supports them: Bitwarden cloud does, and Vaultwarden does from
 1.32.5 (on 1.32.x it may need `ssh-key-vault-item` in `EXPERIMENTAL_CLIENT_FEATURE_FLAGS` before Bitwarden
 clients let you create one).
 
@@ -178,8 +191,8 @@ the item is in the trash rather than sending its stale contents.
 
 ## Host keys
 
-SSH host keys and RDP server certificates. A second, independent SQLite-backed store — `HostKeyStore` (`PolyTerm.Engine/Storage/HostKeyStore.cs`),
-same `Pooling=False` per-call-connection approach as `ProfileStore`, keyed by `(host, port, algorithm)`.
+SSH host keys and RDP server certificates. A second SQLite-backed store class — `HostKeyStore` (`PolyTerm.Engine/Storage/HostKeyStore.cs`),
+using the `host_keys` table inside the same `PolyTerm.db` file with the same `Pooling=False` per-call-connection approach as `ProfileStore`, keyed by `(host, port, algorithm)`.
 Backs `TofuHostKeyPolicy` (`IHostKeyPolicy`): unknown hosts are trusted and recorded automatically
 (trust-on-first-use), a key that matches any record for the host and port is silently re-trusted (and
 its `last_seen` timestamp bumped), and a **changed** key is never trusted automatically. Changed

@@ -44,11 +44,11 @@ Every package also has the notices of the third-party libraries in it, in its `l
 | ANGLE | BSD 3-Clause | Windows |
 | Windows Terminal's console layer (`conpty.dll`, `OpenConsole.exe`) | MIT. The parts in it have others, listed in its `-NOTICE.txt` | Windows |
 | SkiaSharp and HarfBuzzSharp, with the native Skia and HarfBuzz | MIT. The native parts have others, listed in the `-NOTICE.txt` files | All |
-| SSH.NET, BouncyCastle, `MarcusW.VncClient`, Tmds.DBus, CommunityToolkit.Mvvm | MIT | All |
+| SSH.NET, BouncyCastle, `MarcusW.VncClient`, `Tmds.DBus.Protocol`, CommunityToolkit.Mvvm | MIT | All |
 | Serilog, SQLitePCLRaw | Apache 2.0 | All |
 | SQLite | Public domain | All |
 | libjpeg-turbo | IJG and BSD 3-Clause | All |
-| libspng | BSD 2-Clause and libpng 2.0 | All |
+| libspng | BSD 2-Clause and libpng 2.0 | Windows and macOS (licence shipped in all) |
 | zlib | zlib | All |
 | FreeRDP, OpenSSL | Apache 2.0 | Windows and macOS. Linux uses the distribution's |
 | cJSON | MIT | Windows and macOS |
@@ -102,6 +102,22 @@ data-dir=/home/user/.local/share
 - `install.sh` adds the record to the installed `MANIFEST.txt`, so it doesn't count as an extra file.
 
 Packages shouldn't include it.
+
+## Building PolyTerm's own packages
+
+The scripts under `packaging/` build PolyTerm's official release artifacts (wired into
+`.github/workflows/release.yml`):
+
+- **Windows (`packaging/windows/`):** `checkout-vcpkg.ps1` fetches the pinned native dependencies,
+  `build-portable-zip.ps1` builds the portable zip (including `test-hardening.ps1`,
+  `test-rdp-legacy-crypto.ps1`, and `test-turbojpeg.ps1` checks), and `build-msi.ps1` builds the
+  dual-scope MSI via the pinned WiX tool (`wix.ps1`, verified by `test-msi.ps1`).
+- **Linux (`packaging/linux/`):** `build-turbojpeg.sh` builds `libjpeg-turbo`, and
+  `build-portable-tarball.sh` builds the tarball with `install.sh` (which supports `--system`,
+  `--uninstall`, and atomic rollback). `aur/PKGBUILD` packages that tarball for Arch Linux.
+- **macOS (`packaging/macos/`):** `build-native-shims.sh` builds the universal PTY shim, FreeRDP
+  shim, and `libjpeg-turbo`; `build-portable-tarball.sh` and `build-app-dmg.sh` build the
+  `osx-arm64` and `osx-x64` packages (with `--rid` and `--smoke-test`).
 
 ## How PolyTerm knows its Windows or macOS install
 

@@ -8,16 +8,18 @@ credentials are stored, see [`storage.md`](storage.md).
 ## Layering
 
 ```
-PolyTerm.Cli   PolyTerm.Mcp   PolyTerm.App (Avalonia UI) + PolyTerm.App.Surfaces
-     \              \              /       (Terminal / RdpHost / Framebuffer surfaces)
-      \              \            /
-       ----------  PolyTerm.Engine  ----------
-                        |
-              PolyTerm.Engine.Abstractions
-                        |
+PolyTerm.Cli        PolyTerm.Mcp           PolyTerm.App (Avalonia UI) + PolyTerm.App.Surfaces
+     |   \               | (named pipe)       /        \        (Terminal / Framebuffer / Web)
+     |    \ (named pipe) +-------------------+          \
+     |     +---------------------------------+           |
+     v                                       v           |
+  PolyTerm.Engine <--------------------------+           |
+        |                                                |
+  PolyTerm.Engine.Abstractions <-------------------------+  (also referenced by PolyTerm.Mcp)
+        |
    ---------------------------------------------------------------------------
    |          |        |        |          |                     |          |
-  Ssh   LocalShell    Rdp      Vnc    Telnet/Raw/Rlogin        Serial    Web (http/https)
+  Ssh   LocalShell RdpFreerdp  Vnc    Telnet/Raw/Rlogin        Serial    Web (http/https)
    |          |                          |                        |
    ---------------------------------------------------------------
                         |
@@ -28,21 +30,22 @@ PolyTerm.Cli   PolyTerm.Mcp   PolyTerm.App (Avalonia UI) + PolyTerm.App.Surfaces
 ```
 
 - **`PolyTerm.Engine.Abstractions`** — every contract and shared model (`IProtocolSession`,
-  `ITerminalChannel`, `IFramebufferChannel`, `INativeHostChannel`, `IProfileStore`,
+  `ITerminalChannel`, `IFramebufferChannel`, `IWebChannel`, `INativeHostChannel`, `IProfileStore`,
   `ICredentialProvider`, `ConnectionProfile`, `SessionContext`, `SessionState`,
   `ProtocolCapabilities`, ...). No implementation, no Avalonia reference. This is the vocabulary
-  every other layer speaks.
+  every other layer speaks. `PolyTerm.Mcp` and `PolyTerm.App.Surfaces` reference this layer
+  directly (not `PolyTerm.Engine`).
 - **`PolyTerm.Engine`** — the concrete, headless engine: `SessionManager`, `ProfileStore` (SQLite),
   `HostKeyStore` (SQLite), `TofuHostKeyPolicy`, `ProtocolRegistry`, and the built-in credential
   providers (`OsKeychainProvider`, `KeePassProvider`, `KeePassXcProvider`, `BitwardenProvider`). Registered via
   `EngineServiceCollectionExtensions.AddPolyTermEngine(...)`; an external vault has its own extension, called
-  from its definition in the app (see [`storage.md`](storage.md#providers)). The definition also makes the chosen
-  vault's live part (`ActiveVault`): its status bar states, notices, actions and unlock at connect. Vault Provider
-  builds each vault's panel from the definition too: its set-up note, settings, buttons and status line. The
-  credential picker works from the provider, which can say its store can't be listed (`ICredentialLookup`), so
-  entries are looked up by the connection's address instead. [`vault-clients.md`](vault-clients.md) says how to add a
-  vault.
-- **Protocol modules** — eight `IProtocolDescriptor` implementations across six projects today
+  from its `VaultDefinition` in `PolyTerm.App/Vault` (`VaultRegistry`, see [`storage.md`](storage.md#providers)).
+  The definition also makes the chosen vault's live part (`ActiveVault`), watched by `VaultStatusMonitor` (with
+  `KeyringStatusMonitor`/`LinuxKeyring` alongside it on Linux). Vault Provider builds each vault's panel from the
+  definition too. Optional provider capability interfaces (`ICredentialLookup`, `ICredentialDescriber`,
+  `ICredentialMatcher`, `ICredentialBrowseNotice`, `ICredentialWriter`) let the picker and dialogs adapt to each
+  vault. [`vault-clients.md`](vault-clients.md) says how to add a vault.
+- **Protocol modules** — ten `IProtocolDescriptor` implementations across seven projects today
   (`PolyTerm.Protocols.Ssh`, `.LocalShell`, `.RdpFreerdp`, `.Vnc`, `.Telnet` — telnet/raw/rlogin, three
   descriptors in one project — `.Serial`, `.Web` — http/https, two descriptors in one project).
   Each registers itself via its own `AddPolyTermXyz()` extension. Adding protocol N+1 means adding
@@ -51,7 +54,7 @@ PolyTerm.Cli   PolyTerm.Mcp   PolyTerm.App (Avalonia UI) + PolyTerm.App.Surfaces
   worked against real examples of every surface kind, not just `Terminal`.
 - **`PolyTerm.Terminal.Emulation`** — a from-scratch VT/ANSI parser (Paul Williams state machine)
   and cell-grid terminal emulator, consumed by any protocol whose surface is `SurfaceKind.Terminal`
-  (six of the eight descriptors — RDP and VNC render pixels instead, Web has no surface at all).
+  (six of the ten descriptors — RDP and VNC render pixels instead, and HTTP/HTTPS use an embedded web view by default).
   After a resize it wraps the main screen and the scrollback again at the new width. Rows scrolled off come back
   when there is room, except where Windows' console layer is in between (a local shell on Windows, or SSH to a
   Windows computer): that draws its whole screen again, over whatever came back.
@@ -80,21 +83,45 @@ PolyTerm.Cli   PolyTerm.Mcp   PolyTerm.App (Avalonia UI) + PolyTerm.App.Surfaces
   `SessionSurfaceTemplateSelector` picks the right one off `SessionTabViewModel.Surface`, so the App
   never special-cases a protocol id to decide how to render it. `PolyTerm.App` hosts the windows,
   view models, the app's own DI composition root (`AppCompositionRoot`), and the MCP named-pipe
-  bridge (`McpBridge/` — see below).
+  bridge (`McpBridge/` — see below). `MainWindow` delegates most feature logic to focused helpers
+  under `Views/`: `WindowQuitting`, `WindowUpdates`, `WindowVault`, `WindowConnections`,
+  `WindowToolbars`, `WindowImports`, `WindowMacros`, `WindowFocus`, and `WindowFit`. Other App
+  subsystems include:
+  - **Actions, menus, toolbars & palette** (`Actions/`, `CommandPalette/`): `ActionRegistry`,
+    `MenuBarLayout`/`MenuBarBuilder`/`NativeMenuMirror`, `ToolbarLayoutStore`/`ToolbarEditor`,
+    `CommandPaletteFilter` ([`toolbars.md`](toolbars.md)).
+  - **Themes, terminal schemes & icons** (`Themes/`, `Icons/`): `ThemeManager`/`ThemeLoader`/
+    `ThemeRepository`, `TerminalSchemes`/`TerminalSchemeLoader`, `IconLibrary`/`IconSetLoader`
+    (paths, glyphs, PNG, and the custom SVG pipeline below; [`themes.md`](themes.md),
+    [`icon-sets.md`](icon-sets.md)).
+  - **Auto-update & release verification** (`Updates/`): `UpdateChecker`, `Updater`,
+    `SignedChecksums` (Ed25519 keys from `packaging/release-keys/`), per-OS `IUpdateInstaller`
+    implementations, `PackageInstall`, `EveryoneCopy` ([`packaging.md`](packaging.md),
+    [`releasing.md`](releasing.md)).
+  - **Recording, macros, imports, serial & diagnostics:** `Recording/` (asciicast v2 and raw),
+    `Macros/` (`MacroStore`, `MacroExpander`), `Import/` (mRemoteNG with AES-GCM password
+    decryption, MobaXterm), `Serial/` (USB COM port watchers for Windows/Linux/macOS), detached
+    sessions (`DetachedSessionsDialog`), and `AppLogging`/`FileLog`/`CrashLog`/`ExitWatchdog`/
+    `LinuxFreeRdpVersionCheck`.
+- **`native/` & `tools/`** — native code and repo utilities: `native/PolyTerm-rdp-shim` (FreeRDP 3 C
+  shim), `native/PolyTerm-pty-shim` (macOS `TIOCSWINSZ` resize shim), bundled `libjpeg-turbo` (VNC
+  Tight JPEG), vendored Windows `vcxsrv` (`BundledX11Server` for SSH X11 forwarding), and the
+  `tools/IconImport` and `tools/ThemeCheck` utilities.
 - **`PolyTerm.Cli` / `PolyTerm.Mcp`** — alternative front-ends over the same engine. The CLI exists
   partly as an architectural enforcement mechanism: if a feature can't be exercised without the
-  GUI, the engine isn't actually headless. The MCP server (`polyterm-mcp.exe`) is a thin stdio
-  JSON-RPC transport — it holds no engine state itself and talks to the running desktop app over a
-  named pipe (`PolyTerm.App/McpBridge/`, where the real tool logic actually
-  lives) rather than embedding the engine, so an AI agent can drive whatever session the user
-  already has open, or open a new one by name via `connection_open` (see
-  [MCP bridge & approval gate](#mcp-bridge--approval-gate) below).
+  GUI, the engine isn't actually headless; `polyterm attach` (`AttachPipeClient`) also connects to
+  the running desktop app over the same named pipe as MCP. The MCP server (`polyterm-mcp`) is a thin
+  stdio JSON-RPC transport — it references only `PolyTerm.Engine.Abstractions`, holds no engine
+  state itself, and talks to the running desktop app over the named pipe (`PolyTerm.App/McpBridge/`,
+  where the real tool logic actually lives) rather than embedding the engine, so an AI agent can
+  drive whatever session the user already has open, or open a new one by name via `connection_open`
+  (see [MCP bridge & approval gate](#mcp-bridge--approval-gate) below).
 
 ## Core principles
 
 1. **The engine is headless.** Nothing in `Engine`, `Engine.Abstractions`, or a protocol module
    references Avalonia. Anything that needs a window handle or render surface lives in the App
-   layer behind `ITerminalChannel`/`IFramebufferChannel`.
+   layer behind `ITerminalChannel`/`IFramebufferChannel`/`IWebChannel`.
 2. **Capabilities, not assumptions.** The UI never asks "is this SSH?" — it asks "does this session
    support file transfer?" via `IProtocolSession.FileTransfer is not null`, or "does this protocol
    support port forwarding?" via `ProtocolCapabilities.PortForwarding`. See
@@ -176,12 +203,12 @@ before it: `App` stops its services on `Exit`.
 
 `IProtocolDescriptor.Capabilities` is a `[Flags] ProtocolCapabilities` bitmask. `IProtocolSession`
 exposes one nullable accessor per capability (`Terminal`, `FileTransfer`, `Framebuffer`, `Tunnels`,
-`NativeHost`) that returns null when the underlying protocol doesn't support it — the App checks the
-accessor, never the protocol id. Today's eight protocol descriptors:
+`NativeHost`, `Web`) that returns null when the underlying protocol doesn't support it — the App checks the
+accessor, never the protocol id. Today's ten protocol descriptors (across seven projects):
 
 | Protocol | Id | Surface | Capabilities |
 |---|---|---|---|
-| SSH | `ssh` | Terminal | Terminal, FileTransfer (SFTP), PortForwarding, X11Forwarding\*, Exec\*, InputBroadcast, Recording, Reconnect |
+| SSH | `ssh` | Terminal | Terminal, FileTransfer (SFTP), PortForwarding, X11Forwarding, Exec\*, InputBroadcast, Recording, Reconnect |
 | Local shell | `local-shell` | Terminal | Terminal, InputBroadcast, Recording |
 | RDP | `rdp` | Framebuffer | GraphicalDesktop |
 | VNC | `vnc` | Framebuffer | GraphicalDesktop, Reconnect |
@@ -189,9 +216,10 @@ accessor, never the protocol id. Today's eight protocol descriptors:
 | Raw TCP | `raw` | Terminal | Terminal, InputBroadcast, Recording |
 | Rlogin | `rlogin` | Terminal | Terminal, InputBroadcast, Recording |
 | Serial | `serial` | Terminal | Terminal, Recording (no InputBroadcast — a serial line usually addresses one physical device) |
-| HTTP/HTTPS | `http`/`https` | External | None (opens the system browser; no engine-managed session state at all) |
+| HTTP / HTTPS | `http`, `https` | WebView | WebContent (embedded browser tab by default; falls back to external system browser when `openExternally` is set) |
 
-\*SSH's X11Forwarding/Exec are declared but not yet implemented behind a working code path.
+\*`X11Forwarding` is implemented (`PolyTerm.Protocols.Ssh/X11/`, including vendored Windows VcXsrv);
+`Exec` is declared but has no dedicated exec channel (the CLI `exec` command writes to `Terminal` instead).
 
 ### Surface kinds
 
@@ -199,10 +227,10 @@ accessor, never the protocol id. Today's eight protocol descriptors:
 session, independent of `Capabilities` (`GraphicalDesktop` covers both RDP and VNC, which now share
 the same `Framebuffer` surface):
 
-- **`Terminal`** — VT-aware, bound to `IProtocolSession.Terminal`. The overwhelming majority of
-  protocols (six of eight) — anything that's fundamentally a byte stream.
-- **`Framebuffer`** — the protocol streams decoded pixel bytes (`IFramebufferChannel.RegionUpdated`,
-  fixed `FramebufferFormat.Rgba32`) and the App blits them into a `WriteableBitmap`. Cross-platform by
+- **`Terminal`** — VT-aware, bound to `IProtocolSession.Terminal`. The majority of protocols (six of
+  ten) — anything that's fundamentally a byte stream.
+- **`Framebuffer`** — the protocol streams decoded pixel bytes (`IFramebufferChannel.RegionUpdated`;
+  both current implementations use `FramebufferFormat.Rgba32`) and the App blits them into a `WriteableBitmap`. Cross-platform by
   construction. Both current consumers reimplement their client library's own rendering rather than
   embedding it: `VncFramebufferChannel` bridges `MarcusW.VncClient`'s own `IRenderTarget` callback
   into this (see [`testing.md`](testing.md) for a real pixel-format bug this abstraction
@@ -211,14 +239,17 @@ the same `Framebuffer` surface):
   threads (`VncProtocolImplementation`, issue #374): in 1.0.0-alpha4, closing a connection with the
   originals either crashes the process or never completes. Check this still holds before changing the
   library version.
+- **`WebView`** — an embedded browser tab (`WebSurface`, bound to `IProtocolSession.Web` /
+  `IWebChannel`, backed by WebView2 on Windows, WKWebView on macOS, and WebKitGTK on Linux). Used by
+  HTTP and HTTPS by default (`WebTabPages` keeps each open page alive in the visual tree).
 - **`NativeHost`** — the protocol module owns a real, opaque native window and the App just embeds
   it (Win32 `SetParent`-style reparenting) — "the OS or a native library renders it," not "PolyTerm
   renders it." RDP used this via the Windows MSTSC ActiveX control before moving to FreeRDP/
   `Framebuffer` for cross-platform support; the abstraction remains but currently has no consumer.
-- **`External`** — no App-owned surface at all. HTTP/HTTPS: `ConnectAsync` just calls
-  `Process.Start` against the system browser and the session immediately reports a state with every
-  capability accessor null; `MainViewModel.OnSessionOpened` recognizes that shape and skips adding a
-  tab for it rather than special-casing the `http`/`https` protocol ids directly.
+- **`External`** — no App-owned surface at all. Used by HTTP/HTTPS when `Settings["openExternally"]`
+  is true: `ConnectAsync` calls `Process.Start` against the system browser and leaves every
+  capability accessor null; `MainViewModel.OnSessionOpened` recognizes that shape, skips adding a
+  tab, and disposes the session immediately rather than special-casing `http`/`https`.
 
 ## SVG icons
 
@@ -240,7 +271,7 @@ icons/x.svg bytes   IconImageReader        read at set load, kept as bytes (128 
   SvgPainter  on the SKCanvas under Avalonia    ISkiaSharpApiLeaseFeature
 ```
 
-- **`SvgReader` (`SvgXml`, `SvgStyleSheet`, `SvgValues`, `SvgPath`)** reads the file once into a small
+- **`SvgReader` (`SvgXml`, `SvgStyleSheet`, `SvgValues`, `SvgPath`, `SvgColors`, `SvgReader.Effects`)** reads the file once into a small
   tree (`SvgTypes.cs`). The XML reader skips DTDs, has no resolver and a character cap. Every limit in
   `SvgLimits.cs` is checked while reading, and anything unsupported throws `SvgRefusedException` with the
   file and the element or property, so a file is refused whole, never drawn in part. The reader also
@@ -282,7 +313,7 @@ MCP client (e.g. Claude Code)
         | named pipe, one per user (name from McpPipe in Engine.Abstractions)
   McpPipeServer > McpBridgeService > Tools/ (PolyTerm.App/McpBridge — real tool logic lives here, not in PolyTerm.Mcp)
         |-- read-only tools (session_list, connection_list, terminal_read, sftp_list/read,
-        |   framebuffer_screenshot, webview_get_url) ----> ISessionManager / IProtocolSession, ungated
+        |   framebuffer_screenshot, webview_get_url) and connection_close ----> ISessionManager / IProtocolSession, ungated
         |-- state-changing tools (connection_open, terminal_execute, terminal_send_keys,
         |   sftp_write/delete/rename, framebuffer_click/type/key/resize,
         |   webview_navigate/invoke_script) -------------> IApprovalGate.CheckAsync first

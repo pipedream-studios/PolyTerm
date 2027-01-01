@@ -8,24 +8,26 @@ repo, so `winget install PipedreamStudios.PolyTerm` works for anyone:
 - `PipedreamStudios.PolyTerm.installer.yaml` — installer manifest (points at the win-x64 MSI)
 - `PipedreamStudios.PolyTerm.locale.en-US.yaml` — default locale manifest (description, license, tags)
 
-**These are not submittable yet.** `winget-pkgs` requires a real, downloadable release artifact and
-its real SHA256 hash — this repo has never had a real tag pushed (see issue #10), so
-`InstallerSha256` in the installer manifest is a literal placeholder, not a fake-real-looking value,
-so nobody submits it by accident.
+**Not submitted to `microsoft/winget-pkgs` yet.** The three manifest files here are kept as
+templates with placeholder version (`0.9.0`) and hash (`InstallerSha256`) values so nobody submits
+them by accident. Note also that the installer manifest still has `Scope: machine`, whereas
+`packaging/windows/msi/PolyTerm.wxs` is now dual-scope (`perMachineOrUser` — per-user via
+`MSIINSTALLPERUSER=1` or per-machine, issue #705) and should be updated before submitting.
 
 ## To actually finish and submit this
 
-1. Tag and push a real release (`v0.9.0` or whatever the version is by then) — this runs
-   `.github/workflows/release.yml`, which builds, smoke-tests, and publishes
-   `PolyTerm-<version>-win-x64.msi` as a real GitHub Release asset.
+1. Cut a release following [`docs/releasing.md`](../../../docs/releasing.md): pushing the tag runs
+   `.github/workflows/release.yml`, which builds, smoke-tests, and attaches
+   `PolyTerm-<version>-win-x64.msi` to a **draft** GitHub Release; approve signing and publish the
+   release so the MSI has a permanent public URL.
 2. Compute the real installer hash from the published asset:
    ```powershell
    Get-FileHash "PolyTerm-<version>-win-x64.msi" -Algorithm SHA256
    ```
    (or download it fresh and hash that — don't hash a local build, the release artifact's bytes are
    what winget actually validates against.)
-3. Update all three files here: `PackageVersion` (all three), `InstallerUrl`/`InstallerSha256`
-   (installer manifest) — bump the version to match whatever was actually tagged.
+3. Update all three files here: `PackageVersion` (all three), `InstallerUrl`/`InstallerSha256`,
+   and the installer `Scope` entries to match the dual-scope MSI.
 4. Validate locally before submitting — either the
    [`winget-create`](https://github.com/microsoft/winget-create) tool
    (`wingetcreate update PipedreamStudios.PolyTerm --version <version> --urls <msi-url> --submit`, which

@@ -65,7 +65,7 @@ Don't make the release on GitHub's website before pushing the tag. That publishe
 
 ### Approving the signing
 
-The `Sign checksums` job waits until an approver lets it use the signing key. One approver is enough, and it can
+The `Sign checksums (needs approval)` job (`sign-checksums`) waits until an approver lets it use the signing key. One approver is enough, and it can
 be the person who pushed the tag, so one owner can get a release out alone.
 
 1. **Check what you're approving:** the run is for the tag you expect, and that tag is on `main`. Anyone who can
@@ -79,7 +79,7 @@ If you reject it, the draft stays unsigned. To sign it after all, run the failed
 
 The repository has **immutable releases** turned on (Settings > General > Releases), from the release after v1.5.0. Once
 a release is published, GitHub doesn't let anyone change, add or delete its files, or move its tag. Its title and
-notes can still be edited. The workflow's `Draft GitHub Release` and `Sign checksums` jobs fail on a published
+notes can still be edited. The workflow's `Draft GitHub Release` and `Sign checksums (needs approval)` jobs fail on a published
 release.
 
 So if something is wrong with the files, put the fix in a new version. Until that's out, stop PolyTerm offering the
@@ -103,6 +103,10 @@ push `PKGBUILD` and `.SRCINFO` to `ssh://aur@aur.archlinux.org/polyterm-bin.git`
 The AUR repository is separate from this one, so it has its own commit history. The real hash is not
 committed back here: the copy of `PKGBUILD` in this repo keeps its placeholder, so a pull request can't
 leave a stale hash behind for the next release.
+
+(The Windows winget manifests in `packaging/windows/winget/` are likewise kept in the repo as
+placeholders and are not yet submitted to `microsoft/winget-pkgs`; see
+[their README](../packaging/windows/winget/README.md).)
 
 ## The WiX version
 

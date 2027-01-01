@@ -31,6 +31,7 @@ In `src/PolyTerm.App/Vault/VaultRegistry.cs`:
 public static IReadOnlyList<VaultDefinition> All { get; } =
 [
     KeePassVault.Instance,
+    KeePassXcVault.Instance,
     BitwardenVault.Instance,
     ExampleVault.Instance, // the new one
 ];
@@ -49,7 +50,7 @@ public static IReadOnlyList<VaultDefinition> All { get; } =
 
 | Add | When |
 |---|---|
-| `ICredentialLookup` | The store can't always be listed. While `CanListAsync` says no, the picker asks for the items for the connection's address, such as `ssh://host:22`. A folder has no address, so the picker shows `ListingHint` there |
+| `ICredentialLookup` | The store can't always be listed. While `CanListAsync` says no, the picker asks for the items for the connection's address, such as `ssh://host:22`, and edit dialogs call `DescribeUnlisted` to display a saved reference. A folder has no address, so the picker shows `ListingHint` there |
 | `CredentialSummary.UnavailableReason` | An item can be listed but not used. The picker greys it out and shows the reason |
 | `ICredentialDescriber` | The store can never be listed: the edit dialogs name a saved item from its reference |
 | `ICredentialMatcher` | A saved reference holds more than the item's ID, so it can differ from the listed item's: KeePassXC saves the URL too, and it depends on how the item was picked |
@@ -77,7 +78,7 @@ public static IReadOnlyList<VaultDefinition> All { get; } =
 | Member | Override it when |
 |---|---|
 | `Describe` | Always. The status bar item's text, colour, icon, tooltip and actions, from what's already known, without asking the app |
-| `CheckAsync` | The app has to be asked for its state. There's no background timer: it's called at start-up, after a vault action, after a failed connection and when the window gains focus |
+| `CheckAsync` | The app has to be asked for its state. There's no background timer: it's called at start-up, after a vault action, after a failed connection, when opening the credential picker, on `RequestCheck`, and when the window gains focus (throttled to once per 30 s) |
 | `RaiseChanged` (call it) | The app announces changes, such as lock and unlock, itself, and `Describe` already has the new state |
 | `RequestCheck` (call it) | The app announces that something changed, but it has to be asked what: the status bar calls `CheckAsync` again and shows its notice |
 | `VerifyAsync` | Refresh Status should check with the server that what's known still holds |

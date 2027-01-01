@@ -1,37 +1,40 @@
 # Testing — what's covered, what could be, and what can't
 
-Snapshot as of 2026-07-09 (fourth pass). This is about testing *infrastructure*: what
-exists, what a real test suite can cover, and what's fundamentally out of reach without tooling this
-repo doesn't have.
+Overview of PolyTerm's testing *infrastructure*: what exists, what the test suite covers, and what
+remains out of reach without additional tooling. (Suite counts refreshed 2027-01-01; §2 retains the
+original build-out history alongside current parser fuzzing, FreeRDP, and native-shim hardening
+guides.)
 
 ## 1. What's actually tested today
 
-### Current setup (updated 2026-11-23, after the xUnit v3 migration, epic #305)
+### Current setup (updated 2027-01-01, xUnit v3 + Microsoft Testing Platform)
 
 Fourteen test projects, all on **xUnit v3** (`xunit.v3`), run by `dotnet test` on **Microsoft
 Testing Platform** (`global.json`'s `test.runner`, set up in `tests/Directory.Build.props`; #324),
 with **AwesomeAssertions** (+ `Moq`, `Avalonia.Headless.XUnit`, `FlaUI`
-where needed). Test counts below are what the Windows CI leg discovered on 2026-11-23:
+where needed). Counts below are test methods (`[Fact]`/`[Theory]`/`[AvaloniaFact]`/`[AvaloniaTheory]`)
+on 2027-01-01 (expanded `[Theory]` cases make total discovered tests higher):
 
-| Project | Tests | Runs on |
+| Project | Test methods | Runs on |
 |---|---:|---|
-| `PolyTerm.App.Tests` | 375 | all three |
-| `PolyTerm.App.Surfaces.Tests` | 124 | all three |
-| `PolyTerm.Engine.Tests` | 60 | all three |
-| `PolyTerm.Protocols.Ssh.Tests` | 58 | Windows only |
-| `PolyTerm.Terminal.Tests` | 47 | all three |
-| `PolyTerm.Mcp.Tests` | 22 | all three |
-| `PolyTerm.Cli.Tests` | 21 | all three |
+| `PolyTerm.App.Tests` | 2,183 | all three |
+| `PolyTerm.Engine.Tests` | 202 | all three |
+| `PolyTerm.Protocols.RdpFreerdp.Tests` | 114 | all three |
+| `PolyTerm.Protocols.Ssh.Tests` | 108 | Windows only |
+| `PolyTerm.App.Surfaces.Tests` | 106 | all three |
+| `PolyTerm.Mcp.Tests` | 97 | all three |
+| `PolyTerm.Terminal.Tests` | 89 | all three |
+| `PolyTerm.Protocols.Vnc.Tests` | 46 | all three |
+| `PolyTerm.Cli.Tests` | 27 | all three |
+| `PolyTerm.Protocols.LocalShell.Tests` | 25 | all three |
+| `PolyTerm.Protocols.Telnet.Tests` | 23 | all three |
 | `PolyTerm.FlaUI.Tests` | 21 | Windows only (own step) |
-| `PolyTerm.Protocols.Telnet.Tests` | 15 | all three |
-| `PolyTerm.Protocols.LocalShell.Tests` | 4 | all three |
-| `PolyTerm.Protocols.Serial.Tests` | 4 | Windows only |
-| `PolyTerm.Protocols.Web.Tests` | 2 | all three |
-| `PolyTerm.Protocols.RdpFreerdp.Tests` | 1 | all three |
-| `PolyTerm.Protocols.Vnc.Tests` | 1 | all three |
+| `PolyTerm.Protocols.Serial.Tests` | 15 | all three |
+| `PolyTerm.Protocols.Web.Tests` | 5 | all three |
 
-"All three" means the project is in `PolyTerm.Portable.slnx`, which the Ubuntu and macOS legs run;
-Windows runs `PolyTerm.slnx`.
+"All three" means the project is in `PolyTerm.Portable.slnx`, which the Ubuntu and macOS (`macos-15`
+`arm64`, plus an `osx-x64` publish compile check) legs run; Windows runs `PolyTerm.slnx` (with the
+Windows `ssh-agent` service started for SSH tests).
 
 Conventions:
 
@@ -68,7 +71,8 @@ Conventions:
 - **Running tests.** `dotnet test --solution PolyTerm.Portable.slnx` (or `PolyTerm.slnx` on Windows
   with `-p:SkipFlaUITests=true`, then `--project tests/PolyTerm.FlaUI.Tests` on its own), or run a
   test project's executable directly. MTP options go straight on the command line, with no `--`:
-  e.g. `--filter-class`, `--hangdump`. Each project writes `TestResults/<project>.trx`.
+  e.g. `--filter-class`, `--hangdump`. Pass `--results-directory TestResults` (as CI does) to collect
+  every project's `<project>.trx` into one root `TestResults/` folder.
 
 - **Fuzz a new parser of files or of what a server sends.** See
   [Fuzzing the parsers](#fuzzing-the-parsers).
@@ -93,15 +97,12 @@ they describe what each suite covers rather than the current totals.
   session-recorder rebind/pause-resume tests, `SessionTabViewModel` recording/error-tracking tests, and
   a growing MCP bridge suite: `McpBridgeServicePipeTests` (the named-pipe hang regression plus real
   multi-client coverage), `McpRateLimiterTests`/`McpAuditLoggerTests`/`McpBridgeServiceAuditRateLimitTests`,
-  and `McpBridgeServiceFramebufferToolsTests`. Also `Win32NativeWindowInputTests` — RDP's Win32
-  capture/input-injection helper, driven against a real (throwaway, non-RDP) WinForms window —
-  `WriteableBitmapHeadlessSaveDiagnosticTests`, which documents a real `Avalonia.Headless` platform
-  limitation found this pass (see §2) — `RdpAudioDriveSettingsTests` (M4's drive/audio redirection
-  first rung: schema defaults matched against a live-probed real control instance, plus the pure
-  setting-to-control-value mapping logic) — `SessionTabViewModelResizeTests` (M4's resize-support
-  indicator, driven against a fake `INativeHostChannel`) — and `CommandPaletteFilterTests`/
-  `CommandPaletteViewModelTests` (M4's command palette: pure fuzzy-match ranking, and the
-  search/selection/confirm state machine).
+  and `McpBridgeServiceFramebufferToolsTests`. Also `WriteableBitmapHeadlessSaveDiagnosticTests`
+  (documents the stub headless renderer limitation in `PolyTerm.App.Tests`; `PolyTerm.App.Surfaces.Tests`
+  uses headless Skia instead) and `CommandPaletteFilterTests`/`CommandPaletteViewModelTests`
+  (command palette fuzzy-match ranking and search/selection/confirm state machine). *(Earlier MSTSC
+  ActiveX tests — `Win32NativeWindowInputTests`, `RdpAudioDriveSettingsTests`, and `INativeHostChannel`
+  resize tests — were removed when RDP moved to FreeRDP in `PolyTerm.Protocols.RdpFreerdp.Tests`.)*
   `TabGroupsTests` (issue #723) covers tab groups, including a long random mix of changes that must keep
   each group together, and the real tab strip keeping the active tab and keyboard focus.
   `TabDragTests` (issue #727) covers moving tabs and groups by hand, with real drags on the real tab strip.
@@ -143,24 +144,22 @@ they describe what each suite covers rather than the current totals.
   the connect-failure crash fix (clean message + exit code 1, not an unhandled-exception dump) for
   both `connect`/`exec`, and `profiles list/add/delete` against a fake `IProfileStore`. Also needed a
   small refactor first — see §2.
-- **`tests/PolyTerm.FlaUI.Tests`** (3 tests, new this pass) — real native-window automation against
-  the actual, already-built `PolyTerm.exe`: launch + `AutomationId` inspection, and keyboard-input
-  round-tripping through a real text box, both passing. A third test (mouse-click interaction) is
-  present but `[Fact(Skip = ...)]`'d — a real, deeply-investigated gap, not an untried idea. See §2.
+- **`tests/PolyTerm.FlaUI.Tests`** (21 tests across 24 files) — real native-window automation against
+  the actual, already-built `PolyTerm.exe`: launch + `AutomationId` inspection, keyboard-input
+  round-tripping, and keyboard-driven flows (including MCP approval prompts, recording, and SFTP
+  permissions). A mouse-click interaction test is present but `[Fact(Skip = ...)]`'d — a real,
+  deeply-investigated gap, not an untried idea. See §2.
   Kept in its own project since launching a real app process per test class is far slower/heavier
   than the rest of this repo's suite, and needs `[assembly: CollectionBehavior(DisableTestParallelization
   = true)]` since two concurrently-launched `PolyTerm.exe` instances caused a real, intermittent
   `UIA3Automation` COM initialization race.
 
-At the July snapshot there were still no automated tests for `PolyTerm.App.Surfaces` (issue #66);
-`PolyTerm.App.Surfaces.Tests` has since been added. Every protocol
-module now has real coverage, including `Telnet`/`Raw`/`Rlogin` (issue #65, closed this pass) —
-`tests/PolyTerm.Protocols.Telnet.Tests` covers `TelnetTerminalChannel`'s real IAC option-negotiation
-state machine (stripping/refusing WILL/WONT/DO/DONT, escaped-IAC literal bytes, NAWS resize) and
-`RloginSession`'s RFC 1282 handshake (send + zero/non-zero ack), both against real hand-rolled fake
-servers over real loopback sockets, mirroring `FakeRfbServer`'s technique. `Rdp` has real (if partial)
-coverage via `Win32NativeWindowInputTests` — the Win32 capture/input-injection layer, not the ActiveX
-control itself, which still needs a live RDP session to verify.
+Every protocol module now has real coverage, including `PolyTerm.App.Surfaces.Tests` (which runs
+Avalonia's headless Skia renderer for pixel-level rendering checks), `PolyTerm.Protocols.RdpFreerdp.Tests`
+(covering the FreeRDP shim, certificates, drive shares, clipboard, scancodes, and logging — replacing the
+removed MSTSC ActiveX backend), and `PolyTerm.Protocols.Telnet.Tests` (covering `TelnetTerminalChannel`'s
+real IAC option-negotiation state machine and `RloginSession`'s RFC 1282 handshake against fake servers
+over loopback sockets).
 
 ## 2. This pass's work, in detail
 
@@ -230,13 +229,8 @@ server as a child process. Three tests connect a real `SshSession` against it:
 
 This directly resolves two of the three M3 punch-list items that were previously only click-testable
 ("Tunnels editor... confirm the forward actually works" and "Jump host / bastion chaining"). The
-third — **auto-reconnect** — is deliberately not covered this pass: it needs restarting `sshd` on the
-*exact same port* mid-session with precise timing around the 2s→30s backoff, which is real additional
-fixture work (a `Stop()`/`RestartOnSamePortAsync()` pair, plus supplying `SessionContext.RefreshCredentialsAsync`
-manually since these tests build `SessionContext` directly rather than through `SessionManager`). The
-fixture built this pass makes that meaningfully cheaper to add later than it would have been before —
-worth picking up if this area gets touched again, not attempted here given diminishing returns on an
-already-long session.
+third — **auto-reconnect** — was added in a follow-up pass: see
+[SSH auto-reconnect](#ssh-auto-reconnect-closed-the-last-gap-in-the-ssh-fixture) below.
 
 Requires the Windows "OpenSSH Server" optional feature (Settings → Apps → Optional Features) to be
 installed — `FakeSshServer.StartAsync` throws a clear, descriptive exception naming exactly that if
@@ -244,9 +238,11 @@ installed — `FakeSshServer.StartAsync` throws a clear, descriptive exception n
 
 ### Avalonia.Headless: spiked, works, extended to real coverage
 
-Added `Avalonia.Headless.XUnit` to `PolyTerm.App.Tests` (`TestAppBuilder.cs` — a plain `Application`,
-deliberately not PolyTerm's own `App` class, to avoid pulling in the full DI container / MCP pipe
-server just to test a dialog). First test in the repo using this package.
+Added `Avalonia.Headless.XUnit` to `PolyTerm.App.Tests` (`TestAppBuilder.cs` — a minimal `TestApp`
+subclass registering `OpenWindowTracker`, `MenuKeyboardStart`, and `Themes/Tokens.axaml`, deliberately
+not PolyTerm's own `App` class, to avoid pulling in the full DI container / MCP pipe server just to
+test a dialog; test parallelization is disabled in both `PolyTerm.App.Tests` and
+`PolyTerm.App.Surfaces.Tests`). First test in the repo using this package.
 
 `ConfirmDialogTests` proves genuine interaction works, not just construction: `Button.RaiseEvent(new
 RoutedEventArgs(Button.ClickEvent))` on the real `ActionButton`/Cancel buttons correctly drives
@@ -301,9 +297,10 @@ confirmation didn't hold up under the much more rigorous verification done this 
 confirmed now, with hard evidence at each step (not assumed):
 
 - **Launching the real `PolyTerm.exe`, finding its main window, and locating elements by
-  `AutomationId`: works reliably.** `MainWindow.axaml` now has explicit `AutomationProperties.AutomationId`
-  on the key ribbon buttons and the session `TabControl`, so this no longer depends on Avalonia's
-  patchier by-`Name`/`ControlType` fallback. Covered by a real, permanent, passing test
+  `AutomationId`: works reliably.** Key toolbar/window elements have explicit `AutomationId`s (e.g.
+  `SessionTabControl` and `QuickConnectInput` in `MainWindow.axaml`, and `NewConnectionButton` in
+  `ActionRegistry.cs`), so this no longer depends on Avalonia's patchier by-`Name`/`ControlType`
+  fallback. Covered by a real, permanent, passing test
   (`MainWindowTests.Launch_ShowsTheRealMainWindow_WithExpectedTitleAndRibbon`).
 - **Keyboard input via `SendInput` works completely reliably**: typing into the ribbon's
   `QuickConnectInput` text box and reading back `.Text` via UIA round-trips correctly every time.
@@ -347,11 +344,11 @@ indefinitely with no exception on either side. Root cause and fix:
 
 - **The blind spot that stalled the earlier investigation**: `AppCompositionRoot.cs` only logged to
   `AddDebug()`, which is invisible outside an attached debugger — every earlier repro attempt was
-  flying blind on what the *server* side was actually doing. Adding `AddConsole()` (kept permanently,
-  not just for this debugging session — it costs nothing for a desktop app with no console attached,
-  and it's what made this findable at all) immediately gave real visibility.
-- **Root cause**: both `McpBridgeService` (server) and `PolyTermClient` (the real MCP client) built
-  their `StreamWriter` with the shared `Encoding.UTF8` singleton, which carries a 3-byte BOM
+  flying blind on what the *server* side was actually doing. Adding console logging (since moved into
+  `AppLogging.cs` alongside Serilog file logging) immediately gave real visibility.
+- **Root cause**: both `McpBridgeService` (server pipe handling later moved to `McpPipeServer.cs`) and
+  `PolyTermClient` (since refactored to write raw UTF-8 bytes directly to the pipe without
+  `StreamWriter`) originally built their `StreamWriter` with the shared `Encoding.UTF8` singleton, which carries a 3-byte BOM
   preamble. `StreamWriter` writes that preamble on its first `Flush()` — and `AutoFlush = true`, set
   in the same object-initializer line that constructs the writer, triggers that flush immediately,
   before any real data. That write to the pipe blocked forever, because nothing was yet actively
@@ -409,15 +406,10 @@ Closed all four remaining MCP spec §4.7 gaps in one pass. Testing highlights:
   screenshot test was adjusted to assert what headless *can* prove (the call succeeds, reaches
   encoding, reports correct dimensions) rather than real image bytes — same category as every other
   "no GUI automation tool available here" gap in this repo, not something to route around.
-- **RDP's new Win32 interop (`CaptureSnapshot`/`SendPointerAsync`/`SendKeyAsync` on
-  `INativeHostChannel`) was extracted into a standalone `Win32NativeWindowInput` helper specifically so
-  it could be tested** — `RdpNativeHostChannel` itself needs a live MSTSC ActiveX control (a real RDP
-  session), but the underlying Win32 mechanics (`PrintWindow`+`PW_RENDERFULLCONTENT` capture,
-  `PostMessage` input injection) don't care what kind of window they're pointed at.
-  `Win32NativeWindowInputTests` drives the extracted helper against a real, throwaway WinForms window
-  — confirming capture dimensions genuinely match the real window's client size, not just that the
-  code compiles and doesn't throw. This proves the interop layer is sound; it does not prove the MSTSC
-  control itself reacts correctly to injected input.
+- *(Historical — MSTSC removed in #84)* **RDP's earlier Win32 interop (`CaptureSnapshot`/`SendPointerAsync`/`SendKeyAsync` on
+  `INativeHostChannel`) was extracted into a standalone `Win32NativeWindowInput` helper** before RDP
+  moved to the cross-platform FreeRDP shim (`PolyTerm.Protocols.RdpFreerdp.Tests`), which replaced
+  those Win32-only tests.
 - **VNC's new `CaptureSnapshot()`** (the framebuffer_screenshot pull path) is verified through the
   same real fake-RFB-server pipeline `VncPixelFormatTests` already used for the pixel-format
   regression — confirms it returns the same real, live-decoded bytes a `RegionUpdated` push just
@@ -430,22 +422,17 @@ testability refactor before real coverage was possible:
 
 - **`PolyTerm.Mcp`**: `McpServer` took a concrete, `sealed` `PolyTermClient` (a real named-pipe
   client) as a constructor dependency — no way to substitute a fake without a real pipe. Extracted
-  `IPolyTermClient` (one method, `CallAsync`); `PolyTermClient` now implements it, `McpServer` depends
+  `IPolyTermClient` (`CallAsync`, later extended with `CallAllowingTaskAsync`); `PolyTermClient` now implements it, `McpServer` depends
   on the interface. `McpServerTests` then covers the whole JSON-RPC pipeline end-to-end over real
   `TextReader`/`TextWriter` streams (the same API `Program.cs` actually drives via stdin/stdout)
   against a `FakePolyTermClient` — no real pipe or PolyTerm.App instance needed.
 - **`PolyTerm.Cli`**: `ConnectCommand`/`ExecCommand`'s connect-failure crash fix originally called
   `Environment.Exit(1)` directly — which would have killed the entire test process if exercised
   in-process, making it fundamentally untestable without spawning a real child process for every test.
-  Refactored both to use `System.CommandLine`'s `SetHandler(Func<InvocationContext, Task>)` overload
-  and set `InvocationContext.ExitCode` instead — confirmed this overload exists and `ExitCode` is
-  settable via reflection over the actual (beta) `System.CommandLine.dll` before relying on it, not
-  guessed from memory of the API. Re-verified the real CLI's behavior live after the refactor (bad
-  profile id → exit 1 + clean message; real profile → exit 0) to confirm the change was behavior-
-  preserving, not just "still compiles." `ConnectCommandTests`/`ExecCommandTests` then cover the fix
+  Refactored both to return exit codes through `System.CommandLine` (originally via the beta
+  `SetHandler`/`InvocationContext.ExitCode`, and now via GA `System.CommandLine` 2.x's `SetAction`
+  returning the exit code directly). `ConnectCommandTests`/`ExecCommandTests` then cover the fix
   in-process safely; `ProfilesCommandTests` covers `list`/`add`/`delete` against a fake `IProfileStore`.
-  Verified both new CLI regression tests actually catch a reintroduced bug (commented out
-  `context.ExitCode = 1`, watched both fail, restored it).
 
 ### SSH auto-reconnect: closed the last gap in the SSH fixture
 
@@ -581,27 +568,25 @@ DLL lost them. It only reads the files, so it also works on an unpacked release 
   runners do, but not all (checked 2026-12-28), so a test has to look: `GetProcessMitigationPolicy` with
   `ProcessUserShadowStackPolicy` says whether shadow stacks are on in a process.
 
-## 3. Can't be automated in this environment — no tooling available for it
+## 3. Remaining automation limits
 
-- **MSTSC ActiveX-hosted RDP surface** — `RdpHostSurface` reparents a real OS-native HWND (the
-  ActiveX control's own window) into the Avalonia visual tree via raw Win32 `SetParent`. This isn't an
-  Avalonia visual at all from `Avalonia.Headless`'s point of view — headless mode has no real window
-  to reparent into. FlaUI (§2) could plausibly inspect/drive the *surrounding* Avalonia window (subject
-  to the mouse-click gap noted there), but verifying the RDP session actually *shows the right desktop*
-  is closer to true visual-regression testing than anything in this repo's toolbox.
-- **True pixel-level rendering correctness** for anything drawn to screen (not decoded bytes, which
-  `VncPixelFormatTests` now covers) — is a terminal glyph actually legible, is RDP actually
-  letterboxed the way the code intends. Needs a dedicated visual-regression tool (screenshot
-  pixel-diffing), a meaningfully bigger investment than anything else in this document.
-- **Real PNG output from `WriteableBitmap.Save()`** — confirmed this pass (§2) that
-  `Avalonia.Headless`'s stub renderer always produces zero bytes, regardless of what's tested. Only a
-  real desktop app process (or a future headless-Skia mode, if Avalonia ever ships one) can verify
-  actual screenshot image bytes; `Win32NativeWindowInputTests`/`VncPixelFormatTests`'s `CaptureSnapshot`
-  coverage is as far as this environment can go — they prove the *pixels going in* are correct, not
-  the *PNG bytes coming out*.
-- **The MSTSC control's actual reaction to `framebuffer_click`/`type`/`key`'s injected Win32 input** —
-  `Win32NativeWindowInputTests` proves the interop layer works against a real window; it can't prove
-  the RDP control specifically responds to it correctly without a live RDP session.
+- **Full desktop visual regression across real GPU/OS compositors** — `PolyTerm.App.Surfaces.Tests`
+  now uses Avalonia's headless Skia renderer (`UseSkia().UseHeadless(new AvaloniaHeadlessPlatformOptions
+  { UseHeadlessDrawing = false })`) for pixel-level rendering tests (`FramebufferSurfaceRenderingTests`,
+  `TerminalViewTests`), and `SvgGoldenTests` renders SVGs on an `SKSurface` directly. Full OS-level
+  visual/compositor behaviour (font fallback, DPI scaling, native web views, GPU presentation) still
+  requires real-app checks on each OS.
+- **`WriteableBitmap.Save()` under `PolyTerm.App.Tests`'s stub headless renderer** — `PolyTerm.App.Tests`
+  keeps the stub headless renderer (`UseHeadlessDrawing = true`), where `WriteableBitmap.Save()`
+  produces zero bytes (`WriteableBitmapHeadlessSaveDiagnosticTests`). Tests that need real rendered
+  pixels belong in `PolyTerm.App.Surfaces.Tests` (which enables headless Skia) or a real `SKSurface`.
+- **Synthetic mouse clicks in FlaUI** — as documented in §2, mouse clicks don't reach Avalonia's
+  Win32 `Click` handlers in `PolyTerm.FlaUI.Tests`, so FlaUI tests drive the real app via keyboard
+  input instead.
+- **Live RDP server rendering & clipboard callbacks** — FreeRDP shim tests run under ASan/UBSan in
+  Linux CI and against the real library in Windows release builds, but stop before a full live RDP
+  session; full end-to-end RDP verification still requires connecting to a real RDP server. *(Earlier
+  MSTSC ActiveX limits in this section are historical: MSTSC was replaced by FreeRDP in #84.)*
 
 ## 4. Suggested priority for what's left
 
@@ -609,10 +594,9 @@ DLL lost them. It only reads the files, so it also works on an unpacked release 
    fixture + tunnels/jump-host tests, `Avalonia.Headless` spike + `ConfirmDialog`/`TunnelsViewModel`
    tests, FlaUI feasibility spike, the `ConfirmDialog` button-styling fix, the `MacrosViewModel`
    refactor + tests, the MCP named-pipe hang, MCP multi-client/rate-limiting/audit-
-   logging/FramebufferTools, RDP's Win32NativeWindowInput extraction + tests, first-ever
-   `PolyTerm.Mcp`/`PolyTerm.Cli` test coverage, SSH auto-reconnect, and the permanent FlaUI test
-   project~~ — **all done**, see §1/§2.
-2. Click-test the approval-gate `Prompt` dialog itself, the new Pause/Resume recording UI, the SFTP
-   chmod menu item, and the new MCP Rate Limit menu item — blocked on the same mouse-click gap noted
-   in §2's FlaUI section until/unless that's root-caused; keyboard-only interaction paths remain
-   viable for FlaUI in the meantime.
+   logging/FramebufferTools, first-ever `PolyTerm.Mcp`/`PolyTerm.Cli` test coverage, SSH
+   auto-reconnect, the permanent FlaUI test project, and keyboard-driven FlaUI coverage of the
+   approval-gate `Prompt` dialog (`McpApprovalGateTests`), Pause/Resume recording (`RecordingTests`),
+   and SFTP chmod (`SftpPermissionsTests`)~~ — **all done**, see §1/§2.
+2. Root-cause the Avalonia Win32 synthetic mouse-click gap in `PolyTerm.FlaUI.Tests` if pointer-driven
+   UI automation is ever needed beyond the existing keyboard-driven FlaUI tests.
