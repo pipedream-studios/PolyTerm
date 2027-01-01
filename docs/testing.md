@@ -113,6 +113,12 @@ they describe what each suite covers rather than the current totals.
   that asked for bracketed paste, and nothing in the text can end the paste early.
   `MultiviewTests` (issue #607) covers the tiles in the real main window: which show, their size, which has the keyboard,
   and where typing in all tiles goes, including when the tiles go away while someone types.
+  The `McpBridgeService*Tests` test the bridge's classes together, mostly over a real pipe. For `McpPipeServer`:
+  `McpBridgeServiceClientTests` (how many clients, unreadable requests, stopping), `…PipeTests`, `…PipeCreationTests`,
+  `…ConcurrencyTests` and `…CancellationTests`. For the classes in `Tools/`: `…ToolTests`, which takes every tool through
+  the same checks, and one or more for each group. For `McpSessionTracker` and `SessionEntry`: `…SessionTrackingTests`. For
+  `McpApprovalCheck`: `…LivePolicyTests`, and `…ConcurrencyTests` for prompts that close when their client leaves. For
+  tasks: `…TaskTests` and `…OpenTaskTests`.
 - **`tests/PolyTerm.Protocols.Vnc.Tests`** (1 test at that snapshot; closing and failure handling were
   added for issue #374, see §2) — `VncPixelFormatTests`: end-to-end against a
   hand-rolled fake RFB server, decoding real pixel bytes through the real `MarcusW.VncClient` library,

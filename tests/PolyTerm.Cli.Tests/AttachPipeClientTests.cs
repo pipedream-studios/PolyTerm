@@ -23,7 +23,7 @@ public sealed class AttachPipeClientTests : IAsyncDisposable
             await server.DisposeAsync();
     }
 
-    /// <summary>Starts a fake single-shot pipe server that replies to each request using <paramref name="respond"/>, mirroring McpBridgeService's own no-BOM UTF-8 line framing.</summary>
+    /// <summary>Starts a fake single-shot pipe server that replies to each request using <paramref name="respond"/>, mirroring McpPipeServer's own no-BOM UTF-8 line framing.</summary>
     private Task<(string PipeName, FakePipeServer Server)> StartFakeServerAsync(
         Func<JsonElement, int, string> respond, CancellationToken ct)
     {

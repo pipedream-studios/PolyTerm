@@ -32,7 +32,7 @@ internal sealed class McpTestClient : IAsyncDisposable
         var pipe = new NamedPipeClientStream(".", pipeName, PipeDirection.InOut, PipeOptions.Asynchronous);
         await pipe.ConnectAsync((int)timeout.TotalMilliseconds).ConfigureAwait(false);
 
-        // No-BOM UTF8, matching McpBridgeService's own encoding choice (a BOM-emitting first flush
+        // No-BOM UTF8, matching McpPipeServer's own encoding choice (a BOM-emitting first flush
         // over a pipe with nothing reading yet blocks indefinitely - see that class's own comment).
         var noBomUtf8 = new UTF8Encoding(encoderShouldEmitUTF8Identifier: false);
         var reader = new StreamReader(pipe, noBomUtf8);
