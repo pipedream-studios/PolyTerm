@@ -495,7 +495,7 @@ public sealed class ParameterisedActionTests : IDisposable
             button.Focus();
             button.IsFocused.Should().BeTrue();
 
-            MainWindow.FocusActiveSurface(win);
+            WindowFocus.FocusActiveSurface(win);
             fb.IsFocused.Should().BeTrue();
             button.IsFocused.Should().BeFalse();
 
@@ -504,7 +504,7 @@ public sealed class ParameterisedActionTests : IDisposable
             button.Focus();
             button.IsFocused.Should().BeTrue();
 
-            MainWindow.FocusActiveSurface(win);
+            WindowFocus.FocusActiveSurface(win);
             button.IsFocused.Should().BeFalse();
         }
         finally

@@ -1,4 +1,3 @@
-using System.Text;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Input;
@@ -10,12 +9,9 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using PolyTerm.App.Actions;
 using PolyTerm.App.CommandPalette;
-using PolyTerm.App.Import;
 using PolyTerm.App.Macros;
 using PolyTerm.App.Surfaces;
-using PolyTerm.App.Surfaces.Framebuffer;
 using PolyTerm.App.Surfaces.Terminal;
-using PolyTerm.App.Surfaces.Web;
 using PolyTerm.App.Themes;
 using PolyTerm.App.Vault;
 using PolyTerm.App.ViewModels;
@@ -32,11 +28,7 @@ public sealed partial class MainWindow : Window
     private readonly CollapsibleColumn _sidebarColumn;
     private bool _awaitingFrameSize;
     private ActionRegistry? _actions;
-    private ToolbarLayout? _toolbarLayout, _sftpToolbarLayout;
     private ThemeMenu? _themeMenu;
-
-    /// <summary>The tab header being pressed, if its tab was active before the press.</summary>
-    private TabItem? _pressedActiveTab;
 
     /// <summary>What the window does about quitting.</summary>
     internal WindowQuitting Quitting { get; }
@@ -50,6 +42,15 @@ public sealed partial class MainWindow : Window
     /// <summary>The window's dialogs for connections, and the new local shell.</summary>
     internal WindowConnections Connections { get; }
 
+    /// <summary>The window's toolbar and the SFTP panels', and customising them.</summary>
+    internal WindowToolbars Toolbars { get; }
+
+    /// <summary>Importing connections from other programs.</summary>
+    internal WindowImports Imports { get; }
+
+    /// <summary>Sending macros to the window's sessions.</summary>
+    internal WindowMacros Macros { get; }
+
     public MainWindow()
     {
         InitializeComponent();
@@ -57,19 +58,15 @@ public sealed partial class MainWindow : Window
         Updates = new WindowUpdates(this, UpdateNotice, () => _actions, RunAction, Quitting);
         Vault = new WindowVault(this);
         Connections = new WindowConnections(this, Vault);
+        Imports = new WindowImports(this);
+        Macros = new WindowMacros(this);
         if (App.Themes is { } themes)
         {
             EventHandler onThemeChanged = (_, _) => ShowThemeState();
             themes.Changed += onThemeChanged;
             Closed += (_, _) => themes.Changed -= onThemeChanged;
         }
-        EventHandler<string> onToolbarChanged = (_, toolbar) =>
-        {
-            if (toolbar == ToolbarLayoutStore.Main) ShowToolbar();
-            else if (toolbar == ToolbarLayoutStore.Sftp) ShowSftpToolbar();
-        };
-        App.Toolbars.Changed += onToolbarChanged;
-        Closed += (_, _) => App.Toolbars.Changed -= onToolbarChanged;
+        Toolbars = new WindowToolbars(this, Toolbar, () => _actions, RunAction);
 
         // Default width/min come from the XAML column definition, so they're declared in one place.
         var sidebar = MainContentGrid.ColumnDefinitions[0];
@@ -77,10 +74,7 @@ public sealed partial class MainWindow : Window
 
         WebTabPages.AddTo(SessionTabs);
         MultiviewHost.AddTo(SessionTabs);
-        SessionTabs.ContainerClearing += (_, _) => Dispatcher.UIThread.Post(FocusActiveSurfaceIfNothingIs, DispatcherPriority.Input);
-        SessionTabs.AddHandler(PointerPressedEvent, (_, e) => _pressedActiveTab = TabOf(e) is { IsSelected: true } tab ? tab : null,
-            RoutingStrategies.Tunnel, handledEventsToo: true);
-        SessionTabs.AddHandler(PointerPressedEvent, OnTabPressed, RoutingStrategies.Bubble, handledEventsToo: true);
+        WindowFocus.AddTo(this, SessionTabs);
         TabDrag.AddTo(SessionTabs);
 
         // Bubbles up from whichever terminal tab did the copying.
@@ -204,95 +198,12 @@ public sealed partial class MainWindow : Window
         Position = placement.Position;
     }
 
-    /// <summary>Draws the main toolbar from its saved layout, or the built-in one if it has none (issue #453). Run again when the layout changes.</summary>
-    private void ShowToolbar()
-    {
-        if (_actions is null) return;
-        var previous = _toolbarLayout;
-        _toolbarLayout = ToolbarLayout.Build(_actions, App.Toolbars.GetItems(ToolbarLayoutStore.Main, ToolbarLayout.DefaultMain));
-        Toolbar.Show(_toolbarLayout, App.Toolbars.GetOptions(ToolbarLayoutStore.Main));
-        previous?.Dispose();
-    }
-
-    /// <summary>
-    /// Gives every SFTP panel its toolbar, from the saved layout or the built-in one (issue #457). The panels take
-    /// it from this window, through <see cref="SftpBrowserView.ToolbarProperty"/>. Run again when the layout changes.
-    /// </summary>
-    private void ShowSftpToolbar()
-    {
-        if (_actions is null) return;
-        var previous = _sftpToolbarLayout;
-        var store = App.Toolbars;
-        _sftpToolbarLayout = ToolbarLayout.Build(_actions, store.GetItems(ToolbarLayoutStore.Sftp, ToolbarLayout.DefaultSftp));
-        SftpBrowserView.SetToolbar(this, new ToolbarContext(_sftpToolbarLayout, store.GetOptions(ToolbarLayoutStore.Sftp),
-            Customise: panel => RunAction(() => EditToolbarAsync(ToolbarLayoutStore.Sftp, ToolbarLayout.DefaultSftp, panel.BeginEdit, panel.EndEdit), "Customise SFTP Toolbar"),
-            Reset: () => store.Reset(ToolbarLayoutStore.Sftp),
-            CanReset: IsToolbarSaved(ToolbarLayoutStore.Sftp)));
-        previous?.Dispose();
-    }
-
-    private static bool IsToolbarSaved(string toolbar) =>
-        App.Toolbars.IsCustomised(toolbar) || !App.Toolbars.GetOptions(toolbar).IsDefault;
-
-    /// <summary>Whether a toolbar is being edited. One is edited at a time, so a second Customise does nothing.</summary>
-    private bool _editingToolbar;
-
-    /// <summary>Customises the main toolbar by dragging on it (issue #473), see <see cref="EditToolbarAsync"/>.</summary>
-    private void CustomiseToolbar_Click(object? sender, RoutedEventArgs e) => CustomiseToolbar();
-
-    private void CustomiseToolbar() =>
-        RunAction(() => EditToolbarAsync(ToolbarLayoutStore.Main, ToolbarLayout.DefaultMain, Toolbar.BeginEdit, Toolbar.EndEdit), "Customise Toolbar");
-
-    /// <summary>Customises the SFTP toolbar of the shown tab's panel (issue #477), as its right-click menu does.</summary>
-    private void CustomiseSftpToolbar() =>
-        this.GetVisualDescendants().OfType<SftpBrowserView>().FirstOrDefault(v => v.IsEffectivelyVisible)?.CustomiseToolbar();
-
-    /// <summary>
-    /// Customises a toolbar by dragging on it (issues #473 and #475): <paramref name="begin"/> turns its buttons into
-    /// tiles, and a small window offers the other actions to drag onto it, and the toolbar's look. Done saves what
-    /// the toolbar then shows, and every copy of it follows at once; Cancel leaves it as it was.
-    /// </summary>
-    private async Task EditToolbarAsync(string toolbar, IReadOnlyList<string> builtIn, Action<ToolbarEditor> begin, Action end)
-    {
-        if (_actions is null || _editingToolbar) return;
-        _editingToolbar = true;
-        try
-        {
-            var builtInItems = builtIn.Select(id => new ToolbarItem(id)).ToList();
-            var editor = new ToolbarEditor(_actions, App.Toolbars.GetItems(toolbar, builtInItems), App.Toolbars.GetOptions(toolbar), builtInItems, toolbar);
-            var palette = new ToolbarPaletteWindow(editor);
-            var closed = new TaskCompletionSource();
-            palette.Closed += (_, _) => closed.TrySetResult();
-
-            begin(editor);
-            palette.Show(this);
-            await closed.Task;
-            end();
-            if (palette.Accepted) SaveToolbar(toolbar, builtInItems, editor);
-        }
-        finally
-        {
-            _editingToolbar = false;
-        }
-    }
-
-    private static void SaveToolbar(string toolbar, IReadOnlyList<ToolbarItem> builtIn, ToolbarEditor editor)
-    {
-        // The built-in items go in as "none", so an action a later build adds still reaches this toolbar.
-        if (editor.IsDefault)
-            App.Toolbars.Reset(toolbar);
-        else
-        {
-            var items = editor.ToToolbarItems();
-            App.Toolbars.SetItems(toolbar, items.SequenceEqual(builtIn) ? null : items, editor.Options);
-        }
-    }
+    private void CustomiseToolbar_Click(object? sender, RoutedEventArgs e) => Toolbars.CustomiseToolbar();
 
     private void ResetToolbar_Click(object? sender, RoutedEventArgs e) => App.Toolbars.Reset(ToolbarLayoutStore.Main);
 
-    /// <summary>"Reset to default" applies only while something about the toolbar is saved.</summary>
     private void ToolbarMenu_Opening(object? sender, System.ComponentModel.CancelEventArgs e) =>
-        ResetToolbarMenuItem.IsEnabled = IsToolbarSaved(ToolbarLayoutStore.Main);
+        ResetToolbarMenuItem.IsEnabled = WindowToolbars.IsToolbarSaved(ToolbarLayoutStore.Main);
 
     /// <summary>Builds the menu bar and toolbars, and wires up tree edit/rename requests and the close/reattach dialogs (issue #77 Phase 1), once the <see cref="MainViewModel"/> is bound.</summary>
     protected override void OnDataContextChanged(EventArgs e)
@@ -318,8 +229,8 @@ public sealed partial class MainWindow : Window
             Updates.ShowAutomaticUpdateChecks();
             ShowMenuBar();
             ShowThemeState();
-            ShowToolbar();
-            ShowSftpToolbar();
+            Toolbars.ShowToolbar();
+            Toolbars.ShowSftpToolbar();
 
             vm.ConnectionTree.EditRequested  += OnEditRequested;
             vm.ConnectionTree.RenameRequested += OnRenameRequested;
@@ -472,10 +383,10 @@ public sealed partial class MainWindow : Window
             Broadcast.UserActed();
             vm.Multiview.Toggle();
         },
-        ManageMacros         = OpenMacrosWindow,
+        ManageMacros         = Macros.OpenMacrosWindow,
         NewFolder            = () => RunAction(Connections.NewFolderAsync, "New Folder"),
-        ImportMRemoteNg      = () => RunAction(ImportMRemoteNgAsync, "Import mRemoteNG"),
-        ImportMobaXterm      = () => RunAction(ImportMobaXtermAsync, "Import MobaXterm"),
+        ImportMRemoteNg      = () => RunAction(Imports.ImportMRemoteNgAsync, "Import mRemoteNG"),
+        ImportMobaXterm      = () => RunAction(Imports.ImportMobaXtermAsync, "Import MobaXterm"),
         ThemeDark            = () => App.ChooseAppearance(ThemeManager.Dark),
         ThemeLight           = () => App.ChooseAppearance(ThemeManager.Light),
         ThemeSystem          = () => App.ChooseAppearance(ThemeManager.FollowSystem),
@@ -505,8 +416,8 @@ public sealed partial class MainWindow : Window
         },
         CommandPalette       = () => RunAction(ShowCommandPaletteAsync, "Command Palette"),
         TerminalAppearance   = () => RunAction(() => new TerminalAppearanceWindow().ShowDialog(this), "Terminal Appearance"),
-        CustomiseToolbar     = CustomiseToolbar,
-        CustomiseSftpToolbar = CustomiseSftpToolbar,
+        CustomiseToolbar     = Toolbars.CustomiseToolbar,
+        CustomiseSftpToolbar = Toolbars.CustomiseSftpToolbar,
         ToggleCopyOnSelect   = ToggleCopyOnSelect,
         ToggleKeepEndedTabs  = ToggleKeepEndedTabs,
         ToggleAskBeforeQuitting = ToggleAskBeforeQuitting,
@@ -521,93 +432,8 @@ public sealed partial class MainWindow : Window
         Exit                 = () => Quitting.TryQuit(),
         ConnectSaved         = node => RunAction(() => node.ConnectCommand.ExecuteAsync(null), "Connect"),
         GetMacros            = MacroStore.Load,
-        RunMacro             = macro => RunAction(() => RunMacroAsync(vm, macro), "Run Macro"),
+        RunMacro             = macro => RunAction(() => Macros.RunMacroAsync(vm, macro), "Run Macro"),
     };
-
-    private async Task RunMacroAsync(MainViewModel vm, MacroDefinition macro)
-    {
-        if (vm.BroadcastEnabled)
-            await BroadcastMacroAsync(vm, macro);
-        else
-            await SendMacroToActiveSessionAsync(vm, macro);
-
-        // Return focus to the active tab's surface (terminal, remote desktop or web) — or clear focus if none can
-        // take it — so subsequent typing or Space/Enter never re-triggers the toolbar button that was just clicked.
-        Avalonia.Threading.Dispatcher.UIThread.Post(() => FocusActiveSurface(this), Avalonia.Threading.DispatcherPriority.Input);
-    }
-
-    /// <summary>
-    /// Clicking a tab's ✕ focuses it, and the focus goes when the tab does. If that was a background tab, the active
-    /// tab's surface was there all along and doesn't focus itself, so typing would go nowhere (issue #729).
-    /// </summary>
-    private void FocusActiveSurfaceIfNothingIs()
-    {
-        // Focusing a surface now would take the keyboard from the dialog, or other window, that has it.
-        if (!IsActive)
-        {
-            Activated -= OnActivatedAfterTabClosed;
-            Activated += OnActivatedAfterTabClosed;
-            return;
-        }
-        if (FocusManager?.GetFocusedElement() is null && !SurfaceFocus.GetHeldBack(this)) FocusActiveSurface(this);
-    }
-
-    private void OnActivatedAfterTabClosed(object? sender, EventArgs e)
-    {
-        Activated -= OnActivatedAfterTabClosed;
-        // After the window has put the focus back where it was, if it can.
-        Dispatcher.UIThread.Post(FocusActiveSurfaceIfNothingIs, DispatcherPriority.Input);
-    }
-
-    /// <summary>
-    /// Clicking a tab focuses its header. A tab that wasn't active then shows its surface, which focuses itself, but the
-    /// active one's surface is there already, so typing would go nowhere (issue #730).
-    /// </summary>
-    private void OnTabPressed(object? sender, PointerPressedEventArgs e)
-    {
-        // Its ✕ keeps the focus it takes, as it needs that for the click.
-        // At once, not posted: a double-click opens a dialog after this, and the focus must not leave that.
-        if (_pressedActiveTab is { IsFocused: true }) FocusActiveSurface(this);
-        _pressedActiveTab = null;
-    }
-
-    private static TabItem? TabOf(RoutedEventArgs e) => (e.Source as Visual)?.FindAncestorOfType<TabItem>(includeSelf: true);
-
-    internal static void FocusActiveSurface(TopLevel host)
-    {
-        // With several terminals on show, the first one found needn't be the active one.
-        if (host.GetVisualDescendants().OfType<MultiviewView>().FirstOrDefault() is { } multiview && multiview.FocusActive()) return;
-        var surface = host.GetVisualDescendants()
-            .OfType<Control>()
-            .FirstOrDefault(c => c is TerminalSurface or FramebufferSurface or WebSurface && c.IsEffectivelyVisible);
-        // A web surface isn't focusable itself: the page in it is.
-        if (surface is WebSurface web ? web.FocusPage() : surface?.Focus() == true) return;
-        host.FocusManager?.Focus(null);
-    }
-
-    private static string ExpandMacroText(MainViewModel vm, MacroDefinition macro)
-    {
-        var text = MacroExpander.Expand(macro.Body, vm.ActiveTab?.Profile, vm.ActiveTab?.Title, vm.ActiveTab?.LoginUsername);
-        return macro.AppendEnter ? text + "\r" : text;
-    }
-
-    private static async Task<bool> SendMacroToActiveSessionAsync(MainViewModel vm, MacroDefinition macro)
-    {
-        if (vm.ActiveTab?.Terminal is not { } terminal) return false;
-        var text = ExpandMacroText(vm, macro);
-        var data = Encoding.UTF8.GetBytes(text);
-        await terminal.SendInputAsync(data);
-        TerminalInput.NoteSent(terminal, data);
-        return true;
-    }
-
-    private static async Task<bool> BroadcastMacroAsync(MainViewModel vm, MacroDefinition macro)
-    {
-        if (!vm.BroadcastEnabled || vm.BroadcastTarget.Sessions().Count == 0) return false;
-        var text = ExpandMacroText(vm, macro);
-        await vm.BroadcastCommand.ExecuteAsync(text);
-        return true;
-    }
 
     /// <summary>
     /// Every entry in the command palette: the registry's actions (including expanded saved connections and macros,
@@ -637,140 +463,6 @@ public sealed partial class MainWindow : Window
             foreach (var child in FlattenConnectableNodes(node.Children))
                 yield return child;
         }
-    }
-
-    /// <summary>
-    /// Prompts for an mRemoteNG confCons.xml file, imports it via <see cref="MRemoteNgImporter"/>
-    /// (trying mRemoteNG's default master password first, then prompting for a real one if that
-    /// fails to decrypt anything), writes any decrypted passwords to the OS keychain, persists the
-    /// resulting profiles (folders before their children), reloads the tree, and reports a summary.
-    /// </summary>
-    private async Task ImportMRemoteNgAsync()
-    {
-        if (DataContext is not MainViewModel vm) return;
-
-        var files = await StorageProvider.OpenFilePickerAsync(new FilePickerOpenOptions
-        {
-            Title          = "Import mRemoteNG Connections",
-            AllowMultiple  = false,
-            FileTypeFilter =
-            [
-                new FilePickerFileType("mRemoteNG XML") { Patterns = ["confCons.xml", "*.xml"] },
-                new FilePickerFileType("All files")     { Patterns = ["*"] },
-            ],
-        });
-
-        if (files.Count == 0) return;
-
-        var path       = files[0].Path.LocalPath;
-        var store      = App.Services.GetRequiredService<IProfileStore>();
-        var credWriter = App.Services.GetService<ICredentialWriter>();
-
-        Import.ImportResult result;
-        try { result = MRemoteNgImporter.Import(path); }
-        catch (Exception ex)
-        {
-            vm.ConnectionError = $"Import failed: {ex.Message}";
-            return;
-        }
-
-        if (result.PasswordDecryptFailedCount > 0)
-        {
-            var masterPassword = await new InputDialog(
-                $"mRemoteNG Master Password ({result.PasswordDecryptFailedCount} password(s) need it — blank to skip)",
-                "").ShowDialog<string?>(this);
-
-            if (!string.IsNullOrEmpty(masterPassword))
-            {
-                try { result = MRemoteNgImporter.Import(path, masterPassword); }
-                catch (Exception ex)
-                {
-                    vm.ConnectionError = $"Import failed: {ex.Message}";
-                    return;
-                }
-            }
-        }
-
-        // Persist — parents are always before children in the list (depth-first walk).
-        // Attach a decrypted password's credential before saving so it's written in one pass.
-        var importedPasswordCount = await PersistMRemoteNgImportAsync(result, store, credWriter);
-
-        await vm.ConnectionTree.LoadCommand.ExecuteAsync(null);
-
-        var msg = result.Summarise("protocol");
-        if (importedPasswordCount > 0)
-            msg += $" · {importedPasswordCount} password{(importedPasswordCount == 1 ? "" : "s")} imported";
-        if (result.PasswordDecryptFailedCount > 0)
-            msg += $" · {result.PasswordDecryptFailedCount} password{(result.PasswordDecryptFailedCount == 1 ? "" : "s")} could not be decrypted (wrong master password?)";
-        vm.ImportResult = msg;
-    }
-
-    /// <summary>
-    /// Persists imported profiles (folders before children), writing any decrypted connection or
-    /// folder passwords to <paramref name="credWriter"/> and attaching the resulting
-    /// <see cref="CredentialReference"/> before saving each profile.
-    /// </summary>
-    internal static async Task<int> PersistMRemoteNgImportAsync(
-        Import.ImportResult result,
-        IProfileStore store,
-        ICredentialWriter? credWriter,
-        CancellationToken ct = default)
-    {
-        var importedPasswordCount = 0;
-        foreach (var profile in result.Profiles)
-        {
-            if (credWriter is not null && result.DecryptedPasswords.TryGetValue(profile.Id, out var password))
-            {
-                var username = ProfileInheritance.TryGetNonEmptyUsername(profile.Settings, out var u) ? u : "";
-                profile.Credential = await credWriter.WriteAsync($"PolyTerm/{profile.Id}", username, password, ct);
-                importedPasswordCount++;
-            }
-            await store.SaveAsync(profile, ct);
-        }
-        return importedPasswordCount;
-    }
-
-    /// <summary>
-    /// Prompts for a MobaXterm .mxtsessions file, imports it via <see cref="MobaXtermImporter"/>,
-    /// persists the resulting profiles (folders before their children), reloads the tree, and
-    /// reports a summary (imported/skipped counts; passwords are never imported).
-    /// </summary>
-    private async Task ImportMobaXtermAsync()
-    {
-        if (DataContext is not MainViewModel vm) return;
-
-        var files = await StorageProvider.OpenFilePickerAsync(new FilePickerOpenOptions
-        {
-            Title          = "Import MobaXterm Sessions",
-            AllowMultiple  = false,
-            FileTypeFilter =
-            [
-                new FilePickerFileType("MobaXterm Sessions") { Patterns = ["*.mxtsessions"] },
-                new FilePickerFileType("All files")           { Patterns = ["*"] },
-            ],
-        });
-
-        if (files.Count == 0) return;
-
-        var store = App.Services.GetRequiredService<IProfileStore>();
-        Import.ImportResult result;
-        try
-        {
-            var path = files[0].Path.LocalPath;
-            result = MobaXtermImporter.Import(path);
-        }
-        catch (Exception ex)
-        {
-            vm.ConnectionError = $"Import failed: {ex.Message}";
-            return;
-        }
-
-        foreach (var profile in result.Profiles)
-            await store.SaveAsync(profile);
-
-        await vm.ConnectionTree.LoadCommand.ExecuteAsync(null);
-
-        vm.ImportResult = result.Summarise("session type") + " · Passwords were not imported";
     }
 
     /// <summary>
@@ -833,24 +525,6 @@ public sealed partial class MainWindow : Window
     private async void OnEditRequested(object? sender, ConnectionProfile profile) => await Connections.EditAsync(profile);
 
     private async void OnRenameRequested(object? sender, ConnectionProfile profile) => await Connections.RenameAsync(profile);
-
-    /// <summary>
-    /// Opens the non-modal Macros window, wiring its run/broadcast delegates to the active tab
-    /// and the existing broadcast pipeline. Variables always expand against whichever tab is
-    /// active at the moment a macro is run, not whichever was active when this window was opened.
-    /// </summary>
-    private void OpenMacrosWindow()
-    {
-        if (DataContext is not MainViewModel vm) return;
-
-        var macrosVm = new MacrosViewModel(MacroStore.Load(), MacroStore.Save)
-        {
-            SendToActiveSessionAsync = macro => SendMacroToActiveSessionAsync(vm, macro),
-            BroadcastAsync           = macro => BroadcastMacroAsync(vm, macro),
-        };
-
-        new MacrosWindow { DataContext = macrosVm }.Show(this);
-    }
 
     private async Task OpenLogFolderAsync()
     {

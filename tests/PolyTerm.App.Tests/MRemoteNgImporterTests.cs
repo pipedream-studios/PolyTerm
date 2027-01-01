@@ -245,7 +245,7 @@ public sealed class MRemoteNgImporterTests
     // Mirrors mRemoteNG's own AeadCryptographyProvider.SimpleEncrypt exactly (random salt/nonce, salt
     // as AAD, tag appended to ciphertext) — same helper as MRemoteNgPasswordCryptoTests, duplicated
     // here so this test file doesn't depend on that one's internals.
-    private static string EncryptForTest(string plainText, string password)
+    internal static string EncryptForTest(string plainText, string password)
     {
         var salt = new byte[16];
         var nonce = new byte[16];
@@ -527,7 +527,7 @@ public sealed class MRemoteNgImporterTests
             var writer = new RecordingCredentialWriter();
 
             var ct = TestContext.Current.CancellationToken;
-            var importedPasswords = await MainWindow.PersistMRemoteNgImportAsync(result, store, writer, ct);
+            var importedPasswords = await WindowImports.PersistMRemoteNgImportAsync(result, store, writer, ct);
 
             importedPasswords.Should().Be(2);
             writer.Writes.Should().Equal(
@@ -558,7 +558,7 @@ public sealed class MRemoteNgImporterTests
         }
     }
 
-    private sealed class RecordingCredentialWriter : ICredentialWriter
+    internal sealed class RecordingCredentialWriter : ICredentialWriter
     {
         public List<(string Key, string Username, string Password)> Writes { get; } = [];
 
