@@ -56,8 +56,9 @@ internal sealed class ApprovalGateService : IApprovalGate
             _       => await PromptInTurnAsync(action, profile, detail, ct).ConfigureAwait(false), // "Prompt" or anything unrecognized
         };
 
-        _logger.LogInformation("MCP approval: {Action} on '{Profile}' -> {Decision} (policy={Policy}, decided_by={DecidedBy}): {Detail}",
-            action, profile.Name, decision.Allowed ? "allowed" : "denied", decision.Policy, decision.DecidedBy, detail);
+        // Not what was asked: that's in the audit log, which is the one place that has to leave out secrets (issue #831).
+        _logger.LogInformation("MCP approval: {Action} on '{Profile}' -> {Decision} (policy={Policy}, decided_by={DecidedBy}), call {Call} in mcp-audit.log",
+            action, profile.Name, decision.Allowed ? "allowed" : "denied", decision.Policy, decision.DecidedBy, McpAuditCall.Current?.Id);
 
         return decision;
     }
@@ -106,9 +107,9 @@ internal sealed class ApprovalGateService : IApprovalGate
             finally { _dialogTurn.Release(); }
         }
 
-        _logger.LogInformation("MCP connection_create: '{Name}' ({Protocol}, {Host}) -> {Result} (policy={Policy}, decided_by={DecidedBy})",
+        _logger.LogInformation("MCP connection_create: '{Name}' ({Protocol}, {Host}) -> {Result} (policy={Policy}, decided_by={DecidedBy}), call {Call} in mcp-audit.log",
             draft.Name, draft.ProtocolId, draft.Host, answer.Saved is { } saved ? $"saved as {saved.Id}" : "not saved",
-            answer.Decision.Policy, answer.Decision.DecidedBy);
+            answer.Decision.Policy, answer.Decision.DecidedBy, McpAuditCall.Current?.Id);
         return answer;
     }
 

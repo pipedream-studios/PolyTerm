@@ -312,6 +312,23 @@ mentioning that one again.
 - **Managed machines:** `POLYTERM_NO_UPDATE_CHECK=1` turns off automatic checks and the question. A PolyTerm
   from a package manager never checks by itself (see [`docs/packaging.md`](docs/packaging.md)).
 
+## MCP audit log
+
+What AI agents do through PolyTerm's MCP tools is recorded in `mcp-audit.log` in PolyTerm's data folder: every call, when
+it started and ended, who approved it, and the exit code of commands.
+
+| Platform | Data folder |
+|---|---|
+| Windows | `%APPDATA%\PolyTerm` |
+| macOS | `~/Library/Application Support/PolyTerm` |
+| Linux | `~/.config/PolyTerm` |
+
+- **It can contain passwords.** Commands, keys, web page scripts and addresses are recorded as the agent sent them. File
+  content and text typed into a remote desktop aren't, only their length. Check the log before sharing it.
+- **Only you can read it** on macOS and Linux. On Windows the data folder's permissions apply.
+- **It's kept for a year.** A new file is started each month and at 10 MB, and the earlier ones are renamed to
+  `mcp-audit-<date>.log`. They are deleted after a year, or sooner to keep the total under 100 MB.
+
 ## Troubleshooting logs
 
 PolyTerm saves its log to a file, however it was started. **Help > Open Log Folder** opens the folder,

@@ -163,7 +163,9 @@ public sealed class McpBridgeServiceSessionTrackingTests
         await h.CallAsync("session_list");
 
         (await File.ReadAllLinesAsync(h.AuditPath, TestContext.Current.CancellationToken))
-            .Select(line => JsonSerializer.Deserialize<JsonElement>(line).GetProperty("profile").GetString())
+            .Select(line => JsonSerializer.Deserialize<JsonElement>(line))
+            .Where(e => e.GetProperty("event").GetString() == "start")
+            .Select(e => e.GetProperty("profile").GetString())
             .Should().Equal("web server", null, null, null);
     }
 

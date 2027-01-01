@@ -149,6 +149,7 @@ internal sealed class McpTerminalTools(McpSessionTracker tracker, McpApprovalChe
     {
         using var ended = CancellationTokenSource.CreateLinkedTokenSource(ct);
         Task<ApprovalDecision>? asking = null;
+        McpAuditCall? ctrlC = null;
         var ctrlCs = entry.CtrlCs;
         Func<bool>? quietAfterCtrlC = null;
         try
@@ -175,7 +176,8 @@ internal sealed class McpTerminalTools(McpSessionTracker tracker, McpApprovalChe
                 if (asking is null)
                 {
                     task.Report("Waiting for approval in PolyTerm to send Ctrl+C.");
-                    asking = approvals.CheckAsync(McpAction.TerminalSendKeys, entry, $"Ctrl+C, to stop: {command}", ended.Token);
+                    ctrlC = audit.Begin("terminal_send_keys", entry.Session.SessionId.ToString(), entry.Session.Profile.Name, $"{{keys=\\x03, to cancel a task, call {McpAuditCall.Current?.Id}}}");
+                    asking = AskForCtrlCAsync(ctrlC);
                 }
                 else if (answered)
                 {
@@ -183,11 +185,11 @@ internal sealed class McpTerminalTools(McpSessionTracker tracker, McpApprovalChe
                     {
                         await asking.ConfigureAwait(false);
                         await entry.Session.Terminal!.SendInputAsync(new byte[] { 0x03 }, ct).ConfigureAwait(false);
-                        AuditCtrlC(null);
+                        ctrlC!.End(success: true);
                     }
                     catch (Exception ex) when (!ct.IsCancellationRequested)
                     {
-                        AuditCtrlC(ex.Message);
+                        ctrlC!.End(success: false, ex.Message);
                         task.CancelRefused($"Still running. It couldn't be cancelled: {ex.Message}");
                         asking = null;
                         continue;
@@ -209,11 +211,15 @@ internal sealed class McpTerminalTools(McpSessionTracker tracker, McpApprovalChe
             // Closes a prompt that's still open. Its answer doesn't matter any more.
             await ended.CancelAsync().ConfigureAwait(false);
             _ = asking?.ContinueWith(t => _ = t.Exception, TaskScheduler.Default);
+            ctrlC?.End(success: false, "Not sent: PolyTerm had stopped following the command.");
         }
 
-        void AuditCtrlC(string? error) =>
-            audit.Log("terminal_send_keys", entry.Session.SessionId.ToString(), entry.Session.Profile.Name,
-                "{keys=\\x03, to cancel a task}", success: error is null, error);
+        // Its approval is its own, not the command's.
+        async Task<ApprovalDecision> AskForCtrlCAsync(McpAuditCall call)
+        {
+            McpAuditCall.Current = call;
+            return await approvals.CheckAsync(McpAction.TerminalSendKeys, entry, $"Ctrl+C, to stop: {command}", ended.Token).ConfigureAwait(false);
+        }
     }
 
     /// <summary>

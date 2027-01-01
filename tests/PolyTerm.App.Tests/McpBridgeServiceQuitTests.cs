@@ -110,7 +110,7 @@ public sealed class McpBridgeServiceQuitTests
             log.All.Should().BeEmpty("nothing should have held it up");
             if (!OperatingSystem.IsWindows()) File.Exists(McpPipeServer.DescribePipeEndpoint(pipeName)).Should().BeFalse();
             var audit = File.ReadAllLines(auditPath).Select(l => JsonSerializer.Deserialize<JsonElement>(l))
-                .Where(e => e.GetProperty("tool").GetString() != "session_list").ToList();
+                .Where(e => e.GetProperty("event").GetString() == "end" && e.GetProperty("tool").GetString() != "session_list").ToList();
             audit.Select(e => e.GetProperty("tool").GetString()).Should().BeEquivalentTo("connection_open", "connection_create");
             audit.Should().OnlyContain(e => !e.GetProperty("success").GetBoolean()
                 && e.GetProperty("error").GetString() == "PolyTerm quit while waiting for the user.");

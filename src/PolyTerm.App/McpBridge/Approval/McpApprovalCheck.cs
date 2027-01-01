@@ -66,14 +66,19 @@ internal sealed class McpApprovalCheck(IApprovalGate gate, IProfileStore profile
     public async Task<ApprovalDecision> CheckAsync(McpAction action, ConnectionProfile profile, string detail, CancellationToken ct)
     {
         var decision = await AskAsync(waiting => gate.CheckAsync(action, profile, detail, waiting), ct).ConfigureAwait(false);
+        McpAuditCall.Current?.Decided(decision, profile.Name);
         if (!decision.Allowed)
             throw new UnauthorizedAccessException($"Denied by MCP approval policy for '{profile.Name}': {decision.DenialReason}.");
         return decision;
     }
 
     /// <summary><see cref="IApprovalGate.AskForConnectionAsync"/>, with the dialog closing if the client leaves.</summary>
-    public Task<(ApprovalDecision Decision, ConnectionProfile? Saved)> AskForConnectionAsync(NewConnectionDraft draft, CancellationToken ct) =>
-        AskAsync(waiting => gate.AskForConnectionAsync(draft, waiting), ct);
+    public async Task<(ApprovalDecision Decision, ConnectionProfile? Saved)> AskForConnectionAsync(NewConnectionDraft draft, CancellationToken ct)
+    {
+        var answer = await AskAsync(waiting => gate.AskForConnectionAsync(draft, waiting), ct).ConfigureAwait(false);
+        McpAuditCall.Current?.Decided(answer.Decision, answer.Saved?.Name ?? draft.Name);
+        return answer;
+    }
 
     /// <summary>
     /// Runs <paramref name="ask"/> with a token that stops it waiting for another dialog, and closes its own if that's

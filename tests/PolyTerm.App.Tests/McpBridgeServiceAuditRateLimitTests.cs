@@ -109,7 +109,7 @@ public sealed class McpBridgeServiceAuditRateLimitTests
     }
 
     [Fact]
-    public async Task EachCall_WritesAnAuditLogEntry()
+    public async Task EachCall_IsInTheAuditLog_WhenItStartsAndWhenItEnds()
     {
         var (service, pipeName, auditPath) = MakeService(maxCallsPerMinute: 100);
         try
@@ -125,13 +125,10 @@ public sealed class McpBridgeServiceAuditRateLimitTests
             await Task.Delay(200, TestContext.Current.CancellationToken);
 
             var lines = File.ReadAllLines(auditPath);
-            lines.Should().HaveCount(2);
-            foreach (var line in lines)
-            {
-                using var doc = JsonDocument.Parse(line);
-                doc.RootElement.GetProperty("tool").GetString().Should().Be("connection_list");
-                doc.RootElement.GetProperty("success").GetBoolean().Should().BeTrue();
-            }
+            var entries = lines.Select(line => JsonSerializer.Deserialize<JsonElement>(line)).ToList();
+            entries.Select(e => e.GetProperty("event").GetString()).Should().Equal("start", "end", "start", "end");
+            entries.Should().OnlyContain(e => e.GetProperty("tool").GetString() == "connection_list");
+            entries.GroupBy(e => e.GetProperty("call").GetString()).Should().HaveCount(2);
         }
         finally { await service.DisposeAsync(); File.Delete(auditPath); }
     }

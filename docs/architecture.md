@@ -297,6 +297,7 @@ The app's side, in `PolyTerm.App/McpBridge`:
 | Class | What it does |
 |---|---|
 | `McpBridgeService` | Starts and stops the bridge, runs each call, keeps the tasks and the audit log. The list of which method runs what is in `RunCallCoreAsync` |
+| `McpAuditLogger` | Writes `mcp-audit.log`: see "The audit log" below |
 | `McpPipeServer` | Accepts up to four clients, reads their requests and writes the answers: order, cancelling, the rate limit, and retrying a pipe that can't be created |
 | `Tools/` | What the calls do, a class for each group: `McpConnectionTools`, `McpTerminalTools`, `McpSftpTools`, `McpFramebufferTools`, `McpWebTools`, and `McpAttachTools` for `polyterm attach` |
 | `McpSessionTracker` | The sessions open in the app, each a `SessionEntry` with its recent output |
@@ -344,6 +345,26 @@ PolyTerm.Mcp). It is off by default, because opening a window is a visible side 
   the user's local shells would get them.
 - **The app opens the pipe once its window is open.** A session opened before that would have no tab.
 - **Linux needs `DISPLAY`.** An MCP client that doesn't pass it on gets an error that says so.
+
+### The audit log (#831)
+
+`mcp-audit.log` in the data folder says what MCP clients did, as one JSON object a line.
+
+- **Two entries for a call,** `start` with what was asked and `end` with how it went, tied together by `call`. If the app
+  crashes in between, only the first is there.
+- **The end entry** has `success` and `error`, the `approval` decision (null if none was made), and for
+  `terminal_execute` its `exit_code`, `timed_out` and `interrupted`. For `connection_open` it names the session opened.
+- **`McpAuditCall.Current`** is the call that code runs for, so that `McpApprovalCheck` can record a decision with it. The
+  Ctrl+C that cancels a task is a call of its own, with its own approval.
+- **Not logged:** `task_get` unless it fails, because a client asks every few seconds.
+- **The app log's "MCP approval" line** gives the call's ID and not what was asked, so that only one file has to leave
+  out secrets.
+- **What is left out:** file content, text typed into a remote desktop and input from `polyterm attach`, of which only
+  the length is logged. Commands, keys, scripts and addresses are logged in full, passwords in them included. Leaving out
+  only the secret is the next part of #831.
+- **Size and age.** At 10 MB, or when its first entry is a month old, the file is renamed to `mcp-audit-<date>.log`.
+  Those are deleted a year after they were last written, and the oldest sooner to keep everything under 100 MB.
+- **Two copies of the app** can share the file. Each opens it for one entry at a time and tries again if it's locked.
 
 ### Connections suggested by an agent (#196)
 
