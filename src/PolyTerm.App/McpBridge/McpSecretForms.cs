@@ -42,9 +42,10 @@ internal static class McpSecretForms
         @"^(?:\$\w+|\$\{[^}]*\}|\$\([^)]*\)|\$env:\w+|%\w+%|\{\{.*\}\}|true|false|null|none|undefined|string)$");
 
     // The end of the line, as the terminal shows it: "[sudo] password for jo: ", "Enter passphrase for key '/x': ".
+    // Some show a star for each key, and the rest of the password may come in another call.
     private static readonly Regex Prompt = Form(
         "(?:password|passphrase|passcode|passwort|kennwort|mot de passe|contraseña|senha|wachtwoord|lösenord|adgangskode|passord|salasana|hasło|heslo|parola|пароль|密码|密碼|パスワード|암호" +
-        @"|\bPIN\b|\bOTP\b|one-time|verification code|secret|\btoken\b)[^:：]*(?:'[^']*'[^:：]*)?[:：]\s*$");
+        @"|\bPIN\b|\bOTP\b|one-time|verification code|secret|\btoken\b)[^:：]*(?:'[^']*'[^:：]*)?[:：]\s*[*•●]*\s*$");
 
     /// <summary>Where <paramref name="text"/> has something that looks like a secret.</summary>
     public static IEnumerable<(int Start, int Length)> Find(string text) =>

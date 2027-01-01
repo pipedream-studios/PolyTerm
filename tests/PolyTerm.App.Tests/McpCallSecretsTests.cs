@@ -100,6 +100,7 @@ public sealed class McpCallSecretsTests
     [InlineData("Enter passphrase for key 'C:\\keys\\id': ")]
     [InlineData("Passwort: ")]
     [InlineData("Verification code: ")]
+    [InlineData("Password: ****")] // half of it typed already
     [InlineData("\x1b[7;1HPassword: \x1b[7;11H")] // what Windows sends
     public void TheAnswerToAPasswordPrompt_IsLeftOut(string output)
     {
