@@ -15,8 +15,9 @@ public enum ShellKind
 }
 
 /// <summary>A command with its completion marker appended, plus the appended part on its own so it can be
-/// removed from the echoed command line before output is returned.</summary>
-internal sealed record WrappedCommand(string Text, string Suffix);
+/// removed from the echoed command line before output is returned. <paramref name="Opening"/> is what was put in
+/// front of the command, if anything, with the start of its first line to recognise it by.</summary>
+internal sealed record WrappedCommand(string Text, string Suffix, (string Added, string Before)? Opening = null);
 
 /// <summary>
 /// How <c>terminal_execute</c> knows a command has finished, and with what exit code. Waiting for output to
@@ -66,11 +67,24 @@ internal static class ShellSentinel
     /// <summary>
     /// <paramref name="command"/> with a marker that prints <c>__PT_&lt;token&gt;_&lt;exit code&gt;__</c> once it
     /// finishes. Appended on the same line, so a command that reads stdin doesn't get the marker as input.
+    /// A command that ends with a comment or a heredoc would swallow it, so that goes in a block of the shell's first,
+    /// which runs in the same shell and leaves the exit code as it is (issue #943).
     /// PowerShell reports 0 if <c>$?</c> is true, else <c>$LASTEXITCODE</c> (a native command's code), else 1.
     /// </summary>
     public static WrappedCommand Wrap(string command, ShellKind kind, string token)
     {
         var cmd = command.TrimEnd();
+        if (BlockFor(kind) is var (open, close) && EndSwallowsMarker(cmd, kind))
+        {
+            // An empty block is an error in bash, and ":" does nothing.
+            if (kind == ShellKind.Posix && cmd.Split('\n').All(l => l.TrimStart() is "" or ['#', ..])) open += ":; ";
+
+            // On a line of its own, so that the block's end isn't swallowed instead.
+            var marker = close + Wrap("", kind, token).Suffix;
+            var start = cmd.Split('\r', '\n')[0];
+            return new WrappedCommand($"{open}{cmd}\n{marker}", marker, (open, start[..Math.Min(start.Length, 20)]));
+        }
+
         string suffix;
         switch (kind)
         {
@@ -97,6 +111,31 @@ internal static class ShellSentinel
         return new WrappedCommand(cmd + suffix, suffix);
     }
 
+    private static (string Open, string Close)? BlockFor(ShellKind kind) => kind switch
+    {
+        ShellKind.Posix      => ("{ ", "}"),
+        ShellKind.Fish       => ("begin; ", "end"),
+        ShellKind.PowerShell => ("if($true){ ", "}"),
+        _                    => null,  // cmd has neither heredocs nor comments at the end of a line, apart from "& rem"
+    };
+
+    /// <summary>
+    /// Whether text added to the last line might end up in a comment, or keep a heredoc from ending. Not exact, as it
+    /// doesn't follow quotes: a block around a command that didn't need one makes no difference.
+    /// </summary>
+    private static bool EndSwallowsMarker(string cmd, ShellKind kind)
+    {
+        var last = cmd[(cmd.LastIndexOfAny(['\r', '\n']) + 1)..];
+        return Comment.IsMatch(last)
+            || (kind == ShellKind.Posix && last.Length < cmd.Length
+                && Heredoc.Matches(cmd).Any(m => m.Groups["end"].Value == last.TrimStart('\t')));
+    }
+
+    private static readonly Regex Comment = new(@"(^|[\s;&|()}])#", RegexOptions.CultureInvariant | RegexOptions.NonBacktracking);
+
+    // <<EOF, <<-EOF, << 'EOF', <<"EOF" and <<\EOF
+    private static readonly Regex Heredoc = new(@"<<-?[ \t]*[\\'""]?(?<end>[^\s'""\\<>|&;()]+)", RegexOptions.CultureInvariant | RegexOptions.NonBacktracking);
+
     /// <summary>
     /// Looks for the marker in <paramref name="lines"/>. <paramref name="markerLine"/> is its line's index and
     /// <paramref name="before"/> any text on that line ahead of it (output that didn't end in a newline).
@@ -122,24 +161,32 @@ internal static class ShellSentinel
 
     /// <summary>
     /// The command's output as the caller should see it: lines up to the marker, with the marker removed and the
-    /// appended <paramref name="suffix"/> cut from the echoed command line so it reads as the command that was
-    /// asked for. Cuts from wherever the marker's token appears, not just an exact copy of the suffix: PowerShell
+    /// appended marker cut from the echoed command line so it reads as the command that was
+    /// asked for, as is what was put in front of it. Cuts from wherever the marker's token appears, not just an exact copy of the suffix: PowerShell
     /// (PSReadLine over ConPTY) redraws the line it's editing, leaving partial copies cut off at the terminal width,
     /// and its error messages quote the failing line.
     /// </summary>
-    public static IEnumerable<string> CleanOutput(IReadOnlyList<string> lines, int markerLine, string before, string suffix, string token)
+    public static IEnumerable<string> CleanOutput(IReadOnlyList<string> lines, int markerLine, string before, WrappedCommand sent, string token)
     {
         for (var i = 0; i < markerLine; i++)
-            yield return StripSuffix(lines[i], suffix, token);
+            yield return StripAdded(lines[i], sent, token);
         if (before.Trim().Length > 0)
             yield return before;
+    }
+
+    /// <summary><paramref name="line"/> without anything that <see cref="Wrap"/> added to the command.</summary>
+    public static string StripAdded(string line, WrappedCommand sent, string token)
+    {
+        if (sent.Opening is var (added, before))
+            line = line.Replace(added + before, before, StringComparison.Ordinal);
+        return StripSuffix(line, sent.Suffix, token);
     }
 
     /// <summary>
     /// <paramref name="line"/> without the marker suffix: from the token onward, plus whatever of the suffix comes
     /// before the token (<c>; echo "</c>, <c> &amp; call echo </c>...).
     /// </summary>
-    public static string StripSuffix(string line, string suffix, string token)
+    private static string StripSuffix(string line, string suffix, string token)
     {
         var at = line.IndexOf($"__PT_{token}_", StringComparison.Ordinal);
         if (at < 0 || suffix.Length == 0) return line;

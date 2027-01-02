@@ -109,7 +109,7 @@ internal sealed class McpTerminalTools(McpSessionTracker tracker, McpApprovalChe
             var lines = entry.Buffer.GetLinesSince(startLine);
             if (ShellSentinel.TryFindMarker(lines, token, out var exitCode, out var markerLine, out var before))
             {
-                return Result(ShellSentinel.CleanOutput(lines, markerLine, before, wrapped.Suffix, token)) with { ExitCode = exitCode };
+                return Result(ShellSentinel.CleanOutput(lines, markerLine, before, wrapped, token)) with { ExitCode = exitCode };
             }
         }
 
@@ -119,7 +119,7 @@ internal sealed class McpTerminalTools(McpSessionTracker tracker, McpApprovalChe
             entry.Shell = null;
 
         // The prompt left after the command shows that it finished, or that it's waiting for input instead (#233).
-        var sofar = entry.Buffer.GetLinesSince(startLine).Select(l => ShellSentinel.StripSuffix(l, wrapped.Suffix, token)).ToList();
+        var sofar = entry.Buffer.GetLinesSince(startLine).Select(l => ShellSentinel.StripAdded(l, wrapped, token)).ToList();
         if (entry.Buffer.VisiblePendingLine is { } pending)
             sofar.Add(pending);
         return Result(sofar) with
