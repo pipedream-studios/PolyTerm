@@ -21,6 +21,9 @@ internal sealed record SessionEntry(IProtocolSession Session, TerminalOutputBuff
     /// </summary>
     public ShellKind? Shell { get; set; }
 
+    /// <summary>What has been left out of the audit log in this session, to leave it out again (issue #831).</summary>
+    public KnownSecrets HiddenInLog { get; } = new();
+
     private int _ctrlCs;
 
     /// <summary>How many times a client, or someone at the window, has sent Ctrl+C.</summary>

@@ -19,6 +19,7 @@ internal sealed class SessionManager : ISessionManager
     private readonly IHostKeyPolicy _hostKeyPolicy;
     private readonly ILogger<SessionManager> _logger;
     private readonly IEnumerable<UnavailableCredentialProvider> _unavailableProviders;
+    private readonly KnownSecrets? _knownSecrets;
 
     private readonly Dictionary<Guid, IProtocolSession> _sessions = [];
     private readonly object _lock = new();
@@ -32,8 +33,10 @@ internal sealed class SessionManager : ISessionManager
         IEnumerable<ICredentialProvider> credentialProviders,
         IHostKeyPolicy hostKeyPolicy,
         ILogger<SessionManager> logger,
-        IEnumerable<UnavailableCredentialProvider>? unavailableProviders = null)
+        IEnumerable<UnavailableCredentialProvider>? unavailableProviders = null,
+        KnownSecrets? knownSecrets = null)
     {
+        _knownSecrets = knownSecrets;
         _unavailableProviders = unavailableProviders ?? [];
         _registry = registry;
         _profiles = profiles;
@@ -172,6 +175,8 @@ internal sealed class SessionManager : ISessionManager
         var credential = login is null
             ? await ResolveCredentialAsync(profile, ct).ConfigureAwait(false)
             : new CredentialMaterial { Username = login.Username, Secret = Encoding.UTF8.GetBytes(login.Password) };
+        if (login is not null) _knownSecrets?.Add(login.Password);
+        foreach (var passphrase in passphrases?.Given ?? []) _knownSecrets?.Add(passphrase);
         var chainProfiles = await ResolveJumpChainAsync(profile, ct).ConfigureAwait(false);
         var jumpChain = new List<JumpHopContext>();
         var sessionPassphrases = passphrases?.Copy();
@@ -241,7 +246,9 @@ internal sealed class SessionManager : ISessionManager
             ?? throw new InvalidOperationException(
                 _unavailableProviders.FirstOrDefault(p => p.ProviderId == credRef.ProviderId)?.Reason
                 ?? $"No credential provider '{credRef.ProviderId}'.");
-        return await provider.ResolveAsync(credRef, ct).ConfigureAwait(false);
+        var material = await provider.ResolveAsync(credRef, ct).ConfigureAwait(false);
+        if (material?.Secret is { } secret) _knownSecrets?.AddUtf8(secret);
+        return material;
     }
 
     /// <summary>

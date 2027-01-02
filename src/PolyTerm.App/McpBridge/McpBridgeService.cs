@@ -28,6 +28,7 @@ internal sealed class McpBridgeService : IDisposable, IAsyncDisposable
     private readonly McpApprovalCheck _approvals;
     private readonly ILogger<McpBridgeService> _logger;
     private readonly McpAuditLogger _audit;
+    private readonly KnownSecrets _knownSecrets;
 
     private readonly McpTerminalTools _terminal;
     private readonly McpAttachTools _attach;
@@ -71,14 +72,16 @@ internal sealed class McpBridgeService : IDisposable, IAsyncDisposable
     /// <c>mcp-audit.log</c> in the app's config directory but can be overridden so tests don't write
     /// to it. <paramref name="reporter"/> is how <c>connection_open</c> shows its progress and failures in the window,
     /// and <paramref name="connectPrompts"/> how its task knows that the user is being asked something.
-    /// <paramref name="protocols"/> are those <c>connection_create</c> offers.
+    /// <paramref name="protocols"/> are those <c>connection_create</c> offers, and <paramref name="knownSecrets"/> the
+    /// passwords PolyTerm has logged in with, which the audit log leaves out.
     /// </summary>
-    public McpBridgeService(ISessionManager sessions, IProfileStore profiles, IApprovalGate gate, ILogger<McpBridgeService> logger, string? pipeName = null, string? auditLogPath = null, McpConnectionReporter? reporter = null, LinuxFreeRdpVersionCheck? freeRdpVersionCheck = null, ConnectPromptQueue? connectPrompts = null, IProtocolRegistry? protocols = null)
+    public McpBridgeService(ISessionManager sessions, IProfileStore profiles, IApprovalGate gate, ILogger<McpBridgeService> logger, string? pipeName = null, string? auditLogPath = null, McpConnectionReporter? reporter = null, LinuxFreeRdpVersionCheck? freeRdpVersionCheck = null, ConnectPromptQueue? connectPrompts = null, IProtocolRegistry? protocols = null, KnownSecrets? knownSecrets = null)
     {
         _logger   = logger;
         _pipeName = pipeName ?? McpPipe.DefaultName();
         _audit    = new McpAuditLogger(auditLogPath);
         _approvals = new McpApprovalCheck(gate, profiles);
+        _knownSecrets = knownSecrets ?? new KnownSecrets();
 
         // With this logger, so that their messages stay in the bridge's category.
         _tracker     = new McpSessionTracker(sessions, logger);
@@ -99,7 +102,7 @@ internal sealed class McpBridgeService : IDisposable, IAsyncDisposable
 
         _cts = new CancellationTokenSource();
         // Not made in the constructor, because the init properties above are set after that.
-        var server = new McpPipeServer(_pipeName, ReadCall, RunCallOrTaskAsync, Tasks, _audit, _logger)
+        var server = new McpPipeServer(_pipeName, ReadCall, RunCallOrTaskAsync, Tasks, _audit, ReadSecrets, _logger)
         {
             InitialPipeRetryDelay = InitialPipeRetryDelay,
             MaxPipeRetryDelay     = MaxPipeRetryDelay,
@@ -177,7 +180,7 @@ internal sealed class McpBridgeService : IDisposable, IAsyncDisposable
         var @params = root.TryGetProperty("params", out var p) ? p.Clone() : default;
 
         var sessionId = SessionIdParam.TryGet(@params);
-        return new PendingCall(id, method, @params, sessionId, _tracker.TryGetProfileName(sessionId), RedactParamsForAudit(@params, method))
+        return new PendingCall(id, method, @params, sessionId, _tracker.TryGetProfileName(sessionId))
         {
             AllowTask = method is "terminal_execute" or "connection_open" or "connection_create"
                 && root.TryGetProperty("allow_task", out var allow) && allow.ValueKind == JsonValueKind.True,
@@ -270,12 +273,10 @@ internal sealed class McpBridgeService : IDisposable, IAsyncDisposable
 
     private async Task<CallOutcome> RunCallCoreAsync(PendingCall call, McpSessionQueue.Ticket? turn, McpTask? task, CancellationToken clientGone, CancellationToken ct, CancellationToken callCancelled)
     {
-        var (_, method, @params, sessionId, profile, detail) = call;
+        var (_, method, @params, _, _) = call;
         _approvals.SetCallTokens(clientGone, stopping: ct);
 
-        // A client asks for a task every few seconds, which would bury the entries that say what the agent did.
-        var audit = method == "task_get" ? null : _audit.Begin(method, sessionId, profile, detail);
-        McpAuditCall.Current = audit;
+        McpAuditCall? audit = null;
 
         try
         {
@@ -292,6 +293,14 @@ internal sealed class McpBridgeService : IDisposable, IAsyncDisposable
             ct.ThrowIfCancellationRequested();
             clientGone.ThrowIfCancellationRequested();
             callCancelled.ThrowIfCancellationRequested();
+
+            // A client asks for a task every few seconds, which would bury the entries that say what the agent did.
+            if (method != "task_get")
+            {
+                var secrets = ReadSecrets(call);
+                McpAuditCall.Current = audit = _audit.Begin(call, secrets);
+                if (secrets.Problem is { } problem) throw new ArgumentException(problem);
+            }
 
             using var callCts = CancellationTokenSource.CreateLinkedTokenSource(ct, callCancelled);
             var callCt = callCts.Token;
@@ -341,12 +350,12 @@ internal sealed class McpBridgeService : IDisposable, IAsyncDisposable
         }
         catch (CallCancelledException ex)
         {
-            audit?.End(success: false, "Cancelled by client.");
+            End("Cancelled by client.");
             return new CallOutcome(null, ex.Message, Cancelled: true);
         }
         catch (OperationCanceledException) when (callCancelled.IsCancellationRequested)
         {
-            audit?.End(success: false, "Cancelled by client.");
+            End("Cancelled by client.");
             return new CallOutcome(null, method switch
             {
                 "connection_open"   => "Cancelled before it connected.",
@@ -356,44 +365,28 @@ internal sealed class McpBridgeService : IDisposable, IAsyncDisposable
         }
         catch (Exception ex)
         {
-            if (audit is null)
-                _audit.Record(method, sessionId, profile, detail, success: false, ex.Message);
-            audit?.End(success: false, ex.Message);
+            End(ex.Message);
             return new CallOutcome(null, ex.Message);
         }
         finally
         {
             turn?.Dispose();
         }
+
+        // Nothing has been logged yet if it ended while waiting for its turn, or is a task_get.
+        void End(string error)
+        {
+            if (audit is null) _audit.Record(call, ReadSecrets(call), error);
+            else audit.End(success: false, error);
+        }
     }
 
     /// <summary>
-    /// Renders <paramref name="params"/> as a flat <c>key=value</c> summary for the audit log, with
-    /// bulk content-bearing fields ("content", "text" — i.e. sftp_write's payload) replaced by their
-    /// length rather than logged verbatim. Only those fields: looking for secrets inside other values
-    /// wouldn't be reliable. What <c>connection_create</c> refuses to take is left out too, because it could
-    /// be a password.
+    /// The call's parameters for the audit log, without the secrets in them. Not done as a call is read but once its turn
+    /// has come, because whether it answers a password prompt depends on what the calls before it have done.
     /// </summary>
-    internal static string RedactParamsForAudit(JsonElement @params, string? method = null)
-    {
-        if (@params.ValueKind != JsonValueKind.Object) return "{}";
-
-        var parts = @params.EnumerateObject().Select(prop =>
-        {
-            if (method == "connection_create" && !NewConnectionDraft.Accepts(prop.Name))
-                return $"{prop.Name}=<refused, not logged>";
-            // "data" (attach_send_input's raw keystrokes) redacted the same way as "content"/"text" —
-            // it can carry anything the attached human types, passwords included.
-            if (prop.Name is "content" or "text" or "data" && prop.Value.ValueKind == JsonValueKind.String)
-                return $"{prop.Name}=<{prop.Value.GetString()!.Length} chars redacted>";
-            // Enough to follow one task through the log, but not to fetch its result.
-            if (prop.Name is "task_id" && prop.Value.ValueKind == JsonValueKind.String && prop.Value.GetString() is { Length: > 8 } taskId)
-                return $"{prop.Name}={taskId[..8]}...";
-            return $"{prop.Name}={prop.Value}";
-        });
-
-        return "{" + string.Join(", ", parts) + "}";
-    }
+    private McpCallSecrets ReadSecrets(PendingCall call) =>
+        new(call.Method, call.Params, _knownSecrets, _tracker.TryGetEntry(call.SessionId));
 
     // ── Tasks (issue #825) ───────────────────────────────────────────────────
 

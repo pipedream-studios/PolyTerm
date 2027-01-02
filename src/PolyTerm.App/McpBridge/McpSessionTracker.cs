@@ -139,6 +139,13 @@ internal sealed class McpSessionTracker : IDisposable
         }
     }
 
+    /// <summary>As <see cref="GetEntry"/>, or null if the session ID is missing or unknown.</summary>
+    public SessionEntry? TryGetEntry(string? sessionId)
+    {
+        if (!Guid.TryParse(sessionId, out var id)) return null;
+        lock (_lock) { return _tracked.GetValueOrDefault(id); }
+    }
+
     /// <summary>Resolves a tracked session's profile name for the audit log, or null if the session id is missing/unknown (e.g. connection_open, which has no session yet at call time).</summary>
     public string? TryGetProfileName(string? sessionId)
     {

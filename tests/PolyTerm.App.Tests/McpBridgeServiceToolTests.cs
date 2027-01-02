@@ -326,6 +326,38 @@ public sealed class McpBridgeServiceToolTests
         end.GetProperty("approval").GetRawText().Should().Be("""{"allowed":false,"policy":"Deny","decided_by":"policy"}""");
     }
 
+    /// <summary>A value that isn't in the call as given is there in another form, which would be logged (issue #831).</summary>
+    [Theory]
+    [InlineData("terminal_execute", """{"command":"login 'ab'\\''cd99'","secrets":["ab'cd99"]}""", "isn't in this call exactly as given")]
+    [InlineData("terminal_execute", """{"command":"rm -rf /data","secrets":["rm -rf /data"]}""", "The whole command can't be marked")]
+    [InlineData("framebuffer_type", """{"text":"hunter2","secrets":[7]}""", "has to be a list of strings")]
+    public async Task ACallWithSecretsMarkedWrongly_IsRefused_BeforeAnyoneIsAsked(string method, string args, string error)
+    {
+        await using var h = new Harness();
+
+        var response = await h.CallAsync(method, args, h.Open());
+
+        Error(response).Should().Contain(error);
+        h.Asked.Should().BeEmpty();
+        h.Recorder.Actions.Should().BeEmpty();
+        h.Audit.First().GetProperty("detail").GetString().Should().Contain("not logged").And.NotContainAny("cd99", "hunter2", "rm -rf");
+        h.Audit.Last().GetProperty("error").GetString().Should().Contain(error);
+    }
+
+    [Fact]
+    public async Task AMarkedSecret_IsSent_ButNotLogged_NorInTheError()
+    {
+        await using var h = new Harness();
+        h.Recorder.During = () => throw new IOException("refused: made-up-1");
+
+        var response = await h.CallAsync("terminal_send_keys", """{"keys":"login jo made-up-1\r","secrets":["made-up-1"]}""", h.Open());
+
+        h.Recorder.Actions.Should().Equal("input login jo made-up-1\r");
+        Error(response).Should().Be("refused: made-up-1", "the agent gave it, and may need it to understand the error");
+        h.Audit.First().GetProperty("detail").GetString().Should().Contain("login jo <hidden: marked by agent>");
+        h.Audit.Last().GetProperty("error").GetString().Should().Be("refused: <hidden: marked by agent>");
+    }
+
     // AvaloniaTheory: the picture is encoded on the UI thread. It's empty, because the headless renderer writes none.
     [AvaloniaTheory]
     [InlineData("framebuffer_screenshot", false)]

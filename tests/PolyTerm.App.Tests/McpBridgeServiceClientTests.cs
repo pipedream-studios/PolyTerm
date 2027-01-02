@@ -395,9 +395,10 @@ public sealed class McpBridgeServiceClientTests
         var pipeName = TestPipe.NewName();
         using var stop = new CancellationTokenSource();
         var server = new McpPipeServer(pipeName,
-            _ => new PendingCall(1, "attach_list", default, null, null, ""),
+            _ => new PendingCall(1, "attach_list", default, null, null),
             (_, _, _, _, _, _) => throw new IOException("unexpected"),
-            new McpTaskStore(TimeProvider.System), new McpAuditLogger(Path.Combine(Path.GetTempPath(), "never-written.log")), logger)
+            new McpTaskStore(TimeProvider.System), new McpAuditLogger(Path.Combine(Path.GetTempPath(), "never-written.log")),
+            call => new McpCallSecrets(call.Method, call.Params, new KnownSecrets(), entry: null), logger)
         {
             InitialPipeRetryDelay = TimeSpan.FromSeconds(1),
             MaxPipeRetryDelay     = TimeSpan.FromSeconds(1),

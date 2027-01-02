@@ -84,6 +84,38 @@ public sealed class SessionManagerTests
             .WithMessage("stop-before-connect");
     }
 
+    /// <summary>The MCP audit log leaves these out (issue #831).</summary>
+    [Fact]
+    public async Task OpeningASession_RemembersThePasswordsItUses()
+    {
+        var profile = ProfileWithSavedLogin();
+        var store = new Mock<IProfileStore>();
+        store.Setup(s => s.ResolveAsync(profile.Id, It.IsAny<CancellationToken>())).ReturnsAsync(profile);
+        var vault = new Mock<ICredentialProvider>();
+        vault.SetupGet(v => v.ProviderId).Returns("vault");
+        vault.Setup(v => v.ResolveAsync(It.IsAny<CredentialReference>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(() => new CredentialMaterial { Secret = "from-the-vault"u8.ToArray() });
+        var descriptor = new Mock<IProtocolDescriptor>();
+        descriptor.Setup(d => d.CreateSession(It.IsAny<SessionContext>())).Throws(new InvalidOperationException("stop-before-connect"));
+        var registry = new Mock<IProtocolRegistry>();
+        registry.Setup(r => r.Find(It.IsAny<string>())).Returns(descriptor.Object);
+        var known = new KnownSecrets();
+        var manager = new SessionManager(registry.Object, store.Object, [vault.Object], Mock.Of<IHostKeyPolicy>(), NullLogger<SessionManager>.Instance, knownSecrets: known);
+        var passphrases = new TypedKeyPassphrases();
+        passphrases.Set("/key", "for-the-key");
+        passphrases.Set("/skipped", null);
+
+        foreach (var open in new Func<Task>[]
+                 {
+                     () => manager.OpenAsync(profile.Id),
+                     () => manager.OpenWithLoginAsync(profile.Id, new TypedLogin { Username = "jo", Password = "typed-in" }),
+                     () => manager.OpenWithKeyPassphrasesAsync(profile.Id, passphrases, login: null),
+                 })
+            await open.Should().ThrowAsync<InvalidOperationException>().WithMessage("stop-before-connect");
+
+        known.Find("from-the-vault, typed-in, for-the-key").Should().BeEquivalentTo([(0, 14), (16, 8), (26, 11)]);
+    }
+
     /// <summary>A vault that isn't offered on this platform says so, rather than naming a provider ID (issue #503).</summary>
     [Theory]
     [InlineData("vault", "Vault is only available elsewhere.")]

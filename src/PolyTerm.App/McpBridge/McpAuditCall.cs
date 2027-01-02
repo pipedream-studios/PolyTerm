@@ -3,7 +3,7 @@ using PolyTerm.App.McpBridge.Approval;
 namespace PolyTerm.App.McpBridge;
 
 /// <summary>A call whose start is in the audit log, collecting what its end entry will say (issue #831).</summary>
-internal sealed class McpAuditCall(McpAuditLogger log, string tool, string? sessionId, string? profile)
+internal sealed class McpAuditCall(McpAuditLogger log, string tool, string? sessionId, string? profile, McpCallSecrets? secrets = null)
 {
     private static readonly AsyncLocal<McpAuditCall?> CurrentCall = new();
     private int _ended;
@@ -44,6 +44,6 @@ internal sealed class McpAuditCall(McpAuditLogger log, string tool, string? sess
     public void End(bool success, string? error = null)
     {
         if (Interlocked.Exchange(ref _ended, 1) == 0)
-            log.WriteEnd(this, success, error);
+            log.WriteEnd(this, success, error is null || secrets is null ? error : secrets.Hide(error));
     }
 }
