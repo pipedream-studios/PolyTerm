@@ -46,6 +46,47 @@ public sealed class ShellSentinelTests
         wrapped.Text.Should().EndWith(wrapped.Suffix);
     }
 
+    /// <summary>The marker would be part of the comment, or keep the heredoc from ending (issue #943).</summary>
+    [Theory]
+    [InlineData(ShellKind.Posix, "cat <<'EOF'\na\nEOF", "{ cat <<'EOF'\na\nEOF\n}; echo ")]
+    [InlineData(ShellKind.Posix, "cat > f << EOF\na\nEOF\n", "{ cat > f << EOF\na\nEOF\n}; echo ")]
+    [InlineData(ShellKind.Posix, "cat <<-\"E-1\"\r\n\ta\r\n\tE-1", "{ cat <<-\"E-1\"\r\n\ta\r\n\tE-1\n}; echo ")]
+    [InlineData(ShellKind.Posix, "ls # all", "{ ls # all\n}; echo ")]
+    [InlineData(ShellKind.Posix, "# nothing\n\n# at all", "{ :; # nothing\n\n# at all\n}; echo ")]
+    [InlineData(ShellKind.Fish, "ls # all", "begin; ls # all\nend; echo ")]
+    [InlineData(ShellKind.PowerShell, "ls # all", "if($true){ ls # all\n}; \"__PT_")]
+    public void Wrap_PutsACommandThatWouldSwallowTheMarkerInABlock(ShellKind kind, string command, string start)
+    {
+        var wrapped = ShellSentinel.Wrap(command, kind, Token);
+
+        wrapped.Text.Should().StartWith(start).And.EndWith(wrapped.Suffix);
+        wrapped.Suffix.Should().Contain($"__PT_{Token}_").And.NotContain("\n");
+    }
+
+    [Theory]
+    [InlineData(ShellKind.Posix, "cat <<EOF\na\nEOF\nls")]   // ends before the last line
+    [InlineData(ShellKind.Posix, "# list\nls")]
+    [InlineData(ShellKind.Posix, "echo $# a#b ${#x}")]
+    [InlineData(ShellKind.Posix, "echo $((1<<2))")]
+    [InlineData(ShellKind.PowerShell, "$x=@'\n# a\n'@")]
+    [InlineData(ShellKind.Cmd, "echo # 1")]
+    public void Wrap_LeavesOtherCommandsAsTheyAre(ShellKind kind, string command)
+    {
+        var wrapped = ShellSentinel.Wrap(command, kind, Token);
+
+        wrapped.Text.Should().Be(command + wrapped.Suffix);
+        wrapped.Opening.Should().BeNull();
+    }
+
+    [Fact]
+    public void CleanOutput_AlsoDropsTheBlockFromTheEchoedCommand()
+    {
+        var wrapped = ShellSentinel.Wrap("cat <<EOF\n{ a\nEOF", ShellKind.Posix, Token);
+        string[] lines = ["$ { cat <<EOF", "> { a", "> EOF", "> " + wrapped.Suffix, "{ a", "__PT_ab12cd34_0__"];
+
+        ShellSentinel.CleanOutput(lines, 5, "", wrapped, Token).Should().Equal("$ cat <<EOF", "> { a", "> EOF", "> ", "{ a");
+    }
+
     [Theory]
     [InlineData(ShellKind.Posix)]
     [InlineData(ShellKind.Fish)]
@@ -87,7 +128,7 @@ public sealed class ShellSentinelTests
         var wrapped = ShellSentinel.Wrap("uname", ShellKind.Posix, Token);
         string[] lines = ["$ " + wrapped.Text, "Linux", "__PT_ab12cd34_0__", "stray"];
 
-        ShellSentinel.CleanOutput(lines, 2, "", wrapped.Suffix, Token).Should().Equal("$ uname", "Linux");
+        ShellSentinel.CleanOutput(lines, 2, "", wrapped, Token).Should().Equal("$ uname", "Linux");
     }
 
     [Fact]
@@ -102,7 +143,7 @@ public sealed class ShellSentinelTests
             "__PT_ab12cd34_1__",
         ];
 
-        ShellSentinel.CleanOutput(lines, 3, "", wrapped.Suffix, Token).Should().Equal(
+        ShellSentinel.CleanOutput(lines, 3, "", wrapped, Token).Should().Equal(
             "> Get-Item C:\\nope",
             "Get-Item : Cannot find path 'C:\\nope' because it does not exist.",
             "+ Get-Item C:\\nope");

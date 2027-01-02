@@ -356,15 +356,15 @@ public sealed class ParserFuzzTests(ITestOutputHelper output)
     public void Shell_markers()
     {
         const string Token = "abcd1234";
-        var suffix = ShellSentinel.Wrap("ls", ShellKind.Posix, Token).Suffix;
-        Fuzzer.Run("shell markers", [Bytes($"$ ls{suffix}\na.txt\n__PT_{Token}_0__\n"), Bytes($"__PT_SH_{Token}_3.7/\n")], 20_000, bytes =>
+        var sent = ShellSentinel.Wrap("ls # all", ShellKind.Posix, Token);
+        Fuzzer.Run("shell markers", [Bytes($"$ ls{sent.Suffix}\na.txt\n__PT_{Token}_0__\n"), Bytes($"__PT_SH_{Token}_3.7/\n")], 20_000, bytes =>
         {
             var lines = Encoding.UTF8.GetString(bytes).Split('\n');
             _ = ShellSentinel.ParseProbe(lines, Token);
             if (!ShellSentinel.TryFindMarker(lines, Token, out _, out var line, out var before)) return false;
-            _ = ShellSentinel.CleanOutput(lines, line, before, suffix, Token).ToList();
+            _ = ShellSentinel.CleanOutput(lines, line, before, sent, Token).ToList();
             return true;
-        }, output, [$"__PT_{Token}_", $"__PT_{Token}_-1__", "__", $"__PT_SH_{Token}_", "/", "\"", "\n", suffix]);
+        }, output, [$"__PT_{Token}_", $"__PT_{Token}_-1__", "__", $"__PT_SH_{Token}_", "/", "\"", "\n", sent.Suffix]);
     }
 
     /// <summary>The text MCP clients read: no escapes left in it, and never more than the limits.</summary>
