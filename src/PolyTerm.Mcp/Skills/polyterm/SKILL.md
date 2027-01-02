@@ -98,8 +98,8 @@ With no exit code, check that the prompt is back with `terminal_read` before goi
 ## Web pages
 
 - If `connection_open` returns `state` as `Closed`, that connection opens in the user's own browser, which these tools can't reach.
-- `webview_get_url` returns the page's current URL without asking for approval.
-- `webview_navigate` returns before the page has loaded. Check the address with `webview_get_url` and `document.readyState` with `webview_invoke_script` before relying on the page.
+- `webview_get_url` returns the page's current URL without asking for approval, though it doesn't show that a navigation has finished loading.
+- `webview_navigate` returns before the page has loaded. Check `location.href` and `document.readyState` together with `webview_invoke_script` before relying on the page.
 - `webview_invoke_script` takes an expression, or statements that `return` a value. Return text or plain data, not elements.
 - Promises aren't waited for. Store the outcome on `window` and read it with a second call.
 - Scripts act as the user on any site they are logged in to. Do only what they asked for.
