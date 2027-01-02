@@ -1,6 +1,7 @@
 using System.Text;
 using System.Text.Json;
 using PolyTerm.App.McpBridge.Approval;
+using PolyTerm.App.Surfaces.Terminal;
 using PolyTerm.Engine;
 
 namespace PolyTerm.App.McpBridge.Tools;
@@ -272,9 +273,14 @@ internal sealed class McpTerminalTools(McpSessionTracker tracker, McpApprovalChe
 
     // "\r", not "\n" - it's what the Enter key sends (TerminalSurface's own key encoding). Unix ptys
     // translate it to a newline (ICRNL) so nothing changes there, but a Windows ConPTY treats "\n"
-    // as Ctrl+J: the command text was typed at the prompt and never run.
-    private static ValueTask SendLineAsync(SessionEntry entry, string line, CancellationToken ct) =>
-        entry.Session.Terminal!.SendInputAsync(Encoding.UTF8.GetBytes(line + "\r"), ct);
+    // as Ctrl+J: the command text was typed at the prompt and never run. The same goes for the line breaks in a
+    // command of several lines, which PowerShell's line editor entered in reverse (issue #941).
+    private static ValueTask SendLineAsync(SessionEntry entry, string line, CancellationToken ct)
+    {
+        var terminal = entry.Session.Terminal!;
+        var text = terminal.PastesTextUnchanged ? line : TerminalInput.WithEnters(line);
+        return terminal.SendInputAsync(Encoding.UTF8.GetBytes(text + "\r"), ct);
+    }
 
     /// <summary>
     /// A check for whether no output has arrived for <paramref name="quiet"/>, counted from no earlier than now (so

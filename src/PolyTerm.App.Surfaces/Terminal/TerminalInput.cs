@@ -25,8 +25,8 @@ public sealed class TerminalInput(byte[] bytes, byte[]? applicationCursorBytes =
             _unchangedBytes = Encoding.UTF8.GetBytes(text),
         };
 
-    // A line ending is one Enter, as programs take \r\n as two (issue #913).
-    private static string WithEnters(string text) => text.Replace("\r\n", "\r").Replace('\n', '\r');
+    /// <summary>The text with each line ending as one Enter, as programs take <c>\r\n</c> as two (issue #913).</summary>
+    public static string WithEnters(string text) => text.Replace("\r\n", "\r").Replace('\n', '\r');
 
     // Nothing in the text may end the paste early, or the shell would run the rest. The end marker does, and in bash so
     // do Ctrl+C, Ctrl+Z and Ctrl+\, so control characters are left out.

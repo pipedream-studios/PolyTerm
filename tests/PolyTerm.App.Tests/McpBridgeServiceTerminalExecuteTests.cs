@@ -37,6 +37,7 @@ public sealed class McpBridgeServiceTerminalExecuteTests
         public event EventHandler<ReadOnlyMemory<byte>>? OutputReceived;
 #pragma warning restore CS0067
         public string TerminalType => "xterm-256color";
+        public bool PastesTextUnchanged { get; set; }
 
         public ValueTask SendInputAsync(ReadOnlyMemory<byte> data, CancellationToken ct = default)
         {
@@ -154,6 +155,20 @@ public sealed class McpBridgeServiceTerminalExecuteTests
         result.GetProperty("text").GetString().Should().Be("hostname\nok");
         result.GetProperty("exit_code").ValueKind.Should().Be(JsonValueKind.Null);
         result.GetProperty("approval").GetProperty("decided_by").GetString().Should().Be("policy");
+    }
+
+    /// <summary>PowerShell on Windows takes "\n" as "insert a line above", so the lines ran in reverse (issue #941).</summary>
+    [Theory]
+    [InlineData(false, "one\rtwo\r\rthree\r")]
+    [InlineData(true, "one\ntwo\r\n\r\nthree\r")]  // a raw TCP server may need the line endings as they are
+    public async Task TerminalExecute_SendsEachLineBreakAsOneEnter_ExceptOverRawTcp(bool unchanged, string sent)
+    {
+        await using var h = await StartAsync();
+        h.Terminal.PastesTextUnchanged = unchanged;
+
+        await h.ExecuteAsync("one\ntwo\r\n\r\nthree", shell: "none");
+
+        h.Terminal.SentInput.Should().Equal(sent);
     }
 
     [Fact]
