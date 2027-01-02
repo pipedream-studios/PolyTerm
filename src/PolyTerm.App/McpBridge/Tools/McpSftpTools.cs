@@ -65,7 +65,7 @@ internal sealed class McpSftpTools(McpSessionTracker tracker, McpApprovalCheck a
         if (entry.Session.FileTransfer is null)
             throw new InvalidOperationException("Session has no SFTP channel.");
 
-        var approval = await approvals.CheckAsync(McpAction.SftpWrite, entry, $"write {path}", callCt).ConfigureAwait(false);
+        var approval = await approvals.CheckAsync(McpAction.SftpWrite, entry, PromptText.ForFile(path, content), callCt).ConfigureAwait(false);
         callCt.ThrowIfCancellationRequested();
 
         // Once the upload starts, let it finish rather than risking a partial remote file (issue #423).
@@ -85,7 +85,7 @@ internal sealed class McpSftpTools(McpSessionTracker tracker, McpApprovalCheck a
         if (entry.Session.FileTransfer is null)
             throw new InvalidOperationException("Session has no SFTP channel.");
 
-        var approval = await approvals.CheckAsync(McpAction.SftpDelete, entry, $"delete {path}", callCt).ConfigureAwait(false);
+        var approval = await approvals.CheckAsync(McpAction.SftpDelete, entry, $"delete {PromptText.OnOneLine(path)}", callCt).ConfigureAwait(false);
         callCt.ThrowIfCancellationRequested();
 
         await entry.Session.FileTransfer.DeleteAsync(path, shutdownCt).ConfigureAwait(false);
@@ -103,7 +103,7 @@ internal sealed class McpSftpTools(McpSessionTracker tracker, McpApprovalCheck a
         if (entry.Session.FileTransfer is null)
             throw new InvalidOperationException("Session has no SFTP channel.");
 
-        var approval = await approvals.CheckAsync(McpAction.SftpRename, entry, $"rename {source} -> {destination}", callCt).ConfigureAwait(false);
+        var approval = await approvals.CheckAsync(McpAction.SftpRename, entry, $"rename {PromptText.OnOneLine(source)} -> {PromptText.OnOneLine(destination)}", callCt).ConfigureAwait(false);
         callCt.ThrowIfCancellationRequested();
 
         await entry.Session.FileTransfer.RenameAsync(source, destination, shutdownCt).ConfigureAwait(false);

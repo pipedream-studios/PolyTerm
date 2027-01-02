@@ -50,7 +50,8 @@ public sealed class McpApprovalGateTests : PolyTermUiTest, IClassFixture<PolyTer
         var messageText = consentDialog.FindAllDescendants(cf => cf.ByControlType(ControlType.Text))
             .Select(t => t.Name).FirstOrDefault(n => n.Contains("run a command"));
         messageText.Should().NotBeNull("the dialog's message should describe the action as 'run a command', matching McpAction.TerminalExecute's Describe() mapping");
-        messageText.Should().Contain("echo mcp-approval-test-marker", "the dialog should show the actual command an agent is asking to run");
+        var detail = consentDialog.FindFirstDescendant(cf => cf.ByAutomationId("DetailBox"))?.AsTextBox().Text;
+        detail.Should().Contain("echo mcp-approval-test-marker", "the dialog should show the actual command an agent is asking to run");
 
         // TerminalExecute is non-destructive per ApprovalGateService.ButtonStyleFor - plain "Run" button,
         // not the red "Delete" styling SftpDelete gets.
