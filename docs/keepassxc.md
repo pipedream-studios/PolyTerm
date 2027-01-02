@@ -13,8 +13,10 @@ KeePassXC is offered on Windows, macOS and Linux. On Windows you can use [KeePas
   integration**. On a Mac, Settings is in the **KeePassXC** menu. No browser needs ticking.
 - **A URL on every entry PolyTerm should use** (see [Entry URLs](#entry-urls)).
 
-PolyTerm finds a KeePassXC installed the usual way, or as a Snap or Flatpak on Linux. The Snap and Flatpak
-locations haven't been tried against those packages.
+PolyTerm finds a KeePassXC installed the usual way (named pipe on Windows, `$TMPDIR` on macOS,
+`$XDG_RUNTIME_DIR` on Linux), or as a Snap or Flatpak on Linux. The Snap and Flatpak locations haven't
+been tried against those packages. A custom socket or pipe path can be set via `vaults.keepassxc.address`
+in `settings.json`.
 
 ## Pairing
 
@@ -23,8 +25,9 @@ locations haven't been tried against those packages.
 3. KeePassXC asks about a new connection. Give it a name, such as `PolyTerm`, and choose **Save and allow access**.
 4. Click **Save**, then restart PolyTerm.
 
-Pairing is per database: with another database, pair again. **Forget Pairing** in Vault Provider removes every
-pairing PolyTerm holds.
+Pairing is per database and kept in PolyTerm's database (`PolyTerm.db`): with another database, pair
+again. **Forget Pairing** in Vault Provider removes every pairing PolyTerm holds (it does not remove the
+connection from KeePassXC's database settings).
 
 ## Entry URLs
 

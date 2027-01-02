@@ -27,8 +27,8 @@ explains how PolyTerm updates itself.
 ## Bundled libraries
 
 A [daily check](.github/workflows/vcpkg-advisories.yml) looks for published security advisories for FreeRDP, OpenSSL
-and the other C libraries that the Windows and macOS builds take from vcpkg. On Linux, PolyTerm uses your
-distribution's FreeRDP, so its fixes come from your distribution.
+and the other C libraries that the Windows and macOS builds take from vcpkg, plus the `libjpeg-turbo` that the Linux
+build bundles. On Linux, PolyTerm uses your distribution's FreeRDP, so its fixes come from your distribution.
 
 ## Checking a download
 

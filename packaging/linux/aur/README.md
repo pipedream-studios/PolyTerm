@@ -17,8 +17,8 @@ The real hash goes into the copy you push to the AUR, not back into this repo.
 
 ## Updating and submitting to the AUR
 
-1. Tag and publish the release so `.github/workflows/release.yml` attaches
-   `PolyTerm-<version>-linux-x64.tar.gz` to the GitHub Release.
+1. Tag the release so `.github/workflows/release.yml` builds and attaches
+   `PolyTerm-<version>-linux-x64.tar.gz` to the draft GitHub Release, then sign and publish it.
 2. On an Arch-based machine, check `pkgver` in `PKGBUILD` is the released version (the release's
    version-bump pull request sets it) and `pkgrel=1`.
 3. Update `sha256sums` against the published GitHub Release tarball (not a local build):

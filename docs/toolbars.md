@@ -110,7 +110,8 @@ theme choices, Close Tab (every tab has its own close button), the single Record
 Resume (`action.recording.toggle`; the built-in Record, Pause and Resume already take each other's place), and the
 dialog/settings entries added for the menu bar (such as Detached Sessions, Command Palette, Terminal Appearance,
 Customise Toolbar, Copy on Select, Keep Ended Sessions Open, Ask Before Quitting, Start PolyTerm
-for Agents, Vault Provider, Bitwarden Login, Open Log Folder, Check for Updates, Check for Updates Automatically and About). They stay available
+for Agents, Vault Provider, Vault Login, Open Log Folder, Check for Updates, Check for Updates Automatically,
+Remove the Copy for Everyone and About), plus the tab and tab-group move actions. They stay available
 by ID in `settings.json`, and the ones with a `PaletteTitle` stay in the command palette.
 
 ## Items
@@ -164,13 +165,13 @@ palette ([#529](https://github.com/pipedream-studios/PolyTerm/issues/529)).
   shortcuts (`UiAction.Shortcut` / `UiAction.Gesture`) drive the menu item's `InputGesture`, the command palette's
   hint, and the window's shortcut handling from one place.
 - **Visibility vs enabled state:** menu items follow `UiAction.IsVisible` by default (hiding **Pause Recording**,
-  **Resume Recording** and **Bitwarden Login…** when they don't apply). **Start Recording…** and **Stop Recording**
+  **Resume Recording**, the active vault's **Login…** item, **Check for Updates Automatically** and
+  **Remove the Copy for Everyone…** when they don't apply). **Start Recording…** and **Stop Recording**
   stay visible in the **Session** menu (`AlwaysVisible`) and grey out when inapplicable, rather than swapping in
   place as they do on the toolbar.
 - **Menu-only submenus:** **View → Theme** (`ThemeMenu`, populated dynamically from built-in and installed themes)
-  and **File → New Connection → &lt;protocol&gt;** (which passes a protocol ID until parameterised actions arrive in
-  [#530](https://github.com/pipedream-studios/PolyTerm/issues/530)) remain menu-only slots/entries inside
-  `MenuBarLayout.Default`.
+  and **File → New Connection → &lt;protocol&gt;** (which passes a protocol ID directly) remain menu-only
+  slots/entries inside `MenuBarLayout.Default`.
 - **macOS:** `NativeMenuMirror` still hides the in-window menu bar and mirrors it into the global macOS menu bar
   after `MenuBarBuilder` populates it, excluding `action.app.exit` and `action.help.about` (which live in the macOS
   app menu) and mapping `Ctrl` shortcuts to `⌘`.

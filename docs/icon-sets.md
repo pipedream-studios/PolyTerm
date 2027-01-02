@@ -109,9 +109,9 @@ have any.
   devices (`CON`, `NUL`, `COM1` and so on) aren't allowed. A theme can't use two names that differ only in
   case, because macOS and Windows treat them as one file. A link, or an `icons` folder that is one, isn't
   followed.
-- **Checks.** The file is read up to its limit, and its signature and header are checked before anything
-  is decoded, so a small file can't unpack into a huge picture. A file that isn't a PNG, is missing, or is
-  over a limit rejects the set, and the theme gets the `classic` icons.
+- **Checks.** The file is read up to its limit, and its signature and header (or SVG structure) are checked before
+  anything is decoded, so a small file can't unpack into a huge picture. A file that isn't a valid PNG or SVG, is
+  missing, or is over a limit rejects the set, and the theme gets the `classic` icons.
 - **Memory.** A PNG's bytes are kept for every installed theme, but are only decoded, on first use, for
   the theme in use. An SVG's bytes are kept the same way and are read, on first use, for the theme in
   use (a normal set takes about a millisecond, and the largest allowed about 60 ms); what is kept

@@ -64,7 +64,7 @@ main colours: window, toolbar, dividers, accent and secondary text.
   installed themes. The text is plain: it can be selected and copied, and nothing in it is a link.
 
 - **What it downloads (issue #628).** Opening the tab downloads one small file from GitHub, the
-  [index](#the-themes-repository-index) of the newest release of the themes repository, and the list, with its
+  [index](#the-themes-repositorys-index) of the newest release of the themes repository, and the list, with its
   colour strips and fonts, is drawn from it. PolyTerm doesn't contact GitHub for themes at any other time. A
   theme's own files come one zip at a time, from the same release, and only when they are needed: when the
   theme is installed or updated, when its **Licence** is opened, and, for a theme with icons of its own, when its
@@ -84,7 +84,7 @@ zip or in a folder there, with any `icons.json` and `LICENSE.txt` beside it. Onl
 image files in `icons/` that `icons.json` names, are read: a screenshot or any other file in the zip is ignored, and
 nothing is extracted by the names in the zip. The window says why a theme was refused, or what in it was
 dropped or ignored, which is a way to check a theme while writing it: an image that is missing, too big or
-not a PNG is named, with the reason, and the theme gets the `classic` icons. A `LICENSE.txt` that can't be
+not a valid PNG or SVG is named, with the reason, and the theme gets the `classic` icons. A `LICENSE.txt` that can't be
 shown is named in the same way, and the theme is imported without it. A theme with the same ID is
 only replaced after asking, and importing doesn't switch to the theme, unless it replaces the one in use.
 
@@ -334,7 +334,7 @@ a scheme that fails is named `schemes/<id>` in the output. It is stricter than t
   PNG's header when it loads a theme, and a file that passes that but is damaged shows the fallback icon
   without a word. The check reads every part of the file and that its pixels unpack to the size it says.
 - **`theme.json`.** At most 32 KiB, and UTF-8 text without a byte order mark. Browse reads the themes
-  repository's [index](#the-themes-repository-index), which holds each `theme.json` as text.
+  repository's [index](#the-themes-repositorys-index), which holds each `theme.json` as text.
 - **Size.** The themes in a folder, and the schemes if `--schemes` is given, have to take no more than 20 MiB
   together, counting every file. PolyTerm 1.3.x downloads the whole repository as one zip, refuses one over
   32 MiB, and then its Browse stops working for everyone, so there is room to spare. Later versions take one
@@ -475,7 +475,7 @@ Manage Themes installs, updates and removes terminal schemes as it does themes
   **Licence** (if it has a `LICENSE.txt`) and **Remove…**, which asks first. Removing a scheme that is in use
   shows the default scheme in those terminals, and the settings that name it are kept, so it comes back if it is
   installed again.
-- **Browse → Terminal schemes** lists the schemes in the themes repository's [index](#the-themes-repository-index),
+- **Browse → Terminal schemes** lists the schemes in the themes repository's [index](#the-themes-repositorys-index),
   read from their `scheme.json`, with **Install**, or **Update…** (after asking) for an installed copy whose files
   differ, and **Licence**. A scheme this version can't use is left out, and the tab says how many were. Its zip
   is downloaded only for an install, an update or its licence, and is checked against the index's size and
@@ -485,7 +485,7 @@ Manage Themes installs, updates and removes terminal schemes as it does themes
   installs or updates those, unless they are installed as the repository has them, and the result says so. A
   scheme that can't be downloaded or installed is listed as a problem, and doesn't undo the theme.
 - **Removing a theme leaves its schemes installed,** since the settings or a connection may use them.
-- **Import from Zip…** takes a scheme's zip as well as a theme's: one with a `scheme.json` and no `theme.json`,
+- **Import from Zip…** takes a scheme's zip (up to 1 MiB) as well as a theme's (up to 16 MiB): one with a `scheme.json` and no `theme.json`,
   at the top or in a folder there. It asks before replacing an installed scheme with the same ID.
 - **Names stay unique.** A scheme isn't installed if an installed scheme with another ID already has its name,
   nor if a built-in scheme does.
@@ -551,6 +551,6 @@ has to be whole, so unlike a theme nothing in its colours is dropped on its own.
 |---|---|
 | `scheme.json` size | 32 KiB |
 | Nesting | 4 levels |
-| Characters in an ID | 64 |
+| Characters in an ID | 128 (an installed scheme's ID: 64) |
 | Characters in a name, author or licence | 128 |
 | Characters in a description | 512 |

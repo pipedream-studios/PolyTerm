@@ -255,7 +255,7 @@ get "Linux keyring, *state*. Click: *action*".
 `org.freedesktop.secrets` is running or can be started, `ReadAlias("default")` for the default
 keyring, and that keyring's `Locked` and `Label`. It runs at start-up, every time the window gains
 focus (closing a dialog that failed to save a password gives it focus back), after a connection fails,
-and after an action from the item. Checked on `polyterm-linux` (Ubuntu 24.04, GNOME Keyring) on
+and after an action from the item. Checked on Ubuntu 24.04 (GNOME Keyring) on
 2026-12-04, in every state above.
 
 **macOS and Windows** show nothing (checked 2026-12-04): macOS asks to unlock a locked login keychain
@@ -273,7 +273,7 @@ So does the check at start-up if a session is already open.
 
 - **It never takes the keyboard.** Clicking it opens the update window, and the session gets the keyboard back when
   that closes.
-- **Each version is mentioned once per run.** The notice goes when it's clicked, or when **Help > Check for Updates**
+- **Each version is mentioned once per run.** The notice goes when it's clicked, or when **Help → Check for Updates…**
   has shown the same version. A newer version replaces it.
 - **When checks are made:** 24 hours after the last one that worked, or an hour after one that failed. PolyTerm
   compares clock times every 10 minutes, because a timer may not count time asleep.
@@ -282,7 +282,7 @@ So does the check at start-up if a session is already open.
 
 | Part | Where |
 | --- | --- |
-| What each state shows and offers, and each notice's text | `Vault/VaultStatus.cs` (`VaultStatusDescriber`, pure, tested state by state) |
+| What each vault state shows and offers, and each notice's text | `Vault/Bitwarden/BitwardenActiveVault.cs`, `Vault/KeePass/KeePassActiveVault.cs`, `Vault/KeePassXc/KeePassXcActiveVault.cs`; shared pending-restart, tooltip and picker helpers in `Vault/VaultStatus.cs` (`VaultStatusDescriber`) |
 | Following changes, when KeePass is checked, and which changes give a notice | `Vault/VaultStatusMonitor.cs` |
 | How the automatic unlock went | `PolyTerm.Engine/Credentials/BitwardenApiClient.cs` (`TryAutoUnlockAsync`, `BitwardenAutoUnlockResult`) |
 | The KeePass and KeePassXC checks | `PolyTerm.Engine/Credentials/KeePassStatusChecker.cs` and `KeePassXcStatusChecker.cs`, shared with Vault Provider's status line |

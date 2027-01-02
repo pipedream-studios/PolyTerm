@@ -32,10 +32,10 @@ PolyTerm connects to other computers and can change them. Please take particular
 - **Remote systems.** Commands you run over SSH, RDP and other protocols, and files you write,
   rename or delete over SFTP, act on the remote machine straight away. Check what you're doing,
   and keep backups.
-- **AI agents and MCP.** If you turn on the MCP server, an AI agent can open connections, run
-  commands, and read, write and delete files on every system PolyTerm can reach. Agents make
-  mistakes. Only enable it for connections you're prepared to have changed, and review what it's
-  allowed to do.
+- **AI agents and MCP.** If you connect an AI agent through `polyterm-mcp`, it can open
+  connections, run commands, and read, write and delete files on every system PolyTerm can reach.
+  Agents make mistakes. Keep approval prompts on for connections you care about, and review what
+  an agent is allowed to do.
 - **Credentials.** PolyTerm can work with passwords, keys and password-manager vaults. Protect your
   vaults and keys, and be sure you trust every host and certificate you accept.
 - **Security.** PolyTerm hasn't had an independent security audit. Don't rely on it as your only

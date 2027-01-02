@@ -50,7 +50,7 @@ their browser extension, in the Kee forum post
 
 4. **Save the file and start KeePass.**
 
-The pairing dialog shows the same steps, with a button to copy the item.
+The pairing dialog shows the same steps, with buttons to copy the item or open `KeePass.config.xml`.
 
 - **Keep the browser origins.** Setting this replaces KeePassRPC's built-in list (everything before
   `polyterm://`), so leaving them out stops the Kee browser extension from connecting.
@@ -66,9 +66,12 @@ if KeePassRPC ever checked exact extension IDs.
 
 1. In **View → Vault Provider…**, choose **KeePass**, check the port, and click **Pair with KeePass…**.
 2. KeePass shows a window with a code. Type that code into PolyTerm's dialog and click **Confirm**.
+3. Click **Save**, then restart PolyTerm.
 
 PolyTerm keeps the resulting key in its own database (`KeePassPairingStore`) and uses it to connect
-from then on, without asking again. **Forget Pairing** in Vault Provider removes it.
+from then on, without asking again. **Forget Pairing** in Vault Provider removes PolyTerm's copy of
+the key (it does not remove the client entry inside KeePass). Note that KeePassRPC returns entries
+from every group, including KeePass's Recycle Bin.
 
 ## When pairing fails
 

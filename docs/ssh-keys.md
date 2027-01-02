@@ -6,7 +6,7 @@ How PolyTerm signs in to an SSH server, and which keys it uses.
 
 | The connection has | PolyTerm uses |
 |---|---|
-| A key file, a password or a vault entry | Only those |
+| A key file, a password or a vault entry (including a Bitwarden SSH Key item) | Only those |
 | None of them | Your SSH agent's keys, then the default key files |
 
 Jump hosts work the same way, each with what's set on its own connection. If the server doesn't take any of your keys,
@@ -17,7 +17,7 @@ PolyTerm asks for a login. It can't ask for a jump host, so set a login on that 
 | System | Agent used |
 |---|---|
 | Linux, macOS | The one in `SSH_AUTH_SOCK` |
-| Windows | The **OpenSSH Authentication Agent** service. Windows has it turned off by default |
+| Windows | A named pipe in `SSH_AUTH_SOCK` (`\\.\pipe\...`) if set; otherwise the **OpenSSH Authentication Agent** service (Windows has it turned off by default) |
 
 - **Private keys stay in the agent.** PolyTerm only asks it to sign.
 - **An agent that asks you to confirm** each use asks at least twice, since the terminal and the file sidebar connect
@@ -62,8 +62,8 @@ To avoid typing it each time:
   passphrase as its login. Without the key file, PolyTerm would take it for the account's password.
 
 **A server that wants a key and a password:** save the password as the connection's login, and let the agent hold the
-key or type its passphrase. If the passphrase is what's saved, PolyTerm asks for the password each time. Ticking **Save**
-there would replace the passphrase.
+key or type its passphrase. If the passphrase is what's saved, PolyTerm asks for the password each time. Ticking
+**Save this login to the connection** there would replace the passphrase.
 
 ## AI agents
 

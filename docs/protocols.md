@@ -3,13 +3,13 @@
 A protocol module is a small standalone project that implements two interfaces and registers
 itself via DI. Nothing in `PolyTerm.Engine`, the session manager, or storage changes when you add
 one — that's the point of the capability-based design (see [`architecture.md`](architecture.md)).
-This doc walks through the contract using the existing modules as worked examples — eight
-`IProtocolDescriptor`s across six projects now: `PolyTerm.Protocols.Ssh` (full-featured, the richest
-example), `.LocalShell` (minimal terminal-only), `.Rdp` and `.Vnc` (the two protocols that *don't*
-use `SurfaceKind.Terminal` — see [Surface kinds beyond Terminal](#surface-kinds-beyond-terminal)
-below), `.Telnet` (three descriptors — telnet/raw/rlogin — sharing one project since they share
-almost all their implementation), `.Serial`, and `.Web` (http/https, `SurfaceKind.External`, the
-simplest of all — no terminal, no pixels, just `Process.Start` against the system browser).
+This doc walks through the contract using the existing modules as worked examples — ten
+`IProtocolDescriptor`s across seven projects now: `PolyTerm.Protocols.Ssh` (full-featured, the richest
+example), `.LocalShell` (minimal terminal-only), `.RdpFreerdp` and `.Vnc` (`SurfaceKind.Framebuffer`),
+`.Web` (`http` and `https` — `SurfaceKind.WebView` by default, with an `openExternally` fallback to
+the system browser; see [Surface kinds beyond Terminal](#surface-kinds-beyond-terminal) below),
+`.Telnet` (three descriptors — telnet/raw/rlogin — sharing one project since they share almost all
+their implementation), and `.Serial`.
 
 ## The two interfaces you implement
 
@@ -20,10 +20,13 @@ public interface IProtocolDescriptor
 {
     string Id { get; }                       // e.g. "ssh" — stored in ConnectionProfile.ProtocolId
     string DisplayName { get; }              // e.g. "SSH"
+    string Icon { get; }                     // fallback icon glyph/label
+    string IconId => $"protocol.{Id}";       // stable ID in an icon set (optional override)
     int DefaultPort { get; }                 // 0 when not applicable
     ProtocolCapabilities Capabilities { get; }
     SurfaceKind Surface { get; }             // what the App must render
     SettingsSchema Settings { get; }         // your protocol's configurable fields
+    bool IsAvailable(out string? reason) { reason = null; return true; } // pack-optional check
     IProtocolSession CreateSession(SessionContext ctx);
 }
 ```
@@ -64,7 +67,7 @@ private static SettingsSchema BuildSchema() => new()
 ```
 
 **Known gap:** this schema is currently **not rendered anywhere in the App** — `NewConnectionViewModel`
-hardcodes its own SSH-specific fields instead of driving off `SettingsSchema`. If you add a protocol
+hardcodes per-protocol fields for all shipped protocols instead of driving off `SettingsSchema`. If you add a protocol
 today, you'll need to hand-build a settings UI for it (following `NewConnectionViewModel`/
 `NewConnectionWindow.axaml` as the template) rather than getting one for free from the schema.
 
@@ -91,6 +94,10 @@ public interface IProtocolSession : IAsyncDisposable
     IFramebufferChannel? Framebuffer { get; }
     ITunnelManager? Tunnels { get; }
     INativeHostChannel? NativeHost { get; }
+    IWebChannel? Web { get; }
+
+    string? FileTransferUnavailableReason => null; // optional explanation when FileTransfer is null
+    string? LoginUsername => null;                 // optional effective username after connect
 }
 ```
 
@@ -112,6 +119,10 @@ null for any capability your descriptor doesn't declare.
 | `JumpChain` | SSH-specific today, but generic in shape: an ordered list of resolved bastion hops, each with its own `Profile`+`Credential` |
 | `HostKeyPolicy` | Call `EvaluateAsync` before trusting a host key, if your protocol has host keys, on **every** connection you open. If it negotiates which key the server presents, ask for the types from `GetTrustedAlgorithmsAsync` first |
 | `RefreshCredentialsAsync` | Only meaningful if you declare `ProtocolCapabilities.Reconnect` — call this to get fresh, single-use credential material for each reconnect attempt (see below) |
+| `SavedCredentialAsync` | Optional callback to read a saved password/passphrase when a profile uses a key file alongside a saved credential |
+| `KeyPassphrases` | Transient, user-typed SSH private key passphrases for this connect attempt (cleared after connect, never persisted) |
+| `Environment` | Optional extra environment variables for local-process sessions |
+| `ApplicationStopping` | Cancellation token signalled when PolyTerm is shutting down |
 
 ## Registration
 
@@ -142,10 +153,11 @@ startup into a dictionary keyed by `Id` — that's the entire integration point.
 ## Terminal-surfaced protocols: `ITerminalChannel`
 
 If `Surface => SurfaceKind.Terminal`, implement `ITerminalChannel` and expose it via `Terminal`. Six
-of the eight shipped descriptors take this path (SSH, local shell, Telnet, Raw, Rlogin, Serial), and
+of the ten shipped descriptors take this path (SSH, local shell, Telnet, Raw, Rlogin, Serial), and
 share a pattern worth reusing — `TcpSocketTerminalChannel` (`PolyTerm.Protocols.Telnet`) is the base
-class Telnet/Raw/Rlogin all share, `SerialTerminalChannel` and `SshTerminalChannel` are the other two
-independent implementations, all following the same shape:
+class Telnet/Raw/Rlogin all share, while `SerialTerminalChannel`, `LocalShellTerminalChannel`, and
+`SshTerminalChannel` (plus `SshX11ShellChannel` via `ISshShellChannel`) are the other independent
+implementations, all following the same shape:
 
 - **Lazy read loop.** The background read loop only starts on the *first* `OutputReceived`
   subscription (`add { _outputReceived += value; _readTask ??= Task.Run(ReadLoop); }`), so the
@@ -181,6 +193,10 @@ for the same `ProtocolCapabilities.GraphicalDesktop` flag:
   library's own control. The payoff is genuine cross-platform portability. **Get the pixel format's
   byte order right by testing it, not by reading two APIs' documentation and assuming similarly-named
   formats agree** — see [`testing.md`](testing.md) for a real, shipped bug this exact mistake caused.
+- **`WebView`** (HTTP, HTTPS by default) — exposes `IWebChannel` via `IProtocolSession.Web` and
+  declares `ProtocolCapabilities.WebContent`. The App embeds a native browser control inside
+  `WebSurface` (`WebTabPages` keeps each open page alive in the visual tree so switching tabs
+  doesn't destroy the page) and exposes `webview_*` MCP tools against it.
 - **`NativeHost`** — hands the App a raw native window handle (`INativeHostChannel.Handle`) to
   reparent, for when a first-party native control already exists for your protocol and you'd rather
   not reimplement its rendering/input. Currently unused: RDP used this via the Windows MSTSC ActiveX
@@ -188,14 +204,14 @@ for the same `ProtocolCapabilities.GraphicalDesktop` flag:
   (`SurfaceKind.NativeHost`, `INativeHostChannel`) is still there if a future protocol needs it, but
   has no live implementation to point to right now — expect to do real Win32 (or platform-equivalent)
   interop work if you pick it up again, not just plumbing.
-- **`External`** (HTTP/HTTPS) — no App-owned surface at all; the simplest possible
-  `IProtocolDescriptor`. `ConnectAsync` just calls `Process.Start(new ProcessStartInfo(url) {
+- **`External`** — no App-owned surface at all (used by HTTP/HTTPS when `Settings["openExternally"]`
+  is true). `ConnectAsync` just calls `Process.Start(new ProcessStartInfo(url) {
   UseShellExecute = true })` against the system default browser and transitions straight to
   `Connected` — every capability accessor stays null forever. The one thing to know: the App
   recognizes "every capability accessor is null" as the signal to skip adding a tab for this session
-  at all (`MainViewModel.OnSessionOpened`), rather than checking `Surface == External` or the
-  protocol id directly — so an `External`-surfaced protocol you add gets this for free as long as it
-  genuinely has nothing for any capability accessor to return.
+  and dispose it immediately (`MainViewModel.OnSessionOpened`), rather than checking
+  `Surface == External` or the protocol id directly — so an `External`-surfaced protocol you add gets
+  this for free as long as it genuinely has nothing for any capability accessor to return.
 
 ## Optional: auto-reconnect (`ProtocolCapabilities.Reconnect`)
 
@@ -237,4 +253,4 @@ this for a new protocol. The shape:
 - [ ] If terminal-surfaced: `ITerminalChannel` with the lazy-read-loop + `RegisterOutputSink` pattern
 - [ ] If native-host/framebuffer-surfaced: read [Surface kinds beyond Terminal](#surface-kinds-beyond-terminal)
       first — these two take genuinely different tradeoffs, not just "the same pattern with different types"
-- [ ] Manual verification via the CLI (`polyterm connect`/`exec`) before wiring up any App-side UI — if it can't be exercised headlessly, something's leaking into the App layer that shouldn't be (doesn't apply to `NativeHost`/`Framebuffer`/`External` protocols, which have no headless CLI story by nature — see [`testing.md`](testing.md) for how RDP/VNC/Web got verified instead)
+- [ ] Manual verification via the CLI (`polyterm connect`/`exec`) before wiring up any App-side UI — if it can't be exercised headlessly, something's leaking into the App layer that shouldn't be (doesn't apply to `NativeHost`/`Framebuffer`/`WebView`/`External` protocols, which have no headless CLI story by nature — see [`testing.md`](testing.md) for how RDP/VNC/Web got verified instead)
