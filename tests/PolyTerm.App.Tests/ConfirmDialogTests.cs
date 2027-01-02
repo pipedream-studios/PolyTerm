@@ -96,4 +96,25 @@ public sealed class ConfirmDialogTests
         actionButton!.Content.Should().Be("Run");
         actionButton.Background.Should().NotBe(redBackground, "a non-destructive action shouldn't keep the red delete-button styling");
     }
+
+    [AvaloniaFact]
+    public void WithoutADetail_TheBoxForItIsHidden() =>
+        new ConfirmDialog("Confirm", "Proceed?").FindControl<TextBox>("DetailBox")!.IsVisible.Should().BeFalse();
+
+    /// <summary>A long file to write would otherwise push the buttons off the screen (issue #939).</summary>
+    [AvaloniaFact]
+    public void LongDetail_IsAllThere_AndTheButtonsStayWithinReach()
+    {
+        ThemeTestHost.FluentApp();  // without a theme a TextBox has no size
+        var detail = string.Join('\n', Enumerable.Range(1, 500).Select(n => $"line {n}"));
+        var dialog = new ConfirmDialog("MCP approval required", "An AI agent wants to write a file:", "Write", destructive: false, detail);
+        dialog.Show();
+
+        var box = dialog.FindControl<TextBox>("DetailBox")!;
+        box.Text.Should().Be(detail);
+        box.IsReadOnly.Should().BeTrue();
+        box.Bounds.Height.Should().Be(320, "it scrolls from there");
+        ((Control)dialog.Content!).DesiredSize.Height.Should().BeLessThan(500);
+        dialog.Close();
+    }
 }

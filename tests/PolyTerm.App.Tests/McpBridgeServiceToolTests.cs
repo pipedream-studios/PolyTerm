@@ -274,15 +274,15 @@ public sealed class McpBridgeServiceToolTests
 
         { "sftp_list", false, "{}", null, ["list /"], """{"path":"/","entries":[{"name":"a.txt","path":"/a.txt","is_dir":false,"size":5,"modified":"2026-01-02T03:04:05.0000000\u002B00:00"}]}""" },
         { "sftp_read", false, """{"path":"/a.txt"}""", null, ["download /a.txt"], """{"path":"/a.txt","text":"hello","size":5}""" },
-        { "sftp_write", false, """{"path":"/b","content":"hé"}""", "SftpWrite: write /b", ["upload /b hé"], $$"""{"path":"/b","bytes_written":3,"approval":{{Approval}}}""" },
+        { "sftp_write", false, """{"path":"/b","content":"hé"}""", "SftpWrite: write /b (3 bytes)\n\nhé", ["upload /b hé"], $$"""{"path":"/b","bytes_written":3,"approval":{{Approval}}}""" },
         { "sftp_delete", false, """{"path":"/b"}""", "SftpDelete: delete /b", ["delete /b"], $$"""{"ok":true,"path":"/b","approval":{{Approval}}}""" },
         { "sftp_rename", false, """{"source":"/b","destination":"/c"}""", "SftpRename: rename /b -> /c", ["rename /b /c"], $$"""{"ok":true,"source":"/b","destination":"/c","approval":{{Approval}}}""" },
 
         { "framebuffer_click", false, """{"x":5,"y":7}""", "FramebufferClick: click (left) at (5, 7)", ["Press Left 5,7", "Release Left 5,7"], $$"""{"ok":true,"approval":{{Approval}}}""" },
         { "framebuffer_click", true, """{"x":5,"y":7,"button":"middle"}""", "FramebufferClick: click (middle) at (5, 7)", ["Press Middle 5,7", "Release Middle 5,7"], $$"""{"ok":true,"approval":{{Approval}}}""" },
         // Beyond Latin-1 a framebuffer gets 0x01000000 + the code point. A native window gets the character itself, without a release.
-        { "framebuffer_type", false, """{"text":"aЖ"}""", "FramebufferType: type 2 character(s)", ["Press 97", "Release 97", "Press 16778262", "Release 16778262"], $$"""{"ok":true,"chars_sent":2,"approval":{{Approval}}}""" },
-        { "framebuffer_type", true, """{"text":"aЖ"}""", "FramebufferType: type 2 character(s)", ["Press a", "Press Ж"], $$"""{"ok":true,"chars_sent":2,"approval":{{Approval}}}""" },
+        { "framebuffer_type", false, """{"text":"aЖ"}""", "FramebufferType: type aЖ", ["Press 97", "Release 97", "Press 16778262", "Release 16778262"], $$"""{"ok":true,"chars_sent":2,"approval":{{Approval}}}""" },
+        { "framebuffer_type", true, """{"text":"aЖ"}""", "FramebufferType: type aЖ", ["Press a", "Press Ж"], $$"""{"ok":true,"chars_sent":2,"approval":{{Approval}}}""" },
         { "framebuffer_key", false, """{"key":"Return"}""", "FramebufferKey: press Return", ["Press Return", "Release Return"], $$"""{"ok":true,"approval":{{Approval}}}""" },
         { "framebuffer_key", true, """{"key":"Return"}""", "FramebufferKey: press Return", ["Press Return", "Release Return"], $$"""{"ok":true,"approval":{{Approval}}}""" },
         { "framebuffer_resize", true, """{"width":800,"height":600}""", "FramebufferResize: resize to 800x600", ["resize 800x600"], $$"""{"ok":true,"sent":true,"width":800,"height":600,"approval":{{Approval}}}""" },

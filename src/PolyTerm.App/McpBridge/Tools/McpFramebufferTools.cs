@@ -45,7 +45,7 @@ internal sealed class McpFramebufferTools(McpSessionTracker tracker, McpApproval
         var text      = @params.GetProperty("text").GetString()!;
 
         var entry = tracker.GetEntry(sessionId);
-        var approval = await GateFramebufferInputAsync(McpAction.FramebufferType, entry, $"type {text.Length} character(s)", callCt).ConfigureAwait(false);
+        var approval = await GateFramebufferInputAsync(McpAction.FramebufferType, entry, $"type {PromptText.OnOneLine(text)}", callCt).ConfigureAwait(false);
 
         foreach (var c in text)
         {

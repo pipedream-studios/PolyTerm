@@ -577,6 +577,15 @@ let it through with no prompt), so an agent can tell the user what actually happ
 (`terminal_execute`). A denial's error gives the reason: the user rejected the prompt, the policy is
 `Deny`, or there was no main window to show the prompt in (fail closed).
 
+The prompt shows everything that would be done (#939), as it's where the user decides:
+
+- **All of the text:** the command, the keys, the script, what would be typed into a remote desktop, and a file's path,
+  size and content. It's in a box that scrolls, so that long text can't push the buttons off the screen.
+- **Only a file over 64 KB is cut off,** as in the audit log. The first line says how much is left out.
+- **Secrets too,** including those the agent marked. Only the audit log leaves them out.
+- **Nothing invisible** (`PromptText`): control characters and the Unicode ones that hide or reverse text are shown as
+  codes, such as `\x0a` for an Enter that would be typed.
+
 Both ends of the pipe must write UTF-8 without a byte order mark. `StreamWriter` would write the
 mark as soon as it's created, and block for good because nothing is reading yet: see
 [`testing.md`](testing.md).

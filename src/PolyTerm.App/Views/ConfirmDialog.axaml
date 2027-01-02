@@ -8,6 +8,12 @@
         WindowStartupLocation="CenterOwner">
   <StackPanel Margin="16" Spacing="14">
     <TextBlock x:Name="MessageLabel" TextWrapping="Wrap" FontSize="13" />
+    <!-- No ligatures: != has to look like that, not like ≠ -->
+    <TextBox x:Name="DetailBox" IsVisible="False" IsReadOnly="True" AcceptsReturn="True" TextWrapping="Wrap"
+             MaxHeight="320" FontSize="12" FontFamily="{DynamicResource TerminalFontFamily}"
+             FontFeatures="-liga,-calt"
+             AutomationProperties.Name="What would be done"
+             ScrollViewer.VerticalScrollBarVisibility="Auto" ScrollViewer.AllowAutoHide="False" />
     <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Spacing="8">
       <Button x:Name="ActionButton" Content="Delete" Click="Confirm_Click"
               Foreground="{DynamicResource PolyTerm.Button.Destructive.Foreground}"

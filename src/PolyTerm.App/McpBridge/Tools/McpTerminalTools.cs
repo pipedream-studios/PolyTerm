@@ -308,7 +308,7 @@ internal sealed class McpTerminalTools(McpSessionTracker tracker, McpApprovalChe
         if (entry.Session.Terminal is null)
             throw new InvalidOperationException("Session has no terminal.");
 
-        var approval = await approvals.CheckAsync(McpAction.TerminalSendKeys, entry, EscapeForDisplay(keys), ct).ConfigureAwait(false);
+        var approval = await approvals.CheckAsync(McpAction.TerminalSendKeys, entry, PromptText.OnOneLine(keys), ct).ConfigureAwait(false);
 
         await entry.Session.Terminal
             .SendInputAsync(Encoding.UTF8.GetBytes(keys), ct)
@@ -317,8 +317,4 @@ internal sealed class McpTerminalTools(McpSessionTracker tracker, McpApprovalChe
 
         return new { ok = true, approval = approval.ToResponse() };
     }
-
-    /// <summary>Renders control characters (e.g. the \x03 in a Ctrl+C send_keys call) as visible escapes for the approval prompt, instead of raw bytes.</summary>
-    private static string EscapeForDisplay(string s) =>
-        string.Concat(s.Select(c => c < 0x20 || c == 0x7F ? $"\\x{(int)c:x2}" : c.ToString()));
 }

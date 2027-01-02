@@ -153,7 +153,7 @@ internal sealed class ApprovalGateService : IApprovalGate
         ct.ThrowIfCancellationRequested();
 
         var title   = "MCP approval required";
-        var message = $"An AI agent wants to {Describe(action)} on \"{profile.Name}\":\n\n{detail}";
+        var message = $"An AI agent wants to {Describe(action)} on \"{profile.Name}\":";
 
         var (actionLabel, destructive) = ButtonStyleFor(action);
 
@@ -165,7 +165,7 @@ internal sealed class ApprovalGateService : IApprovalGate
             var owner = (Application.Current?.ApplicationLifetime as IClassicDesktopStyleApplicationLifetime)?.MainWindow;
             return owner is null
                 ? Task.FromResult<bool?>(null) // no window to own the dialog — fail closed rather than block forever
-                : ShowDialogAsync(new ConfirmDialog(title, message, actionLabel, destructive), owner, ct);
+                : ShowDialogAsync(new ConfirmDialog(title, message, actionLabel, destructive, PromptText.Readable(detail)), owner, ct);
         }).ConfigureAwait(false);
 
         return approved is { } answer ? ApprovalDecision.ByUser(answer) : ApprovalDecision.NoWindowToPrompt;
