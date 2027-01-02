@@ -24,7 +24,7 @@ your user must be allowed to use it (an administrator, or a member of Remote Man
 PolyTerm's vault isn't used: PowerShell asks for the password each time. Don't put a password in the arguments, as
 they're saved as plain text.
 
-Saving this as a connection needs a PolyTerm release after 1.7.0. In 1.7.0 on Windows, choose
+Saving this as a connection needs PolyTerm 1.8.0 or newer. In 1.7.0 on Windows, choose
 **File → New Connection → Local Shell** and type the `Enter-PSSession` command instead.
 
 ### From Windows
